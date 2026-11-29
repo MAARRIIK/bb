@@ -4,13 +4,17 @@ DeepSeek Web runs a BB coding thread through `https://chat.deepseek.com/`, using
 
 ## Connect a thread
 
-1. Select **DeepSeek Web → Website current model** for an existing BB thread.
+Select **DeepSeek Web → Website current model** when creating a thread or in an existing thread. On the first request, BB opens a separate dedicated DeepSeek tab automatically if exactly one desktop browser is connected on the workspace host. Existing threads keep their own tabs and website conversations. Complete sign-in manually if requested; account access is shared by the browser profile, while each BB thread has a separate chat.
+
+If no desktop is connected, or several are available, choose one explicitly:
+
+1. Select the DeepSeek Web thread.
 2. Open that thread's side-panel actions and choose **DeepSeek Web**.
 3. Select a connected desktop browser and click **Open browser and connect**. This creates and reveals a dedicated DeepSeek chat tab for this BB thread.
 4. Complete account sign-in yourself in that browser. If the browser requires manual control, take control, finish signing in, then click **Reconnect browser**. It reacquires the same dedicated tab and conversation. Use **Refresh status** to inspect the page again. A connected tab or a ready-looking page does not confirm authentication.
 5. Send a text request in the BB thread. The selected website model receives the instructions and can request supported workspace actions.
 
-The setup is bound to a thread, rather than a global provider settings page, and depends on the built-in Browser Automation plugin, which is not installed automatically. In a source checkout, build with Turbo and install both plugins:
+The setup is bound to a thread, rather than a global provider settings page, and depends on the built-in Browser Automation plugin. The AI desktop includes both plugins. In another source installation, build with Turbo and install both plugins:
 
 ```sh
 bb plugin install builtin:browser-automation --yes
@@ -24,6 +28,8 @@ After manually taking browser control, use **Reconnect browser**, rather than re
 The bridge can resume after its own release or restart using the same provider ID, but only from an existing server binding to the same dedicated tab and chat. After a successful website reply, the binding persists the conversation URL; the browser driver refuses to fill a different chat. If the desktop restarts and its generation changes, explicitly release the stale binding and connect again. Never silently create a replacement chat. This bridge recovery does not restore a binding explicitly removed with **Release browser connection**.
 
 Login prompts, CAPTCHA, verification challenges, uncertain replies, and an unrecognized page layout stop the turn with a reason. Complete any required interaction yourself. Refresh the status and send a new request when ready; BB does not bypass verification or automatically resubmit an uncertain request.
+
+A new page has up to ten seconds to finish loading before any draft is inserted. Send is activated once through its visible website control, including when the native browser pane is too narrow for pointer coordinates. If an existing conversation redirects to sign-in or verification, its binding remains intact and status shows that required interaction. After signing in, restore the saved website conversation before continuing that BB thread.
 
 ## Workspace actions
 
@@ -51,6 +57,8 @@ The execution commands are `bb deepseek-web exchange --thread <id> --turn <uuid>
 The blocking `execute` RPC remains available for quick calls with a 75-second limit. Prefer the async jobs for writes and commands that may wait longer for approval. The native execute tool starts, polls, and cancels async jobs. Async RPC methods `executionStart`, `executionStatus`, and `executionCancel` return `running`, `completed` with results, `failed` with an error, or `cancelled`.
 
 The typed RPC contract lives in `src/contracts.ts`. `desktops`, `connect`, `status`, and `disconnect` take the BB `threadId`; `connect` also takes the chosen `instanceId`. `exchange`, `execute`, and `executionStart` take validated turn keys and actions; `executionStatus` and `executionCancel` take the `threadId` and request UUID. The same approvals apply when actions are initiated programmatically. If release cannot reach an old host, cleanup may need to be confirmed before release can finish; do not force-forget that binding.
+
+The CLI and RPC `exchange` use the same first-request connection rule as the provider. With no binding and zero or multiple desktop browsers, they return `blocked` with setup guidance without submitting a website message. `status` and workspace execution never create a connection. Existing stale or disconnected bindings still require explicit recovery; auto-connect does not replace them.
 
 Status reads do not reserve the workspace-action lock. While another operation
 is active, a status reply can contain the existing binding with no inspection;

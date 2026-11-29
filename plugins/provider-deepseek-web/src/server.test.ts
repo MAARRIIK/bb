@@ -114,7 +114,7 @@ async function setup(
     },
   });
   hosts.push(host);
-  await plugin(host.bb);
+  plugin(host.bb);
   return {
     ...host,
     sessionId,
@@ -153,6 +153,211 @@ async function connect(host: ReturnType<typeof createFakePluginHost>) {
 }
 
 describe("DeepSeek Web server policy", () => {
+  it("connects a fresh thread to the only workspace desktop before its first exchange", async () => {
+    const host = await setup();
+    expect(await host.harness.callRpc("status", { threadId })).toEqual({
+      binding: null,
+      inspection: null,
+    });
+    const input = { threadId, turnKey, text: "First request in a new chat" };
+    expect(await host.harness.callRpc("exchange", input)).toMatchObject({
+      status: "reply",
+      reply: { kind: "final", text: "Web result" },
+    });
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.listInstances"),
+    ).toEqual([[{ hostId: "host-workspace" }]]);
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toEqual([
+      [
+        {
+          hostId: "host-workspace",
+          instanceId: "desktop-one",
+          generation: "generation-one",
+          threadId,
+          url: "https://chat.deepseek.com",
+          presentation: "reveal",
+        },
+      ],
+    ]);
+    await host.harness.callRpc("exchange", {
+      ...input,
+      turnKey: randomUUID(),
+      text: "Continue the same chat",
+    });
+    expect(host.browserRuns()).toBe(2);
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toHaveLength(1);
+    const browserCalls = host.harness.sdk
+      .callsTo("plugins.callRpc")
+      .map(([value]) => z.object({ method: z.string() }).parse(value));
+    expect(browserCalls.filter((call) => call.method === "open")).toHaveLength(
+      1,
+    );
+    expect(browserCalls.filter((call) => call.method === "close")).toEqual([]);
+  });
+
+  it("opens a separate tab for a new thread and preserves the existing thread binding", async () => {
+    const host = await setup();
+    const secondThreadId = "thr_deepseek_new";
+    host.harness.sdk.stub("threads.get", async (input: { threadId: string }) =>
+      makeThreadResponse({
+        id: input.threadId,
+        providerId: "deepseek-web",
+        environmentId: "env-workspace",
+      }),
+    );
+    host.harness.sdk.stub(
+      "experimental_desktopBrowsers.createTab",
+      async (input: { threadId: string }) => ({
+        tab: {
+          tabId:
+            input.threadId === threadId ? "tab-original" : "tab-new-thread",
+        },
+      }),
+    );
+    await connect(host);
+    await host.harness.callRpc("exchange", {
+      threadId,
+      turnKey,
+      text: "Original chat",
+    });
+    expect(
+      await host.harness.callRpc("exchange", {
+        threadId: secondThreadId,
+        turnKey,
+        text: "New chat",
+      }),
+    ).toMatchObject({ status: "reply" });
+    expect(await host.harness.callRpc("status", { threadId })).toMatchObject({
+      binding: { sessionId: host.sessionId, tabId: "tab-original" },
+    });
+    expect(
+      await host.harness.callRpc("status", { threadId: secondThreadId }),
+    ).toMatchObject({
+      binding: {
+        sessionId: expect.not.stringMatching(host.sessionId),
+        tabId: "tab-new-thread",
+      },
+    });
+    const opens = host.harness.sdk
+      .callsTo("plugins.callRpc")
+      .map(([value]) =>
+        z.object({ method: z.string(), input: z.unknown() }).parse(value),
+      )
+      .filter((call) => call.method === "open");
+    expect(opens.map((call) => call.input)).toEqual([
+      {
+        threadId,
+        selection: {
+          backend: "desktop",
+          hostId: "host-workspace",
+          instanceId: "desktop-one",
+          tabId: "tab-original",
+        },
+      },
+      {
+        threadId: secondThreadId,
+        selection: {
+          backend: "desktop",
+          hostId: "host-workspace",
+          instanceId: "desktop-one",
+          tabId: "tab-new-thread",
+        },
+      },
+    ]);
+  });
+
+  it.each([0, 2])(
+    "blocks a fresh exchange with setup guidance when %s desktops are available",
+    async (count) => {
+      const host = await setup();
+      host.harness.sdk.stub(
+        "experimental_desktopBrowsers.listInstances",
+        async () => ({
+          instances: Array.from({ length: count }, (_, index) => ({
+            instanceId: `desktop-${index}`,
+            generation: "generation-one",
+            label: `Desktop ${index}`,
+            hostId: "host-workspace",
+          })),
+        }),
+      );
+      expect(
+        await host.harness.callRpc("exchange", {
+          threadId,
+          turnKey,
+          text: "First request without a chosen desktop",
+        }),
+      ).toMatchObject({
+        status: "blocked",
+        reason: expect.stringContaining("DeepSeek Web"),
+      });
+      expect(await host.harness.callRpc("status", { threadId })).toEqual({
+        binding: null,
+        inspection: null,
+      });
+      expect(
+        host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+      ).toEqual([]);
+      expect(host.harness.sdk.callsTo("plugins.callRpc")).toEqual([]);
+    },
+  );
+
+  it.each(["exchange", "connect"])(
+    "rolls back a new tab when %s is cancelled during creation and permits a clean retry",
+    async (operation) => {
+      const host = await setup();
+      const controller = new AbortController();
+      host.harness.sdk.stub(
+        "experimental_desktopBrowsers.createTab",
+        async () => {
+          controller.abort();
+          return { tab: { tabId: "tab-cancelled" } };
+        },
+      );
+      const input =
+        operation === "exchange"
+          ? { threadId, turnKey, text: "Cancelled before browser attachment" }
+          : { threadId, instanceId: "desktop-one" };
+      await expect(
+        host.harness.callRpc(operation, input, { signal: controller.signal }),
+      ).rejects.toThrow(/aborted/i);
+      expect(
+        host.harness.sdk.callsTo("experimental_desktopBrowsers.closeTab"),
+      ).toEqual([
+        [
+          {
+            hostId: "host-workspace",
+            instanceId: "desktop-one",
+            generation: "generation-one",
+            threadId,
+            tabId: "tab-cancelled",
+          },
+        ],
+      ]);
+      expect(host.harness.sdk.callsTo("plugins.callRpc")).toEqual([]);
+      expect(await host.harness.callRpc("status", { threadId })).toEqual({
+        binding: null,
+        inspection: null,
+      });
+      host.harness.sdk.stub(
+        "experimental_desktopBrowsers.createTab",
+        async () => ({ tab: { tabId: "tab-retried" } }),
+      );
+      expect(
+        await host.harness.callRpc("exchange", {
+          threadId,
+          turnKey,
+          text: "Cancelled before browser attachment",
+        }),
+      ).toMatchObject({ status: "reply" });
+      expect(host.browserRuns()).toBe(1);
+    },
+  );
+
   it("opens only a dedicated desktop tab on the actual workspace host", async () => {
     const host = await setup();
     expect(await host.harness.callRpc("desktops", { threadId })).toEqual([
@@ -443,6 +648,49 @@ describe("DeepSeek Web server policy", () => {
     expect(host.harness.sdk.callsTo("plugins.callRpc")).toHaveLength(3);
   });
 
+  it.each([
+    {
+      status: "login_required",
+      hint: "Sign in manually in the dedicated DeepSeek tab.",
+      url: "https://chat.deepseek.com/sign_in",
+    },
+    {
+      status: "verification_required",
+      hint: "Complete the verification manually in the dedicated DeepSeek tab.",
+      url: "https://chat.deepseek.com/verify",
+    },
+  ])(
+    "preserves $status guidance when the pinned conversation is redirected",
+    async (inspection) => {
+      const host = await setup();
+      await connect(host);
+      await host.harness.callRpc("exchange", {
+        threadId,
+        turnKey,
+        text: "Pin the existing conversation",
+      });
+      host.harness.sdk.stub(
+        "plugins.callRpc",
+        async (input: { method: string }) => {
+          if (input.method !== "run")
+            throw new Error("Unexpected browser operation");
+          return { exitCode: 0, text: JSON.stringify(inspection) };
+        },
+      );
+      expect(await host.harness.callRpc("status", { threadId })).toEqual({
+        binding: expect.objectContaining({
+          sessionId: host.sessionId,
+          tabId: "tab-dedicated",
+          conversationUrl: "https://chat.deepseek.com/a/chat/s/preserved",
+        }),
+        inspection,
+      });
+      expect(
+        host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+      ).toHaveLength(1);
+    },
+  );
+
   it("journals an uncertain website exchange and refuses to dispatch it again", async () => {
     const host = await setup();
     await connect(host);
@@ -587,6 +835,7 @@ describe("DeepSeek Web server policy", () => {
     });
     expect(host.harness.experimental_hostRpcCalls).toEqual([]);
     expect(await host.harness.callRpc("status", { threadId })).toMatchObject({
+      binding: null,
       inspection: null,
     });
     await expect(
@@ -597,6 +846,10 @@ describe("DeepSeek Web server policy", () => {
     expect(result).toEqual({
       results: [{ id: write.id, output: "executed", exitCode: 0 }],
     });
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toEqual([]);
+    expect(host.harness.sdk.callsTo("plugins.callRpc")).toEqual([]);
     expect(host.harness.experimental_hostRpcCalls).toHaveLength(1);
     expect(host.harness.experimental_hostRpcCalls[0]).toMatchObject({
       hostId: "host-workspace",
