@@ -1,0 +1,219 @@
+.tg-icon {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+.tg-navigation {
+  padding: 0.5rem 0.5rem 0;
+}
+.tg-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.6rem 1.25rem;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+.tg-brand small {
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+  letter-spacing: 0.08em;
+  font-weight: 500;
+}
+.tg-brand-icon {
+  width: 1.6rem;
+  height: 1.6rem;
+  flex-shrink: 0;
+}
+.tg-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 2.35rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+  text-decoration: none;
+  color: var(--sidebar-foreground);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+.tg-nav-item:hover {
+  background: var(--state-hover);
+  color: var(--foreground);
+}
+.tg-nav-item[aria-current="page"] {
+  background: var(--sidebar-accent);
+  color: var(--foreground);
+}
+.tg-nav-item:focus-visible,
+.tg-quick-action:focus-visible,
+.tg-tools > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.tg-nav-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.tg-nav-label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tg-shortcut {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+}
+.tg-nav-badge {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+}
+.tg-nav-badge[data-tone="warning"],
+.tg-attention {
+  color: var(--warning-text);
+}
+.tg-nav-badge[data-tone="critical"] {
+  color: var(--destructive-text);
+}
+.tg-tools {
+  margin-top: 0.25rem;
+}
+.tg-tools > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  list-style: none;
+  cursor: pointer;
+  min-height: 2.35rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.5rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+.tg-tools > summary::-webkit-details-marker {
+  display: none;
+}
+.tg-tools > summary:hover {
+  color: var(--foreground);
+  background: var(--sidebar-accent);
+}
+.tg-tools-chevron {
+  margin-left: auto;
+  width: 0.8rem;
+}
+.tg-tools[open] .tg-tools-chevron {
+  transform: rotate(180deg);
+}
+.tg-tools-items {
+  margin-left: 1.1rem;
+  padding: 0.25rem 0 0.25rem 0.5rem;
+  border-left: 1px solid var(--border);
+  max-height: 15rem;
+  overflow-y: auto;
+}
+.tg-section-label {
+  padding: 0.85rem 0.65rem 0.25rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.tg-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+  text-align: center;
+  width: 100%;
+  margin: 0 auto;
+  padding: 1.5rem 0;
+}
+.tg-hero h1 {
+  margin: 0;
+  font-size: var(--text-3xl);
+  line-height: 1.25;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  color: var(--foreground);
+  text-wrap: balance;
+}
+.tg-hero p {
+  margin: 0;
+  max-width: 32rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  line-height: 1.7;
+  text-wrap: balance;
+}
+.tg-project-context {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.tg-project-context span {
+  overflow-wrap: anywhere;
+}
+.tg-quick-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  width: 100%;
+  margin: 0 auto;
+}
+.tg-quick-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.85rem;
+  min-height: 2.25rem;
+  border: 1px solid transparent;
+  border-radius: 0.65rem;
+  background: var(--surface-raised-solid);
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.tg-quick-action:hover {
+  border-color: var(--border);
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--primary) 6%, transparent);
+}
+.tg-nav-item[data-tg-navigation-action="search-threads"] {
+  margin-top: 0.4rem;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+.tg-nav-item[data-tg-navigation-action="search-threads"]:hover {
+  background: var(--state-hover);
+  color: var(--foreground);
+}
+.tg-shortcut {
+  border-radius: 0.25rem;
+  padding: 0.1rem 0.3rem;
+  background: var(--state-hover);
+  white-space: nowrap;
+}
+.tg-quick-action:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+@media (pointer: coarse) {
+  .tg-nav-item,
+  .tg-tools > summary,
+  .tg-quick-action {
+    min-height: 2.75rem;
+  }
+}

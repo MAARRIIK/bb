@@ -142,6 +142,11 @@
     "category": "file-viewers-and-editors",
     "screenshots": []
   },
+  "native-session-folders": {
+    "category": "thread-management",
+    "screenshots": [],
+    "authorName": "MAARRIIK"
+  },
   "navigation": {
     "category": "thread-management",
     "screenshots": []
@@ -218,6 +223,11 @@
   "storage-retention": {
     "category": "tasks-and-workflows",
     "screenshots": []
+  },
+  "tailgrids-ide": {
+    "category": "themes-and-appearance",
+    "screenshots": [],
+    "authorName": "MAARRIIK"
   },
   "tailscale": {
     "category": "cloud-and-remote",

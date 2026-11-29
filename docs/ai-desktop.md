@@ -113,10 +113,13 @@ release needs both platform jobs to pass before the moving channel is updated.
 ## Included personal profile
 
 A fresh AI installation automatically installs and enables Agent Team, Agent
-Traces, agent icons, Codex Theme, Lavender, Memory, Browser Automation, DeepSeek
-Web, and workflows alongside the existing Codex, Claude Code, Pi and ACP
-providers. Codex Theme is selected when no appearance has been saved; its seven layout
-options default on. Saved user choices survive updates.
+Traces, agent icons, Lavender, Memory, Browser Automation, DeepSeek
+Web, TailGrids IDE, Native session folders, and workflows alongside the existing
+Codex, Claude Code, Pi and ACP providers. TailGrids Workspace is selected when
+no appearance has been saved. Codex Theme
+remains available as an optional theme. Saved user choices survive updates.
+Native session folders groups Codex conversations under AI IDE; Claude and
+Antigravity native folder assignment is not supported.
 Queue assignment, provider switching, usage limits, language preferences and
 retained worker worktrees are core features in this same source tree.
 
@@ -129,3 +132,10 @@ sign-in in AI's browser. An enabled provider is not proof of authentication.
 
 The desktop shell is rebuilt on each invocation so its About panel can identify
 the actual source commit; expensive runtime and plugin builds retain Turbo caching.
+
+## Task-scoped MCP client
+
+The source tree also includes [the on-demand MCP helper](../tools/on-demand-mcp/README.md).
+It starts only the selected external server and keeps related calls in one
+session until explicit close or idle expiry. External server definitions and
+credentials remain local and are not included in the installers.

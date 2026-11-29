@@ -261,7 +261,7 @@ configured for AI; see [AI desktop packages](./ai-desktop.md).
 | ------------------------------ | -------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `BB_APP_URL`                   | `bb-app config`                                    | Optional for remote use | Human-facing app URL used for generated links, allowed browser origins, and the allowed DNS hostname for requests. Leave empty for local-only use. Live when set with `bb-app config`.                                                                                                                                              |
 | `BB_EXTERNAL_URL`              | `bb-app env`, or environment                       | Startup-only            | Internet-facing HTTPS base URL for generated public links; the fallback for `machineServerUrl`.                                                                                                                                                                                                                                     |
-| `BB_OWNER_AUTH`                | Server environment                                 | Startup-only            | Default `false`. When `true`, requires owner login for this self-hosted server, a private `server-owner-auth.json` in its data directory, and an HTTPS `BB_APP_URL` (HTTP is allowed only on loopback). See [Personal AI server](./ai-server.md#вход-владельца).                                                                         |
+| `BB_OWNER_AUTH`                | Server environment                                 | Startup-only            | Default `false`. When `true`, requires owner login for this self-hosted server, a private `server-owner-auth.json` in its data directory, and an HTTPS `BB_APP_URL` (HTTP is allowed only on loopback). See [Personal AI server](./ai-server.md#вход-владельца).                                                                    |
 | `BB_MARKETPLACE_URL`           | `bb-app env`, or environment                       | Startup-only testing    | Manifest URL of the reserved `bb-community` marketplace. Default `https://getbb.app/marketplace/v2/marketplace.json` (falls back to v1 on 404); a custom URL is requested without fallback. Changes only `bb-community`.                                                                                                            |
 | `BB_SERVER_URL`                | `bb-app config`                                    | Remote CLI/host use     | Server targeted by the standalone `bb` CLI and `host-daemon` commands on this machine. Defaults to `http://127.0.0.1:38886`. It does not change where `npx bb-app` binds.                                                                                                                                                           |
 | `BB_SERVER_BIND_HOST`          | `bb-app env`, environment, or `--server-bind-host` | Startup-only            | Server listener host: `127.0.0.1` (default) or `0.0.0.0`. Not a `bb-app config` key. See [Startup Flags](#startup-flags).                                                                                                                                                                                                           |
@@ -1368,6 +1368,16 @@ Plugin settings are changed on the plugin's page under Settings → Installed
 plugins, with `bb plugin config <id> set <key> <value>`, or with SDK
 `plugins.updateSettings({ pluginId, values })`. Running plugins receive changes
 live.
+
+The bundled `native-session-folders` plugin groups IDE Codex conversations
+in the native application's project list after a turn settles. Its `enabled`
+setting defaults to `true`; `folderName` defaults to `AI IDE`. Change these
+through the plugin's settings page, `bb plugin config native-session-folders`,
+or SDK `plugins.updateSettings`. Existing native project assignments are
+preserved. `bb native-sessions sync --all --json` synchronizes each existing
+active or archived Codex thread's latest native session. Claude and Antigravity
+folder assignment is currently unsupported; see the plugin's `native-sessions`
+skill and README for provider limitations.
 
 ### Multi-plugin repositories
 

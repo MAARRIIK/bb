@@ -8,7 +8,7 @@ describe("default appearance at startup", () => {
     const db = createMigratedConnection();
     try {
       seedDefaultAppearance(db);
-      expect(getStoredThemeId(db)).toBe("plugin:codex-theme:codex");
+      expect(getStoredThemeId(db)).toBe("plugin:tailgrids-ide:workspace");
       const first = db.select().from(appTheme).get();
       seedDefaultAppearance(db);
       expect(db.select().from(appTheme).get()).toEqual(first);
