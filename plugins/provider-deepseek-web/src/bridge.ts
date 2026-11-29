@@ -454,7 +454,7 @@ export function handleLine(line: string): void {
     handleResponse(message);
     return;
   }
-  void runBridgeRequest({
+  runBridgeRequest({
     request: request.data,
     sendError: io.sendError,
     handleRequest: async (value) => {

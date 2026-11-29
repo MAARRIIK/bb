@@ -121,8 +121,8 @@ describe("DeepSeek browser setup", () => {
       slot.getByRole("button", { name: "Освободить подключение браузера" }),
     );
     await waitFor(() =>
-      expect(slot.getByRole("status").textContent).toBe(
-        "К этому диалогу браузер не подключён.",
+      expect(slot.getByRole("status").textContent).toContain(
+        "Первый запрос сам откроет отдельную вкладку DeepSeek",
       ),
     );
     expect(disconnect).toHaveBeenCalledExactlyOnceWith({

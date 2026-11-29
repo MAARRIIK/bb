@@ -5,13 +5,17 @@ description: Connect or troubleshoot the experimental DeepSeek website provider 
 
 # DeepSeek website provider
 
-Use this skill for BB's `deepseek-web` provider. It talks to `https://chat.deepseek.com/` through a dedicated browser tab and uses the website's current model. It needs no API key and depends on the built-in Browser Automation plugin, which is not installed automatically. In a source checkout, build with Turbo, then run `bb plugin install builtin:browser-automation --yes` and `bb plugin install ./plugins/provider-deepseek-web --yes`. Do not describe account access, subscription entitlement, model identity, or quota as verified.
+Use this skill for BB's `deepseek-web` provider. It talks to `https://chat.deepseek.com/` through a dedicated browser tab and uses the website's current model. It needs no API key and depends on the built-in Browser Automation plugin. The AI desktop includes both plugins. In another source installation, build with Turbo, then run `bb plugin install builtin:browser-automation --yes` and `bb plugin install ./plugins/provider-deepseek-web --yes`. Do not describe account access, subscription entitlement, model identity, or quota as verified.
 
 ## Connect
+
+The first request in a new DeepSeek Web thread automatically opens its own dedicated tab when exactly one desktop browser is connected on the workspace host. Existing threads retain their own tabs and conversations. If no desktop or several desktops are available, the exchange returns `blocked` with setup guidance; choose a desktop explicitly. The provider, CLI and RPC `exchange` share this rule. Status and workspace execution never auto-connect. An existing stale or disconnected binding still requires explicit recovery.
 
 Open the existing thread's **DeepSeek Web** side-panel action. Choose a connected desktop browser and use **Open browser and connect**. The user completes account sign-in in the revealed browser. Use **Refresh status** after manual interaction. A tab binding means only that the browser is connected; a ready-looking page is not proof of authentication.
 
 If sign-in requires manual browser control, let the user take control and finish the interaction. Then use **Reconnect browser** (`Подключить снова`) or run `connect` with the same desktop instance ID. Reconnection reacquires the existing dedicated tab and conversation; it does not start a new chat. A failed lease can leave the bridge stopped, in which case reconnect the same tab. An inspection error does not require disconnecting. Keep the current binding for this recovery path.
+
+New pages wait up to ten seconds for readiness before inserting a draft. An existing conversation redirected to sign-in or verification retains its binding and reports the required manual interaction. After sign-in, restore that conversation's saved URL before continuing; never accept another chat just because authentication completed.
 
 The bridge can resume after its own release or restart with the same provider ID only when the server still has a binding to the existing dedicated tab and chat. After a successful reply, the binding persists the conversation URL, and the browser driver refuses to fill a different chat. If the desktop restarts and its generation changes, explicitly release the stale binding and connect again. Never silently create a replacement chat. This bridge recovery does not restore a binding explicitly removed with **Release browser connection**.
 

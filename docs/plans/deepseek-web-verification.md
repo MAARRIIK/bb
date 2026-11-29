@@ -93,3 +93,55 @@ server regressions, not misreported as that particular live pass.
 Private evidence lives in `.tmp/verify-deepseek-web-20261124` and
 `.tmp/toolchain/deepseek-*.log`; it includes account-specific browser and thread
 content and is deliberately excluded from Git.
+
+
+## New-thread regression — 29 November 2026
+
+A new native thread failed before any website submission because it had no
+thread-specific browser binding. The first `exchange` now opens a fresh dedicated
+tab when exactly one desktop is available on the workspace host. Zero or multiple
+desktops return a blocked setup instruction. Existing bindings are never replaced
+automatically; status and workspace execution do not create a connection. Manual
+and automatic connection share creation and rollback. No core protocol, database
+schema or public SDK member changed.
+
+Live QA exposed three additional first-request races. A newly created desktop
+tab can still have a stale browser target or an unhydrated document. A narrow
+native view can leave the Send control outside pointer coordinates. The website
+can also change to the new chat URL while still reporting ready, before its
+submitted-request element appears. The driver now waits read-only for initial
+readiness, activates the guarded website Send control once, and briefly waits
+for generation or the exact submitted-request echo before accepting the first
+conversation transition. A second URL change, including a return to the initial
+page, is refused. Login and verification guidance retain priority over a pinned
+URL mismatch, without removing or replacing that binding.
+
+Regression tests failed before the corresponding repairs. All 95 DeepSeek tests
+pass, along with Turbo typecheck, lint, type-aware lint, build and bundled
+preparation. A clean checkout required SDK runtime and bundled-type generation
+before plugin checks. Existing redundant async operators and cancellation-closure
+narrowing were also repaired to pass type-aware lint. Formatting and
+`git diff --check` pass. The inventory still reports the existing unmapped
+`diagnostics` CLI family; its baseline was not rewritten.
+
+The final plugin was loaded into an isolated copy of the owner's AI 0.50.2 desktop
+with a fresh database and Electron profile. The owner signed in manually. Two
+new native threads returned actual website replies, `QA final M success` and
+`QA final N success`, without manual connection setup. Their tab IDs and pinned
+conversation URLs were distinct. Returning to M after N reached a real website CAPTCHA and stopped with the
+verification-required reason while preserving the original binding. After the
+owner completed CAPTCHA manually, reconnect reused that tab and a distinct new
+native request returned `QA M resumed after manual verification` in the original
+pinned conversation. The uncertain request was not automatically replayed. An
+earlier isolated native continuation returned `QA isolated I continued after J.` in its
+original conversation. The installed
+QA package matches the final bundled plugin files; temporary diagnostic messages
+were removed before these checks.
+
+Earlier QA sessions unexpectedly returned to sign-in without a manual sign-out.
+Their cause is undetermined: the plugin does not read, copy or clear website
+credentials. After manual sign-in and removal of old fixture tabs, the final
+checks above passed. Long-lived authentication and many simultaneous website
+tabs are not established by this run. Login, CAPTCHA, uncertain submission and
+conversation changes remain explicit stops without automatic resubmission.
+The owner's working IDE and browser profile were not used as QA data.

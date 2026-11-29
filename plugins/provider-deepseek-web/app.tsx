@@ -30,7 +30,8 @@ const copy = {
     reconnect: "Reconnect browser",
     refresh: "Refresh status",
     disconnect: "Release browser connection",
-    disconnected: "No browser is connected to this thread.",
+    disconnected:
+      "The first request opens its own DeepSeek tab automatically when one desktop is connected. Otherwise, choose a desktop here.",
     connected:
       "A dedicated browser tab is connected to this thread. This does not confirm authentication.",
     verification:
@@ -61,7 +62,8 @@ const copy = {
     reconnect: "Подключить снова",
     refresh: "Обновить статус",
     disconnect: "Освободить подключение браузера",
-    disconnected: "К этому диалогу браузер не подключён.",
+    disconnected:
+      "Первый запрос сам откроет отдельную вкладку DeepSeek, если подключён один компьютер. Иначе выбери компьютер здесь.",
     connected:
       "Отдельная вкладка браузера подключена к этому диалогу. Это ещё не подтверждает авторизацию.",
     verification:

@@ -248,9 +248,11 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
     timeoutMs: number,
   ) {
     signal.throwIfAborted();
-    let stopping: Promise<Error | null> | null = null;
+    const cancellation: { pending: Promise<Error | null> | null } = {
+      pending: null,
+    };
     const stop = () => {
-      stopping = (async () => {
+      cancellation.pending = (async () => {
         try {
           await bb.sdk.plugins.callRpc({
             pluginId: "browser-automation",
@@ -285,7 +287,7 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
       return output.text;
     } finally {
       signal.removeEventListener("abort", stop);
-      const failure = await stopping;
+      const failure = await cancellation.pending;
       if (failure !== null) throw failure;
     }
   }
@@ -300,6 +302,55 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
         "The browser binding is on another workspace host. Disconnect and choose this host explicitly.",
       );
     return { current, environment };
+  }
+
+  async function connectFresh(
+    threadId: string,
+    hostId: string,
+    instanceId: string,
+    generation: string,
+    signal: AbortSignal,
+  ) {
+    signal.throwIfAborted();
+    const desktop = bb.sdk.experimental_desktopBrowsers;
+    const scope = { hostId, instanceId, generation, threadId };
+    const created = await desktop.createTab({
+      ...scope,
+      url: "https://chat.deepseek.com",
+      presentation: "reveal",
+    });
+    try {
+      signal.throwIfAborted();
+      const session = await bb.sdk.plugins.callRpc({
+        pluginId: "browser-automation",
+        method: "open",
+        input: {
+          threadId,
+          selection: {
+            backend: "desktop",
+            hostId,
+            instanceId,
+            tabId: created.tab.tabId,
+          },
+        },
+        outputSchema: browserSession,
+        signal,
+      });
+      const record = bindingSchema.parse({
+        sessionId: session.id,
+        hostId,
+        instanceId,
+        tabId: created.tab.tabId,
+        generation,
+      });
+      await bb.storage.kv.set(bindingKey(threadId), record);
+      return record;
+    } catch (error) {
+      await desktop
+        .closeTab({ ...scope, tabId: created.tab.tabId })
+        .catch(() => {});
+      throw error;
+    }
   }
 
   const service = {
@@ -428,50 +479,13 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
           throw new Error(
             "The selected desktop is unavailable on the workspace host.",
           );
-        activeSignal.throwIfAborted();
-        const scope = {
-          hostId: environment.hostId,
-          instanceId,
-          generation: selected.generation,
+        return connectFresh(
           threadId,
-        };
-        const created = await desktop.createTab({
-          ...scope,
-          url: "https://chat.deepseek.com",
-          presentation: "reveal",
-        });
-        try {
-          activeSignal.throwIfAborted();
-          const session = await bb.sdk.plugins.callRpc({
-            pluginId: "browser-automation",
-            method: "open",
-            input: {
-              threadId,
-              selection: {
-                backend: "desktop",
-                hostId: environment.hostId,
-                instanceId,
-                tabId: created.tab.tabId,
-              },
-            },
-            outputSchema: browserSession,
-            signal: activeSignal,
-          });
-          const record = bindingSchema.parse({
-            sessionId: session.id,
-            hostId: environment.hostId,
-            instanceId,
-            tabId: created.tab.tabId,
-            generation: selected.generation,
-          });
-          await bb.storage.kv.set(bindingKey(threadId), record);
-          return record;
-        } catch (error) {
-          await desktop
-            .closeTab({ ...scope, tabId: created.tab.tabId })
-            .catch(() => {});
-          throw error;
-        }
+          environment.hostId,
+          instanceId,
+          selected.generation,
+          activeSignal,
+        );
       });
     },
     async status(threadId: string, signal: AbortSignal) {
@@ -492,6 +506,8 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
         );
         const inspection = inspectionSchema.parse(JSON.parse(text));
         if (
+          inspection.status !== "login_required" &&
+          inspection.status !== "verification_required" &&
           checked.conversationUrl !== null &&
           inspection.url !== checked.conversationUrl
         )
@@ -554,6 +570,25 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
             : blocked(
                 "This browser exchange may already have been sent. Inspect the existing conversation; automatic resubmission is refused.",
               );
+        }
+        if ((await binding(threadId)) === null) {
+          const environment = await workspace(threadId);
+          const { instances } =
+            await bb.sdk.experimental_desktopBrowsers.listInstances({
+              hostId: environment.hostId,
+            });
+          const [selected] = instances;
+          if (instances.length !== 1 || selected === undefined)
+            return blocked(
+              "Open this thread's DeepSeek Web panel, choose a connected desktop browser, and click Open browser and connect before sending a request.",
+            );
+          await connectFresh(
+            threadId,
+            environment.hostId,
+            selected.instanceId,
+            selected.generation,
+            activeSignal,
+          );
         }
         const { current } = await connected(threadId);
         const script = buildExchangeScript(text, current.conversationUrl);

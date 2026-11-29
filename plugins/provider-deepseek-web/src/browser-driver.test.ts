@@ -11,19 +11,29 @@ function fixture(
     showGeneration?: boolean;
     iconControls?: boolean;
     instantReply?: boolean;
+    echoRequest?: boolean;
+    echoDelayReads?: number;
+    pointerUnavailable?: boolean;
+    hydrationReads?: number;
+    navigationFailures?: number;
+    getPageFailures?: number;
+    clickResultLost?: boolean;
     virtualize?: boolean;
     chatUrlAtGenerationStart?: string;
     chatUrlAfterGeneration?: string;
   } = {},
 ) {
-  const dom = new JSDOM(
+  const body =
     options.body ??
-      '<textarea id="chat-input"></textarea><button aria-label="Send" disabled>Send</button>',
-    {
-      url: options.url ?? "https://chat.deepseek.com/a/chat/s/test",
-      runScripts: "outside-only",
-    },
-  );
+    '<textarea id="chat-input"></textarea><button aria-label="Send" disabled>Send</button>';
+  const targetUrl = options.url ?? "https://chat.deepseek.com/a/chat/s/test";
+  let hydrationReads = options.hydrationReads ?? 0;
+  let navigationFailures = options.navigationFailures ?? 0;
+  let getPageFailures = options.getPageFailures ?? 0;
+  const dom = new JSDOM(hydrationReads > 0 ? "<main>Loading</main>" : body, {
+    url: hydrationReads > 0 ? "about:blank" : targetUrl,
+    runScripts: "outside-only",
+  });
   const context = dom.getInternalVMContext();
   runInContext(
     "HTMLElement.prototype.getBoundingClientRect = function () { return {width:100,height:40}; }",
@@ -31,7 +41,14 @@ function fixture(
   );
   const document = dom.window.document;
   const submissions: string[] = [];
+  const drafts: string[] = [];
+  const writesBeforeReady: string[] = [];
+  let pointerClicks = 0;
   document.addEventListener("input", () => {
+    const draft = document.querySelector("textarea")?.value ?? "";
+    drafts.push(draft);
+    if (hydrationReads > 0 || navigationFailures > 0 || getPageFailures > 0)
+      writesBeforeReady.push(draft);
     const send = document.querySelector("button");
     if (send instanceof dom.window.HTMLButtonElement) {
       send.disabled = false;
@@ -39,16 +56,77 @@ function fixture(
     }
   });
   let phase: "idle" | "generating" | "finished" = "idle";
+  let pendingRequest: string | null = null;
+  let echoReads = options.echoDelayReads ?? 0;
+  const appendRequest = (value: string) => {
+    const request = document.createElement("div");
+    request.setAttribute("data-virtual-list-item-key", "submitted-request");
+    request.textContent = value;
+    document.body.append(request);
+  };
+  document.addEventListener("click", (event) => {
+    if (
+      !(event.target instanceof dom.window.HTMLElement) ||
+      !event.target.closest(
+        'button[aria-label="Send"], button.ds-button--primary',
+      )
+    )
+      return;
+    const input = document.querySelector("textarea");
+    if (!(input instanceof dom.window.HTMLTextAreaElement))
+      throw new Error("Missing textarea");
+    submissions.push(input.value);
+    if (options.echoRequest) {
+      if (echoReads > 0) pendingRequest = input.value;
+      else appendRequest(input.value);
+    }
+    input.value = "";
+    const send = document.querySelector("button");
+    if (send instanceof dom.window.HTMLButtonElement) send.disabled = true;
+    if (options.showGeneration !== false || options.instantReply) {
+      const stop = document.createElement("button");
+      stop.setAttribute("data-fixture-stop", "");
+      if (options.iconControls) {
+        stop.setAttribute("role", "button");
+        stop.className = "ds-button--primary ds-button--circle";
+        stop.innerHTML = '<svg><path d="M2 4.88C2 3.68009"></path></svg>';
+      } else stop.setAttribute("aria-label", "Stop generating");
+      if (!options.instantReply) document.body.append(stop);
+      if (options.chatUrlAtGenerationStart)
+        dom.reconfigure({ url: options.chatUrlAtGenerationStart });
+      phase = "generating";
+    }
+  });
   const page = {
     async evaluate(
       operation: (...args: never[]) => unknown,
       ...args: unknown[]
     ) {
+      if (navigationFailures-- > 0)
+        throw new Error(
+          "Execution context was destroyed, most likely because of a navigation.",
+        );
+      const previousSubmissions = submissions.length;
+      const previousPhase = phase;
       const result = runInContext(
         `(${operation.toString()})(...${JSON.stringify(args)})`,
         context,
       );
-      if (phase === "generating") {
+      if (options.clickResultLost && submissions.length > previousSubmissions)
+        throw new Error("Browser connection lost after the click");
+      if (hydrationReads > 0 && --hydrationReads === 0) {
+        document.body.innerHTML = body;
+        dom.reconfigure({ url: targetUrl });
+      }
+      if (
+        pendingRequest !== null &&
+        submissions.length === previousSubmissions &&
+        --echoReads === 0
+      ) {
+        appendRequest(pendingRequest);
+        pendingRequest = null;
+      }
+      if (previousPhase === "generating") {
         document.querySelector("[data-fixture-stop]")?.remove();
         const reply = document.createElement("div");
         reply.className = "ds-message";
@@ -84,27 +162,15 @@ function fixture(
       }
     },
     async click(selector: string) {
-      if (!document.querySelector(selector)) throw new Error("Missing control");
-      const input = document.querySelector("textarea");
-      if (!(input instanceof dom.window.HTMLTextAreaElement))
-        throw new Error("Missing textarea");
-      submissions.push(input.value);
-      input.value = "";
-      const send = document.querySelector("button");
-      if (send instanceof dom.window.HTMLButtonElement) send.disabled = true;
-      if (options.showGeneration !== false || options.instantReply) {
-        const stop = document.createElement("button");
-        stop.setAttribute("data-fixture-stop", "");
-        if (options.iconControls) {
-          stop.setAttribute("role", "button");
-          stop.className = "ds-button--primary ds-button--circle";
-          stop.innerHTML = '<svg><path d="M2 4.88C2 3.68009"></path></svg>';
-        } else stop.setAttribute("aria-label", "Stop generating");
-        if (!options.instantReply) document.body.append(stop);
-        if (options.chatUrlAtGenerationStart)
-          dom.reconfigure({ url: options.chatUrlAtGenerationStart });
-        phase = "generating";
-      }
+      pointerClicks++;
+      if (options.pointerUnavailable)
+        throw new Error("Send control is outside the native viewport");
+      const control = document.querySelector(selector);
+      if (!(control instanceof dom.window.HTMLElement))
+        throw new Error("Missing control");
+      control.click();
+      if (options.clickResultLost)
+        throw new Error("Browser connection lost after the click");
     },
   };
   let tick = 0;
@@ -114,6 +180,10 @@ function fixture(
       return [{ id: "dedicated" }];
     },
     async getPage() {
+      if (getPageFailures-- > 0)
+        throw new Error(
+          "No page with target id stale-target. Use browser.listPages() to see open pages.",
+        );
       return page;
     },
   };
@@ -122,7 +192,7 @@ function fixture(
   };
   context.Date = class extends Date {
     static override now() {
-      tick += 10_000;
+      tick += 1_000;
       return tick;
     }
   };
@@ -131,6 +201,9 @@ function fixture(
       return remainingDraft;
     },
     submissions,
+    drafts,
+    writesBeforeReady,
+    pointerClicks: () => pointerClicks,
     async run(script: string): Promise<unknown> {
       try {
         return JSON.parse(await runInContext(script, context));
@@ -143,6 +216,61 @@ function fixture(
 }
 
 describe("DeepSeek browser UI exchange", () => {
+  it("submits once through the page button when native pointer input cannot reach Send", async () => {
+    const browser = fixture({ pointerUnavailable: true });
+    expect(await browser.run(buildExchangeScript("offscreen Send"))).toEqual({
+      status: "reply",
+      reply: { kind: "final", text: "ready" },
+      conversationUrl: "https://chat.deepseek.com/a/chat/s/test",
+    });
+    expect(browser.submissions).toEqual(["offscreen Send"]);
+    expect(browser.drafts).toEqual(["offscreen Send"]);
+    expect(browser.pointerClicks()).toBe(0);
+  });
+
+  it.each([
+    { name: "an initial placeholder", options: { hydrationReads: 2 } },
+    {
+      name: "a destroyed navigation context",
+      options: { navigationFailures: 1 },
+    },
+    { name: "a stale page target", options: { getPageFailures: 1 } },
+  ])("waits for $name before writing the first draft", async ({ options }) => {
+    const browser = fixture(options);
+    expect(
+      await browser.run(buildExchangeScript("wait for the page")),
+    ).toMatchObject({
+      status: "reply",
+      reply: { kind: "final", text: "ready" },
+    });
+    expect(browser.submissions).toEqual(["wait for the page"]);
+    expect(browser.drafts).toEqual(["wait for the page"]);
+    expect(browser.writesBeforeReady).toEqual([]);
+  });
+
+  it("leaves an unready page untouched when the readiness wait expires", async () => {
+    const browser = fixture({ hydrationReads: 100 });
+    expect(
+      await browser.run(buildExchangeScript("do not write yet")),
+    ).toMatchObject({
+      status: "blocked",
+    });
+    expect(browser.submissions).toEqual([]);
+    expect(browser.drafts).toEqual([]);
+  });
+
+  it("never retries a click whose result was lost after the website received it", async () => {
+    const browser = fixture({ clickResultLost: true });
+    expect(
+      await browser.run(buildExchangeScript("send only once")),
+    ).toMatchObject({
+      status: "blocked",
+      reason: expect.stringContaining("do not resend automatically"),
+    });
+    expect(browser.submissions).toEqual(["send only once"]);
+    expect(browser.drafts).toEqual(["send only once"]);
+  });
+
   it("recognizes the observed unlabelled website send and stop icons with disabled state", async () => {
     const page = fixture({
       url: "https://chat.deepseek.com/",
@@ -190,6 +318,87 @@ describe("DeepSeek browser UI exchange", () => {
     expect(browser.submissions).toEqual(["fast answer"]);
   });
 
+  it("tracks a fresh conversation when its URL changes before generation is observed", async () => {
+    const browser = fixture({
+      url: "https://chat.deepseek.com/",
+      instantReply: true,
+      echoRequest: true,
+      chatUrlAtGenerationStart: "https://chat.deepseek.com/a/chat/s/created",
+    });
+    expect(
+      await browser.run(buildExchangeScript("first request\nnext line")),
+    ).toEqual({
+      status: "reply",
+      reply: { kind: "final", text: "ready" },
+      conversationUrl: "https://chat.deepseek.com/a/chat/s/created",
+    });
+    expect(browser.submissions).toEqual(["first request\nnext line"]);
+  });
+
+  it("refuses an unobserved fresh-chat transition without the submitted request", async () => {
+    const browser = fixture({
+      url: "https://chat.deepseek.com/",
+      instantReply: true,
+      chatUrlAtGenerationStart: "https://chat.deepseek.com/a/chat/s/unrelated",
+    });
+    expect(
+      await browser.run(buildExchangeScript("first request")),
+    ).toMatchObject({
+      status: "blocked",
+      reason: expect.stringContaining("changed conversations"),
+    });
+    expect(browser.submissions).toEqual(["first request"]);
+  });
+
+  it.each([1, 2])(
+    "waits read-only when a new conversation URL precedes the submitted request by %s reads",
+    async (echoDelayReads) => {
+      const browser = fixture({
+        url: "https://chat.deepseek.com/",
+        instantReply: true,
+        echoRequest: true,
+        echoDelayReads,
+        chatUrlAtGenerationStart: "https://chat.deepseek.com/a/chat/s/created",
+      });
+      expect(
+        await browser.run(
+          buildExchangeScript("first request with delayed echo"),
+        ),
+      ).toEqual({
+        status: "reply",
+        reply: { kind: "final", text: "ready" },
+        conversationUrl: "https://chat.deepseek.com/a/chat/s/created",
+      });
+      expect(browser.submissions).toEqual(["first request with delayed echo"]);
+      expect(browser.drafts).toEqual(["first request with delayed echo"]);
+    },
+  );
+
+  it.each([
+    "https://chat.deepseek.com/a/chat/s/other-chat",
+    "https://chat.deepseek.com/",
+  ])(
+    "blocks a second transition to %s while waiting for the first chat's request echo",
+    async (chatUrlAfterGeneration) => {
+      const browser = fixture({
+        url: "https://chat.deepseek.com/",
+        instantReply: true,
+        echoRequest: true,
+        echoDelayReads: 2,
+        chatUrlAtGenerationStart: "https://chat.deepseek.com/a/chat/s/created",
+        chatUrlAfterGeneration,
+      });
+      expect(
+        await browser.run(buildExchangeScript("do not accept another chat")),
+      ).toMatchObject({
+        status: "blocked",
+        reason: expect.stringContaining("changed conversations"),
+      });
+      expect(browser.submissions).toEqual(["do not accept another chat"]);
+      expect(browser.drafts).toEqual(["do not accept another chat"]);
+    },
+  );
+
   it("inserts a multiline protocol draft atomically without typing submission keys", async () => {
     const browser = fixture();
     const text =
@@ -216,6 +425,40 @@ describe("DeepSeek browser UI exchange", () => {
     expect(browser.submissions).toEqual([]);
     expect(browser.draft).toBe("");
   });
+
+  it.each([
+    {
+      name: "sign-in",
+      options: { url: "https://chat.deepseek.com/sign_in" },
+      reason: /sign in manually/i,
+    },
+    {
+      name: "verification",
+      options: {
+        url: "https://chat.deepseek.com/verify",
+        body: "<h1>Security verification</h1>",
+      },
+      reason: /complete the verification manually/i,
+    },
+  ])(
+    "shows $name guidance before a pinned conversation mismatch without sending",
+    async ({ options, reason }) => {
+      const browser = fixture(options);
+      expect(
+        await browser.run(
+          buildExchangeScript(
+            "Do not send while authentication is required",
+            "https://chat.deepseek.com/a/chat/s/original",
+          ),
+        ),
+      ).toMatchObject({
+        status: "blocked",
+        reason: expect.stringMatching(reason),
+      });
+      expect(browser.submissions).toEqual([]);
+      expect(browser.drafts).toEqual([]);
+    },
+  );
 
   it("rejects valid action JSON from a different same-origin conversation after generation", async () => {
     const browser = fixture({

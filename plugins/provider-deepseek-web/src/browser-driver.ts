@@ -1,12 +1,15 @@
 const pageSetup = String.raw`
-const pages = await browser.listPages();
-if (pages.length !== 1) throw new Error("Attach a dedicated DeepSeek browser tab before using this provider.");
-const page = await browser.getPage(pages[0].id);
+const acquirePage = async () => {
+  const pages = await browser.listPages();
+  if (pages.length !== 1) throw new Error("Attach a dedicated DeepSeek browser tab before using this provider.");
+  return browser.getPage(pages[0].id);
+};
+let page;
 const read = () => page.evaluate(() => {
   const url = new URL(location.href);
   const safeUrl = url.origin + url.pathname;
   const result = { status: "layout_changed", hint: "Attach a dedicated tab at https://chat.deepseek.com and inspect it again.", url: safeUrl };
-  if (url.origin !== "https://chat.deepseek.com") return result;
+  if (url.origin !== "https://chat.deepseek.com") return { ...result, preparing: url.href === "about:blank" };
   const visible = element => {
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
@@ -38,7 +41,7 @@ const read = () => page.evaluate(() => {
   }
   if (!composer) {
     const loginButton = controls.some(element => /^(log in|sign in|登录|登入)$/i.test((label(element) || element.textContent || "").trim()));
-    return { ...result, ...(loginButton ? { status: "login_required", hint: "Sign in manually in the dedicated DeepSeek tab." } : { hint: "The DeepSeek composer is missing or ambiguous. Inspect the tab; no message was sent." }) };
+    return { ...result, ...(loginButton ? { status: "login_required", hint: "Sign in manually in the dedicated DeepSeek tab." } : { preparing: true, hint: "The DeepSeek composer is missing or ambiguous. Inspect the tab; no message was sent." }) };
   }
   const mainNodes = [...document.querySelectorAll('.ds-assistant-message-main-content')];
   const fallbackNodes = [...document.querySelectorAll('[data-message-author-role="assistant"], [data-role="assistant"]')].filter(element => !element.parentElement?.closest('[data-message-author-role="assistant"], [data-role="assistant"]'));
@@ -46,6 +49,11 @@ const read = () => page.evaluate(() => {
     const clone = element.cloneNode(true);
     clone.querySelectorAll('.ds-think-content, [data-testid="thinking"], [data-role="thinking"], button, [role="button"]').forEach(child => child.remove());
     return { text: (clone.innerText || clone.textContent || "").trim(), id: element.closest("[data-virtual-list-item-key]")?.getAttribute("data-virtual-list-item-key") ?? null };
+  });
+  const requests = [...document.querySelectorAll('[data-virtual-list-item-key]')].filter(element => visible(element) && !element.querySelector('.ds-assistant-message-main-content, [data-message-author-role="assistant"], [data-role="assistant"]') && !element.matches('[data-message-author-role="assistant"], [data-role="assistant"]')).map(element => {
+    const clone = element.cloneNode(true);
+    clone.querySelectorAll('button, [role="button"]').forEach(child => child.remove());
+    return (clone.innerText || clone.textContent || "").replace(/\s+/g, " ").trim();
   });
   const busy = Boolean(stop) || [...document.querySelectorAll('[aria-busy="true"], [data-testid="generating"]')].some(visible);
   const draft = "value" in composer ? composer.value : composer.textContent || "";
@@ -63,12 +71,13 @@ const read = () => page.evaluate(() => {
     }
   }
   if (send && !sendSelector && send.matches(iconSendSelector) && controls.filter(element => element.matches(iconSendSelector)).length === 1) sendSelector = iconSendSelector;
-  return { status: busy ? "generating" : "ready", hint: busy ? "DeepSeek is still generating. Wait in the existing conversation." : "The dedicated DeepSeek tab is ready. The website's current model will be used.", url: safeUrl, composerSelector, editable: enabled(composer) && !composer.readOnly, draft, replies, sendSelector, sendEnabled: Boolean(send && enabled(send)) };
+  return { status: busy ? "generating" : "ready", hint: busy ? "DeepSeek is still generating. Wait in the existing conversation." : "The dedicated DeepSeek tab is ready. The website's current model will be used.", url: safeUrl, composerSelector, editable: enabled(composer) && !composer.readOnly, draft, replies, requests, sendSelector, sendEnabled: Boolean(send && enabled(send)) };
 });
 `;
 
 export function buildInspectScript(): string {
   return `(async () => {${pageSetup}
+page = await acquirePage();
 const state = await read();
 return JSON.stringify({ status: state.status, hint: state.hint, url: state.url });
 })()`;
@@ -78,20 +87,41 @@ export function buildExchangeScript(
   text: string,
   expectedConversationUrl: string | null = null,
 ): string {
-  return `(async () => {${pageSetup}
+  return `(async () => {
 const text = ${JSON.stringify(text)};
 const expectedConversationUrl = ${JSON.stringify(expectedConversationUrl)};
 const blocked = reason => JSON.stringify({ status: "blocked", reason });
 let submitted = false;
 try {
   const deadline = Date.now() + 60000;
-  const before = await read();
-  if (before.status !== "ready") return blocked(before.hint);
-  if (expectedConversationUrl !== null && before.url !== expectedConversationUrl) return blocked("The dedicated tab no longer shows the conversation bound to this BB thread. Restore the original chat manually; no message was sent.");
-  if (!before.editable || !before.composerSelector) return blocked("The DeepSeek composer is unavailable. No message was sent.");
-  if (before.draft.trim()) return blocked("The dedicated DeepSeek tab contains an unsent draft. Resolve it manually; no message was sent.");
+  const preparationDeadline = Math.min(deadline, Date.now() + 10000);
+  ${pageSetup}
+  let before;
+  while (true) {
+    try {
+      page = await acquirePage();
+      before = await read();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/No page with target id|Execution context was destroyed|Cannot find context with specified id|context is not available/i.test(message)) throw error;
+      before = null;
+    }
+    if (before !== null) {
+      if (before.status === "login_required" || before.status === "verification_required") return blocked(before.hint);
+      if (expectedConversationUrl !== null && before.url !== expectedConversationUrl) return blocked("The dedicated tab no longer shows the conversation bound to this BB thread. Restore the original chat manually; no message was sent.");
+      if (typeof before.draft === "string" && before.draft.trim()) return blocked("The dedicated DeepSeek tab contains an unsent draft. Resolve it manually; no message was sent.");
+      if (before.status === "ready") {
+        if (!before.editable || !before.composerSelector) return blocked("The DeepSeek composer is unavailable. No message was sent.");
+        break;
+      }
+      if (!before.preparing) return blocked(before.hint);
+    }
+    if (Date.now() >= preparationDeadline) return blocked("The dedicated DeepSeek page did not become ready within 10 seconds. Inspect the tab; no draft was inserted and no message was sent.");
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
   const baseline = before.replies.length;
   const baselineIds = new Set(before.replies.map(reply => reply.id).filter(id => id !== null));
+  const normalizedText = text.replace(/\\s+/g, " ").trim();
   let conversationUrl = before.url;
   const initialPath = new URL(before.url).pathname;
   let mayCreateConversation = initialPath === "/" || initialPath === "/a/chat" || initialPath === "/a/chat/";
@@ -111,16 +141,52 @@ try {
   if (prepared.url !== conversationUrl) return blocked("The dedicated tab changed conversations while preparing the draft. Inspect it manually; no message was sent.");
   if (prepared.status !== "ready" || prepared.draft !== text || !prepared.sendSelector || !prepared.sendEnabled) return blocked("DeepSeek did not expose a unique enabled Send control for the prepared draft. Inspect it manually; no message was sent.");
   submitted = true;
-  await page.click(prepared.sendSelector);
+  const clicked = await page.evaluate((composerSelector, sendSelector, value, expectedUrl) => {
+    const url = new URL(location.href);
+    if (url.origin + url.pathname !== expectedUrl) return false;
+    const visible = element => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+    };
+    const enabled = element => !element.disabled && element.getAttribute("aria-disabled") !== "true" && !element.classList.contains("ds-button--disabled");
+    const composers = [...document.querySelectorAll(composerSelector)].filter(visible);
+    const controls = [...document.querySelectorAll(sendSelector)].filter(visible);
+    if (composers.length !== 1 || controls.length !== 1) return false;
+    const composer = composers[0];
+    const send = controls[0];
+    if (!(composer instanceof HTMLTextAreaElement) || composer.value !== value || composer.readOnly || !enabled(composer) || !(send instanceof HTMLElement) || !enabled(send)) return false;
+    send.click();
+    return true;
+  }, before.composerSelector, prepared.sendSelector, text, conversationUrl);
+  if (!clicked) return blocked("The dedicated page or prepared draft changed before Send. No control was clicked; inspect the tab manually.");
   let started = false;
-  while (Date.now() < deadline) {
+  let candidateUrl = null;
+  let candidateDeadline = null;
+  while (true) {
+    const observedAt = Date.now();
+    if (observedAt >= deadline) break;
     const current = await read();
     if (current.status !== "ready" && current.status !== "generating") return blocked(current.hint + " Inspect the existing conversation before another attempt.");
+    if (candidateUrl !== null && current.url !== candidateUrl) return blocked("The dedicated tab changed conversations during the exchange. Replies from another conversation were not accepted; inspect the original conversation and do not resubmit automatically.");
+    if (candidateDeadline !== null && observedAt >= candidateDeadline) return blocked("The dedicated tab changed conversations, but the submitted request could not be confirmed within five seconds. Inspect the existing conversation; do not resubmit automatically.");
     if (current.url !== conversationUrl) {
       const newPath = new URL(current.url).pathname;
-      if (mayCreateConversation && current.status === "generating" && new RegExp("^/a/chat/s/[^/]+/?$").test(newPath)) {
-        conversationUrl = current.url;
-        mayCreateConversation = false;
+      const requestObserved = current.draft.trim() === "" && !before.requests.includes(normalizedText) && current.requests.includes(normalizedText);
+      if (mayCreateConversation && new RegExp("^/a/chat/s/[^/]+/?$").test(newPath)) {
+        if (current.status === "generating" || requestObserved) {
+          conversationUrl = current.url;
+          mayCreateConversation = false;
+          candidateUrl = null;
+          candidateDeadline = null;
+        } else {
+          if (candidateUrl === null) {
+            candidateUrl = current.url;
+            candidateDeadline = Math.min(deadline, observedAt + 5000);
+          }
+          await new Promise(resolve => setTimeout(resolve, 250));
+          continue;
+        }
       } else {
         return blocked("The dedicated tab changed conversations during the exchange. Replies from another conversation were not accepted; inspect the original conversation and do not resubmit automatically.");
       }
