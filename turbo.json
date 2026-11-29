@@ -1863,6 +1863,30 @@
         "$TURBO_ROOT$/packages/plugin-registry/flavors/**"
       ]
     },
+    "@bb/on-demand-mcp#test": {
+      "outputs": [],
+      "env": ["TMPDIR"]
+    },
+    "bb-plugin-native-session-folders#build": {
+      "passThroughEnv": ["BB_DATA_DIR"]
+    },
+    "bb-plugin-native-session-folders#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-native-session-folders#test": {
+      "env": ["VITEST_MAX_WORKERS"],
+      "dependsOn": ["@get-bb/plugin-sdk#build", "topo"]
+    },
+    "bb-plugin-tailgrids-ide#build": {
+      "passThroughEnv": ["BB_DATA_DIR"]
+    },
+    "bb-plugin-tailgrids-ide#typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"]
+    },
+    "bb-plugin-tailgrids-ide#test": {
+      "env": ["VITEST_MAX_WORKERS"],
+      "dependsOn": ["@get-bb/plugin-sdk#build", "topo"]
+    },
     "bb-plugin-navigation#typecheck": {
       "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"],
       "inputs": [

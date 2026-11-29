@@ -39,7 +39,13 @@ export const BUILTIN_PLUGINS = [
   { name: "agent-traces", pluginId: "agent-traces", defaultEnabled: true },
   { name: "agent-icons", pluginId: "agent-icons", defaultEnabled: true },
   { name: "lavender", pluginId: "lavender", defaultEnabled: true },
-  { name: "codex-theme", pluginId: "codex-theme", defaultEnabled: true },
+  { name: "codex-theme", pluginId: "codex-theme", defaultEnabled: false },
+  { name: "tailgrids-ide", pluginId: "tailgrids-ide", defaultEnabled: true },
+  {
+    name: "native-session-folders",
+    pluginId: "native-session-folders",
+    defaultEnabled: true,
+  },
   {
     name: "provider-deepseek-web",
     pluginId: "provider-deepseek-web",

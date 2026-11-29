@@ -81,9 +81,7 @@ func createICNS(svg: String, name: String) throws {
   }
 }
 
-let nightly = try replacingColor(source, from: "#101722", to: "#17132A")
-  .replacingOccurrences(of: "#65E4DA", with: "#C59BFF")
-  .replacingOccurrences(of: "#F4F7FC", with: "#FFE8FA")
+let nightly = try replacingColor(source, from: "#282829", to: "#28232e")
 
 try writePNG(pngData(svg: source, size: 1024), to: assets.appendingPathComponent("icon.png"))
 try writePNG(pngData(svg: source, size: 1024), to: assets.appendingPathComponent("icon-dev.png"))
