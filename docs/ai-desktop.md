@@ -65,6 +65,9 @@ version. The macOS runner labels are documented in the
 
 Choose `latest` or `nightly`, optionally set a version override, and run the
 workflow. The default stores downloadable workflow artifacts without publishing.
+`target_platform` defaults to `all`; select `linux` or `macos` for a platform-only
+validation build. Publication requires `all` so a channel never receives half
+of its platform artifacts.
 With GitHub CLI:
 
 ```sh

@@ -16,6 +16,11 @@ on:
         description: Publish installers and update feeds to MAARRIIK/bb releases
         type: boolean
         default: false
+      target_platform:
+        description: Platform to build; publishing requires all
+        type: choice
+        options: [all, linux, macos]
+        default: all
 
 env:
   BB_DESKTOP_RELEASE_CHANNEL: ${{ inputs.release_channel }}
@@ -36,14 +41,7 @@ jobs:
     if: github.repository == 'MAARRIIK/bb'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            platform: macos
-            architecture: arm64
-          - os: ubuntu-22.04
-            platform: linux
-            architecture: x64
+      matrix: ${{ fromJSON(inputs.target_platform == 'linux' && '{"include":[{"os":"ubuntu-22.04","platform":"linux","architecture":"x64"}]}' || inputs.target_platform == 'macos' && '{"include":[{"os":"macos-15","platform":"macos","architecture":"arm64"}]}' || '{"include":[{"os":"macos-15","platform":"macos","architecture":"arm64"},{"os":"ubuntu-22.04","platform":"linux","architecture":"x64"}]}') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -60,6 +58,11 @@ jobs:
         env:
           EXPECTED_ARCH: ${{ matrix.architecture }}
         run: test "$(node -p process.arch)" = "$EXPECTED_ARCH"
+      - name: Verify publish includes both platforms
+        env:
+          PUBLISH_REQUESTED: ${{ inputs.publish }}
+          TARGET_PLATFORM: ${{ inputs.target_platform }}
+        run: test "$PUBLISH_REQUESTED" != true || test "$TARGET_PLATFORM" = all
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --prefer-offline
       - name: Apply version override

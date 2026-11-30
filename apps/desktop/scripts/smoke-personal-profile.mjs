@@ -169,7 +169,7 @@ function launch() {
   child.stderr.on("data", (chunk) => appendOutput(stderr, chunk));
 }
 
-async function stop() {
+async function stop({ requireGraceful = false } = {}) {
   cdp?.close();
   cdp = undefined;
   let runtime;
@@ -185,22 +185,27 @@ async function stop() {
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  const initiallyKilled = await killProcessesReferencingPath(root, {
-    graceMs: 3_000,
-  });
-  report.cleanedPids = [
-    ...new Set([...(report.cleanedPids ?? []), ...initiallyKilled]),
-  ];
+  let graceful = true;
   if (child && child.exitCode === null && child.signalCode === null) {
     child.kill("SIGTERM");
-    if (!(await waitForChildExit(child, 15_000))) {
-      child.kill("SIGKILL");
-      if (!(await waitForChildExit(child, 5_000)))
-        throw new Error("Packaged app did not stop");
+    graceful = await waitForChildExit(child, 30_000);
+    if (!graceful) {
+      const killed = await killProcessesReferencingPath(root, {
+        graceMs: 3_000,
+      });
+      report.cleanedPids = [
+        ...new Set([...(report.cleanedPids ?? []), ...killed]),
+      ];
+      if (!(await waitForChildExit(child, 5_000))) {
+        child.kill("SIGKILL");
+        if (!(await waitForChildExit(child, 5_000)))
+          throw new Error("Packaged app did not stop");
+      }
     }
+    report.shutdowns = [...(report.shutdowns ?? []), { graceful }];
   }
   child = undefined;
-  if (runtime && !initiallyKilled.includes(runtime.pid)) {
+  if (runtime) {
     const outcome = await stopVerifiedProcess({
       pid: runtime.pid,
       startedAt: runtime.startedAt,
@@ -228,6 +233,10 @@ async function stop() {
     },
     10_000,
   );
+  if (requireGraceful && !graceful)
+    throw new Error(
+      "The persistence smoke requires a graceful application shutdown",
+    );
 }
 
 async function connectCdp(timeoutMs = deadlineMs) {
@@ -486,6 +495,58 @@ async function inspectUi(dark) {
   );
 }
 
+async function clickUi(label, selector, labels = null) {
+  const point = await wait(
+    label,
+    async () =>
+      evaluate(`(() => {
+    const labels = ${JSON.stringify(labels)};
+    const target = [...document.querySelectorAll(${JSON.stringify(selector)})].find((element) => {
+      const bounds = element.getBoundingClientRect();
+      return bounds.width > 0 && bounds.height > 0 && (!labels || labels.includes(element.textContent.trim()));
+    });
+    if (!target) return null;
+    const bounds = target.getBoundingClientRect();
+    return {x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2};
+  })()`),
+    30_000,
+  );
+  await cdp.send("Input.dispatchMouseEvent", {
+    type: "mousePressed",
+    button: "left",
+    clickCount: 1,
+    ...point,
+  });
+  await cdp.send("Input.dispatchMouseEvent", {
+    type: "mouseReleased",
+    button: "left",
+    clickCount: 1,
+    ...point,
+  });
+}
+
+async function chooseLightMode() {
+  await cdp.send("Page.navigate", { url: `${baseUrl}/settings/appearance` });
+  await clickUi(
+    "Appearance theme control",
+    'button[aria-label="Theme"], button[aria-label="Тема"]',
+  );
+  await clickUi("Light theme option", '[role="menuitem"]', [
+    "Light",
+    "Светлая",
+  ]);
+  await wait(
+    "Light theme selected through Settings",
+    async () =>
+      evaluate(
+        `localStorage.getItem('bb.theme') === 'light' && !document.documentElement.classList.contains('dark')`,
+      ),
+    30_000,
+  );
+  await cdp.send("Page.navigate", { url: baseUrl });
+  return inspectUi(false);
+}
+
 async function screenshot(name) {
   const capture = await cdp.send("Page.captureScreenshot", {
     format: "png",
@@ -522,8 +583,8 @@ try {
     value: "ascending",
     expectedRevision: current.revision,
   });
-  await evaluate(`localStorage.setItem('bb.theme', 'light')`);
-  await stop();
+  report.manualThemeSelection = await chooseLightMode();
+  await stop({ requireGraceful: true });
   await sleep(1_000);
   launch();
   await wait(

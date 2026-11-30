@@ -82,7 +82,7 @@
     },
     {
       "id": "agent-team",
-      "name": "Агенты",
+      "name": "\u0410\u0433\u0435\u043d\u0442\u044b",
       "version": "0.1.0",
       "enabled": true,
       "source": "builtin:agent-team",
@@ -1435,8 +1435,8 @@
     "Portable skill copies exclude dependency directories, git metadata, caches and credential-like files; license and notice files are retained.",
     "Enabled/disabled records describe IDE configuration only. Linux runtime support and service authentication were not tested here; entries carry separate implementation, external_auth, and linux_verification fields.",
     "The host inventory and MCP configuration are from the current macOS IDE profile; they are reference inputs for the Linux package, not proof of Linux availability.",
-    "Codex system skills and OpenAI primary-runtime skills are separately namespaced to avoid collisions with user skills; their assets do not imply cloud/app authentication or Linux service availability.",
-    "Cloud application accounts and connected-service authentication cannot be bundled. Skill assets are present, while service capability/auth remains explicitly unchecked until runtime verification in the target environment."
+    "Public Codex system skills are namespaced to avoid collisions with user skills. The five private OpenAI primary-runtime skills listed in native_cloud_skills are not bundled.",
+    "Cloud application accounts and connected-service authentication are not bundled. Public skill assets do not establish service capability or authentication."
   ],
   "cli_readiness": {
     "catalog": "distribution/personal-profile/cli-catalog.json",
