@@ -186,7 +186,7 @@ function resolveElectronBuilderConfig(baseConfig, env, electronBuilderArgs) {
         : target.arch,
     })),
     executableName: releaseConfig.linuxExecutableName,
-    icon: "assets/" + releaseConfig.iconFileName,
+    icon: releaseConfig.linuxIconPath,
   };
   config.win = {
     ...config.win,

@@ -4,6 +4,10 @@ type ReleaseMeta = {
 };
 
 export const RELEASE_META: Record<string, ReleaseMeta> = {
+  "0.51.1": {
+    date: "November 30, 2026",
+    headline: "Linux application icons at standard desktop sizes",
+  },
   "0.51.0": {
     date: "November 30, 2026",
     headline: "The same personal workspace on Linux and macOS",

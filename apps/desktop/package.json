@@ -1,6 +1,6 @@
 {
   "name": "@bb/desktop",
-  "version": "0.51.0",
+  "version": "0.51.1",
   "private": true,
   "description": "AI desktop IDE for macOS, Ubuntu/Linux, and Windows",
   "main": "dist/main.js",

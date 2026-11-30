@@ -75,7 +75,7 @@
   "linux": {
     "category": "Development",
     "executableName": "ai-ide",
-    "icon": "assets/icon.png",
+    "icon": "assets/linux-latest",
     "target": [
       {
         "target": "AppImage",

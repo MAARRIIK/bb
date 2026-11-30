@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.51.1
+
+Linux installers now include the application icon at standard desktop theme sizes so launchers and docks can resolve it on systems that do not index 1024-pixel icons.
+
 ## 0.51.0
 
 AI desktop now carries the installed personal workspace across Linux and macOS: the TailGrids palette and navigation, versioned settings, the installed plugin set, personal skills, and task-scoped MCP configuration. Existing installations apply the profile once and retain later user edits. Credentials and account sessions stay local.

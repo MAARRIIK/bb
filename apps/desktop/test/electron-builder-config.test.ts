@@ -560,6 +560,28 @@ describe("electron-builder signing config", () => {
     ).resolves.toBeUndefined();
   });
 
+  it.each(["latest", "nightly"])(
+    "packages all standard Linux icon sizes for %s",
+    async (channel) => {
+      const { config } = await readResolvedConfig({
+        BB_DESKTOP_RELEASE_CHANNEL: channel,
+      });
+      expect(config.linux.icon).toBe(`assets/linux-${channel}`);
+      for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) {
+        const png = await readFile(
+          resolve(desktopPackageRoot, config.linux.icon, `${size}x${size}.png`),
+        );
+        expect(png.subarray(0, 8)).toEqual(
+          Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        );
+        expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([
+          size,
+          size,
+        ]);
+      }
+    },
+  );
+
   it.each(["x64", "arm64"])(
     "uses the explicit Linux %s architecture for both installers",
     async (arch) => {
@@ -652,7 +674,7 @@ describe("electron-builder signing config", () => {
     expect(config.artifactName).toBe(
       "ai-ide-nightly-${version}-${arch}.${ext}",
     );
-    expect(config.linux.icon).toBe("assets/icon-nightly.png");
+    expect(config.linux.icon).toBe("assets/linux-nightly");
     expect(config.linux.executableName).toBe("ai-ide-nightly");
     expect(config).toMatchObject({ deb: { packageName: "ai-ide-nightly" } });
     expect(config.mac.icon).toBe("assets/icon-nightly.icns");

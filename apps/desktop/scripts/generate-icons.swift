@@ -83,6 +83,14 @@ func createICNS(svg: String, name: String) throws {
 
 let nightly = try replacingColor(source, from: "#282829", to: "#28232e")
 
+for (name, svg) in [("linux-latest", source), ("linux-nightly", nightly)] {
+  let directory = assets.appendingPathComponent(name, isDirectory: true)
+  try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  for size in [16, 24, 32, 48, 64, 128, 256, 512] {
+    try writePNG(pngData(svg: svg, size: size), to: directory.appendingPathComponent("\(size)x\(size).png"))
+  }
+}
+
 try writePNG(pngData(svg: source, size: 1024), to: assets.appendingPathComponent("icon.png"))
 try writePNG(pngData(svg: source, size: 1024), to: assets.appendingPathComponent("icon-dev.png"))
 try writePNG(pngData(svg: nightly, size: 1024), to: assets.appendingPathComponent("icon-nightly.png"))

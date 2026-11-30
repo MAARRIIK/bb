@@ -124,6 +124,7 @@ jobs:
           sudo apt-get install -y "./${debs[0]}"
           test -x "/usr/bin/$executable"
           ELECTRON_RUN_AS_NODE=1 "$executable" -p 'process.arch' | grep -x x64
+          node apps/desktop/scripts/verify-linux-icons.mjs
       - name: Generate update feed
         run: pnpm exec turbo run desktop:version-feed --filter=@bb/desktop --output-logs=new-only
       - name: Upload installers and update metadata
