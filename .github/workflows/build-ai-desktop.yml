@@ -74,6 +74,8 @@ jobs:
           fi
       - name: Typecheck and test desktop
         run: pnpm exec turbo run typecheck test --filter=@bb/desktop --filter=bb-app --output-logs=new-only
+      - name: Verify lazy CLI tooling
+        run: pnpm exec turbo run test:personal-tools --filter=// --output-logs=new-only
       - name: Build desktop
         run: pnpm exec turbo run build --filter=@bb/desktop --output-logs=new-only
       - name: Package unsigned or signed macOS installers
@@ -95,6 +97,26 @@ jobs:
       - name: Smoke test Linux package
         if: matrix.platform == 'linux'
         run: xvfb-run -a pnpm exec turbo run smoke:packaged --filter=@bb/desktop --output-logs=new-only
+      - name: Verify actual personal profile and capture screenshots
+        env:
+          BB_SMOKE_SCREENSHOTS: ${{ github.workspace }}/profile-evidence
+        run: |
+          if [[ "${{ matrix.platform }}" == linux ]]; then
+            xvfb-run -a pnpm exec turbo run smoke:personal-profile --filter=@bb/desktop --output-logs=new-only
+          else
+            pnpm exec turbo run smoke:personal-profile --filter=@bb/desktop --output-logs=new-only
+          fi
+      - name: Verify all pinned CLI installers without starting services
+        run: |
+          node apps/server/dist/personal-profile-assets/tools.mjs --install-all --data-dir "$RUNNER_TEMP/personal-profile-cli"
+          node apps/server/dist/personal-profile-assets/tools.mjs --status --data-dir "$RUNNER_TEMP/personal-profile-cli" > profile-evidence/personal-tools-status.json
+      - name: Upload personal profile evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: AI-profile-${{ matrix.platform }}-${{ matrix.architecture }}
+          path: profile-evidence/
+          if-no-files-found: warn
       - name: Verify Debian installation
         if: matrix.platform == 'linux'
         run: |

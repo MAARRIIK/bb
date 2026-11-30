@@ -8,6 +8,13 @@
     "PSModuleAnalysisCachePath"
   ],
   "tasks": {
+    "//#test:personal-tools": {
+      "inputs": [
+        "distribution/personal-profile/tools*",
+        "distribution/personal-profile/cli-catalog.json"
+      ],
+      "outputs": []
+    },
     "@bb/server#validate:marketplace": {
       "dependsOn": ["topo"],
       "cache": false
@@ -195,6 +202,8 @@
       "dependsOn": ["bb-plugin-bb-guide#generate:api-index", "topo"],
       "outputs": ["dist/**"],
       "inputs": [
+        "$TURBO_ROOT$/distribution/personal-profile/**",
+        "$TURBO_ROOT$/tools/on-demand-mcp/**",
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/plugins/bb-guide/skills/**",
         "$TURBO_ROOT$/package.json",
@@ -352,6 +361,12 @@
       "cache": false,
       "outputs": ["release/desktop-version*.json"],
       "env": ["BB_DESKTOP_RELEASE_CHANNEL"]
+    },
+    "@bb/desktop#smoke:personal-profile": {
+      "dependsOn": ["@bb/sdk#build"],
+      "cache": false,
+      "outputs": [],
+      "passThroughEnv": ["*"]
     },
     "@bb/desktop#smoke:packaged": {
       "cache": false,

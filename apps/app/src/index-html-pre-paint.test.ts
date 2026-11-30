@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BUNDLED_PERSONAL_PROFILE_VERSION } from "@bb/domain";
 import { THEME_STORAGE_KEY } from "./hooks/useTheme";
 import {
   APP_THEME_CSS_STORAGE_KEY,
@@ -78,6 +79,18 @@ describe("index.html pre-paint script", () => {
     ).toBe("#151515");
   });
 
+  it("seeds the bundled dark profile before first paint on a light system", () => {
+    runInlineScripts();
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
+    expect(
+      JSON.parse(localStorage.getItem("bb.personalProfile.client") ?? "null"),
+    ).toMatchObject({
+      version: BUNDLED_PERSONAL_PROFILE_VERSION,
+      colorMode: "dark",
+    });
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+  });
+
   it("follows the system scheme when no preference is stored", () => {
     stubPrefersDark(true);
 
@@ -88,6 +101,14 @@ describe("index.html pre-paint script", () => {
 
   it("keeps the light palette when the stored preference is light on a dark system", () => {
     stubPrefersDark(true);
+    localStorage.setItem(
+      "bb.personalProfile.client",
+      JSON.stringify({
+        version: BUNDLED_PERSONAL_PROFILE_VERSION,
+        colorMode: "dark",
+        preserved: false,
+      }),
+    );
     localStorage.setItem(THEME_STORAGE_KEY, "light");
 
     runInlineScripts();

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "code-review",
+    "source": "git:https://github.com/robennals/bb-plugins.git@fe0fd2636f2a45c64e6f1ad21bc6bd782a2cbe18",
+    "subdirectory": "plugins/code-review",
+    "version": "0.2.0"
+  },
+  {
+    "id": "color-swatches",
+    "source": "git:https://github.com/brsbl/bb-plugins.git@eda4308b68d07ed34bc22a262d777ebb37ae6d45",
+    "subdirectory": "plugins/color-swatches",
+    "version": "0.1.1"
+  },
+  {
+    "id": "mcp-hub",
+    "source": "git:https://github.com/fgbm/bb-plugin-mcp-hub.git@32da66b04f80bcf83dcc1e39ddc887264d555a17",
+    "subdirectory": null,
+    "version": "0.1.0"
+  },
+  {
+    "id": "mcp-manager",
+    "source": "git:https://github.com/sankalpaacharya/bb-mcp-manager.git@c42f91fa8343691002412f7e2307fdc6f9f667e7",
+    "subdirectory": null,
+    "version": "0.1.1"
+  },
+  {
+    "id": "references",
+    "source": "git:https://github.com/VanDalkvist/bb-plugin-references.git@d1f1b1868b9fd0b91ae17518149e98685d31b2d5",
+    "subdirectory": null,
+    "version": "0.1.3"
+  }
+]

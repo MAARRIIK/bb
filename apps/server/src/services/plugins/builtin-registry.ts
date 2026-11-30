@@ -35,6 +35,30 @@ export function accountPoolDefaultEnabled(
 const REPO_PLUGINS_DIRECTORY_NAME = "plugins";
 
 export const BUILTIN_PLUGINS = [
+  { name: "advisor", pluginId: "advisor", defaultEnabled: true },
+  { name: "agent-board", pluginId: "agent-board", defaultEnabled: true },
+  { name: "agent-graph", pluginId: "agent-graph", defaultEnabled: true },
+  {
+    name: "agentic-mermaid",
+    pluginId: "agentic-mermaid",
+    defaultEnabled: true,
+  },
+  { name: "design-canvas", pluginId: "design-canvas", defaultEnabled: true },
+  { name: "file-manager", pluginId: "file-manager", defaultEnabled: true },
+  { name: "files-editor", pluginId: "files-editor", defaultEnabled: true },
+  { name: "genui", pluginId: "genui", defaultEnabled: true },
+  { name: "gitlab", pluginId: "gitlab", defaultEnabled: true },
+  { name: "kube", pluginId: "kube", defaultEnabled: true },
+  { name: "rewind", pluginId: "rewind", defaultEnabled: true },
+  {
+    name: "security-guidance",
+    pluginId: "security-guidance",
+    defaultEnabled: true,
+  },
+  { name: "sentry-issues", pluginId: "sentry-issues", defaultEnabled: true },
+  { name: "skills", pluginId: "skills", defaultEnabled: true },
+  { name: "ssh-fleet", pluginId: "ssh-fleet", defaultEnabled: true },
+  { name: "taskboard", pluginId: "taskboard", defaultEnabled: true },
   { name: "agent-team", pluginId: "agent-team", defaultEnabled: true },
   { name: "agent-traces", pluginId: "agent-traces", defaultEnabled: true },
   { name: "agent-icons", pluginId: "agent-icons", defaultEnabled: true },

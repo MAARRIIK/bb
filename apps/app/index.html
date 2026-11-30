@@ -82,6 +82,33 @@
         // flash the wrong shade before the app boots; useTheme.ts owns the
         // meta tag afterwards. Mirrors the bb.theme preference resolution and
         // the --canvas values in theme.css (#151515 = oklch(0.195 0 0)).
+        try {
+          var profileVersion = "2026-11-30.1";
+          var profileKey = "bb.personalProfile.client";
+          var profileRaw = localStorage.getItem(profileKey);
+          var previousProfile =
+            profileRaw === null ? null : JSON.parse(profileRaw);
+          if (!previousProfile || previousProfile.version !== profileVersion) {
+            var previousMode = localStorage.getItem("bb.theme");
+            var preserveMode =
+              previousProfile &&
+              (previousProfile.preserved === true ||
+                previousMode !== previousProfile.colorMode);
+            localStorage.setItem(
+              "bb.personalProfile.client.backup." + profileVersion,
+              JSON.stringify({ theme: previousMode }),
+            );
+            if (!preserveMode) localStorage.setItem("bb.theme", "dark");
+            localStorage.setItem(
+              profileKey,
+              JSON.stringify({
+                version: profileVersion,
+                colorMode: "dark",
+                preserved: !!preserveMode,
+              }),
+            );
+          }
+        } catch {}
         var theme = null;
         try {
           theme = localStorage.getItem("bb.theme");

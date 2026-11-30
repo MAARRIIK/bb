@@ -1,0 +1,651 @@
+{
+  "version": "2026-11-30.1",
+  "appearance": {
+    "themeId": "plugin:tailgrids-ide:workspace",
+    "faviconColor": "default"
+  },
+  "uiPreferences": [
+    {
+      "key": "sidebar.organizationMode",
+      "value": "chronological"
+    },
+    {
+      "key": "sidebar.threadGrouping.environment",
+      "value": "auto"
+    },
+    {
+      "key": "sidebar.chronologicalSort",
+      "value": "updated"
+    },
+    {
+      "key": "sidebar.sortDirection",
+      "value": "default"
+    },
+    {
+      "key": "sidebar.sectionOrder",
+      "value": ["pinned", "projects", "threads"]
+    },
+    {
+      "key": "sidebar.manualSectionOrder",
+      "value": ["pinned", "sections", "threads"]
+    },
+    {
+      "key": "sidebar.machineSectionOrder",
+      "value": ["pinned", "machines", "threads"]
+    },
+    {
+      "key": "sidebar.hiddenGroups",
+      "value": []
+    },
+    {
+      "key": "sidebar.footerOrder",
+      "value": []
+    },
+    {
+      "key": "sidebar.hiddenFooterItems",
+      "value": []
+    },
+    {
+      "key": "sidebar.pluginPanelOrder",
+      "value": [
+        "__bb__/new-thread",
+        "__bb__/search-threads",
+        "__bb__/extensions",
+        "__bb__/skills",
+        "__bb__/automations",
+        "agent-traces/traces",
+        "provider-acp/subscriptions"
+      ]
+    },
+    {
+      "key": "sidebar.visiblePluginPanels",
+      "value": [
+        "__bb__/new-thread",
+        "__bb__/extensions",
+        "__bb__/skills",
+        "__bb__/automations",
+        "__bb__/search-threads",
+        "provider-acp/subscriptions",
+        "agent-traces/traces"
+      ]
+    },
+    {
+      "key": "sidebar.navigationProvider",
+      "value": "tailgrids-ide/workspace"
+    },
+    {
+      "key": "sidebar.threadListProvider",
+      "value": "__automatic__"
+    },
+    {
+      "key": "sidebar.updates.providerCli",
+      "value": true
+    },
+    {
+      "key": "sidebar.updates.skipped",
+      "value": []
+    },
+    {
+      "key": "composer.provider",
+      "value": "__automatic__"
+    },
+    {
+      "key": "infoPanel.collapsedSections",
+      "value": []
+    },
+    {
+      "key": "threadContextCard.pinned",
+      "value": true
+    },
+    {
+      "key": "threadContextCard.collapsedSections",
+      "value": []
+    }
+  ],
+  "plugins": [
+    {
+      "id": "account-pool",
+      "enabled": false,
+      "settings": {}
+    },
+    {
+      "id": "advisor",
+      "enabled": true,
+      "settings": {
+        "enabled": true,
+        "autoReview": true,
+        "reviewCadence": "Substantive turns",
+        "reviewPluginThreads": true,
+        "autoContinue": false,
+        "advisorReasoning": "inherit",
+        "severityThreshold": "nit",
+        "findingsLanguage": "",
+        "additionalInstructions": "",
+        "timeoutSeconds": "2 minutes",
+        "transcriptSize": "60,000 characters"
+      }
+    },
+    {
+      "id": "agent-annotations",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "agent-board",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "agent-graph",
+      "enabled": true,
+      "settings": {
+        "windowHours": "12",
+        "maxThreads": "20",
+        "overviewTurns": "1",
+        "threadTurns": "8"
+      }
+    },
+    {
+      "id": "agent-icons",
+      "enabled": true,
+      "settings": {
+        "language": "ru"
+      }
+    },
+    {
+      "id": "agent-team",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "agent-traces",
+      "enabled": true,
+      "settings": {
+        "otlpEndpoint": "",
+        "autoExport": false
+      }
+    },
+    {
+      "id": "agentic-mermaid",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "ask-user-question",
+      "enabled": false,
+      "settings": {}
+    },
+    {
+      "id": "automations",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "bb--composer",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "bb--git",
+      "enabled": true,
+      "settings": {
+        "showGitChanges": true,
+        "showCommitButton": false
+      }
+    },
+    {
+      "id": "bb--github-pr-status",
+      "enabled": true,
+      "settings": {
+        "showPullRequest": true
+      }
+    },
+    {
+      "id": "bb--github-star",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "bb--mcp",
+      "enabled": false,
+      "settings": {}
+    },
+    {
+      "id": "bb--prompt-library",
+      "enabled": false,
+      "settings": {}
+    },
+    {
+      "id": "bb--provider-usage",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "bb--server-switcher",
+      "enabled": false,
+      "settings": {}
+    },
+    {
+      "id": "bb--storage-retention",
+      "enabled": false,
+      "settings": {}
+    },
+    {
+      "id": "bb-account",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "bb-ai",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "bb-guide",
+      "enabled": true,
+      "settings": {
+        "introduction": true,
+        "skills": true,
+        "bbCli": true,
+        "pluginAuthoring": true,
+        "skillCreator": true,
+        "submitPlugin": true
+      }
+    },
+    {
+      "id": "browser-automation",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "code-review",
+      "enabled": true,
+      "settings": {
+        "reviewSkills": "code-review",
+        "reviewInstructions": ""
+      },
+      "source": "git:https://github.com/robennals/bb-plugins.git@fe0fd2636f2a45c64e6f1ad21bc6bd782a2cbe18",
+      "subdirectory": "plugins/code-review"
+    },
+    {
+      "id": "codex-theme",
+      "enabled": true,
+      "settings": {
+        "welcome": true,
+        "composerFooter": true,
+        "filledNavIcons": true,
+        "outlineOnLeft": true,
+        "instantSidebar": true,
+        "hideEmptySections": true,
+        "threadStatus": true
+      }
+    },
+    {
+      "id": "color-swatches",
+      "enabled": true,
+      "settings": {},
+      "source": "git:https://github.com/brsbl/bb-plugins.git@eda4308b68d07ed34bc22a262d777ebb37ae6d45",
+      "subdirectory": "plugins/color-swatches"
+    },
+    {
+      "id": "concurrency-limit",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "connect",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "custom-instructions",
+      "enabled": true,
+      "settings": {
+        "instructions": "Отвечай пользователю по-русски, если он явно не просит другой язык. Объясняй технические действия простыми словами. При передаче задачи другой модели или в новый диалог сохраняй краткую сводку цели, принятых решений, выполненных изменений и оставшихся шагов. Используй Memory для проверенных полезных знаний и предпочтений.\n\nРежим экономии контекста: внешние MCP не подключать глобально и не запускать заранее. Помощник `node ~/.ai-ide/tools/on-demand-mcp/on-demand-mcp.mjs`: `open <server>` создаёт сессию задачи и возвращает sessionId; `tools <sessionId>` даёт краткий список; `schema <sessionId> <tool>` — одну схему; `call <sessionId> <tool> <input.json>` выполняет вызов. Все связанные вызовы, включая snapshot и click по uid, выполняй в ОДНОЙ сессии. Не закрывай сессию между связанными вызовами. В конце задачи обязательно `close <sessionId>`; резервно сессия закрывается через 5 минут простоя. Истёкшую сессию не подменяй новой незаметно: ссылки на элементы из старых снимков недействительны. Для skills используй `skills <query>`, затем `bb skill show <id>` только для выбранного навыка; не читай все SKILL.md. Краткий каталог может добавлять сама IDE. Уже доступные системные инструменты используй без запуска дублирующих MCP.\n\nРаспределение задач в Codex: координатор — GPT-6.1 Sol с reasoning high (gpt-6.1-sol). Он ставит задачи субагентам и проверяет результаты. Сложные задачи и архитектура — gpt-6.1-sol с reasoning high; однотипные задачи средней сложности — gpt-6.1-terra с reasoning medium; документация, макеты и рутинные задачи — gpt-6-luna. Используй нативных субагентов и передавай им краткую сводку цели, решений, выполненной работы и оставшихся шагов. Эта схема относится только к Codex и его моделям. Если указанная модель недоступна, сообщи об этом; не подменяй её незаметно."
+      }
+    },
+    {
+      "id": "design-canvas",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "drafts",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "environment-git-worktree",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "environment-modal-sandbox",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "environment-personal-workspace",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "environment-project-checkout",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "file-manager",
+      "enabled": true,
+      "settings": {
+        "restoreLastFolder": true,
+        "openThreadWorkspace": false,
+        "showHiddenFiles": false,
+        "confirmOnDelete": true,
+        "sortField": "name",
+        "sortDirection": "asc",
+        "viewMode": "list",
+        "uploadChunkMiB": "16"
+      }
+    },
+    {
+      "id": "files-editor",
+      "enabled": true,
+      "settings": {
+        "excludedDirectories": ".git\nnode_modules\nvendor"
+      }
+    },
+    {
+      "id": "genui",
+      "enabled": true,
+      "settings": {
+        "webLookups": true,
+        "animations": true
+      }
+    },
+    {
+      "id": "github",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "gitlab",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "inline-vis",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "keep-awake",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "kube",
+      "enabled": true,
+      "settings": {
+        "kubectlPath": "",
+        "readOnly": false,
+        "refreshSeconds": 15,
+        "language": "en"
+      }
+    },
+    {
+      "id": "lavender",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "mcp-hub",
+      "enabled": true,
+      "settings": {
+        "kimiCode": false,
+        "claudeCode": true,
+        "opencode": false,
+        "cursor": false,
+        "codex": true,
+        "injectOpencode": false
+      },
+      "source": "git:https://github.com/fgbm/bb-plugin-mcp-hub.git@32da66b04f80bcf83dcc1e39ddc887264d555a17"
+    },
+    {
+      "id": "mcp-manager",
+      "enabled": true,
+      "settings": {},
+      "source": "git:https://github.com/sankalpaacharya/bb-mcp-manager.git@c42f91fa8343691002412f7e2307fdc6f9f667e7"
+    },
+    {
+      "id": "memory",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "monaco-editor",
+      "enabled": false,
+      "settings": {}
+    },
+    {
+      "id": "native-session-folders",
+      "enabled": true,
+      "settings": {
+        "enabled": true,
+        "folderName": "AI IDE"
+      }
+    },
+    {
+      "id": "navigation",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "pdf-preview",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "plugin-api-docs",
+      "enabled": false,
+      "settings": {}
+    },
+    {
+      "id": "plugin-api-tester",
+      "enabled": false,
+      "settings": {}
+    },
+    {
+      "id": "provider-acp",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "provider-claude-code",
+      "enabled": true,
+      "settings": {
+        "memoryEnabled": true,
+        "subagentsDisabled": false,
+        "workflowsDisabled": false,
+        "disable1MContext": false,
+        "chromeEnabled": false,
+        "artifactsEnabled": false,
+        "sandboxEnabled": true,
+        "fullAccessApprovalsEnabled": false,
+        "commandDescriptionsEnabled": false
+      }
+    },
+    {
+      "id": "provider-codex",
+      "enabled": true,
+      "settings": {
+        "memoryEnabled": true,
+        "subagentsDisabled": false
+      }
+    },
+    {
+      "id": "provider-deepseek-web",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "provider-pi",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "provider-retry",
+      "enabled": true,
+      "settings": {
+        "holdQueuedAtLimits": true,
+        "maximumWait": "6 hours"
+      }
+    },
+    {
+      "id": "push-notifications",
+      "enabled": true,
+      "settings": {
+        "mobileEnabled": true,
+        "webEnabled": true,
+        "desktopEnabled": true,
+        "defaultLevel": "all",
+        "childLevel": "input-only",
+        "expoPushUrl": "https://exp.host/--/api/v2/push/send"
+      }
+    },
+    {
+      "id": "references",
+      "enabled": true,
+      "settings": {},
+      "source": "git:https://github.com/VanDalkvist/bb-plugin-references.git@d1f1b1868b9fd0b91ae17518149e98685d31b2d5"
+    },
+    {
+      "id": "rewind",
+      "enabled": true,
+      "settings": {
+        "enabled": true,
+        "gateHoldMs": 200,
+        "maxFileSizeMB": 10,
+        "maxCheckpointsPerThread": 200,
+        "retentionDays": 14
+      }
+    },
+    {
+      "id": "scheduled-send",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "secrets",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "security-guidance",
+      "enabled": true,
+      "settings": {
+        "mode": "warn"
+      }
+    },
+    {
+      "id": "sentry-issues",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "side-chat",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "simple-notes",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "skills",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "ssh-fleet",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "tailgrids-ide",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "taskboard",
+      "enabled": true,
+      "settings": {
+        "showThreadHeaderProgress": true,
+        "showThreadHeaderPin": true
+      }
+    },
+    {
+      "id": "tasks",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "theme-preview",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "thread-list",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "workflows",
+      "enabled": true,
+      "settings": {
+        "maxActiveRuns": 4,
+        "maxConcurrentAgents": 8,
+        "maxAgentCalls": 100,
+        "totalRunTimeoutMs": 86400000,
+        "retentionDays": 7,
+        "maxNotificationBytes": 16384
+      }
+    }
+  ],
+  "generalSettings": {
+    "interfaceLanguage": "ru",
+    "responseLanguage": "ru",
+    "showKeyboardHints": true,
+    "steerActiveThreadOnEnter": true,
+    "terminalCopyOnSelect": true,
+    "confirmThreadArchive": true,
+    "showDiagnosticEvents": false,
+    "keepHistoryAfterContextClear": false,
+    "summarizeShellCommands": true,
+    "resumeThreadsAfterRestart": false,
+    "providerOrder": [
+      "codex",
+      "claude-code",
+      "acp-antigravity-acp",
+      "acp-kimi-code",
+      "acp-qwen-code",
+      "deepseek-web",
+      "pi",
+      "acp-cursor",
+      "acp-hermes-agent"
+    ],
+    "defaultProviderId": "codex",
+    "providerCompletedTurnDisplay": {
+      "claude-code": "collapse"
+    },
+    "streamerMode": false,
+    "allowFastServiceTier": true,
+    "telemetryEnabled": true,
+    "managedBranchPrefix": "bb/",
+    "idleProviderSessionTimeoutMinutes": 30
+  },
+  "keyboardOverrides": [],
+  "id": "personal-mac",
+  "colorMode": "dark"
+}

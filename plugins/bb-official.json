@@ -248,5 +248,69 @@
   "workflows": {
     "category": "tasks-and-workflows",
     "screenshots": []
+  },
+  "advisor": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "agent-board": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "agent-graph": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "agentic-mermaid": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "design-canvas": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "file-manager": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "files-editor": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "genui": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "gitlab": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "kube": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "rewind": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "security-guidance": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "sentry-issues": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "skills": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "ssh-fleet": {
+    "category": "utilities",
+    "screenshots": []
+  },
+  "taskboard": {
+    "category": "utilities",
+    "screenshots": []
   }
 }

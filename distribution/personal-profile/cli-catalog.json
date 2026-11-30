@@ -1,0 +1,191 @@
+{
+  "schemaVersion": 1,
+  "platforms": ["linux-x64", "darwin-arm64"],
+  "tools": {
+    "codex": {
+      "version": "0.172.0",
+      "kind": "npm",
+      "package": "@openai/codex",
+      "auth": "not_checked",
+      "capabilities": ["codex_cli"],
+      "source": "https://www.npmjs.com/package/@openai/codex"
+    },
+    "docker": {
+      "version": "27.5.1",
+      "kind": "archive",
+      "installable": true,
+      "auth": "not_checked",
+      "capabilities": ["docker_cli_only", "daemon_not_installed_or_started"],
+      "source": "https://docs.docker.com/engine/install/binaries/",
+      "platformSources": {
+        "linux-x64": {
+          "url": "https://download.docker.com/linux/static/stable/x86_64/docker-27.5.1.tgz",
+          "checksumFormat": "pinned",
+          "sha256": "4f798b3ee1e0140eab5bf30b0edc4e84f4cdb53255a429dc3bbae9524845d640",
+          "binary": "docker",
+          "archiveMember": "docker/docker",
+          "archiveContents": "extract and install docker client only; never install or start dockerd/containerd"
+        },
+        "darwin-arm64": {
+          "url": "https://download.docker.com/mac/static/stable/aarch64/docker-27.5.1.tgz",
+          "checksumFormat": "pinned",
+          "sha256": "b0366bf473b9b97b0c5556c4c2fd6d92ea63e4848af2f869c93a98d2e2e1d3fa",
+          "binary": "docker",
+          "archiveMember": "docker/docker",
+          "archiveContents": "extract and install docker client only; never install or start dockerd/containerd"
+        }
+      },
+      "checksumProvenance": {
+        "method": "SHA-256 computed after HTTPS downloads from the official Docker static archive host; values pinned below",
+        "archives_verified": {
+          "linux-x64": true,
+          "darwin-arm64": true
+        }
+      }
+    },
+    "kubectl": {
+      "version": "1.31.4",
+      "kind": "binary",
+      "auth": "not_checked",
+      "capabilities": ["kubernetes_client"],
+      "source": "https://kubernetes.io/docs/tasks/tools/",
+      "platformSources": {
+        "linux-x64": {
+          "url": "https://dl.k8s.io/release/v1.31.4/bin/linux/amd64/kubectl",
+          "checksum": "https://dl.k8s.io/release/v1.31.4/bin/linux/amd64/kubectl.sha256",
+          "checksumFormat": "raw"
+        },
+        "darwin-arm64": {
+          "url": "https://dl.k8s.io/release/v1.31.4/bin/darwin/arm64/kubectl",
+          "checksum": "https://dl.k8s.io/release/v1.31.4/bin/darwin/arm64/kubectl.sha256",
+          "checksumFormat": "raw"
+        }
+      }
+    },
+    "helm": {
+      "version": "3.17.1",
+      "kind": "archive",
+      "auth": "not_checked",
+      "capabilities": ["helm_client"],
+      "source": "https://helm.sh/docs/intro/install/",
+      "platformSources": {
+        "linux-x64": {
+          "url": "https://get.helm.sh/helm-v3.17.1-linux-amd64.tar.gz",
+          "checksum": "https://get.helm.sh/helm-v3.17.1-linux-amd64.tar.gz.sha256sum",
+          "checksumFormat": "sumfile",
+          "binary": "helm"
+        },
+        "darwin-arm64": {
+          "url": "https://get.helm.sh/helm-v3.17.1-darwin-arm64.tar.gz",
+          "checksum": "https://get.helm.sh/helm-v3.17.1-darwin-arm64.tar.gz.sha256sum",
+          "checksumFormat": "sumfile",
+          "binary": "helm"
+        }
+      }
+    },
+    "terraform": {
+      "version": "1.5.7",
+      "kind": "archive",
+      "auth": "not_checked",
+      "capabilities": ["terraform_cli"],
+      "source": "https://developer.hashicorp.com/terraform/install",
+      "platformSources": {
+        "linux-x64": {
+          "url": "https://releases.hashicorp.com/terraform/1.5.7/terraform_1.5.7_linux_amd64.zip",
+          "checksum": "https://releases.hashicorp.com/terraform/1.5.7/terraform_1.5.7_SHA256SUMS",
+          "checksumFormat": "sumfile",
+          "binary": "terraform"
+        },
+        "darwin-arm64": {
+          "url": "https://releases.hashicorp.com/terraform/1.5.7/terraform_1.5.7_darwin_arm64.zip",
+          "checksum": "https://releases.hashicorp.com/terraform/1.5.7/terraform_1.5.7_SHA256SUMS",
+          "checksumFormat": "sumfile",
+          "binary": "terraform"
+        }
+      }
+    },
+    "gh": {
+      "version": "2.106.0",
+      "kind": "archive",
+      "auth": "not_checked",
+      "capabilities": ["github_cli"],
+      "source": "https://cli.github.com/manual/",
+      "platformSources": {
+        "linux-x64": {
+          "url": "https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_linux_amd64.tar.gz",
+          "checksum": "https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_checksums.txt",
+          "checksumFormat": "sumfile",
+          "binary": "gh"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_macOS_arm64.zip",
+          "checksum": "https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_checksums.txt",
+          "checksumFormat": "sumfile",
+          "binary": "gh"
+        }
+      }
+    },
+    "glab": {
+      "version": "1.133.0",
+      "kind": "archive",
+      "auth": "not_checked",
+      "capabilities": ["gitlab_cli"],
+      "source": "https://gitlab.com/gitlab-org/cli/-/releases",
+      "platformSources": {
+        "linux-x64": {
+          "url": "https://gitlab.com/gitlab-org/cli/-/releases/v1.133.0/downloads/glab_1.133.0_linux_amd64.tar.gz",
+          "checksum": "https://gitlab.com/gitlab-org/cli/-/releases/v1.133.0/downloads/checksums.txt",
+          "checksumFormat": "sumfile",
+          "binary": "glab"
+        },
+        "darwin-arm64": {
+          "url": "https://gitlab.com/gitlab-org/cli/-/releases/v1.133.0/downloads/glab_1.133.0_darwin_arm64.tar.gz",
+          "checksum": "https://gitlab.com/gitlab-org/cli/-/releases/v1.133.0/downloads/checksums.txt",
+          "checksumFormat": "sumfile",
+          "binary": "glab"
+        }
+      }
+    }
+  },
+  "mcpPrerequisites": {
+    "node": {
+      "capability": "Node runtime for selected npm/npx MCP commands",
+      "minimum": "20.12.0",
+      "source": "https://nodejs.org/en/download"
+    },
+    "npm": {
+      "capability": "npm package runner",
+      "source": "https://docs.npmjs.com/cli/commands/npx"
+    },
+    "servers": {
+      "shadcn": {
+        "package": "shadcn",
+        "version": "4.23.1",
+        "auth": "not_checked",
+        "source": "https://www.npmjs.com/package/shadcn"
+      },
+      "playwright": {
+        "package": "@playwright/mcp",
+        "version": "0.0.86",
+        "auth": "not_checked",
+        "source": "https://www.npmjs.com/package/@playwright/mcp"
+      },
+      "chrome-devtools": {
+        "package": "chrome-devtools-mcp",
+        "version": "1.14.0",
+        "auth": "not_checked",
+        "source": "https://www.npmjs.com/package/chrome-devtools-mcp"
+      },
+      "terraform-mcp-server": {
+        "binary": "terraform-mcp-server",
+        "auth": "not_checked",
+        "source": "configured command is stdio binary; no official portable release recipe verified"
+      },
+      "docker-mcp": {
+        "probe": ["docker", "mcp", "version"],
+        "auth": "not_checked",
+        "source": "https://docs.docker.com/ai/mcp-catalog-and-toolkit/"
+      }
+    }
+  }
+}

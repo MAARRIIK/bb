@@ -112,30 +112,58 @@ release needs both platform jobs to pass before the moving channel is updated.
 
 ## Included personal profile
 
-A fresh AI installation automatically installs and enables Agent Team, Agent
-Traces, agent icons, Lavender, Memory, Browser Automation, DeepSeek
-Web, TailGrids IDE, Native session folders, and workflows alongside the existing
-Codex, Claude Code, Pi and ACP providers. TailGrids Workspace is selected when
-no appearance has been saved. Codex Theme
-remains available as an optional theme. Saved user choices survive updates.
-Native session folders groups Codex conversations under AI IDE; Claude and
-Antigravity native folder assignment is not supported.
-Queue assignment, provider switching, usage limits, language preferences and
-retained worker worktrees are core features in this same source tree.
+Release 0.51.0 carries the versioned profile in `apps/server/src/assets/personal-profile.json`.
+Its snapshot contains all 77 installed plugin identities and enabled states,
+the TailGrids Workspace theme, explicit sidebar navigation, general preferences,
+keyboard overrides and safe plugin settings. Both existing installations and
+fresh profiles apply version `2026-11-30.1` once. Later manual edits survive
+restarts; profile operation journals retain the previous values under
+`<data-dir>/personal-profile/`. Partial failures remain incomplete and retry.
 
-The four community plugins are vendored at fixed commits. Each source directory
-contains its original license and a `SOURCE.md` identifying the origin and local
-adaptations; packaging preserves these notices. No user data, API keys, browser
-cookies or provider login sessions are bundled. Qwen/Kimi/Antigravity and other
-ACP agents still need their supported CLI and sign-in; DeepSeek Web needs manual
-sign-in in AI's browser. An enabled provider is not proof of authentication.
+72 plugin packages ship with the app. The remaining five are installed through
+BB's normal plugin installer from pinned Git commits on first launch:
+Code Review, Color Swatches, MCP Hub, MCP Manager, and References. Their original
+sources are not republished because a distribution license was not available
+in the installed source. This first launch requires network access. Plugin
+installation failure is recorded and never reported as a complete profile.
 
-The desktop shell is rebuilt on each invocation so its About panel can identify
-the actual source commit; expensive runtime and plugin builds retain Turbo caching.
+36 open personal and system skills are copied into `<data-dir>/skills` with their references,
+scripts and assets. They are discoverable through the existing skill catalog;
+full skill instructions are read for the relevant task. No provider-global
+skill directory is populated by this profile.
 
-## Task-scoped MCP client
+The ten external MCP definitions ship disabled. The bundled on-demand helper is
+installed in `<data-dir>/tools/on-demand-mcp`; it keeps one selected server alive
+across related calls and closes it explicitly or on idle expiry. It reads
+`<data-dir>/mcp.json` through `BB_DATA_DIR` or `AI_IDE_MCP_REGISTRY_FILE` and keeps
+legacy `~/.bb/mcp.json` support. npm-based MCP commands use pinned packages and
+resolve on first use, without startup connections to every MCP.
 
-The source tree also includes [the on-demand MCP helper](../tools/on-demand-mcp/README.md).
-It starts only the selected external server and keeps related calls in one
-session until explicit close or idle expiry. External server definitions and
-credentials remain local and are not included in the installers.
+The snapshot contains no API keys, passwords, browser cookies, provider login
+sessions, machine identities, SSH hosts, project directories or GitLab/Grafana
+addresses. Authenticate services on the target machine when needed. Native
+Codex, Claude, Antigravity, Docker and infrastructure CLIs still require their
+platform-specific executable and login. The profile supplies lazy launchers for
+Codex, Docker CLI, kubectl, Helm, Terraform, gh and glab; each selected launcher
+installs only its pinned tool on first use. The managed Node runtime and npm
+are exposed inside the IDE, so these commands do not require a separate system
+Node installation. Docker Engine and account login are not started or copied.
+See the tools inventory included with the profile. An installed plugin is not evidence that external authentication
+or a system CLI is ready.
+
+The dark color mode is seeded once in the browser before first paint, including
+existing clients. Its previous local preference is backed up; later explicit
+light/system selections remain respected. The new renderer starts from the
+same versioned dark theme rather than inheriting the target OS color scheme.
+
+To inspect or retry the profile through the same SDK-backed implementation, run
+with the bundled Node runtime (paths below are relative to `server/dist`):
+
+```sh
+node personal-profile-assets/apply.mjs --data-dir ~/.ai-ide --url http://127.0.0.1:39886 --status
+node personal-profile-assets/apply.mjs --data-dir ~/.ai-ide --url http://127.0.0.1:39886
+```
+
+Use `--owner-auth` for an owner-authenticated local server. Status only reads the
+journal. Applying resources never reads or replaces credential files. Do not
+point this command at an unrelated server or data directory.

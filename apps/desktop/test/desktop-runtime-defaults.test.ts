@@ -25,12 +25,25 @@ describe("AI desktop runtime defaults", () => {
           channel,
         }),
       ).toEqual({
+        PATH: `/home/user/${directory}/bin`,
         BB_DATA_DIR: `/home/user/${directory}`,
         BB_SERVER_PORT: server,
         BB_HOST_DAEMON_PORT: daemon,
       });
     },
   );
+
+  it("keeps external tools on PATH after owned launchers without duplicate entries", () => {
+    const result = createDesktopRuntimeEnvironment({
+      env: {
+        BB_DATA_DIR: "~/AI Tools",
+        PATH: "/usr/bin:/home/user/AI Tools/bin:/opt/tools",
+      },
+      homeDir: "/home/user",
+      channel: "latest",
+    });
+    expect(result.PATH).toBe("/home/user/AI Tools/bin:/usr/bin:/opt/tools");
+  });
 
   it("keeps explicit source QA paths and endpoints without mutating the caller", () => {
     const env = {
@@ -46,7 +59,7 @@ describe("AI desktop runtime defaults", () => {
         homeDir: "/home/user",
         channel: "latest",
       }),
-    ).toEqual(env);
+    ).toEqual({ ...env, PATH: "/qa/owned/bin" });
     expect(env).toEqual({
       BB_DATA_DIR: "/qa/owned",
       BB_SERVER_PORT: "21716",

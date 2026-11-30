@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.51.0
+
+AI desktop now carries the installed personal workspace across Linux and macOS: the TailGrids palette and navigation, versioned settings, the installed plugin set, personal skills, and task-scoped MCP configuration. Existing installations apply the profile once and retain later user edits. Credentials and account sessions stay local.
+
 ## 0.50.0
 
 A speed and steadiness release. bb can now update itself once no thread is running, opens and reloads faster, long answers stream without slowing the app down, and the thread view, sidebar and composer redraw only what changed. Messages sent just as a turn ends are no longer lost or answered one message late, and a server restart or a dropped machine connection no longer fails a running turn. Deleting threads, forking long threads, and pruning no longer stall the server.

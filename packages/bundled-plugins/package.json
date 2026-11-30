@@ -63,6 +63,22 @@
     "bb-plugin-workflows": "workspace:*",
     "bb-plugin-bb--storage-retention": "workspace:*",
     "bb-plugin-tailgrids-ide": "workspace:*",
-    "bb-plugin-native-session-folders": "workspace:*"
+    "bb-plugin-native-session-folders": "workspace:*",
+    "bb-plugin-advisor": "workspace:*",
+    "bb-plugin-agent-board": "workspace:*",
+    "bb-plugin-agent-graph": "workspace:*",
+    "bb-plugin-agentic-mermaid": "workspace:*",
+    "bb-plugin-design-canvas": "workspace:*",
+    "bb-plugin-file-manager": "workspace:*",
+    "bb-plugin-files-editor": "workspace:*",
+    "bb-plugin-genui": "workspace:*",
+    "bb-plugin-gitlab": "workspace:*",
+    "bb-plugin-kube": "workspace:*",
+    "bb-plugin-rewind": "workspace:*",
+    "bb-plugin-security-guidance": "workspace:*",
+    "bb-plugin-sentry-issues": "workspace:*",
+    "@gpambrozio/bb-plugin-skills": "workspace:*",
+    "bb-plugin-ssh-fleet": "workspace:*",
+    "bb-plugin-taskboard": "workspace:*"
   }
 }

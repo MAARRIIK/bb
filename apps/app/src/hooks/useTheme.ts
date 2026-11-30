@@ -8,6 +8,12 @@ import {
 } from "@bb/shared-ui/hooks/use-media-query";
 import { createLocalStorageEnumStorage } from "@/lib/browser-storage";
 
+import { seedBundledPersonalProfileColorMode } from "@/lib/bundled-personal-profile";
+
+if (typeof window !== "undefined") {
+  seedBundledPersonalProfileColorMode(window.localStorage);
+}
+
 export const THEME_STORAGE_KEY = "bb.theme";
 
 export type Theme = "light" | "dark";

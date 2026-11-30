@@ -1,0 +1,472 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._-]+$"
+    },
+    "colorMode": {
+      "type": "string",
+      "enum": [
+        "light",
+        "dark",
+        "system"
+      ]
+    },
+    "appearance": {
+      "type": "object",
+      "properties": {
+        "themeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "faviconColor": {
+          "type": "string",
+          "enum": [
+            "default",
+            "red",
+            "orange",
+            "yellow",
+            "green",
+            "teal",
+            "blue",
+            "purple",
+            "pink"
+          ]
+        }
+      },
+      "required": [
+        "themeId",
+        "faviconColor"
+      ],
+      "additionalProperties": false
+    },
+    "generalSettings": {
+      "type": "object",
+      "properties": {
+        "interfaceLanguage": {
+          "type": "string",
+          "enum": [
+            "system",
+            "en",
+            "ru"
+          ]
+        },
+        "responseLanguage": {
+          "type": "string",
+          "enum": [
+            "interface",
+            "en",
+            "ru"
+          ]
+        },
+        "showKeyboardHints": {
+          "type": "boolean"
+        },
+        "steerActiveThreadOnEnter": {
+          "type": "boolean"
+        },
+        "terminalCopyOnSelect": {
+          "type": "boolean"
+        },
+        "confirmThreadArchive": {
+          "type": "boolean"
+        },
+        "showDiagnosticEvents": {
+          "type": "boolean"
+        },
+        "keepHistoryAfterContextClear": {
+          "type": "boolean"
+        },
+        "summarizeShellCommands": {
+          "type": "boolean"
+        },
+        "resumeThreadsAfterRestart": {
+          "type": "boolean"
+        },
+        "providerOrder": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "defaultProviderId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "providerCompletedTurnDisplay": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "collapse",
+              "flat"
+            ]
+          }
+        },
+        "streamerMode": {
+          "type": "boolean"
+        },
+        "allowFastServiceTier": {
+          "type": "boolean"
+        },
+        "telemetryEnabled": {
+          "type": "boolean"
+        },
+        "managedBranchPrefix": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "idleProviderSessionTimeoutMinutes": {
+          "type": "number",
+          "enum": [
+            0,
+            5,
+            10,
+            30,
+            60
+          ]
+        },
+        "earlyAdopter": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "keyboardOverrides": {
+      "maxItems": 1024,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "palette.open",
+                  "thread.new",
+                  "thread.search",
+                  "thread.rename",
+                  "thread.archive",
+                  "thread.markRead",
+                  "thread.pin",
+                  "thread.previous",
+                  "thread.next",
+                  "history.back",
+                  "history.forward",
+                  "thread.jump.1",
+                  "thread.jump.2",
+                  "thread.jump.3",
+                  "thread.jump.4",
+                  "thread.jump.5",
+                  "thread.jump.6",
+                  "thread.jump.7",
+                  "thread.jump.8",
+                  "thread.jump.9",
+                  "pane.focus.left",
+                  "pane.focus.right",
+                  "pane.focus.up",
+                  "pane.focus.down",
+                  "pane.focus.previous",
+                  "pane.focus.next",
+                  "pane.focus.1",
+                  "pane.focus.2",
+                  "pane.focus.3",
+                  "pane.focus.4",
+                  "pane.focus.5",
+                  "pane.focus.6",
+                  "pane.focus.7",
+                  "pane.focus.8",
+                  "pane.maximize.toggle",
+                  "pane.close",
+                  "window.new",
+                  "window.find",
+                  "window.reload",
+                  "window.forceReload",
+                  "app.back",
+                  "settings.open",
+                  "settings.openServers",
+                  "sidebar.toggle",
+                  "panel.previousTab",
+                  "panel.nextTab",
+                  "panel.previousNewTabItem",
+                  "panel.nextNewTabItem",
+                  "panel.newTab",
+                  "panel.reopenClosedTab",
+                  "panel.close",
+                  "panel.toggle",
+                  "panel.fullScreen.toggle",
+                  "file.quickOpen",
+                  "terminal.open",
+                  "terminal.find",
+                  "composer.focus",
+                  "modelPicker.toggle",
+                  "modelPicker.cycleModel",
+                  "modelPicker.cycleModelBackward",
+                  "modelPicker.cycleProvider",
+                  "modelPicker.cycleProviderBackward",
+                  "modelPicker.cycleReasoning",
+                  "modelPicker.cycleReasoningBackward",
+                  "browser.focusLocation",
+                  "browser.reload",
+                  "browser.find",
+                  "workspace.openPreferred",
+                  "logs.openServerDaemon",
+                  "dataDirectory.open",
+                  "notifications.open",
+                  "plugins.enterSafeMode",
+                  "plugins.exitSafeMode",
+                  "plugins.pruneCache",
+                  "question.select.1",
+                  "question.select.2",
+                  "question.select.3",
+                  "question.select.4",
+                  "question.select.5",
+                  "question.select.6",
+                  "question.select.7",
+                  "question.select.8",
+                  "question.select.9",
+                  "question.submit",
+                  "question.previous",
+                  "question.next",
+                  "question.cancel"
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^plugin:[\\s\\S]{0,}\\/[\\s\\S]{0,}$"
+              }
+            ]
+          },
+          "shortcut": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "mod": {
+                    "type": "boolean"
+                  },
+                  "meta": {
+                    "type": "boolean"
+                  },
+                  "control": {
+                    "type": "boolean"
+                  },
+                  "alt": {
+                    "type": "boolean"
+                  },
+                  "shift": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "key",
+                  "mod",
+                  "meta",
+                  "control",
+                  "alt",
+                  "shift"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "mac",
+              "windows",
+              "linux"
+            ]
+          }
+        },
+        "required": [
+          "command",
+          "shortcut"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "uiPreferences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "sidebar.organizationMode",
+              "sidebar.threadGrouping.environment",
+              "sidebar.chronologicalSort",
+              "sidebar.sortDirection",
+              "sidebar.sectionOrder",
+              "sidebar.manualSectionOrder",
+              "sidebar.machineSectionOrder",
+              "sidebar.hiddenGroups",
+              "sidebar.footerOrder",
+              "sidebar.hiddenFooterItems",
+              "sidebar.pluginPanelOrder",
+              "sidebar.visiblePluginPanels",
+              "sidebar.navigationProvider",
+              "sidebar.threadListProvider",
+              "sidebar.updates.providerCli",
+              "sidebar.updates.skipped",
+              "composer.provider",
+              "infoPanel.collapsedSections",
+              "threadContextCard.pinned",
+              "threadContextCard.collapsedSections"
+            ]
+          },
+          "value": {
+            "$ref": "#/$defs/__schema0"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "plugins": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^git:https:\\/\\/[^@]+@[a-f0-9]{40}$"
+          },
+          "subdirectory": {
+            "type": "string",
+            "pattern": "^(?!\\.{1,2}(?:\\/|$))(?!.*\\/\\.{1,2}(?:\\/|$))[^/\\\\]+(?:\\/[^/\\\\]+)*$"
+          },
+          "settings": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/__schema1"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "enabled",
+          "settings"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "colorMode",
+    "appearance",
+    "generalSettings",
+    "keyboardOverrides",
+    "uiPreferences",
+    "plugins"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "__schema0": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema0"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/__schema0"
+          }
+        }
+      ]
+    },
+    "__schema1": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema1"
+          }
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/__schema1"
+          }
+        }
+      ]
+    }
+  }
+}

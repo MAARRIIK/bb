@@ -70,7 +70,7 @@ afterEach(() => {
 });
 
 describe("desktop theme synchronization", () => {
-  it("keeps Electron on system while the resolved theme follows OS changes", async () => {
+  it("keeps Electron on the user-selected system mode while OS changes", async () => {
     const colorScheme = installColorSchemeMediaQuery(true);
     const setThemeCalls: BbDesktopTheme[] = [];
     const desktopApi = createBbDesktopApi(desktopInfo);
@@ -78,7 +78,8 @@ describe("desktop theme synchronization", () => {
     window.bbDesktop = desktopApi;
 
     const { useDesktopThemeSync } = await import("./useDesktopThemeSync");
-    const { usePreferredTheme } = await import("./useTheme");
+    const { usePreferredTheme, setPreferredTheme } = await import("./useTheme");
+    setPreferredTheme("system");
     const { result } = renderHook(() => {
       useDesktopThemeSync();
       return usePreferredTheme();

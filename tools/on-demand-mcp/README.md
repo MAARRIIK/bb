@@ -1,6 +1,6 @@
 # On-demand MCP
 
-A task-scoped MCP client that keeps a server connection alive across CLI calls. Requires Node.js with `process.loadEnvFile`, a Unix domain socket, and installed package dependencies. Configure servers in `~/.bb/mcp.json` under `servers`, using MCP stdio (`command`, `args`, `env`) or streamable HTTP (`url`, `headers`). Optional `~/.bb/mcp.local.json` supplies a `vars` object; `${NAME}` references are expanded from it or the environment. Credentials can be loaded from `~/.ai-ide/tools/on-demand-mcp/credentials.env`, or from the file named by `AI_IDE_MCP_CREDENTIALS_FILE`.
+A task-scoped MCP client that keeps a server connection alive across CLI calls. Requires Node.js with `process.loadEnvFile`, a Unix domain socket, and installed package dependencies. Configure servers under `servers` in `<BB_DATA_DIR>/mcp.json`, or set `AI_IDE_MCP_REGISTRY_FILE`. Without either override, the helper selects `~/.ai-ide/mcp.json` when present and otherwise uses legacy `~/.bb/mcp.json`, using MCP stdio (`command`, `args`, `env`) or streamable HTTP (`url`, `headers`). Optional `~/.bb/mcp.local.json` supplies a `vars` object; `${NAME}` references are expanded from it or the environment. Credentials can be loaded from `~/.ai-ide/tools/on-demand-mcp/credentials.env`, or from the file named by `AI_IDE_MCP_CREDENTIALS_FILE`.
 
 ```sh
 node tools/on-demand-mcp/on-demand-mcp.mjs list

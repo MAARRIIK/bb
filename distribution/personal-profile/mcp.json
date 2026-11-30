@@ -1,0 +1,55 @@
+{
+  "servers": {
+    "context7": {
+      "url": "https://mcp.context7.com/mcp",
+      "enabled": false
+    },
+    "figma": {
+      "url": "https://mcp.figma.com/mcp",
+      "enabled": false
+    },
+    "21st": {
+      "url": "https://21st.dev/api/mcp",
+      "enabled": false
+    },
+    "shadcn": {
+      "command": "npx",
+      "args": ["--yes", "shadcn@4.23.1", "mcp"],
+      "enabled": false
+    },
+    "playwright": {
+      "command": "npx",
+      "args": ["--yes", "@playwright/mcp@0.0.86", "--headless"],
+      "enabled": false
+    },
+    "chrome-devtools": {
+      "command": "npx",
+      "args": [
+        "--yes",
+        "chrome-devtools-mcp@1.14.0",
+        "--headless",
+        "--isolated",
+        "--no-usage-statistics"
+      ],
+      "enabled": false
+    },
+    "terraform": {
+      "command": "terraform-mcp-server",
+      "args": ["stdio"],
+      "enabled": false
+    },
+    "aws-knowledge": {
+      "url": "https://knowledge-mcp.global.api.aws",
+      "enabled": false
+    },
+    "docker": {
+      "command": "docker",
+      "args": ["mcp", "gateway", "run"],
+      "enabled": false
+    },
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "enabled": false
+    }
+  }
+}

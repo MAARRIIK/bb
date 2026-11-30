@@ -1947,3 +1947,16 @@ cannot reach an old host, cleanup may need to be confirmed before release can
 finish; do not force-forget that binding. See the [DeepSeek Web
 skill](../plugins/provider-deepseek-web/skills/deepseek-web/SKILL.md) for
 connection and recovery steps.
+
+### Bundled personal workspace profile
+
+The AI distribution applies its versioned personal profile once on installation
+and upgrade. It includes safe plugin settings, UI preferences, keyboard
+overrides and appearance; subsequent user edits survive restarts. Failed
+operations remain retryable. State and previous values are stored in
+`<data-dir>/personal-profile`; installed skills use `<data-dir>/skills`, and
+external MCP definitions use `<data-dir>/mcp.json` with new servers disabled.
+`AI_IDE_MCP_REGISTRY_FILE` can override the on-demand helper's registry path;
+`BB_DATA_DIR` selects the application data directory. See
+[AI desktop packages](./ai-desktop.md#included-personal-profile) for the bundled
+CLI apply/status commands and platform prerequisites.

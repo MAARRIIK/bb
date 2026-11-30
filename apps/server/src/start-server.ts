@@ -1,3 +1,5 @@
+import { startBundledPersonalProfile } from "./services/system/bundled-personal-profile-command.js";
+export { runBundledPersonalProfileCommand } from "./services/system/bundled-personal-profile-command.js";
 import { seedDefaultAppearance } from "./services/system/default-appearance.js";
 import { createDesktopAppUpdateService } from "./services/system/desktop-app-update.js";
 import {
@@ -533,6 +535,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
     baseUrl: `http://127.0.0.1:${serverConfig.BB_SERVER_PORT}`,
   });
   let sweepInterval: ReturnType<typeof setInterval> | null = null;
+  let stopPersonalProfile: (() => void) | null = null;
   if (pendingServerMove === null) {
     telemetry.capture({ name: "app_started" });
     if (serverMoveRun?.kind === "completed") {
@@ -547,7 +550,13 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
         logger,
         pluginService,
         providerRegistry,
-      }).finally(() => {
+      }).then(() => {
+        stopPersonalProfile = startBundledPersonalProfile({
+          baseUrl: `http://127.0.0.1:${serverConfig.BB_SERVER_PORT}`,
+          dataDir: serverConfig.BB_DATA_DIR,
+          ownerAuth: serverConfig.BB_OWNER_AUTH,
+          logger,
+        });
         void serverMove.handlePluginsStarted();
       });
     }
@@ -580,6 +589,7 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
       eventLoopStallMonitor.stop();
       await performanceDiagnostics.stop();
       stopDaemonLivenessChecks();
+      stopPersonalProfile?.();
       if (sweepInterval !== null) {
         clearInterval(sweepInterval);
       }

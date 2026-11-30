@@ -1,6 +1,6 @@
 {
   "name": "@bb/desktop",
-  "version": "0.50.3",
+  "version": "0.51.0",
   "private": true,
   "description": "AI desktop IDE for macOS, Ubuntu/Linux, and Windows",
   "main": "dist/main.js",
@@ -30,7 +30,8 @@
     "typecheck": "tsrs --noEmit",
     "lint:type-aware": "oxlint -c ../../.oxlintrc.type-aware.json",
     "smoke:browser-broker": "node scripts/smoke-browser-broker.mjs",
-    "smoke:browser-address": "node scripts/smoke-browser-address.mjs"
+    "smoke:browser-address": "node scripts/smoke-browser-address.mjs",
+    "smoke:personal-profile": "node scripts/smoke-personal-profile.mjs"
   },
   "dependencies": {
     "@bb/connect-client": "workspace:*",

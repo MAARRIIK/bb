@@ -1,0 +1,1622 @@
+{
+  "schema_version": 1,
+  "source_snapshot": "personal-profile/2026-11-30.1",
+  "plugins": [
+    {
+      "id": "account-pool",
+      "name": "Account Pooler [Experimental]",
+      "version": "0.1.0",
+      "enabled": false,
+      "source": "builtin:account-pool",
+      "capability": "plugin_disabled",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_disabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "advisor",
+      "name": "Advisor",
+      "version": "0.1.20",
+      "enabled": true,
+      "source": "git:https://github.com/salemsayed/bb-plugin-advisor.git@semver:^0.1.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "agent-annotations",
+      "name": "Agent Annotations",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:agent-annotations",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "agent-board",
+      "name": "Agent Board",
+      "version": "0.7.1",
+      "enabled": true,
+      "source": "git:https://github.com/aaronphifer/bb-plugin-agent-board.git@semver:^0.7.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "agent-graph",
+      "name": "Agent Graph",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "git:https://github.com/nathancolgate/bb-plugin-agent-graph.git@semver:^0.1.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "agent-icons",
+      "name": "Agent Icons",
+      "version": "0.2.1",
+      "enabled": true,
+      "source": "builtin:agent-icons",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "agent-team",
+      "name": "Агенты",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:agent-team",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "agent-traces",
+      "name": "Agent Traces",
+      "version": "1.0.0",
+      "enabled": true,
+      "source": "builtin:agent-traces",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "agentic-mermaid",
+      "name": "Agentic Mermaid",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "git:https://github.com/bottlebrushes/bb-plugin-agentic-mermaid.git@semver:^0.1.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "ask-user-question",
+      "name": "Ask User Question",
+      "version": "0.1.0",
+      "enabled": false,
+      "source": "builtin:ask-user-question",
+      "capability": "plugin_disabled",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_disabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "automations",
+      "name": "Automations",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:automations",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "bb--composer",
+      "name": "Composer",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:composer",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "bb--git",
+      "name": "Git",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:git",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "bb--github-pr-status",
+      "name": "GitHub PR Status",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:github-pr-status",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "bb--github-star",
+      "name": "GitHub Star",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:github-star",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "bb--mcp",
+      "name": "MCP server",
+      "version": "0.1.0",
+      "enabled": false,
+      "source": "builtin:mcp",
+      "capability": "plugin_disabled",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_disabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "bb--prompt-library",
+      "name": "Prompt Library",
+      "version": "0.1.0",
+      "enabled": false,
+      "source": "builtin:prompt-library",
+      "capability": "plugin_disabled",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_disabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "bb--provider-usage",
+      "name": "Provider usage",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:provider-usage",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "bb--server-switcher",
+      "name": "Server switcher",
+      "version": "0.1.0",
+      "enabled": false,
+      "source": "builtin:server-switcher",
+      "capability": "plugin_disabled",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_disabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "bb--storage-retention",
+      "name": "Storage & retention [Experimental]",
+      "version": "0.1.0",
+      "enabled": false,
+      "source": "builtin:storage-retention",
+      "capability": "plugin_disabled",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_disabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "bb-account",
+      "name": "bb account",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:bb-account",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "bb-ai",
+      "name": "bb cloud AI",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:bb-ai",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "bb-guide",
+      "name": "BB guide",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:bb-guide",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "browser-automation",
+      "name": "Browser Automation",
+      "version": "0.1.1",
+      "enabled": true,
+      "source": "builtin:browser-automation",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "code-review",
+      "name": "Code Review",
+      "version": "0.2.0",
+      "enabled": true,
+      "source": "git:https://github.com/robennals/bb-plugins.git@semver:code-review/:^0.2.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "codex-theme",
+      "name": "Codex Theme",
+      "version": "0.2.3",
+      "enabled": true,
+      "source": "builtin:codex-theme",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "color-swatches",
+      "name": "Color Swatches",
+      "version": "0.1.1",
+      "enabled": true,
+      "source": "git:https://github.com/brsbl/bb-plugins.git@semver:color-swatches/:^0.1.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "concurrency-limit",
+      "name": "Concurrency limit",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:concurrency-limit",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "connect",
+      "name": "bb connect",
+      "version": "0.1.1",
+      "enabled": true,
+      "source": "builtin:connect",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "custom-instructions",
+      "name": "Custom instructions",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:custom-instructions",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "design-canvas",
+      "name": "Design Canvas",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "git:https://github.com/anh-chu/bb-plugin-design-canvas.git@semver:^0.1.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "drafts",
+      "name": "Drafts",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:drafts",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "environment-git-worktree",
+      "name": "Worktree",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:environment-git-worktree",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "environment-modal-sandbox",
+      "name": "Modal Sandbox [Experimental]",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:environment-modal-sandbox",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "environment-personal-workspace",
+      "name": "Personal workspace",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:environment-personal-workspace",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "environment-project-checkout",
+      "name": "Project checkout",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:environment-project-checkout",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "file-manager",
+      "name": "File Manager",
+      "version": "0.11.3",
+      "enabled": true,
+      "source": "git:https://github.com/xMinor-1/bb-plugins.git@semver:file-manager/:^0.11.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "files-editor",
+      "name": "Files",
+      "version": "0.1.8",
+      "enabled": true,
+      "source": "git:https://github.com/abdoutelb/bb-plugin-files-editor.git@semver:^0.1.2",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "genui",
+      "name": "Generative UI",
+      "version": "0.3.2",
+      "enabled": true,
+      "source": "git:https://github.com/ComicBit/bb-plugin-genui.git@semver:>=0.3.0 <1.0.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "version": "0.2.1",
+      "enabled": true,
+      "source": "builtin:github",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "likely_required",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "gitlab",
+      "name": "GitLab",
+      "version": "0.1.2",
+      "enabled": true,
+      "source": "git:https://github.com/suiramdev/bb-plugin-gitlab.git@semver:^0.1.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "likely_required",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "inline-vis",
+      "name": "Inline visualizations",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:inline-vis",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "keep-awake",
+      "name": "Keep Awake",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:keep-awake",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "kube",
+      "name": "Kubernetes",
+      "version": "0.1.1",
+      "enabled": true,
+      "source": "git:https://github.com/WTTeneger/bb-plugin-kube.git@semver:^0.1.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "lavender",
+      "name": "Lavender",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:lavender",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "mcp-hub",
+      "name": "MCP Hub",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "git:https://github.com/fgbm/bb-plugin-mcp-hub.git@semver:^0.1.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "mcp-manager",
+      "name": "MCP Manager",
+      "version": "0.1.1",
+      "enabled": true,
+      "source": "git:https://github.com/sankalpaacharya/bb-mcp-manager.git@semver:^0.1.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "memory",
+      "name": "Memory",
+      "version": "0.2.0",
+      "enabled": true,
+      "source": "builtin:memory",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "monaco-editor",
+      "name": "File Editor",
+      "version": "0.1.0",
+      "enabled": false,
+      "source": "builtin:monaco-editor",
+      "capability": "plugin_disabled",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_disabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "native-session-folders",
+      "name": "Native session folders",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:native-session-folders",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "workspace_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "navigation",
+      "name": "Navigation",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:navigation",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "pdf-preview",
+      "name": "PDF preview",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:pdf-preview",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "plugin-api-docs",
+      "name": "Plugin Guide",
+      "version": "0.1.0",
+      "enabled": false,
+      "source": "builtin:plugin-api-docs",
+      "capability": "plugin_disabled",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_disabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "plugin-api-tester",
+      "name": "Plugin API Tester",
+      "version": "0.1.0",
+      "enabled": false,
+      "source": "builtin:plugin-api-tester",
+      "capability": "plugin_disabled",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_disabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "provider-acp",
+      "name": "ACP providers",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:provider-acp",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "provider-claude-code",
+      "name": "Claude Code provider",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:provider-claude-code",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "provider-codex",
+      "name": "Codex provider",
+      "version": "0.1.1",
+      "enabled": true,
+      "source": "builtin:provider-codex",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "provider-deepseek-web",
+      "name": "DeepSeek Web (experimental)",
+      "version": "0.1.2",
+      "enabled": true,
+      "source": "builtin:provider-deepseek-web",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "provider-pi",
+      "name": "Pi provider",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:provider-pi",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "provider-retry",
+      "name": "Provider retry",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:provider-retry",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "push-notifications",
+      "name": "Push notifications",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:push-notifications",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "references",
+      "name": "References",
+      "version": "0.1.3",
+      "enabled": true,
+      "source": "git:https://github.com/VanDalkvist/bb-plugin-references.git@semver:^0.1.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "rewind",
+      "name": "Rewind",
+      "version": "0.1.2",
+      "enabled": true,
+      "source": "git:https://github.com/MacHatter1/bb-plugin-rewind.git@semver:^0.1.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "scheduled-send",
+      "name": "Send later",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:scheduled-send",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "secrets",
+      "name": "Secrets",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:secrets",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "security-guidance",
+      "name": "Security Guidance",
+      "version": "0.2.1",
+      "enabled": true,
+      "source": "git:https://github.com/prismatic7/bb-plugin-security-guidance.git@semver:^0.2.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "sentry-issues",
+      "name": "Sentry Issues",
+      "version": "0.1.2",
+      "enabled": true,
+      "source": "git:https://github.com/MacHatter1/bb-sentry-issues.git@semver:^0.1.2",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "likely_required",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "side-chat",
+      "name": "Side chat",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:side-chat",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "simple-notes",
+      "name": "Docs",
+      "version": "0.2.3",
+      "enabled": true,
+      "source": "builtin:docs",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "likely_required",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "skills",
+      "name": "Skills",
+      "version": "0.3.2",
+      "enabled": true,
+      "source": "git:https://github.com/gpambrozio/bb-plugins.git@semver:skills/:^0.3.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "ssh-fleet",
+      "name": "Server Fleet",
+      "version": "0.3.2",
+      "enabled": true,
+      "source": "git:https://github.com/gguzhov/bb-plugins.git@semver:ssh-fleet/:^0.3.0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "tailgrids-ide",
+      "name": "TailGrids IDE",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:tailgrids-ide",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "workspace_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "taskboard",
+      "name": "Taskboard",
+      "version": "0.3.7",
+      "enabled": true,
+      "source": "git:https://github.com/MateoCerquetella/bb-plugins.git@semver:taskboard/:^0.3.6",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "tasks",
+      "name": "Tasks",
+      "version": "0.1.2",
+      "enabled": true,
+      "source": "builtin:tasks",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "likely_required",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "theme-preview",
+      "name": "Theme Preview",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:theme-preview",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "thread-list",
+      "name": "Thread list",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:thread-list",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "workflows",
+      "name": "Workflows",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:workflows",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    }
+  ],
+  "personal_skills": [
+    {
+      "name": "aspnet-core",
+      "path": "distribution/personal-profile/skills/aspnet-core",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "chatgpt-apps",
+      "path": "distribution/personal-profile/skills/chatgpt-apps",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "cloudflare-deploy",
+      "path": "distribution/personal-profile/skills/cloudflare-deploy",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "codex-system-imagegen",
+      "path": "distribution/personal-profile/skills/codex-system-imagegen",
+      "source": "~/.codex/skills/.system",
+      "license_files": ["LICENSE.txt"],
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "codex-system-openai-docs",
+      "path": "distribution/personal-profile/skills/codex-system-openai-docs",
+      "source": "~/.codex/skills/.system",
+      "license_files": ["LICENSE.txt"],
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "codex-system-skill-creator",
+      "path": "distribution/personal-profile/skills/codex-system-skill-creator",
+      "source": "~/.codex/skills/.system",
+      "license_files": ["license.txt"],
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "codex-system-skill-installer",
+      "path": "distribution/personal-profile/skills/codex-system-skill-installer",
+      "source": "~/.codex/skills/.system",
+      "license_files": ["LICENSE.txt"],
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "develop-web-game",
+      "path": "distribution/personal-profile/skills/develop-web-game",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "figma",
+      "path": "distribution/personal-profile/skills/figma",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "figma-implement-design",
+      "path": "distribution/personal-profile/skills/figma-implement-design",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "gh-address-comments",
+      "path": "distribution/personal-profile/skills/gh-address-comments",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "gh-fix-ci",
+      "path": "distribution/personal-profile/skills/gh-fix-ci",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "imagegen",
+      "path": "distribution/personal-profile/skills/imagegen",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "jupyter-notebook",
+      "path": "distribution/personal-profile/skills/jupyter-notebook",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "linear",
+      "path": "distribution/personal-profile/skills/linear",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "netlify-deploy",
+      "path": "distribution/personal-profile/skills/netlify-deploy",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "notion-knowledge-capture",
+      "path": "distribution/personal-profile/skills/notion-knowledge-capture",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "notion-meeting-intelligence",
+      "path": "distribution/personal-profile/skills/notion-meeting-intelligence",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "notion-research-documentation",
+      "path": "distribution/personal-profile/skills/notion-research-documentation",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "notion-spec-to-implementation",
+      "path": "distribution/personal-profile/skills/notion-spec-to-implementation",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "openai-docs",
+      "path": "distribution/personal-profile/skills/openai-docs",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "pdf",
+      "path": "distribution/personal-profile/skills/pdf",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "playwright",
+      "path": "distribution/personal-profile/skills/playwright",
+      "license_files": ["NOTICE.txt", "LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "playwright-interactive",
+      "path": "distribution/personal-profile/skills/playwright-interactive",
+      "license_files": ["NOTICE.txt", "LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "render-deploy",
+      "path": "distribution/personal-profile/skills/render-deploy",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "screenshot",
+      "path": "distribution/personal-profile/skills/screenshot",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "security-best-practices",
+      "path": "distribution/personal-profile/skills/security-best-practices",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "security-ownership-map",
+      "path": "distribution/personal-profile/skills/security-ownership-map",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "security-threat-model",
+      "path": "distribution/personal-profile/skills/security-threat-model",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "sentry",
+      "path": "distribution/personal-profile/skills/sentry",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "sora",
+      "path": "distribution/personal-profile/skills/sora",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "speech",
+      "path": "distribution/personal-profile/skills/speech",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "transcribe",
+      "path": "distribution/personal-profile/skills/transcribe",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "vercel-deploy",
+      "path": "distribution/personal-profile/skills/vercel-deploy",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "winui-app",
+      "path": "distribution/personal-profile/skills/winui-app",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    },
+    {
+      "name": "yeet",
+      "path": "distribution/personal-profile/skills/yeet",
+      "license_files": ["LICENSE.txt"],
+      "source": "~/.codex/skills",
+      "assets_status": "copied",
+      "capability_status": "not_checked"
+    }
+  ],
+  "mcp_servers": [
+    {
+      "name": "context7",
+      "command": null,
+      "package": null,
+      "enabled": false,
+      "environment_keys": []
+    },
+    {
+      "name": "figma",
+      "command": null,
+      "package": null,
+      "enabled": false,
+      "environment_keys": []
+    },
+    {
+      "name": "21st",
+      "command": null,
+      "package": null,
+      "enabled": false,
+      "environment_keys": []
+    },
+    {
+      "name": "shadcn",
+      "command": "node",
+      "package": null,
+      "enabled": false,
+      "environment_keys": []
+    },
+    {
+      "name": "playwright",
+      "command": "node",
+      "package": null,
+      "enabled": false,
+      "environment_keys": []
+    },
+    {
+      "name": "chrome-devtools",
+      "command": "node",
+      "package": null,
+      "enabled": false,
+      "environment_keys": []
+    },
+    {
+      "name": "terraform",
+      "command": "terraform-mcp-server",
+      "package": null,
+      "enabled": false,
+      "environment_keys": []
+    },
+    {
+      "name": "aws-knowledge",
+      "command": null,
+      "package": null,
+      "enabled": false,
+      "environment_keys": []
+    },
+    {
+      "name": "docker",
+      "command": "docker",
+      "package": null,
+      "enabled": false,
+      "environment_keys": []
+    },
+    {
+      "name": "github",
+      "command": null,
+      "package": null,
+      "enabled": false,
+      "environment_keys": []
+    }
+  ],
+  "external_cli": [
+    {
+      "name": "codex",
+      "installed": true,
+      "path_basename": "codex",
+      "version": "codex-cli 0.172.0"
+    },
+    {
+      "name": "claude",
+      "installed": false,
+      "path_basename": null,
+      "version": null
+    },
+    {
+      "name": "antigravity",
+      "installed": false,
+      "path_basename": null,
+      "version": null
+    },
+    {
+      "name": "docker",
+      "installed": true,
+      "path_basename": "docker",
+      "version": "Docker version 27.5.1,"
+    },
+    {
+      "name": "kubectl",
+      "installed": true,
+      "path_basename": "kubectl",
+      "version": "v1.31.4"
+    },
+    {
+      "name": "helm",
+      "installed": true,
+      "path_basename": "helm",
+      "version": "v3.17.1"
+    },
+    {
+      "name": "terraform",
+      "installed": true,
+      "path_basename": "terraform",
+      "version": "Terraform v1.5.7"
+    },
+    {
+      "name": "ansible",
+      "installed": false,
+      "path_basename": null,
+      "version": null
+    },
+    {
+      "name": "gh",
+      "installed": true,
+      "path_basename": "gh",
+      "version": "gh version 2.106.0"
+    },
+    {
+      "name": "glab",
+      "installed": true,
+      "path_basename": "glab",
+      "version": "glab 1.133.0"
+    }
+  ],
+  "notes": [
+    "Plugin enabled state is not evidence of working external access; authentication was not checked.",
+    "MCP environment values were never read into output; only variable names were recorded.",
+    "Built-in plugin descriptions and global runtime skills are omitted because they are shipped through vendored plugins.",
+    "Portable skill copies exclude dependency directories, git metadata, caches and credential-like files; license and notice files are retained.",
+    "Enabled/disabled records describe IDE configuration only. Linux runtime support and service authentication were not tested here; entries carry separate implementation, external_auth, and linux_verification fields.",
+    "The host inventory and MCP configuration are from the current macOS IDE profile; they are reference inputs for the Linux package, not proof of Linux availability.",
+    "Codex system skills and OpenAI primary-runtime skills are separately namespaced to avoid collisions with user skills; their assets do not imply cloud/app authentication or Linux service availability.",
+    "Cloud application accounts and connected-service authentication cannot be bundled. Skill assets are present, while service capability/auth remains explicitly unchecked until runtime verification in the target environment."
+  ],
+  "cli_readiness": {
+    "catalog": "distribution/personal-profile/cli-catalog.json",
+    "runner": "distribution/personal-profile/tools.mjs",
+    "status_mode": "--status",
+    "install_mode": "--install NAME",
+    "run_mode": "--run NAME -- ARGS",
+    "platforms": ["linux-x64", "darwin-arm64"],
+    "tools": [
+      {
+        "name": "codex",
+        "catalog_version": "0.172.0",
+        "host_path_version": "0.172.0",
+        "profile_ready": false,
+        "install_supported": true,
+        "capabilities": ["codex_cli"],
+        "auth": "not_checked",
+        "source": "https://www.npmjs.com/package/@openai/codex"
+      },
+      {
+        "name": "docker",
+        "catalog_version": "27.5.1",
+        "host_path_version": "27.5.1",
+        "profile_ready": false,
+        "install_supported": true,
+        "capabilities": ["docker_cli_only", "daemon_not_installed_or_started"],
+        "auth": "not_checked",
+        "source": "https://docs.docker.com/engine/install/binaries/"
+      },
+      {
+        "name": "kubectl",
+        "catalog_version": "1.31.4",
+        "host_path_version": "1.31.4",
+        "profile_ready": false,
+        "install_supported": true,
+        "capabilities": ["kubernetes_client"],
+        "auth": "not_checked",
+        "source": "https://kubernetes.io/docs/tasks/tools/"
+      },
+      {
+        "name": "helm",
+        "catalog_version": "3.17.1",
+        "host_path_version": "3.17.1",
+        "profile_ready": false,
+        "install_supported": true,
+        "capabilities": ["helm_client"],
+        "auth": "not_checked",
+        "source": "https://helm.sh/docs/intro/install/"
+      },
+      {
+        "name": "terraform",
+        "catalog_version": "1.5.7",
+        "host_path_version": "1.5.7",
+        "profile_ready": false,
+        "install_supported": true,
+        "capabilities": ["terraform_cli"],
+        "auth": "not_checked",
+        "source": "https://developer.hashicorp.com/terraform/install"
+      },
+      {
+        "name": "gh",
+        "catalog_version": "2.106.0",
+        "host_path_version": "2.106.0",
+        "profile_ready": false,
+        "install_supported": true,
+        "capabilities": ["github_cli"],
+        "auth": "not_checked",
+        "source": "https://cli.github.com/manual/"
+      },
+      {
+        "name": "glab",
+        "catalog_version": "1.133.0",
+        "host_path_version": "1.133.0",
+        "profile_ready": false,
+        "install_supported": true,
+        "capabilities": ["gitlab_cli"],
+        "auth": "not_checked",
+        "source": "https://gitlab.com/gitlab-org/cli/-/releases"
+      }
+    ],
+    "mcp_prerequisites": {
+      "node": {
+        "installed": true,
+        "compatible": true,
+        "version": "20.20.0",
+        "minimum": "20.12.0"
+      },
+      "npm": {
+        "installed": true,
+        "compatible": true,
+        "version": "10.8.2"
+      }
+    },
+    "mcp_tools": [
+      {
+        "name": "shadcn",
+        "package": "shadcn",
+        "pinned_version": "4.23.1",
+        "installed": false,
+        "ready": false,
+        "capabilities": ["stdio_mcp_server"],
+        "auth": "not_checked",
+        "source": "https://www.npmjs.com/package/shadcn"
+      },
+      {
+        "name": "playwright",
+        "package": "@playwright/mcp",
+        "pinned_version": "0.0.86",
+        "installed": false,
+        "ready": false,
+        "capabilities": ["stdio_mcp_server"],
+        "auth": "not_checked",
+        "source": "https://www.npmjs.com/package/@playwright/mcp"
+      },
+      {
+        "name": "chrome-devtools",
+        "package": "chrome-devtools-mcp",
+        "pinned_version": "1.14.0",
+        "installed": false,
+        "ready": false,
+        "capabilities": ["stdio_mcp_server"],
+        "auth": "not_checked",
+        "source": "https://www.npmjs.com/package/chrome-devtools-mcp"
+      },
+      {
+        "name": "terraform-mcp-server",
+        "package": null,
+        "pinned_version": null,
+        "installed": false,
+        "ready": false,
+        "capabilities": ["terraform_mcp_stdio_server"],
+        "auth": "not_checked",
+        "source": "configured command is stdio binary; no official portable release recipe verified"
+      },
+      {
+        "name": "docker-mcp",
+        "package": null,
+        "pinned_version": null,
+        "installed": true,
+        "ready": false,
+        "capabilities": ["docker_mcp_toolkit"],
+        "auth": "not_checked",
+        "source": "https://docs.docker.com/ai/mcp-catalog-and-toolkit/",
+        "installed_version": "0.44.3",
+        "available": true,
+        "runtime_status": "not_probed",
+        "limitation": "Toolkit command exists; engine/service readiness was not checked."
+      }
+    ]
+  },
+  "native_cloud_skills": [
+    {
+      "id": "runtime-documents",
+      "distribution": "native-provider-account",
+      "bundled": false,
+      "reason": "Cloud runtime assets are not redistributable; access requires the native provider service"
+    },
+    {
+      "id": "runtime-pdf",
+      "distribution": "native-provider-account",
+      "bundled": false,
+      "reason": "Cloud runtime assets are not redistributable; access requires the native provider service"
+    },
+    {
+      "id": "runtime-presentations",
+      "distribution": "native-provider-account",
+      "bundled": false,
+      "reason": "Cloud runtime assets are not redistributable; access requires the native provider service"
+    },
+    {
+      "id": "runtime-spreadsheets",
+      "distribution": "native-provider-account",
+      "bundled": false,
+      "reason": "Cloud runtime assets are not redistributable; access requires the native provider service"
+    },
+    {
+      "id": "runtime-template-creator",
+      "distribution": "native-provider-account",
+      "bundled": false,
+      "reason": "Cloud runtime assets are not redistributable; access requires the native provider service"
+    }
+  ]
+}

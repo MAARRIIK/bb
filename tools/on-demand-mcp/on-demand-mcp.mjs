@@ -7,8 +7,9 @@ import {
   readdir,
   lstat,
 } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
@@ -25,7 +26,12 @@ protectSecrets(
 );
 
 const MAX = 512_000;
-const root = join(homedir(), ".bb");
+const root = process.env.AI_IDE_MCP_REGISTRY_FILE
+  ? dirname(process.env.AI_IDE_MCP_REGISTRY_FILE)
+  : process.env.BB_DATA_DIR ||
+    (existsSync(join(homedir(), ".ai-ide", "mcp.json"))
+      ? join(homedir(), ".ai-ide")
+      : join(homedir(), ".bb"));
 const runtime = join(tmpdir(), `aiide-mcp-${process.getuid()}`);
 const owner =
   process.env.BB_THREAD_ID ||
@@ -59,7 +65,12 @@ async function prepareRuntime() {
   await chmod(runtime, 0o700);
 }
 async function loadRegistry() {
-  return JSON.parse(await readFile(join(root, "mcp.json"), "utf8"));
+  return JSON.parse(
+    await readFile(
+      process.env.AI_IDE_MCP_REGISTRY_FILE || join(root, "mcp.json"),
+      "utf8",
+    ),
+  );
 }
 async function metadata(id) {
   const value = JSON.parse(
@@ -129,7 +140,7 @@ async function connectServer(name) {
   try {
     process.loadEnvFile(
       process.env.AI_IDE_MCP_CREDENTIALS_FILE ||
-        join(homedir(), ".ai-ide/tools/on-demand-mcp/credentials.env"),
+        join(process.env.BB_DATA_DIR || (root === join(homedir(), ".bb") ? join(homedir(), ".ai-ide") : root), "tools", "on-demand-mcp", "credentials.env"),
     );
   } catch (error) {
     if (error.code !== "ENOENT")
@@ -309,12 +320,10 @@ async function worker(id, name, taskOwner, idleMs) {
         sessionId: id,
         server: name,
         total: tools.length,
-        tools: tools
-          .slice(0, 50)
-          .map((tool) => ({
-            name: tool.name,
-            description: (tool.description ?? "").slice(0, 200),
-          })),
+        tools: tools.slice(0, 50).map((tool) => ({
+          name: tool.name,
+          description: (tool.description ?? "").slice(0, 200),
+        })),
       };
     }
     server = net.createServer((socket) => {
@@ -463,13 +472,11 @@ async function run() {
     );
     output({
       total: skills.length,
-      skills: skills
-        .slice(0, 10)
-        .map((skill) => ({
-          id: skill.id,
-          name: skill.name,
-          description: skill.description.slice(0, 180),
-        })),
+      skills: skills.slice(0, 10).map((skill) => ({
+        id: skill.id,
+        name: skill.name,
+        description: skill.description.slice(0, 180),
+      })),
       read: "bb skill show <id>",
     });
     return;
