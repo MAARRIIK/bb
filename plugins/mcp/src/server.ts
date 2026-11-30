@@ -1,4 +1,9 @@
 import {
+  catalogRpcContract,
+  readMcpCatalog,
+  profileActivatesCatalogOnly,
+} from "./catalog.js";
+import {
   PluginCliError,
   cliCommand,
   defineCli,
@@ -77,33 +82,55 @@ function formatGrant(grant: Grant): string {
 }
 
 export default async function mcpPlugin(bb: BbPluginApi): Promise<void> {
-  const runCli = createCliRunner({
-    env: process.env,
-    serverUrl: () => bb.server.loopbackBaseUrl,
+  const settings = bb.settings.define({
+    serveControlEndpoint: {
+      type: "boolean",
+      label: "Serve the MCP control endpoint",
+      description:
+        "Allow MCP clients to control this IDE. Reload the plugin after enabling. The MCP catalog works while this is off.",
+      default: true,
+    },
   });
-  const handler = createBbMcpHttpHandler(
-    { runCli, loadCommandIndex: createCommandIndexLoader(runCli) },
-    MCP_SERVER_VERSION,
-    (error) => bb.log.warn(`MCP request failed: ${error.message}`),
-  );
-  bb.onDispose(() => handler.close());
-
-  for (const method of ["POST", "GET", "DELETE"]) {
-    bb.http.route(
-      method,
-      MCP_ROUTE_PATH,
-      async (context) => {
-        const problem = mcpAccessProblem(context.req.raw.headers);
-        if (problem !== null) {
-          return Response.json(
-            { error: "forbidden", message: problem.message },
-            { status: problem.status },
-          );
-        }
-        return handler.fetch(context.req.raw);
-      },
-      { auth: "none" },
+  let servingControlEndpoint =
+    (await settings.get()).serveControlEndpoint &&
+    !(await profileActivatesCatalogOnly(bb.server.experimental_dataDir));
+  const endpointRegistered = servingControlEndpoint;
+  settings.onChange((next) => {
+    servingControlEndpoint = endpointRegistered && next.serveControlEndpoint;
+  });
+  const catalog = () => readMcpCatalog(bb.server.experimental_dataDir);
+  bb.rpc.register(catalogRpcContract, { catalog });
+  if (endpointRegistered) {
+    const runCli = createCliRunner({
+      env: process.env,
+      serverUrl: () => bb.server.loopbackBaseUrl,
+    });
+    const handler = createBbMcpHttpHandler(
+      { runCli, loadCommandIndex: createCommandIndexLoader(runCli) },
+      MCP_SERVER_VERSION,
+      (error) => bb.log.warn(`MCP request failed: ${error.message}`),
     );
+    bb.onDispose(() => handler.close());
+
+    for (const method of ["POST", "GET", "DELETE"]) {
+      bb.http.route(
+        method,
+        MCP_ROUTE_PATH,
+        async (context) => {
+          if (!servingControlEndpoint)
+            return Response.json({ error: "disabled" }, { status: 404 });
+          const problem = mcpAccessProblem(context.req.raw.headers);
+          if (problem !== null) {
+            return Response.json(
+              { error: "forbidden", message: problem.message },
+              { status: problem.status },
+            );
+          }
+          return handler.fetch(context.req.raw);
+        },
+        { auth: "none" },
+      );
+    }
   }
 
   async function remoteMcpUrl(): Promise<string | null> {
@@ -149,10 +176,42 @@ export default async function mcpPlugin(bb: BbPluginApi): Promise<void> {
       description:
         "While this plugin is enabled, bb serves a Model Context Protocol endpoint. Remote apps sign in through your bb account and reach it at your bb connect address; apps on this machine can use the local address directly.",
       commands: {
+        catalog: cliCommand({
+          summary: "List the IDE MCP registry without connecting to servers",
+          options: { json: JSON_OPTION },
+          async run(input) {
+            const view = await catalog();
+            return {
+              exitCode: view.state === "invalid" ? 1 : 0,
+              stdout: input.options.json
+                ? JSON.stringify(view)
+                : view.state === "missing"
+                  ? "The IDE MCP registry does not exist yet."
+                  : view.state === "invalid"
+                    ? "The IDE MCP registry could not be read."
+                    : view.servers.length === 0
+                      ? "The IDE MCP registry is empty."
+                      : view.servers
+                          .map(
+                            (server) =>
+                              `${server.name}  ${server.transport}  ${server.onDemand ? "on demand" : "automatic connection configured"}`,
+                          )
+                          .join("\n"),
+            };
+          },
+        }),
         status: cliCommand({
           summary: "Show the MCP addresses for this bb",
           options: { json: JSON_OPTION },
           async run(input) {
+            if (!servingControlEndpoint)
+              throw new PluginCliError(
+                "The MCP control endpoint is disabled.",
+                {
+                  code: "mcp_disabled",
+                  hint: "The catalog is available with `bb mcp catalog`. Enable serveControlEndpoint and reload the plugin to allow clients to control the IDE.",
+                },
+              );
             const localUrl = localMcpUrl(bb);
             let remoteUrl: string | null = null;
             let accountError: string | null = null;

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_snapshot": "personal-profile/2026-11-30.1",
+  "source_snapshot": "personal-profile/2026-11-30.2",
   "plugins": [
     {
       "id": "account-pool",
@@ -82,7 +82,7 @@
     },
     {
       "id": "agent-team",
-      "name": "\u0410\u0433\u0435\u043d\u0442\u044b",
+      "name": "Агенты",
       "version": "0.1.0",
       "enabled": true,
       "source": "builtin:agent-team",
@@ -201,11 +201,11 @@
       "id": "bb--mcp",
       "name": "MCP server",
       "version": "0.1.0",
-      "enabled": false,
+      "enabled": true,
       "source": "builtin:mcp",
-      "capability": "plugin_disabled",
+      "capability": "ide_mcp_catalog",
       "auth_status": "not_checked",
-      "runtime_availability": "present_disabled",
+      "runtime_availability": "catalog_enabled_control_endpoint_disabled",
       "implementation": "host_builtin",
       "external_auth": "not_inferred",
       "linux_verification": "not_run"

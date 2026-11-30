@@ -141,6 +141,7 @@ describe("READ_ONLY_COMMAND_PATHS", () => {
       "machine providers",
       "machine show",
       "marketplace list",
+      "mcp catalog",
       "plugin install-jobs",
       "plugin list",
       "plugin rpc inspect",

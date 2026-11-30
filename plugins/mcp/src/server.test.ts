@@ -205,3 +205,86 @@ describe("bb mcp", () => {
     });
   });
 });
+
+it("keeps the read-only catalog RPC and CLI available without registering a control endpoint", async () => {
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const directory = await mkdtemp(join(tmpdir(), "mcp-catalog-host-"));
+  const host = createFakePluginHost({
+    pluginId: "bb--mcp",
+    dataDir: directory,
+    settings: { serveControlEndpoint: false },
+  });
+  try {
+    await writeFile(
+      join(directory, "mcp.json"),
+      JSON.stringify({
+        servers: {
+          context7: { url: "https://mcp.context7.com/mcp", enabled: false },
+        },
+      }),
+    );
+    await plugin(host.bb);
+    expect(host.harness.registrations.httpRoutes).toEqual([]);
+    const expected = {
+      state: "ready",
+      servers: [{ name: "context7", transport: "http", onDemand: true }],
+    };
+    expect(await host.harness.callRpc("catalog", null)).toEqual(expected);
+    const cli = await host.harness.runCli(["catalog", "--json"]);
+    expect(cli.exitCode).toBe(0);
+    expect(JSON.parse(cli.stdout)).toEqual(expected);
+    const status = await host.harness.runCli(["status", "--json"]);
+    expect(status.exitCode).not.toBe(0);
+    expect(status.stderr).toContain("disabled");
+  } finally {
+    await host.harness.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("does not briefly expose MCP while the profile enables the catalog before applying its settings", async () => {
+  const { mkdtemp, mkdir, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const directory = await mkdtemp(join(tmpdir(), "mcp-profile-activation-"));
+  const host = createFakePluginHost({
+    pluginId: "bb--mcp",
+    dataDir: directory,
+  });
+  try {
+    await mkdir(join(directory, "personal-profile"));
+    await writeFile(
+      join(directory, "personal-profile", "personal-mac.json"),
+      JSON.stringify({
+        id: "personal-mac",
+        versions: {
+          "2026-11-30.2": {
+            complete: false,
+            errors: {},
+            operations: {
+              "plugin:bb--mcp:enabled": {
+                before: false,
+                desired: true,
+                status: "pending",
+              },
+            },
+          },
+        },
+      }),
+    );
+    await plugin(host.bb);
+    expect(host.harness.registrations.httpRoutes).toEqual([]);
+    expect(await host.harness.callRpc("catalog", null)).toEqual({
+      state: "missing",
+      servers: [],
+    });
+    await host.harness.setSettings({ serveControlEndpoint: false });
+    expect(host.harness.registrations.httpRoutes).toEqual([]);
+    expect((await host.harness.runCli(["status"])).exitCode).not.toBe(0);
+  } finally {
+    await host.harness.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

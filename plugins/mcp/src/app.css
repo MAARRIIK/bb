@@ -1,0 +1,43 @@
+.mcp-catalog {
+  padding: 24px;
+  color: var(--ink);
+}
+
+.mcp-catalog-header p {
+  margin-top: 4px;
+  color: color-mix(in oklab, var(--ink) 60%, transparent);
+}
+
+.mcp-catalog-message {
+  margin-top: 20px;
+  color: color-mix(in oklab, var(--ink) 70%, transparent);
+}
+
+.mcp-catalog-list {
+  margin-top: 20px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid color-mix(in oklab, var(--ink) 16%, transparent);
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--canvas) 95%, var(--ink));
+}
+
+.mcp-catalog-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 16px;
+}
+
+.mcp-catalog-item + .mcp-catalog-item {
+  border-top: 1px solid color-mix(in oklab, var(--ink) 16%, transparent);
+}
+
+.mcp-catalog-name {
+  overflow-wrap: anywhere;
+}
+.mcp-catalog-details {
+  color: color-mix(in oklab, var(--ink) 60%, transparent);
+}

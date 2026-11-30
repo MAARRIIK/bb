@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.51.2
+
+The MCP sidebar catalog now displays the IDE's on-demand server definitions without starting connections. Native CLI inventories remain separate. The personal profile updates existing installations to show the catalog while keeping inbound MCP control disabled.
+
 ## 0.51.1
 
 Linux installers now include the application icon at standard desktop theme sizes so launchers and docks can resolve it on systems that do not index 1024-pixel icons.

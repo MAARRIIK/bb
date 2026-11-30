@@ -1,11 +1,11 @@
 ---
 name: mcp
-description: Connect ChatGPT, Claude or another MCP client to this bb, and list or disconnect the apps that have access.
+description: Inspect the IDE MCP registry, or connect ChatGPT, Claude and other MCP clients to this bb and manage their access.
 ---
 
 # bb MCP server
 
-The MCP server plugin lets an MCP client control this bb. It is off by default. Turn it on in Settings → Plugins or with `bb plugin enable bb--mcp`.
+The MCP plugin provides the IDE registry catalog and an optional endpoint that lets MCP clients control this bb. The personal profile enables the catalog with `serveControlEndpoint` off. Outside that profile the plugin is off by default; turn it on in Settings → Plugins or with `bb plugin enable bb--mcp`.
 
 ## Addresses
 
@@ -38,3 +38,9 @@ Three commands cannot run over MCP because they need an interactive terminal or 
 ## Protocol
 
 The endpoint speaks MCP 2026-07-28 and also answers 2025-era clients. It is stateless: there are no sessions.
+
+## IDE MCP catalog
+
+`bb mcp catalog [--json]` lists names, transports and on-demand flags from the IDE registry. The MCP sidebar uses the same read-only view. This does not connect to servers or modify native harness configurations, and it omits credentials and arguments.
+
+The personal profile enables the catalog while keeping `serveControlEndpoint` false. `bb mcp status` reports that the control endpoint is disabled in this mode. To expose the endpoint, enable that setting and reload the plugin.

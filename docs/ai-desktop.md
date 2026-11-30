@@ -115,11 +115,11 @@ release needs both platform jobs to pass before the moving channel is updated.
 
 ## Included personal profile
 
-Release 0.51.0 carries the versioned profile in `apps/server/src/assets/personal-profile.json`.
+Release 0.51.2 carries the versioned profile in `apps/server/src/assets/personal-profile.json`.
 Its snapshot contains all 77 installed plugin identities and enabled states,
 the TailGrids Workspace theme, explicit sidebar navigation, general preferences,
 keyboard overrides and safe plugin settings. Both existing installations and
-fresh profiles apply version `2026-11-30.1` once. Later manual edits survive
+fresh profiles apply version `2026-11-30.2` once. Later manual edits survive
 restarts; profile operation journals retain the previous values under
 `<data-dir>/personal-profile/`. Partial failures remain incomplete and retry.
 
@@ -141,6 +141,11 @@ across related calls and closes it explicitly or on idle expiry. It reads
 `<data-dir>/mcp.json` through `BB_DATA_DIR` or `AI_IDE_MCP_REGISTRY_FILE` and keeps
 legacy `~/.bb/mcp.json` support. npm-based MCP commands use pinned packages and
 resolve on first use, without startup connections to every MCP.
+
+The MCP sidebar catalog and `bb mcp catalog --json` read the IDE registry directly.
+Native CLI configuration inventories remain separate. The personal profile enables
+the catalog while leaving the inbound MCP control endpoint disabled through
+`serveControlEndpoint: false`.
 
 The snapshot contains no API keys, passwords, browser cookies, provider login
 sessions, machine identities, SSH hosts, project directories or GitLab/Grafana

@@ -18,3 +18,9 @@ Access is all or nothing. An approved app can start and steer agents, which run 
 - `bb mcp status [--json]`: show the remote and local addresses.
 - `bb mcp clients [--json]`: list the remote apps that have access.
 - `bb mcp revoke <grant-id> [--json]`: disconnect an app.
+
+## IDE MCP catalog
+
+The MCP sidebar lists the IDE registry without connecting to its servers. `bb mcp catalog [--json]` reads the same names, transports and on-demand flags. Credentials and server arguments are omitted. This catalog is separate from native Codex, Claude and other harness configurations.
+
+The personal profile keeps **Serve the MCP control endpoint** off. The catalog remains available; enable that setting and reload this plugin only to allow MCP clients to control the IDE.

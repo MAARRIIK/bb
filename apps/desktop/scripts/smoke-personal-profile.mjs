@@ -575,6 +575,34 @@ try {
   });
   report.firstLaunch = await inspectUi(true);
   report.darkScreenshot = await screenshot("personal-profile-dark.png");
+  const registry = JSON.parse(
+    await readFile(
+      resolve(packageRoot, "../../distribution/personal-profile/mcp.json"),
+      "utf8",
+    ),
+  );
+  const expectedMcpNames = Object.keys(registry.servers).sort();
+  await cdp.send("Page.navigate", {
+    url: `${baseUrl}/plugins/bb--mcp/mcp-catalog`,
+  });
+  report.mcpCatalog = await wait("Visible IDE MCP catalog", async () => {
+    const view = await evaluate(`(() => ({
+      names: [...document.querySelectorAll('.mcp-catalog-name')].map((element) => element.textContent.trim()).sort(),
+      onDemand: [...document.querySelectorAll('.mcp-catalog-details')].filter((element) => element.textContent.includes('По запросу')).length
+    }))()`);
+    if (view.names.length !== expectedMcpNames.length) return false;
+    assert.deepEqual(view.names, expectedMcpNames);
+    assert.equal(view.onDemand, expectedMcpNames.length);
+    return view;
+  });
+  report.mcpScreenshot = await screenshot("personal-profile-mcp-catalog.png");
+  const control = await fetch(`${baseUrl}/api/v1/plugins/bb--mcp/http/mcp`, {
+    signal: AbortSignal.timeout(5_000),
+  });
+  assert.equal(control.status, 404, "Inbound MCP control remains disabled");
+  report.mcpControlStatus = control.status;
+  await cdp.send("Page.navigate", { url: baseUrl });
+  await inspectUi(true);
   const current = (await sdk.system.uiPreferences.list()).preferences[
     "sidebar.sortDirection"
   ];
@@ -612,6 +640,8 @@ try {
     "TailGrids navigation",
     "TailGrids workspace welcome",
     "dark canvas",
+    "all IDE MCP definitions visible without starting servers",
+    "inbound MCP control remains disabled",
     "manual settings preserved after relaunch",
   ];
   report.passed = true;

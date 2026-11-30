@@ -17,7 +17,8 @@
     "server": "./src/server.ts",
     "skills": [
       "skills"
-    ]
+    ],
+    "app": "./src/app.tsx"
   },
   "keywords": [
     "bb-plugin"
@@ -46,6 +47,10 @@
     "hono": "4.13.16",
     "tsrs": "0.18.0-ts7.1.0-dev.20260929",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
