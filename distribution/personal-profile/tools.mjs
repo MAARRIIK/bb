@@ -454,7 +454,10 @@ async function installNpm(name, tool, stage) {
 }
 
 async function installBinary(name, tool, source, stage) {
-  const archivePath = join(stage, "download");
+  const archivePath = join(
+    stage,
+    new URL(source.url).pathname.endsWith(".zip") ? "download.zip" : "download",
+  );
   await fetchToFile(source.url, archivePath);
   await checksum(source, source.url, archivePath);
   if (tool.kind === "binary") return { entry: archivePath, version: null };

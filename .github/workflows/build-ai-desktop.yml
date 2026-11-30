@@ -109,17 +109,6 @@ jobs:
           else
             pnpm exec turbo run smoke:personal-profile --filter=@bb/desktop --output-logs=new-only
           fi
-      - name: Verify all pinned CLI installers without starting services
-        run: |
-          node apps/server/dist/personal-profile-assets/tools.mjs --install-all --data-dir "$RUNNER_TEMP/personal-profile-cli"
-          node apps/server/dist/personal-profile-assets/tools.mjs --status --data-dir "$RUNNER_TEMP/personal-profile-cli" > profile-evidence/personal-tools-status.json
-      - name: Upload personal profile evidence
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: AI-profile-${{ matrix.platform }}-${{ matrix.architecture }}
-          path: profile-evidence/
-          if-no-files-found: warn
       - name: Verify Debian installation
         if: matrix.platform == 'linux'
         run: |
@@ -151,6 +140,19 @@ jobs:
             apps/desktop/release/*-mac.yml
             apps/desktop/release/*-linux.yml
             apps/desktop/release/desktop-version*.json
+      - name: Verify all pinned CLI installers without starting services
+        run: |
+          status=0
+          node apps/server/dist/personal-profile-assets/tools.mjs --install-all --data-dir "$RUNNER_TEMP/personal-profile-cli" || status=$?
+          node apps/server/dist/personal-profile-assets/tools.mjs --status --data-dir "$RUNNER_TEMP/personal-profile-cli" > profile-evidence/personal-tools-status.json
+          exit "$status"
+      - name: Upload personal profile evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: AI-profile-${{ matrix.platform }}-${{ matrix.architecture }}
+          path: profile-evidence/
+          if-no-files-found: warn
 
   publish:
     if: github.repository == 'MAARRIIK/bb' && inputs.publish
