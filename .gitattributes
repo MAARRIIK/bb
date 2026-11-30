@@ -1,1 +1,18 @@
 * text=auto eol=lf
+plugins/advisor/** -whitespace
+plugins/agent-board/** -whitespace
+plugins/agent-graph/** -whitespace
+plugins/agentic-mermaid/** -whitespace
+plugins/design-canvas/** -whitespace
+plugins/file-manager/** -whitespace
+plugins/files-editor/** -whitespace
+plugins/genui/** -whitespace
+plugins/gitlab/** -whitespace
+plugins/kube/** -whitespace
+plugins/rewind/** -whitespace
+plugins/security-guidance/** -whitespace
+plugins/sentry-issues/** -whitespace
+plugins/skills/** -whitespace
+plugins/ssh-fleet/** -whitespace
+plugins/taskboard/** -whitespace
+distribution/personal-profile/skills/** -whitespace

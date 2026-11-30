@@ -30,6 +30,23 @@
     "apps/mobile/.expo/",
     "apps/mobile/expo-env.d.ts",
     "apps/mobile/build-output/",
-    "packages/templates/src/templates/"
+    "packages/templates/src/templates/",
+    "plugins/advisor/**",
+    "plugins/agent-board/**",
+    "plugins/agent-graph/**",
+    "plugins/agentic-mermaid/**",
+    "plugins/design-canvas/**",
+    "plugins/file-manager/**",
+    "plugins/files-editor/**",
+    "plugins/genui/**",
+    "plugins/gitlab/**",
+    "plugins/kube/**",
+    "plugins/rewind/**",
+    "plugins/security-guidance/**",
+    "plugins/sentry-issues/**",
+    "plugins/skills/**",
+    "plugins/ssh-fleet/**",
+    "plugins/taskboard/**",
+    "distribution/personal-profile/skills/**"
   ]
 }
