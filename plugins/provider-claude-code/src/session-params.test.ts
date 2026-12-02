@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import {
+  claudeThreadStartParamsSchema,
+  claudeTurnStartParamsSchema,
+} from "./bridge/commands.js";
 import type { RuntimePermissionPolicy } from "@get-bb/plugin-sdk/provider-bridge";
 import {
   buildClaudeSessionParams,
@@ -12,6 +16,7 @@ const EXECUTION_CONTEXT = {
   claudeCodePermissionMode: "plan",
   workflowsEnabled: true,
   chromeEnabled: true,
+  maxConcurrentSubagents: 128,
   disable1MContext: false,
   artifactsEnabled: true,
   sandboxEnabled: false,
@@ -32,6 +37,7 @@ function toCanonicalWireOptions(options: typeof EXECUTION_CONTEXT) {
     claudeCodePermissionMode,
     workflowsEnabled,
     chromeEnabled,
+    maxConcurrentSubagents,
     disable1MContext,
     artifactsEnabled,
     sandboxEnabled,
@@ -47,6 +53,7 @@ function toCanonicalWireOptions(options: typeof EXECUTION_CONTEXT) {
       claudeCodePermissionMode,
       workflowsEnabled,
       chromeEnabled,
+      maxConcurrentSubagents,
       disable1MContext,
       artifactsEnabled,
       sandboxEnabled,
@@ -102,6 +109,7 @@ describe("buildClaudeSessionParams", () => {
       fullAccessApprovalsEnabled: true,
       commandDescriptionsEnabled: true,
       memoryEnabled: false,
+      maxConcurrentSubagents: 128,
       providerSubagentsEnabled: false,
       model: "claude-sonnet-5",
       reasoningLevel: "high",
@@ -109,6 +117,54 @@ describe("buildClaudeSessionParams", () => {
       config: { envVars: { BB_TEST: "1" } },
     });
     expect(params.baseInstructions).toContain("Session instructions");
+  });
+
+  it.each([0, 257, 1.5, "64"])(
+    "rejects invalid concurrency %s in session and turn payloads",
+    (limit) => {
+      const options = {
+        ...FULL_POLICY,
+        providerOptions: { maxConcurrentSubagents: limit },
+      };
+      expect(() =>
+        buildClaudeSessionParams({
+          threadId: "thread-invalid-limit",
+          cwd: "/tmp/worktree",
+          instructionMode: "append",
+          options,
+        }),
+      ).toThrow();
+      expect(() =>
+        buildClaudeTurnParams({
+          threadId: "thread-invalid-limit",
+          providerThreadId: "provider-1",
+          input: [{ type: "text", text: "hi", mentions: [] }],
+          options,
+        }),
+      ).toThrow();
+    },
+  );
+
+  it("accepts legacy start and turn payloads without a concurrency field", () => {
+    const session = buildClaudeSessionParams({
+      threadId: "thread-legacy",
+      cwd: "/tmp/worktree",
+      instructionMode: "append",
+      options: FULL_POLICY,
+    });
+    delete session.maxConcurrentSubagents;
+    expect(
+      claudeThreadStartParamsSchema.parse(session).maxConcurrentSubagents,
+    ).toBe(64);
+    const turn = buildClaudeTurnParams({
+      threadId: "thread-legacy",
+      providerThreadId: "provider-legacy",
+      input: [{ type: "text", text: "hi", mentions: [] }],
+      options: FULL_POLICY,
+    });
+    expect(
+      claudeTurnStartParamsSchema.parse(turn).maxConcurrentSubagents,
+    ).toBeUndefined();
   });
 
   it("falls back to provider defaults when the providerOptions bag is absent", () => {
@@ -120,6 +176,7 @@ describe("buildClaudeSessionParams", () => {
     });
     expect(params).toMatchObject({
       workflowsEnabled: false,
+      maxConcurrentSubagents: 64,
       chromeEnabled: false,
       artifactsEnabled: false,
       sandboxEnabled: true,
@@ -307,6 +364,7 @@ describe("buildClaudeTurnParams", () => {
     expect(params.fullAccessApprovalsEnabled).toBeUndefined();
     expect(params.memoryEnabled).toBeUndefined();
     expect(params.providerSubagentsEnabled).toBeUndefined();
+    expect(params.maxConcurrentSubagents).toBeUndefined();
     expect(params.permissionEscalation).toBeNull();
     expect(params).not.toHaveProperty("serviceTier");
   });

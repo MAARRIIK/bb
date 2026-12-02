@@ -1,0 +1,12 @@
+{
+  "name": "meta-research",
+  "repo": "alirezarezvani/claude-skills",
+  "commit": "b0f2dfc1c27038155a910f7bc045d68b6e583a93",
+  "path": "research/meta-research/skills/meta-research",
+  "source": "https://github.com/alirezarezvani/claude-skills/tree/b0f2dfc1c27038155a910f7bc045d68b6e583a93/research/meta-research/skills/meta-research",
+  "files_sha256": {
+    "LICENSE": "a20126646f93d32a8989c3cf4772d59194f405034f7babe7daebeac22b8ab151",
+    "SKILL.md": "cfed78d2393d87cbacf860fffc0b27df8068ca3332910a2e53cf0a16ae368a30",
+    "references/full-catalog.md": "9047df66e2b9737d10cda047b69bc4afa0ddd9df852673bbfeaa4c687ed6d880"
+  }
+}

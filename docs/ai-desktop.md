@@ -115,25 +115,32 @@ release needs both platform jobs to pass before the moving channel is updated.
 
 ## Included personal profile
 
-Release 0.51.2 carries the versioned profile in `apps/server/src/assets/personal-profile.json`.
-Its snapshot contains all 77 installed plugin identities and enabled states,
+Release 0.51.3 carries the versioned profile in `apps/server/src/assets/personal-profile.json`.
+Its snapshot contains all 79 installed plugin identities and enabled states,
 the TailGrids Workspace theme, explicit sidebar navigation, general preferences,
 keyboard overrides and safe plugin settings. Both existing installations and
-fresh profiles apply version `2026-11-30.2` once. Later manual edits survive
+fresh profiles apply version `2026-12-02.3` once. Later manual edits survive
 restarts; profile operation journals retain the previous values under
 `<data-dir>/personal-profile/`. Partial failures remain incomplete and retry.
 
-72 plugin packages ship with the app. The remaining five are installed through
+72 plugin packages ship with the app. The remaining seven are installed through
 BB's normal plugin installer from pinned Git commits on first launch:
-Code Review, Color Swatches, MCP Hub, MCP Manager, and References. Their original
+Code Review, Color Swatches, MCP Hub, MCP Manager, References, Russian, and Unslop. Their original
 sources are not republished because a distribution license was not available
 in the installed source. This first launch requires network access. Plugin
 installation failure is recorded and never reported as a complete profile.
 
-36 open personal and system skills are copied into `<data-dir>/skills` with their references,
+64 personal and system skills are copied into `<data-dir>/skills` with their references,
 scripts and assets. They are discoverable through the existing skill catalog;
 full skill instructions are read for the relevant task. No provider-global
-skill directory is populated by this profile.
+skill directory is populated by this profile. The complete reference
+catalog is recorded separately in `personal-profile/skill-catalog.json`: 201
+entries without Hermes and 58 Hermes entries, including native provider-owned
+skills. Native Codex plugin packages and Hermes skills require their own
+installation/account; their contents and credentials are not bundled. The
+full count is not a claim that those provider services are authenticated on a
+fresh machine. Reload the window after the first asynchronous profile/plugin
+application to pick up the selected navigation.
 
 The ten external MCP definitions ship disabled. The bundled on-demand helper is
 installed in `<data-dir>/tools/on-demand-mcp`; it keeps one selected server alive
@@ -142,17 +149,18 @@ across related calls and closes it explicitly or on idle expiry. It reads
 legacy `~/.bb/mcp.json` support. npm-based MCP commands use pinned packages and
 resolve on first use, without startup connections to every MCP.
 
-The MCP sidebar catalog and `bb mcp catalog --json` read the IDE registry directly.
-Native CLI configuration inventories remain separate. The personal profile enables
-the catalog while leaving the inbound MCP control endpoint disabled through
-`serveControlEndpoint: false`.
+When the MCP plugin is enabled, its sidebar catalog and `bb mcp catalog --json`
+read the IDE registry directly. Native CLI configuration inventories remain
+separate. The personal profile keeps the MCP plugin and its inbound control
+endpoint disabled, matching the current IDE. Enable the plugin explicitly to
+use its catalog UI and CLI commands.
 
 The snapshot contains no API keys, passwords, browser cookies, provider login
 sessions, machine identities, SSH hosts, project directories or GitLab/Grafana
 addresses. Authenticate services on the target machine when needed. Native
 Codex, Claude, Antigravity, Docker and infrastructure CLIs still require their
 platform-specific executable and login. The profile supplies lazy launchers for
-Codex, Docker CLI, kubectl, Helm, Terraform, gh and glab; each selected launcher
+Codex, Docker CLI, kubectl, Helm, Terraform, gh, glab, ctx7 and tvly; each selected launcher
 installs only its pinned tool on first use. The managed Node runtime and npm
 are exposed inside the IDE, so these commands do not require a separate system
 Node installation. Docker Engine and account login are not started or copied.

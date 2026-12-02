@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_snapshot": "personal-profile/2026-11-30.2",
+  "source_snapshot": "personal-profile/2026-12-02.3",
   "plugins": [
     {
       "id": "account-pool",
@@ -201,11 +201,11 @@
       "id": "bb--mcp",
       "name": "MCP server",
       "version": "0.1.0",
-      "enabled": true,
+      "enabled": false,
       "source": "builtin:mcp",
-      "capability": "ide_mcp_catalog",
+      "capability": "plugin_disabled",
       "auth_status": "not_checked",
-      "runtime_availability": "catalog_enabled_control_endpoint_disabled",
+      "runtime_availability": "present_disabled",
       "implementation": "host_builtin",
       "external_auth": "not_inferred",
       "linux_verification": "not_run"
@@ -822,6 +822,19 @@
       "linux_verification": "not_run"
     },
     {
+      "id": "russian",
+      "name": "Russian",
+      "version": "0.2.0",
+      "enabled": true,
+      "source": "git:https://github.com/g94590/bb-plugin-russian.git@ca7f08af5457563211f6957dab65e36d0bf519c0",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
       "id": "scheduled-send",
       "name": "Send later",
       "version": "0.1.0",
@@ -991,6 +1004,19 @@
       "linux_verification": "not_run"
     },
     {
+      "id": "unslop",
+      "name": "Unslop",
+      "version": "0.2.1",
+      "enabled": true,
+      "source": "git:https://github.com/prismatic7/bb-plugin-unslop.git@89c3a24b3867f313ce92e3206aa450f730bacba9",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "third_party_plugin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
       "id": "workflows",
       "name": "Workflows",
       "version": "0.1.0",
@@ -1008,7 +1034,9 @@
     {
       "name": "aspnet-core",
       "path": "distribution/personal-profile/skills/aspnet-core",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1016,7 +1044,9 @@
     {
       "name": "chatgpt-apps",
       "path": "distribution/personal-profile/skills/chatgpt-apps",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1024,7 +1054,9 @@
     {
       "name": "cloudflare-deploy",
       "path": "distribution/personal-profile/skills/cloudflare-deploy",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1033,7 +1065,9 @@
       "name": "codex-system-imagegen",
       "path": "distribution/personal-profile/skills/codex-system-imagegen",
       "source": "~/.codex/skills/.system",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "assets_status": "copied",
       "capability_status": "not_checked"
     },
@@ -1041,7 +1075,9 @@
       "name": "codex-system-openai-docs",
       "path": "distribution/personal-profile/skills/codex-system-openai-docs",
       "source": "~/.codex/skills/.system",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "assets_status": "copied",
       "capability_status": "not_checked"
     },
@@ -1049,7 +1085,9 @@
       "name": "codex-system-skill-creator",
       "path": "distribution/personal-profile/skills/codex-system-skill-creator",
       "source": "~/.codex/skills/.system",
-      "license_files": ["license.txt"],
+      "license_files": [
+        "license.txt"
+      ],
       "assets_status": "copied",
       "capability_status": "not_checked"
     },
@@ -1057,14 +1095,18 @@
       "name": "codex-system-skill-installer",
       "path": "distribution/personal-profile/skills/codex-system-skill-installer",
       "source": "~/.codex/skills/.system",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "assets_status": "copied",
       "capability_status": "not_checked"
     },
     {
       "name": "develop-web-game",
       "path": "distribution/personal-profile/skills/develop-web-game",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1072,7 +1114,9 @@
     {
       "name": "figma",
       "path": "distribution/personal-profile/skills/figma",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1080,7 +1124,9 @@
     {
       "name": "figma-implement-design",
       "path": "distribution/personal-profile/skills/figma-implement-design",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1088,7 +1134,9 @@
     {
       "name": "gh-address-comments",
       "path": "distribution/personal-profile/skills/gh-address-comments",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1096,7 +1144,9 @@
     {
       "name": "gh-fix-ci",
       "path": "distribution/personal-profile/skills/gh-fix-ci",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1104,7 +1154,9 @@
     {
       "name": "imagegen",
       "path": "distribution/personal-profile/skills/imagegen",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1112,7 +1164,9 @@
     {
       "name": "jupyter-notebook",
       "path": "distribution/personal-profile/skills/jupyter-notebook",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1120,7 +1174,9 @@
     {
       "name": "linear",
       "path": "distribution/personal-profile/skills/linear",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1128,7 +1184,9 @@
     {
       "name": "netlify-deploy",
       "path": "distribution/personal-profile/skills/netlify-deploy",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1136,7 +1194,9 @@
     {
       "name": "notion-knowledge-capture",
       "path": "distribution/personal-profile/skills/notion-knowledge-capture",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1144,7 +1204,9 @@
     {
       "name": "notion-meeting-intelligence",
       "path": "distribution/personal-profile/skills/notion-meeting-intelligence",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1152,7 +1214,9 @@
     {
       "name": "notion-research-documentation",
       "path": "distribution/personal-profile/skills/notion-research-documentation",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1160,7 +1224,9 @@
     {
       "name": "notion-spec-to-implementation",
       "path": "distribution/personal-profile/skills/notion-spec-to-implementation",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1168,7 +1234,9 @@
     {
       "name": "openai-docs",
       "path": "distribution/personal-profile/skills/openai-docs",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1176,7 +1244,9 @@
     {
       "name": "pdf",
       "path": "distribution/personal-profile/skills/pdf",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1184,7 +1254,10 @@
     {
       "name": "playwright",
       "path": "distribution/personal-profile/skills/playwright",
-      "license_files": ["NOTICE.txt", "LICENSE.txt"],
+      "license_files": [
+        "NOTICE.txt",
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1192,7 +1265,10 @@
     {
       "name": "playwright-interactive",
       "path": "distribution/personal-profile/skills/playwright-interactive",
-      "license_files": ["NOTICE.txt", "LICENSE.txt"],
+      "license_files": [
+        "NOTICE.txt",
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1200,7 +1276,9 @@
     {
       "name": "render-deploy",
       "path": "distribution/personal-profile/skills/render-deploy",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1208,7 +1286,9 @@
     {
       "name": "screenshot",
       "path": "distribution/personal-profile/skills/screenshot",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1216,7 +1296,9 @@
     {
       "name": "security-best-practices",
       "path": "distribution/personal-profile/skills/security-best-practices",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1224,7 +1306,9 @@
     {
       "name": "security-ownership-map",
       "path": "distribution/personal-profile/skills/security-ownership-map",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1232,7 +1316,9 @@
     {
       "name": "security-threat-model",
       "path": "distribution/personal-profile/skills/security-threat-model",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1240,7 +1326,9 @@
     {
       "name": "sentry",
       "path": "distribution/personal-profile/skills/sentry",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1248,7 +1336,9 @@
     {
       "name": "sora",
       "path": "distribution/personal-profile/skills/sora",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1256,7 +1346,9 @@
     {
       "name": "speech",
       "path": "distribution/personal-profile/skills/speech",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1264,7 +1356,9 @@
     {
       "name": "transcribe",
       "path": "distribution/personal-profile/skills/transcribe",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1272,7 +1366,9 @@
     {
       "name": "vercel-deploy",
       "path": "distribution/personal-profile/skills/vercel-deploy",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1280,7 +1376,9 @@
     {
       "name": "winui-app",
       "path": "distribution/personal-profile/skills/winui-app",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
@@ -1288,10 +1386,348 @@
     {
       "name": "yeet",
       "path": "distribution/personal-profile/skills/yeet",
-      "license_files": ["LICENSE.txt"],
+      "license_files": [
+        "LICENSE.txt"
+      ],
       "source": "~/.codex/skills",
       "assets_status": "copied",
       "capability_status": "not_checked"
+    },
+    {
+      "name": "reference-design-contract",
+      "path": "distribution/personal-profile/skills/reference-design-contract",
+      "license_files": [
+        "LICENSE-OpenDesign.txt"
+      ],
+      "source": "https://github.com/nexu-io/open-design/tree/829d4c6386089cbbbcf18b85220a1848f8409a3c/skills/reference-design-contract",
+      "source_commit": "829d4c6386089cbbbcf18b85220a1848f8409a3c",
+      "assets_status": "copied_and_adapted",
+      "capability_status": "static_validation_only",
+      "loading": "on_demand"
+    },
+    {
+      "name": "frontend-design",
+      "path": "distribution/personal-profile/skills/frontend-design",
+      "license_files": [
+        "LICENSE-OpenDesign.txt",
+        "LICENSE.txt"
+      ],
+      "source": "https://github.com/nexu-io/open-design/tree/829d4c6386089cbbbcf18b85220a1848f8409a3c/skills/frontend-design",
+      "source_commit": "829d4c6386089cbbbcf18b85220a1848f8409a3c",
+      "assets_status": "copied_and_adapted",
+      "capability_status": "static_validation_only",
+      "loading": "on_demand"
+    },
+    {
+      "name": "impeccable-design-polish",
+      "path": "distribution/personal-profile/skills/impeccable-design-polish",
+      "license_files": [
+        "LICENSE-OpenDesign.txt"
+      ],
+      "source": "https://github.com/nexu-io/open-design/tree/829d4c6386089cbbbcf18b85220a1848f8409a3c/skills/impeccable-design-polish",
+      "source_commit": "829d4c6386089cbbbcf18b85220a1848f8409a3c",
+      "assets_status": "copied_and_adapted",
+      "capability_status": "static_validation_only",
+      "loading": "on_demand"
+    },
+    {
+      "name": "web-design-guidelines",
+      "path": "distribution/personal-profile/skills/web-design-guidelines",
+      "license_files": [
+        "LICENSE",
+        "LICENSE-OpenDesign.txt"
+      ],
+      "source": "https://github.com/nexu-io/open-design/tree/829d4c6386089cbbbcf18b85220a1848f8409a3c/skills/web-design-guidelines",
+      "source_commit": "829d4c6386089cbbbcf18b85220a1848f8409a3c",
+      "assets_status": "copied_and_adapted",
+      "capability_status": "static_validation_only",
+      "loading": "on_demand"
+    },
+    {
+      "name": "animate",
+      "path": "distribution/personal-profile/skills/animate",
+      "license_files": [
+        "LICENSE",
+        "LICENSE-OpenDesign.txt"
+      ],
+      "source": "https://github.com/nexu-io/open-design/tree/829d4c6386089cbbbcf18b85220a1848f8409a3c/skills/animate",
+      "source_commit": "829d4c6386089cbbbcf18b85220a1848f8409a3c",
+      "assets_status": "copied_and_adapted",
+      "capability_status": "static_validation_only",
+      "loading": "on_demand"
+    },
+    {
+      "name": "ui-animation",
+      "path": "distribution/personal-profile/skills/ui-animation",
+      "license_files": [
+        "LICENSE",
+        "LICENSE-OpenDesign.txt"
+      ],
+      "source": "https://github.com/nexu-io/open-design/tree/829d4c6386089cbbbcf18b85220a1848f8409a3c/skills/ui-animation",
+      "source_commit": "829d4c6386089cbbbcf18b85220a1848f8409a3c",
+      "assets_status": "copied_and_adapted",
+      "capability_status": "static_validation_only",
+      "loading": "on_demand"
+    },
+    {
+      "name": "writing-guidelines",
+      "path": "distribution/personal-profile/skills/writing-guidelines",
+      "license_files": [
+        "LICENSE",
+        "LICENSE-OpenDesign.txt"
+      ],
+      "source": "https://github.com/nexu-io/open-design/tree/829d4c6386089cbbbcf18b85220a1848f8409a3c/skills/writing-guidelines",
+      "source_commit": "829d4c6386089cbbbcf18b85220a1848f8409a3c",
+      "assets_status": "copied_and_adapted",
+      "capability_status": "static_validation_only",
+      "loading": "on_demand"
+    },
+    {
+      "name": "export-download-debugging",
+      "path": "distribution/personal-profile/skills/export-download-debugging",
+      "license_files": [
+        "LICENSE-OpenDesign.txt"
+      ],
+      "source": "https://github.com/nexu-io/open-design/tree/829d4c6386089cbbbcf18b85220a1848f8409a3c/skills/export-download-debugging",
+      "source_commit": "829d4c6386089cbbbcf18b85220a1848f8409a3c",
+      "assets_status": "copied_and_adapted",
+      "capability_status": "static_validation_only",
+      "loading": "on_demand"
+    },
+    {
+      "name": "egm",
+      "path": "distribution/personal-profile/skills/egm",
+      "license_files": [
+        "LICENSE"
+      ],
+      "source": "https://github.com/google/elephant-goldfish-model",
+      "source_commit": "d306fb1fe813115d2ee5da11abb3fc949f4962ee",
+      "version": "0.1.1",
+      "assets_status": "upstream_runtime_with_bb_entrypoint",
+      "capability_status": "ide_discovery_and_asset_parity_verified_workflow_not_run",
+      "loading": "optional_ai_discretion"
+    },
+    {
+      "name": "design-with-21st",
+      "path": "distribution/personal-profile/skills/design-with-21st",
+      "source": "project-authored skill using public 21st.dev reference metadata",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "authored_with_bundled_catalog_and_search",
+      "capability_status": "ide_discovery_offline_portability_and_route_scenarios_verified",
+      "loading": "on_demand"
+    },
+    {
+      "name": "karpathy-guidelines",
+      "path": "distribution/personal-profile/skills/karpathy-guidelines",
+      "source": "https://github.com/multica-ai/andrej-karpathy-skills/tree/2c606141936f1eeef17fa3043a72095b4765b9c2/skills/karpathy-guidelines",
+      "commit": "2c606141936f1eeef17fa3043a72095b4765b9c2",
+      "license_files": [],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "tdd",
+      "path": "distribution/personal-profile/skills/tdd",
+      "source": "https://github.com/mattpocock/skills/tree/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/tdd",
+      "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "systematic-debugging",
+      "path": "distribution/personal-profile/skills/systematic-debugging",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/systematic-debugging",
+      "commit": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "verification-before-completion",
+      "path": "distribution/personal-profile/skills/verification-before-completion",
+      "source": "https://github.com/obra/superpowers/tree/22f0b463e7a5e579904dd6211a520321035526f7/skills/verification-before-completion",
+      "commit": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "code-review",
+      "path": "distribution/personal-profile/skills/code-review",
+      "source": "https://github.com/mattpocock/skills/tree/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/code-review",
+      "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "find-docs",
+      "path": "distribution/personal-profile/skills/find-docs",
+      "source": "https://github.com/upstash/context7/tree/51ccead2e791f5276438e7483903351785074cec/skills/find-docs",
+      "commit": "51ccead2e791f5276438e7483903351785074cec",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "meta-research",
+      "path": "distribution/personal-profile/skills/meta-research",
+      "source": "https://github.com/alirezarezvani/claude-skills/tree/b0f2dfc1c27038155a910f7bc045d68b6e583a93/research/meta-research/skills/meta-research",
+      "commit": "b0f2dfc1c27038155a910f7bc045d68b6e583a93",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "last30days",
+      "path": "distribution/personal-profile/skills/last30days",
+      "source": "https://github.com/mvanhorn/last30days-skill/tree/d82c139d808e7bf707c77253cc3b90a040f3764a/skills/last30days",
+      "commit": "d82c139d808e7bf707c77253cc3b90a040f3764a",
+      "license_files": [
+        "LICENSE",
+        "scripts/lib/vendor/bird-search/LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "tavily-search",
+      "path": "distribution/personal-profile/skills/tavily-search",
+      "source": "https://github.com/tavily-ai/skills/tree/ec39437f3b4abe9b3ae52604f2c95cb852927ce6/skills/core/tavily-search",
+      "commit": "ec39437f3b4abe9b3ae52604f2c95cb852927ce6",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "docker-build-strategies",
+      "path": "distribution/personal-profile/skills/docker-build-strategies",
+      "source": "https://github.com/docker/skills/tree/19943770ff36bcc38582d7df221e9c3679072705/skills/docker-build-strategies",
+      "commit": "19943770ff36bcc38582d7df221e9c3679072705",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "docker-compose-patterns",
+      "path": "distribution/personal-profile/skills/docker-compose-patterns",
+      "source": "https://github.com/docker/skills/tree/19943770ff36bcc38582d7df221e9c3679072705/skills/docker-compose-patterns",
+      "commit": "19943770ff36bcc38582d7df221e9c3679072705",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "spring-boot-testing",
+      "path": "distribution/personal-profile/skills/spring-boot-testing",
+      "source": "https://github.com/github/awesome-copilot/tree/8f370402fb85de9ad97e37f55fba273182599041/skills/spring-boot-testing",
+      "commit": "8f370402fb85de9ad97e37f55fba273182599041",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "vercel-react-best-practices",
+      "path": "distribution/personal-profile/skills/vercel-react-best-practices",
+      "source": "https://github.com/vercel-labs/agent-skills/tree/5a37a6329fbad3666c3207392a6a7c0110e92efb/skills/react-best-practices",
+      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
+      "license_files": [],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "helm-chart-scaffolding",
+      "path": "distribution/personal-profile/skills/helm-chart-scaffolding",
+      "source": "https://github.com/wshobson/agents/tree/c96b5f6552dba32e4492307493ee613581430715/plugins/kubernetes-operations/skills/helm-chart-scaffolding",
+      "commit": "c96b5f6552dba32e4492307493ee613581430715",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "terraform-test",
+      "path": "distribution/personal-profile/skills/terraform-test",
+      "source": "https://github.com/hashicorp/agent-skills/tree/5e30fa5c867ba6777c37e4206babfd08049c396f/plugins/terraform/skills/terraform-test",
+      "commit": "5e30fa5c867ba6777c37e4206babfd08049c396f",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "jenkinsfile-test-stages",
+      "path": "distribution/personal-profile/skills/jenkinsfile-test-stages",
+      "source": "https://github.com/testland/qa/tree/94a232c85cc1f3a95c16d8dbcae1b02172b412b5/plugins/qa-ci-integration/skills/jenkinsfile-test-stages",
+      "commit": "94a232c85cc1f3a95c16d8dbcae1b02172b412b5",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "doc-coauthoring",
+      "path": "distribution/personal-profile/skills/doc-coauthoring",
+      "source": "https://github.com/anthropics/skills/tree/00756142ab04c82a447693cf373c4e0c554d1005/skills/doc-coauthoring",
+      "commit": "00756142ab04c82a447693cf373c4e0c554d1005",
+      "license_files": [],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "documentation-writer",
+      "path": "distribution/personal-profile/skills/documentation-writer",
+      "source": "https://github.com/github/awesome-copilot/tree/caab1f623bb68a330f294a11279597d7ae7be737/skills/documentation-writer",
+      "commit": "caab1f623bb68a330f294a11279597d7ae7be737",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "copied_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
     }
   ],
   "mcp_servers": [
@@ -1426,6 +1862,18 @@
       "installed": true,
       "path_basename": "glab",
       "version": "glab 1.133.0"
+    },
+    {
+      "name": "ctx7",
+      "installed": true,
+      "path_basename": "ctx7",
+      "version": "0.13.1"
+    },
+    {
+      "name": "tvly",
+      "installed": true,
+      "path_basename": "tvly",
+      "version": "1.0.2"
     }
   ],
   "notes": [
@@ -1444,7 +1892,10 @@
     "status_mode": "--status",
     "install_mode": "--install NAME",
     "run_mode": "--run NAME -- ARGS",
-    "platforms": ["linux-x64", "darwin-arm64"],
+    "platforms": [
+      "linux-x64",
+      "darwin-arm64"
+    ],
     "tools": [
       {
         "name": "codex",
@@ -1452,7 +1903,9 @@
         "host_path_version": "0.172.0",
         "profile_ready": false,
         "install_supported": true,
-        "capabilities": ["codex_cli"],
+        "capabilities": [
+          "codex_cli"
+        ],
         "auth": "not_checked",
         "source": "https://www.npmjs.com/package/@openai/codex"
       },
@@ -1462,7 +1915,10 @@
         "host_path_version": "27.5.1",
         "profile_ready": false,
         "install_supported": true,
-        "capabilities": ["docker_cli_only", "daemon_not_installed_or_started"],
+        "capabilities": [
+          "docker_cli_only",
+          "daemon_not_installed_or_started"
+        ],
         "auth": "not_checked",
         "source": "https://docs.docker.com/engine/install/binaries/"
       },
@@ -1472,7 +1928,9 @@
         "host_path_version": "1.31.4",
         "profile_ready": false,
         "install_supported": true,
-        "capabilities": ["kubernetes_client"],
+        "capabilities": [
+          "kubernetes_client"
+        ],
         "auth": "not_checked",
         "source": "https://kubernetes.io/docs/tasks/tools/"
       },
@@ -1482,7 +1940,9 @@
         "host_path_version": "3.17.1",
         "profile_ready": false,
         "install_supported": true,
-        "capabilities": ["helm_client"],
+        "capabilities": [
+          "helm_client"
+        ],
         "auth": "not_checked",
         "source": "https://helm.sh/docs/intro/install/"
       },
@@ -1492,7 +1952,9 @@
         "host_path_version": "1.5.7",
         "profile_ready": false,
         "install_supported": true,
-        "capabilities": ["terraform_cli"],
+        "capabilities": [
+          "terraform_cli"
+        ],
         "auth": "not_checked",
         "source": "https://developer.hashicorp.com/terraform/install"
       },
@@ -1502,7 +1964,9 @@
         "host_path_version": "2.106.0",
         "profile_ready": false,
         "install_supported": true,
-        "capabilities": ["github_cli"],
+        "capabilities": [
+          "github_cli"
+        ],
         "auth": "not_checked",
         "source": "https://cli.github.com/manual/"
       },
@@ -1512,9 +1976,35 @@
         "host_path_version": "1.133.0",
         "profile_ready": false,
         "install_supported": true,
-        "capabilities": ["gitlab_cli"],
+        "capabilities": [
+          "gitlab_cli"
+        ],
         "auth": "not_checked",
         "source": "https://gitlab.com/gitlab-org/cli/-/releases"
+      },
+      {
+        "name": "ctx7",
+        "catalog_version": "0.13.1",
+        "host_path_version": "0.13.1",
+        "profile_ready": false,
+        "install_supported": true,
+        "capabilities": [
+          "current_developer_documentation"
+        ],
+        "auth": "not_checked",
+        "source": "https://www.npmjs.com/package/ctx7"
+      },
+      {
+        "name": "tvly",
+        "catalog_version": "1.0.2",
+        "host_path_version": "1.0.2",
+        "profile_ready": false,
+        "install_supported": true,
+        "capabilities": [
+          "web_search_extract_map_crawl"
+        ],
+        "auth": "not_checked",
+        "source": "https://www.npmjs.com/package/@tavily/cli"
       }
     ],
     "mcp_prerequisites": {
@@ -1537,7 +2027,9 @@
         "pinned_version": "4.23.1",
         "installed": false,
         "ready": false,
-        "capabilities": ["stdio_mcp_server"],
+        "capabilities": [
+          "stdio_mcp_server"
+        ],
         "auth": "not_checked",
         "source": "https://www.npmjs.com/package/shadcn"
       },
@@ -1547,7 +2039,9 @@
         "pinned_version": "0.0.86",
         "installed": false,
         "ready": false,
-        "capabilities": ["stdio_mcp_server"],
+        "capabilities": [
+          "stdio_mcp_server"
+        ],
         "auth": "not_checked",
         "source": "https://www.npmjs.com/package/@playwright/mcp"
       },
@@ -1557,7 +2051,9 @@
         "pinned_version": "1.14.0",
         "installed": false,
         "ready": false,
-        "capabilities": ["stdio_mcp_server"],
+        "capabilities": [
+          "stdio_mcp_server"
+        ],
         "auth": "not_checked",
         "source": "https://www.npmjs.com/package/chrome-devtools-mcp"
       },
@@ -1567,7 +2063,9 @@
         "pinned_version": null,
         "installed": false,
         "ready": false,
-        "capabilities": ["terraform_mcp_stdio_server"],
+        "capabilities": [
+          "terraform_mcp_stdio_server"
+        ],
         "auth": "not_checked",
         "source": "configured command is stdio binary; no official portable release recipe verified"
       },
@@ -1577,7 +2075,9 @@
         "pinned_version": null,
         "installed": true,
         "ready": false,
-        "capabilities": ["docker_mcp_toolkit"],
+        "capabilities": [
+          "docker_mcp_toolkit"
+        ],
         "auth": "not_checked",
         "source": "https://docs.docker.com/ai/mcp-catalog-and-toolkit/",
         "installed_version": "0.44.3",
@@ -1618,5 +2118,27 @@
       "bundled": false,
       "reason": "Cloud runtime assets are not redistributable; access requires the native provider service"
     }
-  ]
+  ],
+  "agent_concurrency": {
+    "bb_default_host_limit": 64,
+    "workflow_per_run_limit": 64,
+    "codex_native_subagent_limit": 64,
+    "claude_native_agent_limit": 64,
+    "antigravity_native_limit": "not_configurable_via_verified_public_interface"
+  },
+  "skill_catalog": {
+    "path": "distribution/personal-profile/skill-catalog.json",
+    "catalogWithoutHermes": 201,
+    "hermes": 58,
+    "allEntries": 259,
+    "delivery": {
+      "profile_asset": 64,
+      "native_codex_builtin": 2,
+      "native_hermes_skill": 58,
+      "bundled_plugin": 35,
+      "first_run_plugin": 5,
+      "native_codex_plugin": 95
+    },
+    "native_contents_bundled": false
+  }
 }

@@ -1,0 +1,16 @@
+{
+  "name": "helm-chart-scaffolding",
+  "repo": "wshobson/agents",
+  "commit": "c96b5f6552dba32e4492307493ee613581430715",
+  "path": "plugins/kubernetes-operations/skills/helm-chart-scaffolding",
+  "source": "https://github.com/wshobson/agents/tree/c96b5f6552dba32e4492307493ee613581430715/plugins/kubernetes-operations/skills/helm-chart-scaffolding",
+  "files_sha256": {
+    "LICENSE": "f89abb55d9f073f38f1703e4518f0613c788c6174be7f13b8dfe48a1c076c746",
+    "SKILL.md": "d277c3d3a1b669e4fb8bcd3a36fdec7d7ad1becc2f2ff908c841ddf306e622ed",
+    "assets/Chart.yaml.template": "a752ee6b46f5f191d032fe1f4da60772a02651a3be03605acc86489875f4e1dd",
+    "assets/values.yaml.template": "d4ec34d9301b82001a167babcbfcfda8a5f2c39dbbe5b85d336a9c695d35c91a",
+    "references/chart-structure.md": "33bc7dc78368282ce0cc6b21f9df9551afe2482a2886c21082cba6b746373b5d",
+    "references/details.md": "ff0511db5366f0cea3dfa98800e2d921bab2e22f423d5c331853826b54dd39b6",
+    "scripts/validate-chart.sh": "f1de1b886fc8e171fd4c6e10f1cb53796d47dac9b7a76babd710e2a86471089a"
+  }
+}

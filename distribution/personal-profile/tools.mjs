@@ -110,6 +110,8 @@ function parseVersion(name, output) {
     glab: /glab(?:\s+version)?\s+(\d+\.\d+\.\d+)/i,
     node: /v(\d+\.\d+\.\d+)/,
     npm: /(\d+\.\d+\.\d+)/,
+    ctx7: /(\d+\.\d+\.\d+)/,
+    tvly: /(\d+\.\d+\.\d+)/,
     dockerMcp: /(?:version|v)\s*[:=]?\s*v?(\d+\.\d+\.\d+)/i,
     terraformMcp: /(?:version|v)\s*[:=]?\s*v?(\d+\.\d+\.\d+)/i,
   };

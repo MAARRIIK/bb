@@ -1,0 +1,21 @@
+{
+  "name": "docker-compose-patterns",
+  "repo": "docker/skills",
+  "commit": "19943770ff36bcc38582d7df221e9c3679072705",
+  "path": "skills/docker-compose-patterns",
+  "source": "https://github.com/docker/skills/tree/19943770ff36bcc38582d7df221e9c3679072705/skills/docker-compose-patterns",
+  "files_sha256": {
+    "LICENSE": "3bb33f65872155f0801efc9f6732e2868eb338c5ed6a81eec5c775c1382761cb",
+    "SKILL.md": "b43f4d71a18159de5868e0f1a352f0dd091bb81fe3ad29b24d79cffce6adfc4c",
+    "agents/openai.yaml": "aec9d1df3cb1ce775e36d499da60ee728ad079516e26865a59007af276e1a424",
+    "assets/bad-vs-good.md": "f7de35332fa1c57f141a3df2e30fa82d109858ed00609a566536625b3df9eef8",
+    "assets/compose-dev-override.yaml": "d01ff97e0860e712c981c7100d1ce8f5e0cd18ed4a55b2237bbff604be01c2ad",
+    "assets/compose-web-app.yaml": "b9fa2b9162533724f3295b06377f76f8be5d13a428cb5572865c9d1420ded7e4",
+    "checks/verification.md": "0b41c98fc7f76d878f26187395df50c95ad9882b90d0c0a86536ab3e617956f5",
+    "evals/docker-compose-patterns.md": "ec86f9ec6e5929aaf09929554bf8fc4aae376e5d8413419ccbabd5520b7f55d7",
+    "references/service-dependencies.md": "54f2d8a2b0b84e5639da76c9c0b85a4b5f12f33cff407fd1a44febc7ba8f12bb",
+    "references/volumes-and-networks.md": "b7d077cbb3ddbdf3c1cc3fae0475604477f30ee8a905c4c5feb0ac42ffa66c23",
+    "scripts/verify-compose.sh": "42ba672ba1b933f00c2871c37c1e60067685b5ff58d25b1f1264f171c219ebd2",
+    "skill.yaml": "2f00f4fb618c32a8ace611dc66267572036e5494ec183ae53350107f35f4e342"
+  }
+}

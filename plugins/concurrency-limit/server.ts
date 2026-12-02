@@ -190,6 +190,22 @@ function formatHostLine(host: {
 export default async function concurrencyLimitPlugin(
   bb: BbPluginApi,
 ): Promise<void> {
+  const settings = bb.settings.define({
+    defaultHostLimit: {
+      type: "number",
+      label: "Default host concurrency limit",
+      description:
+        "Default concurrent BB threads per host for all providers. Set 0 to use one thread per available processor. Explicit host overrides take precedence; native provider subagent limits are separate.",
+      experimental_schema: limitSchema,
+      default: 0,
+    },
+  });
+  let { defaultHostLimit } = await settings.get();
+  settings.onChange(async (next) => {
+    defaultHostLimit = next.defaultHostLimit;
+    bb.realtime.publish(CONFIGURATION_CHANGED_CHANNEL, {});
+    await bb.experimental_hooks.recheck("message.dispatch");
+  });
   const hostClient = bb.hosts.experimental_client({
     contract: concurrencyLimitHostContract,
   });
@@ -219,13 +235,17 @@ export default async function concurrencyLimitPlugin(
           configuration,
           id,
           availableParallelism,
+          defaultHostLimit,
         );
         return {
           id,
           name,
           status,
           availableParallelism,
-          automaticLimit: automaticHostLimit(availableParallelism),
+          automaticLimit: automaticHostLimit(
+            availableParallelism,
+            defaultHostLimit,
+          ),
           effectiveLimit: resolved.limit,
           override: resolved.mode === "override" ? resolved.limit : null,
         };
@@ -549,6 +569,7 @@ export default async function concurrencyLimitPlugin(
         configuration,
         host.id,
         capacities.get(host.id) ?? null,
+        defaultHostLimit,
       );
       const onHost = running.filter((thread) => thread.hostId === host.id);
       if (onHost.length >= resolved.limit) {

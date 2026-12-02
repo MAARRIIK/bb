@@ -1,0 +1,26 @@
+{
+  "name": "spring-boot-testing",
+  "repo": "github/awesome-copilot",
+  "commit": "8f370402fb85de9ad97e37f55fba273182599041",
+  "path": "skills/spring-boot-testing",
+  "source": "https://github.com/github/awesome-copilot/tree/8f370402fb85de9ad97e37f55fba273182599041/skills/spring-boot-testing",
+  "files_sha256": {
+    "LICENSE": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+    "SKILL.md": "ee611fc083e16ff402fc9ab221700e851dcd48973911824471b27061ee441489",
+    "references/assertj-basics.md": "7aef2421cde448fa8cf66b2a2fa5cddd61b695b31ebef4b4490281f7ddb91201",
+    "references/assertj-collections.md": "108c029ac107026a4f0454979fcca34fc04172e3ed2f673b68071a9fe36150e3",
+    "references/context-caching.md": "dbc938e69c086be119a02e7572b144c2849f164bed0968a2b78828ae391dd1c3",
+    "references/datajpatest.md": "86cbd8b71b34de66a87c677500ffeb8d826490bed09587110b60a9a56dfb6259",
+    "references/failsafe-integration-tests.md": "5dc80c1069bb73ebeecdd2ab9e84ed34a2a18f10713ffa8c79e58110c616732e",
+    "references/instancio.md": "b4cb670778ebb1f1747e6f20eee50d84383e49a0c880062a35a6838f6b2bb83c",
+    "references/mockitobean.md": "4c94eaab7e27274f96b13dffcbbb26ce44d06ea9e34d3d1aacf9ec6d1feed757",
+    "references/mockmvc-classic.md": "eda16b3957bf881522a5670d464d017239c9b01426e10aff955a7033a32403e8",
+    "references/mockmvc-tester.md": "db478252be94c79eb8af0e71a17f8993896c3efafd4a2b88f55877c2d8541891",
+    "references/restclienttest.md": "a15252889125344f8cf2caf0cfc873c944a80577f73ceac00060a9108b457e88",
+    "references/resttestclient.md": "e5276df7d4e6be4cf40240502612a8cd3e521aad5539d8ceb77ab0e367802d9d",
+    "references/sb4-migration.md": "fc3814b64a0956923d9921b2af0324c93bb9da520ac510529238d74919c58698",
+    "references/test-slices-overview.md": "9e8dedb51bb88ea023af889fe8c239043046f99ef9417a30f26a3032238679fd",
+    "references/testcontainers-jdbc.md": "44187397ec2e314889f56df40aa4fa972f46fa6e99f3d1f1430d34ee77235642",
+    "references/webmvctest.md": "0b33963499584253f5d8c7f9086d25fb852e173b0614683fe9073d63af444f2e"
+  }
+}

@@ -145,6 +145,22 @@
           "binary": "glab"
         }
       }
+    },
+    "ctx7": {
+      "version": "0.13.1",
+      "kind": "npm",
+      "package": "ctx7",
+      "auth": "not_checked",
+      "capabilities": ["current_developer_documentation"],
+      "source": "https://www.npmjs.com/package/ctx7"
+    },
+    "tvly": {
+      "version": "1.0.2",
+      "kind": "npm",
+      "package": "@tavily/cli",
+      "auth": "not_checked",
+      "capabilities": ["web_search_extract_map_crawl"],
+      "source": "https://www.npmjs.com/package/@tavily/cli"
     }
   },
   "mcpPrerequisites": {

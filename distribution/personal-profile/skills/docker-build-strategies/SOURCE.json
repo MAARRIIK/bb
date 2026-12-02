@@ -1,0 +1,22 @@
+{
+  "name": "docker-build-strategies",
+  "repo": "docker/skills",
+  "commit": "19943770ff36bcc38582d7df221e9c3679072705",
+  "path": "skills/docker-build-strategies",
+  "source": "https://github.com/docker/skills/tree/19943770ff36bcc38582d7df221e9c3679072705/skills/docker-build-strategies",
+  "files_sha256": {
+    "LICENSE": "3bb33f65872155f0801efc9f6732e2868eb338c5ed6a81eec5c775c1382761cb",
+    "SKILL.md": "7ff24758ebacdf2b3010f75ec3fe4b6692661ca6202e813520b37d3975392b1c",
+    "agents/openai.yaml": "9fc985ee4a18fefaf4e50e078f3469f80f60713ae87698303a2a9d95f3b91176",
+    "assets/Dockerfile.go": "04a56fd7b3617dbf83cc177532f216e999112c59e5e2f66f7fdde9c219eccdd7",
+    "assets/Dockerfile.nodejs": "0758d34aaba0879fc88fc7e4f1a9716b23af0b7ef0aee7c394498e67871266eb",
+    "assets/Dockerfile.python": "c3f4c4d3f0ee27f6dbe5022db721daf641a569d34ae017d0999b251f00d0a78b",
+    "assets/dockerignore-example": "c6a9a826899d82de2203ae47821bb08eb878b5370ac3cb92013f1ab9259bd500",
+    "checks/verification.md": "71e6e6f55d5754304e8e04281d5e6dec2ad8ba36d0460f716c3c4b4d18457d19",
+    "evals/docker-build-strategies.md": "238ebd3658588597de79651ed11cee8183459771131a892414c1ff5b06496ea1",
+    "references/layer-caching.md": "bacaf379622bd018e5aa2c0b20ff9ae94fcf9b8640ff7b75f2b4b8b17b6f25c7",
+    "references/multi-stage-builds.md": "0faf45c4ce1582ab78ce15b5e918ca57d783bb261e9e97d7d807115c5b46a337",
+    "scripts/verify-build.sh": "d52633ba734587b1a0513366a4e13f771edff538492c42df8020d74d2ba7532b",
+    "skill.yaml": "ada7a02bd259603e0b6850e642d258a01f7b6db016c5fa3543a280b2ad6be8ad"
+  }
+}

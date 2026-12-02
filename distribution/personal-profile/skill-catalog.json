@@ -1,0 +1,3376 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-12-02",
+  "counts": {
+    "catalogWithoutHermes": 201,
+    "hermes": 58,
+    "allEntries": 259,
+    "delivery": {
+      "profile_asset": 64,
+      "native_codex_builtin": 2,
+      "native_hermes_skill": 58,
+      "bundled_plugin": 35,
+      "first_run_plugin": 5,
+      "native_codex_plugin": 95
+    }
+  },
+  "notes": [
+    "Counts include provider and plugin contributions; profile folders are a subset, not the total IDE catalog.",
+    "Native provider-owned skill packages remain supplied by their native installation/account; their contents and credentials are not redistributed.",
+    "Provider availability depends on the selected provider and target platform. macOS-only Hermes skills do not become Linux capabilities by being listed."
+  ],
+  "entries": [
+    {
+      "name": "animate",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "9cfbaf0133bb8c7db72b5c7f157685f7fbd416c03b13ca434e781ffd14b89490",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/animate/SKILL.md"
+      },
+      "releaseSha256": "9cfbaf0133bb8c7db72b5c7f157685f7fbd416c03b13ca434e781ffd14b89490",
+      "matchesLive": true
+    },
+    {
+      "name": "code-review",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "9c921a8d88138a41401d8897ca1bb852088ab1b7b605cdd04edc13e3e8aab6dd",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/code-review/SKILL.md"
+      },
+      "releaseSha256": "9c921a8d88138a41401d8897ca1bb852088ab1b7b605cdd04edc13e3e8aab6dd",
+      "matchesLive": true
+    },
+    {
+      "name": "design-with-21st",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "a47b18351ed172d1bc0604099bba1d4782ecb33b8662beb6db9bcc58505770de",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/design-with-21st/SKILL.md"
+      },
+      "releaseSha256": "a47b18351ed172d1bc0604099bba1d4782ecb33b8662beb6db9bcc58505770de",
+      "matchesLive": true
+    },
+    {
+      "name": "doc-coauthoring",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "2e47d78846faeea4a56e9809c52700087a15a2155a3f293a3efbaded81398ef4",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/doc-coauthoring/SKILL.md"
+      },
+      "releaseSha256": "2e47d78846faeea4a56e9809c52700087a15a2155a3f293a3efbaded81398ef4",
+      "matchesLive": true
+    },
+    {
+      "name": "docker-build-strategies",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "7ff24758ebacdf2b3010f75ec3fe4b6692661ca6202e813520b37d3975392b1c",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/docker-build-strategies/SKILL.md"
+      },
+      "releaseSha256": "7ff24758ebacdf2b3010f75ec3fe4b6692661ca6202e813520b37d3975392b1c",
+      "matchesLive": true
+    },
+    {
+      "name": "docker-compose-patterns",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "b43f4d71a18159de5868e0f1a352f0dd091bb81fe3ad29b24d79cffce6adfc4c",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/docker-compose-patterns/SKILL.md"
+      },
+      "releaseSha256": "b43f4d71a18159de5868e0f1a352f0dd091bb81fe3ad29b24d79cffce6adfc4c",
+      "matchesLive": true
+    },
+    {
+      "name": "documentation-writer",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "7e8244988c9f4eb63bf8c0edf160578544621eb96e5e51e2d848f1401c5de8f1",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/documentation-writer/SKILL.md"
+      },
+      "releaseSha256": "7e8244988c9f4eb63bf8c0edf160578544621eb96e5e51e2d848f1401c5de8f1",
+      "matchesLive": true
+    },
+    {
+      "name": "egm",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "21af987a9827c3ac47a2569a6631b49e44c182384d6acfd03bd46cbfea907cc7",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/egm/SKILL.md"
+      },
+      "releaseSha256": "21af987a9827c3ac47a2569a6631b49e44c182384d6acfd03bd46cbfea907cc7",
+      "matchesLive": true
+    },
+    {
+      "name": "export-download-debugging",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "5b9fd8b88f30fae4f48ccf21167f64ca972443a96dcedb02aa987447c03bd660",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/export-download-debugging/SKILL.md"
+      },
+      "releaseSha256": "5b9fd8b88f30fae4f48ccf21167f64ca972443a96dcedb02aa987447c03bd660",
+      "matchesLive": true
+    },
+    {
+      "name": "find-docs",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "1688dcf1e2a16ed362a430415236085786a650b342f985d17caadadb6d2487d3",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/find-docs/SKILL.md"
+      },
+      "releaseSha256": "1688dcf1e2a16ed362a430415236085786a650b342f985d17caadadb6d2487d3",
+      "matchesLive": true
+    },
+    {
+      "name": "frontend-design",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "bbfe4dca55f58735e0e0eabcc40c4e9562b86037aff589fc48076891f2f986fe",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/frontend-design/SKILL.md"
+      },
+      "releaseSha256": "bbfe4dca55f58735e0e0eabcc40c4e9562b86037aff589fc48076891f2f986fe",
+      "matchesLive": true
+    },
+    {
+      "name": "helm-chart-scaffolding",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "d277c3d3a1b669e4fb8bcd3a36fdec7d7ad1becc2f2ff908c841ddf306e622ed",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/helm-chart-scaffolding/SKILL.md"
+      },
+      "releaseSha256": "d277c3d3a1b669e4fb8bcd3a36fdec7d7ad1becc2f2ff908c841ddf306e622ed",
+      "matchesLive": true
+    },
+    {
+      "name": "impeccable-design-polish",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "fa96f42529a727261500571ebe076a2bafaf573e541ae15356c186e3035d086e",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/impeccable-design-polish/SKILL.md"
+      },
+      "releaseSha256": "fa96f42529a727261500571ebe076a2bafaf573e541ae15356c186e3035d086e",
+      "matchesLive": true
+    },
+    {
+      "name": "jenkinsfile-test-stages",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "d174593390e42dffdd98f8cfcbce4de184a090c00996d3f877d889301e487985",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/jenkinsfile-test-stages/SKILL.md"
+      },
+      "releaseSha256": "d174593390e42dffdd98f8cfcbce4de184a090c00996d3f877d889301e487985",
+      "matchesLive": true
+    },
+    {
+      "name": "karpathy-guidelines",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "6e22cc54cb02a5e98ae42d06d9d7292db0c1b43894831b32879beb0166b2aea7",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/karpathy-guidelines/SKILL.md"
+      },
+      "releaseSha256": "6e22cc54cb02a5e98ae42d06d9d7292db0c1b43894831b32879beb0166b2aea7",
+      "matchesLive": true
+    },
+    {
+      "name": "last30days",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "f748948b9f6580d729fc5cf70aa0f7697402e21329d054af8385ae501c695f5f",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/last30days/SKILL.md"
+      },
+      "releaseSha256": "f748948b9f6580d729fc5cf70aa0f7697402e21329d054af8385ae501c695f5f",
+      "matchesLive": true
+    },
+    {
+      "name": "meta-research",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "cfed78d2393d87cbacf860fffc0b27df8068ca3332910a2e53cf0a16ae368a30",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/meta-research/SKILL.md"
+      },
+      "releaseSha256": "cfed78d2393d87cbacf860fffc0b27df8068ca3332910a2e53cf0a16ae368a30",
+      "matchesLive": true
+    },
+    {
+      "name": "reference-design-contract",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "83274b062d4fdf2bf83e60bca986aaadda515027beab896492471d52a4b0e2c1",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/reference-design-contract/SKILL.md"
+      },
+      "releaseSha256": "83274b062d4fdf2bf83e60bca986aaadda515027beab896492471d52a4b0e2c1",
+      "matchesLive": true
+    },
+    {
+      "name": "spring-boot-testing",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "ee611fc083e16ff402fc9ab221700e851dcd48973911824471b27061ee441489",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/spring-boot-testing/SKILL.md"
+      },
+      "releaseSha256": "ee611fc083e16ff402fc9ab221700e851dcd48973911824471b27061ee441489",
+      "matchesLive": true
+    },
+    {
+      "name": "systematic-debugging",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "51c6435d98c83c42c96ba7c35725a0b2c376cd487fb1a4e6bd0ddbe7e33ef202",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/systematic-debugging/SKILL.md"
+      },
+      "releaseSha256": "51c6435d98c83c42c96ba7c35725a0b2c376cd487fb1a4e6bd0ddbe7e33ef202",
+      "matchesLive": true
+    },
+    {
+      "name": "tavily-search",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "bcc9ca7864d721b5b939742ed2409d088f04ad64f4d9f09be31b847789cf122d",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/tavily-search/SKILL.md"
+      },
+      "releaseSha256": "bcc9ca7864d721b5b939742ed2409d088f04ad64f4d9f09be31b847789cf122d",
+      "matchesLive": true
+    },
+    {
+      "name": "tdd",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "5505d25bbaa8fc14a79e4d20163936958992a2995b7f1dd1d6197edc9ed722e0",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/tdd/SKILL.md"
+      },
+      "releaseSha256": "5505d25bbaa8fc14a79e4d20163936958992a2995b7f1dd1d6197edc9ed722e0",
+      "matchesLive": true
+    },
+    {
+      "name": "terraform-test",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "bba613c50727af9a8e47e690b0e16a4093f0239afec495016e016b5152c9a598",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/terraform-test/SKILL.md"
+      },
+      "releaseSha256": "bba613c50727af9a8e47e690b0e16a4093f0239afec495016e016b5152c9a598",
+      "matchesLive": true
+    },
+    {
+      "name": "ui-animation",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "091da0a5c495354ced9056eb6e2dbb4447a4d95830d6c9662f246b4a4740b52c",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/ui-animation/SKILL.md"
+      },
+      "releaseSha256": "091da0a5c495354ced9056eb6e2dbb4447a4d95830d6c9662f246b4a4740b52c",
+      "matchesLive": true
+    },
+    {
+      "name": "vercel-react-best-practices",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "71ed7794962fa6e803ee83030517b5b93a9f70fbfeb431ec4535c5480a8d8355",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/vercel-react-best-practices/SKILL.md"
+      },
+      "releaseSha256": "71ed7794962fa6e803ee83030517b5b93a9f70fbfeb431ec4535c5480a8d8355",
+      "matchesLive": true
+    },
+    {
+      "name": "verification-before-completion",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "2befe7fc55bcadaa3d97dd9e8efeb633d2561c0ebe74c5a8b17c4d9e7e4520b3",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/verification-before-completion/SKILL.md"
+      },
+      "releaseSha256": "2befe7fc55bcadaa3d97dd9e8efeb633d2561c0ebe74c5a8b17c4d9e7e4520b3",
+      "matchesLive": true
+    },
+    {
+      "name": "web-design-guidelines",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "70a70ab4a18ee37a1c572c128baf6c1225d140a89cffc98651ca60ae8208aae3",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/web-design-guidelines/SKILL.md"
+      },
+      "releaseSha256": "70a70ab4a18ee37a1c572c128baf6c1225d140a89cffc98651ca60ae8208aae3",
+      "matchesLive": true
+    },
+    {
+      "name": "writing-guidelines",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": "26fdecda9b26cb1f51e2ba4f3e846b8130ff5b56a68e528457979a672983348f",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/writing-guidelines/SKILL.md"
+      },
+      "releaseSha256": "26fdecda9b26cb1f51e2ba4f3e846b8130ff5b56a68e528457979a672983348f",
+      "matchesLive": true
+    },
+    {
+      "name": "aspnet-core",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "1f487ef3565e5ac1ee6c93cbeb9ac666292b30285877c82ddb0a77c9777fe92f",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/aspnet-core/SKILL.md"
+      },
+      "releaseSha256": "1f487ef3565e5ac1ee6c93cbeb9ac666292b30285877c82ddb0a77c9777fe92f",
+      "matchesLive": true
+    },
+    {
+      "name": "chatgpt-apps",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "c3a13a659ce26e9d067b5a97c321e8abec6d8e878afce31b7e841dfcf2635c3a",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/chatgpt-apps/SKILL.md"
+      },
+      "releaseSha256": "c3a13a659ce26e9d067b5a97c321e8abec6d8e878afce31b7e841dfcf2635c3a",
+      "matchesLive": true
+    },
+    {
+      "name": "cloudflare-deploy",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "d7632537cf19be17cf33d2c696b9d9c2ea3ee51026030e9b203d5b9255e75b15",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/cloudflare-deploy/SKILL.md"
+      },
+      "releaseSha256": "d7632537cf19be17cf33d2c696b9d9c2ea3ee51026030e9b203d5b9255e75b15",
+      "matchesLive": true
+    },
+    {
+      "name": "create-statusline",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "9c7325cd6cae5cfdee1496388344655bb29d68f955f7054c2321997a92c527f9",
+      "delivery": {
+        "kind": "native_codex_builtin",
+        "package": "@openai/codex",
+        "version": "0.172.0",
+        "path": ".system/create-statusline/SKILL.md"
+      }
+    },
+    {
+      "name": "develop-web-game",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "4586330e97c99581f37798c179a71c62030fc20befa6de3e3ccb96d1adead9c7",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/develop-web-game/SKILL.md"
+      },
+      "releaseSha256": "4586330e97c99581f37798c179a71c62030fc20befa6de3e3ccb96d1adead9c7",
+      "matchesLive": true
+    },
+    {
+      "name": "figma",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "5b11f7c8d0ce4c047b401323e7b8fe6559bd3162a3397bf5248634a5444609d5",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/figma/SKILL.md"
+      },
+      "releaseSha256": "5b11f7c8d0ce4c047b401323e7b8fe6559bd3162a3397bf5248634a5444609d5",
+      "matchesLive": true
+    },
+    {
+      "name": "figma-implement-design",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "adea0fa5ed0b77a75112f64737f4aa562fcc231d242370f8cbdb25d050be19ad",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/figma-implement-design/SKILL.md"
+      },
+      "releaseSha256": "adea0fa5ed0b77a75112f64737f4aa562fcc231d242370f8cbdb25d050be19ad",
+      "matchesLive": true
+    },
+    {
+      "name": "gh-address-comments",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "77389eefd3fb6584210668ca8e43f4b8de87e7722ddd953474bc9e24cdfaaedd",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/gh-address-comments/SKILL.md"
+      },
+      "releaseSha256": "77389eefd3fb6584210668ca8e43f4b8de87e7722ddd953474bc9e24cdfaaedd",
+      "matchesLive": true
+    },
+    {
+      "name": "gh-fix-ci",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "7b326b4a2f0f5f85122144628ec02077e48841e0e0e82efce88b3415bcfb7c26",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/gh-fix-ci/SKILL.md"
+      },
+      "releaseSha256": "7b326b4a2f0f5f85122144628ec02077e48841e0e0e82efce88b3415bcfb7c26",
+      "matchesLive": true
+    },
+    {
+      "name": "imagegen",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "681ddb4ad6d06a2acc78a3535b583f8d0c1ea800ecda3d56370d3310fd2cd4ba",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/codex-system-imagegen/SKILL.md"
+      },
+      "releaseSha256": "681ddb4ad6d06a2acc78a3535b583f8d0c1ea800ecda3d56370d3310fd2cd4ba",
+      "matchesLive": true
+    },
+    {
+      "name": "imagegen",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "4da06e7a1fbfaa94154dda2699e449a1f6d79e6e4299fcfeb785aad7c87f59dc",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/imagegen/SKILL.md"
+      },
+      "releaseSha256": "4da06e7a1fbfaa94154dda2699e449a1f6d79e6e4299fcfeb785aad7c87f59dc",
+      "matchesLive": true
+    },
+    {
+      "name": "jupyter-notebook",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "62f102e8554b25716dccef0ffab4572d4e3eaf05ccc76562d33a065bc9c521fb",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/jupyter-notebook/SKILL.md"
+      },
+      "releaseSha256": "62f102e8554b25716dccef0ffab4572d4e3eaf05ccc76562d33a065bc9c521fb",
+      "matchesLive": true
+    },
+    {
+      "name": "linear",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "ce0f39c95b6c9190f8ea33614393cdb556b2684dd8388ded394e9cb915f42601",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/linear/SKILL.md"
+      },
+      "releaseSha256": "ce0f39c95b6c9190f8ea33614393cdb556b2684dd8388ded394e9cb915f42601",
+      "matchesLive": true
+    },
+    {
+      "name": "netlify-deploy",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "bb2c29bf599a043cade932f60cc64f632ca100e8767ccdfa2ba1a42c8d43958f",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/netlify-deploy/SKILL.md"
+      },
+      "releaseSha256": "bb2c29bf599a043cade932f60cc64f632ca100e8767ccdfa2ba1a42c8d43958f",
+      "matchesLive": true
+    },
+    {
+      "name": "notion-knowledge-capture",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "b49383b229bc766190ea22bb58502cfcf7e08449f5fce55a104eef1e54e27f00",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/notion-knowledge-capture/SKILL.md"
+      },
+      "releaseSha256": "b49383b229bc766190ea22bb58502cfcf7e08449f5fce55a104eef1e54e27f00",
+      "matchesLive": true
+    },
+    {
+      "name": "notion-meeting-intelligence",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "bad61faccbbe0f2cab53bcfbc4cb22f847ba8593ef14c2e37fea5b9b03346332",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/notion-meeting-intelligence/SKILL.md"
+      },
+      "releaseSha256": "bad61faccbbe0f2cab53bcfbc4cb22f847ba8593ef14c2e37fea5b9b03346332",
+      "matchesLive": true
+    },
+    {
+      "name": "notion-research-documentation",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "e88a46da978cf6f088a788fa92ee736df699a355a72f41f14bdc258bf3ef57e7",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/notion-research-documentation/SKILL.md"
+      },
+      "releaseSha256": "e88a46da978cf6f088a788fa92ee736df699a355a72f41f14bdc258bf3ef57e7",
+      "matchesLive": true
+    },
+    {
+      "name": "notion-spec-to-implementation",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "6e22c4c6df441e849fa6b4b825371b579c9bb4896f97bedca5f8536020427a81",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/notion-spec-to-implementation/SKILL.md"
+      },
+      "releaseSha256": "6e22c4c6df441e849fa6b4b825371b579c9bb4896f97bedca5f8536020427a81",
+      "matchesLive": true
+    },
+    {
+      "name": "openai-docs",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "7dcd7d5ea2817d4069562a506b4381bb8b1b45f7d6ebe0e316bcaf36a341e2ac",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/codex-system-openai-docs/SKILL.md"
+      },
+      "releaseSha256": "7dcd7d5ea2817d4069562a506b4381bb8b1b45f7d6ebe0e316bcaf36a341e2ac",
+      "matchesLive": true
+    },
+    {
+      "name": "openai-docs",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "100099568ce8887ccd961aad2aa824a6d6054d4e5e697625815cc6e1b30d54a7",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/openai-docs/SKILL.md"
+      },
+      "releaseSha256": "100099568ce8887ccd961aad2aa824a6d6054d4e5e697625815cc6e1b30d54a7",
+      "matchesLive": true
+    },
+    {
+      "name": "pdf",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "d108cf2b36355ab37eb5962933f4d09785ec002f3105c506129320209306b9d2",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/pdf/SKILL.md"
+      },
+      "releaseSha256": "d108cf2b36355ab37eb5962933f4d09785ec002f3105c506129320209306b9d2",
+      "matchesLive": true
+    },
+    {
+      "name": "playwright",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "0ffaabcc8e0990627c4725f18bf1c7955534a796c1c199e872909de2013ce6a8",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/playwright/SKILL.md"
+      },
+      "releaseSha256": "0ffaabcc8e0990627c4725f18bf1c7955534a796c1c199e872909de2013ce6a8",
+      "matchesLive": true
+    },
+    {
+      "name": "playwright-interactive",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "92a0882bc34be10451c7b077f20bb915a2711e68e1baa9ccb10f6915b5568881",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/playwright-interactive/SKILL.md"
+      },
+      "releaseSha256": "92a0882bc34be10451c7b077f20bb915a2711e68e1baa9ccb10f6915b5568881",
+      "matchesLive": true
+    },
+    {
+      "name": "render-deploy",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "c17c75adeb1834ed5cee1e440a651ae476c4101cd63762fcd9a58eada917552d",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/render-deploy/SKILL.md"
+      },
+      "releaseSha256": "c17c75adeb1834ed5cee1e440a651ae476c4101cd63762fcd9a58eada917552d",
+      "matchesLive": true
+    },
+    {
+      "name": "review-agent",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "07079efd0dc76f05fade424e5dfb048dce1de2df7626e1a4f56292a4f3f92228",
+      "delivery": {
+        "kind": "native_codex_builtin",
+        "package": "@openai/codex",
+        "version": "0.172.0",
+        "path": ".system/review-agent/SKILL.md"
+      }
+    },
+    {
+      "name": "screenshot",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "081935a6a163277537d46365f49d6b4a3cb40b4748347e7e88759c5927fa8cf5",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/screenshot/SKILL.md"
+      },
+      "releaseSha256": "081935a6a163277537d46365f49d6b4a3cb40b4748347e7e88759c5927fa8cf5",
+      "matchesLive": true
+    },
+    {
+      "name": "security-best-practices",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "7b3dae1ffc5434d890f3c65c8f552af52d0307fab3b35dec13013c9ca3844c4f",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/security-best-practices/SKILL.md"
+      },
+      "releaseSha256": "7b3dae1ffc5434d890f3c65c8f552af52d0307fab3b35dec13013c9ca3844c4f",
+      "matchesLive": true
+    },
+    {
+      "name": "security-ownership-map",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "f06c1a59247569326702c945f397af163ea96cf2ecfdf2dde280605bf89a3ec8",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/security-ownership-map/SKILL.md"
+      },
+      "releaseSha256": "f06c1a59247569326702c945f397af163ea96cf2ecfdf2dde280605bf89a3ec8",
+      "matchesLive": true
+    },
+    {
+      "name": "security-threat-model",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "1283c0dd62a8104d9edda4583569b5d8510b4ddaa45120687c999250fd96bad2",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/security-threat-model/SKILL.md"
+      },
+      "releaseSha256": "1283c0dd62a8104d9edda4583569b5d8510b4ddaa45120687c999250fd96bad2",
+      "matchesLive": true
+    },
+    {
+      "name": "sentry",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "b598ea447ad6bec923f5c3879ace25e4a7f1368a7eac019b5c0e2f79a36322c6",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/sentry/SKILL.md"
+      },
+      "releaseSha256": "b598ea447ad6bec923f5c3879ace25e4a7f1368a7eac019b5c0e2f79a36322c6",
+      "matchesLive": true
+    },
+    {
+      "name": "skill-creator",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "6656e54755638e8efcf275a472b9672eaa8a9a1b9e59dc210e275b03b59e1e66",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/codex-system-skill-creator/SKILL.md"
+      },
+      "releaseSha256": "6656e54755638e8efcf275a472b9672eaa8a9a1b9e59dc210e275b03b59e1e66",
+      "matchesLive": true
+    },
+    {
+      "name": "skill-installer",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "d68b77e5bbb34dedab89d134da52855f140fc4b4299b80104f534e3b9e98f8ee",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/codex-system-skill-installer/SKILL.md"
+      },
+      "releaseSha256": "d68b77e5bbb34dedab89d134da52855f140fc4b4299b80104f534e3b9e98f8ee",
+      "matchesLive": true
+    },
+    {
+      "name": "sora",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "13ac4711e544afc1d76cc2f7ae34ff19089be5797654afba7932d6c2424acccf",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/sora/SKILL.md"
+      },
+      "releaseSha256": "13ac4711e544afc1d76cc2f7ae34ff19089be5797654afba7932d6c2424acccf",
+      "matchesLive": true
+    },
+    {
+      "name": "speech",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "d6120efc03ea0e80204f687801cfaec8efc4519a3430b68e13e4ebd8e1c69b52",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/speech/SKILL.md"
+      },
+      "releaseSha256": "d6120efc03ea0e80204f687801cfaec8efc4519a3430b68e13e4ebd8e1c69b52",
+      "matchesLive": true
+    },
+    {
+      "name": "transcribe",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "f530021da9f377362ee4214e0bc689cbb5404640d2eb88ee272d51d61f530a09",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/transcribe/SKILL.md"
+      },
+      "releaseSha256": "f530021da9f377362ee4214e0bc689cbb5404640d2eb88ee272d51d61f530a09",
+      "matchesLive": true
+    },
+    {
+      "name": "vercel-deploy",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "f1f3fa3ff57f87f8f32d77ed635b63416f200a1f976a8a8d3e23d12b30df3ae4",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/vercel-deploy/SKILL.md"
+      },
+      "releaseSha256": "f1f3fa3ff57f87f8f32d77ed635b63416f200a1f976a8a8d3e23d12b30df3ae4",
+      "matchesLive": true
+    },
+    {
+      "name": "winui-app",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "917341ec9eb688d73e21362910a7178a92b2ae49544b7d8f17ee9e19adfe2ea8",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/winui-app/SKILL.md"
+      },
+      "releaseSha256": "917341ec9eb688d73e21362910a7178a92b2ae49544b7d8f17ee9e19adfe2ea8",
+      "matchesLive": true
+    },
+    {
+      "name": "yeet",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-cursor", "codex"],
+      "observedSha256": "2b4583b296a3a043b9002cd74e3ca5407fce832598dcd428272da08a9839f64b",
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/yeet/SKILL.md"
+      },
+      "releaseSha256": "2b4583b296a3a043b9002cd74e3ca5407fce832598dcd428272da08a9839f64b",
+      "matchesLive": true
+    },
+    {
+      "name": "airtable",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "28253f1e20c4d250725eb7f475c886952a4c6a1ef43ef6900c2dc0e75ebb40e6",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/airtable/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "apple-notes",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "1ba042cb17e3aca06a68415526e926ada464bf873c8592c3326125cd72cb397f",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "apple/apple-notes/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "apple-reminders",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "ee5084f2d7ec196488bef2c74248fb3d8328d1b2e3277ddda3f0de9da6fc7131",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "apple/apple-reminders/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "architecture-diagram",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "0e7e2736aafe052e409c2ad27863d51ef3007c116711e584033787ccb5d99d3f",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "creative/architecture-diagram/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "arxiv",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "9b41877bcb64166dc2355a43aedd3198c3e5214af67f09e1d1b717a989d92f72",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "research/arxiv/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "ascii-video",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "3bd3f39985a52954e2693866608bd8105f4dc0efbca5b6baa3045c2b641bda26",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "creative/ascii-video/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "baoyu-infographic",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "2922677ca6d3c75646cc7bc455ea4f5f6314fc148060ca84d679d624bfdc52ee",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "creative/baoyu-infographic/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "blocked-page-recovery",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "b71179e82ff27c002e6593e792d9a64dad9a444901b8938f30204fa115592061",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "web/blocked-page-recovery/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "box",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "e9672412333de4feff348e6dc387d9022d32005247360347a10a7131fb87eb13",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/box/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "claude-code",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "9cf9b448e9272335d90dc8552126b4d82022ae0cdc783a6d206a657c7254ae54",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "autonomous-ai-agents/claude-code/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "claude-design",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "1582b0d49e48bdf937b2f555098484e0979cdfa285c6cc9fa329ba8e416d347a",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "creative/claude-design/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "codebase-inspection",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "d62554263461919dff7d77c3c0c284c2190c894f312a84d7a770a030dab642dc",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "software-development/codebase-inspection/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "codex",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "1b15b57bcaba128b83ebe9f050b6873958198a1570bc801d4ca0406fb7e3271d",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "autonomous-ai-agents/codex/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "competitor-news-monitor",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "d8fd2a3a26ff45455709595132a092825a48f6c9dd3bcc98b06c1a43eaa7fcca",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "research/competitor-news-monitor/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "computer-use",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "778833ecfea4385cab79ec4dda0ffe956e3f4bf9231eb80e52c5d113ee4e6cdf",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "autonomous-ai-agents/computer-use/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "design-md",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "7ed56bba40ffc9573fa51b33b2424f37fb5f774e9ecb7e76e737797afd0b62ae",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "creative/design-md/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "document-to-action-items",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "8a7556754aca2a7d04d38847131fb4db8d6705fa2106fcb154279e26117b41ee",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/document-to-action-items/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "docx",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "9678b14d5e7841d588b969f6a4696cd46bcc46c3e4ac1479edc7656a051aa5ff",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/docx/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "dogfood",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "1b2793734493dbc624a1d1f1c0667cb510e191fa79b1c740d866706550190560",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "software-development/dogfood/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "email-inbox-triage",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "deeade1bb70f8835b2f3158980030b8aa41bb1ea6f798631451c89cfd632bcc8",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "email/email-inbox-triage/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "findmy",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "e35d4d165daadfd066661df59a202a4159c5df41b77642884d3656830054d6bc",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "apple/findmy/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "gif-search",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "a8349043740a8805d4ebfeb3a21f67ec0e9a9733a84f96403ca142c88a312b5d",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "media/gif-search/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "github",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "9d70e7c842fe7db75b5a50526552a69862f5bcfc1e59aa93785241649a09d5a3",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "software-development/github/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "google-workspace",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "4ab062fe5131d123a6c4f1297e58c7f75b8d517fd282b68547da7ebfabb2a0b9",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/google-workspace/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "grounded-citations",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "19fba3a4ceedf768af6851e094b268a66b62af750d4d0689c5d62d5d50c032b6",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "research/grounded-citations/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "hermes-agent",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "dcdc4b2d232ad415c76e09cc229a2c861f3e1225fd1f1262b33a965ea4732b24",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "autonomous-ai-agents/hermes-agent/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "hermes-agent-skill-authoring",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "1f8d0be987c7c2d6095849ebb6dc8ff908ca1a43bdcc300fa936922c14271ecd",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "software-development/hermes-agent-skill-authoring/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "himalaya",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "0f6c9bb4c0a5c4f4627e139b6beb2b1ba0addd7145895196528b8125929e3837",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "email/himalaya/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "humanizer",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "887d5e3467a682da9b166e5293007f8bbbc299f8a6718ae00f26161b7d062b04",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "creative/humanizer/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "imessage",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "bc68b1648e301409bc25b1084ec26766213ca9f3c1b2fd3d3d6ebe3dbde9e967",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "apple/imessage/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "inspecting-hermes-desktop-dom",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "8dfdcf2fe3797beec4297ce629e62395d7a69ec2691fc00ef25bc6273139cbc4",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "software-development/inspecting-hermes-desktop-dom/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "llm-wiki",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "0229e37c1783fcac5b77cfb3242703666cf4aa472d2ae85b6bd5279756b515b6",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "research/llm-wiki/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "manim-video",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "467376469fc2043e2674a843509f8eea52660791e76fb2e142074ecd4abc7e69",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "creative/manim-video/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "maps",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "775ef9f79be9cd147bc81e0c4a4ef952230a04736a6082f44dbac78554ef89ab",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/maps/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "meeting-action-items",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "1902f782551da96ee1f9b34d6f13af627f06150a498d874b0cc2a75d06d35aa8",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/meeting-action-items/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "node-inspect-debugger",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "422eed9a0997182c5b197a8879ab194647799d69e573000e53b65b8708cf3a77",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "software-development/node-inspect-debugger/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "notion",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "e5aaf194f2688223890cb2eb6cf5ce866e6390082f1dff845c9e37a25fe0bfee",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/notion/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "obsidian",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "7aea4e8f89f94ab2876d79898d10a5d4cdab31390c53f72ad6934b071179f826",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "note-taking/obsidian/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "opencode",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "885582e6f2d5b88f431c5a0bc3b69b88f5aab701774f91572487a6f4e4679a0b",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "autonomous-ai-agents/opencode/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "p5js",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "3b39b75303e082af69b3f4e2deab7a55b27d60293eff6a561fb627188194a33e",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "creative/p5js/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "pdf",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "c16b9c159a3a0b49353bfcd10c498b02aef3d319207b1019aa7dc8db129d06ab",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/pdf/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "popular-web-designs",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "cd89bdb86008bb30b35d9bdd30e06587f75ee54055c54e1a79afb20418264b3d",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "creative/popular-web-designs/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "powerpoint",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "b71d29d9809c4464d7f8d10afabf4f22f6a26c647cf7aacb6f9faf196ebe82f2",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/powerpoint/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "product-price-monitor",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "b87bf2102fed13d2c7c64759fa153f24f5e43a0afcf6f8ec5e13def92a6642ef",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/product-price-monitor/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "python-debugpy",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "cb1b8b0795a56fa0fd79f80f3363f1ad79d404a6757d6cf547971cf89f21155e",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "software-development/python-debugpy/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "requesting-code-review",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "1e26ced9f05e357950e035b93ad1a937dd8a9e578a44d3c8d4fa734a09b7f814",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "software-development/requesting-code-review/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "sdlc-review",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "ce90e8a3e145cce69c62880dc85921700110879f9290952d6cec28218503155f",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "devops/sdlc-review/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "simplify-code",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "9ee977c3362a1c07f2e327198e066ddb3c0ed67709706fc410165ee820b2ca01",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "software-development/simplify-code/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "songsee",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "d9d8d1394c630bd83329cd54cd8f18e0e3cd140debe31c3ccf5d9667f054de07",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "media/songsee/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "songwriting-and-ai-music",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "5dbf92dc336e9b17be45c35c92a5bb307e4655e39a86617f07b7654678f92583",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "creative/songwriting-and-ai-music/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "spike",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "573d8fc0d6699eaf5308e742402bc02c883152ffeebe14607f164c6c538495c2",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "software-development/spike/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "systematic-debugging",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "bd480f51a2e9969c88544003c30b7539b7df0b7358703f99b0495514c2dd878a",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "software-development/systematic-debugging/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "teams-meeting-pipeline",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "ae1b08f044d7dfd9abb01c643cac3b69e4a3a1cbe7fd5782dd17785964cdc441",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/teams-meeting-pipeline/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "test-driven-development",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "649e6ab89bd8aaad2f9b162c60321f227cff8a8cda56393f07a81d1c6825a692",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "software-development/test-driven-development/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "weekly-review-planning",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "a689257facb937cfca9bc5507dd9e729f287f0cd3f6abbf73448eb25f73fbaab",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/weekly-review-planning/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "xlsx",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "b302d7ac997843a757ab3c11513ea012889ebdae32f842edb44faa9a4485f19b",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "productivity/xlsx/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "xurl",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "5457319ee337284b1152dc9f60146c72685ade489299afed08e0b46ca5a97080",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "social-media/xurl/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "youtube-content",
+      "scope": "provider-user",
+      "pluginId": null,
+      "providers": ["acp-hermes-agent"],
+      "observedSha256": "b556a0d2a220b46b80eb011619f0c951404f4d6e2edcc8b4847faec512b55132",
+      "delivery": {
+        "kind": "native_hermes_skill",
+        "path": "media/youtube-content/SKILL.md",
+        "requires": "Hermes installation and its native skill catalog"
+      }
+    },
+    {
+      "name": "acp-provider",
+      "scope": "plugin",
+      "pluginId": "provider-acp",
+      "providers": [],
+      "observedSha256": "1a27f3d41366d6f045a4b24910ef20054d21f51f54b9ed60a5b76460925ae93d",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/provider-acp/skills/acp-provider/SKILL.md",
+        "pluginId": "provider-acp"
+      },
+      "releaseSha256": "1a27f3d41366d6f045a4b24910ef20054d21f51f54b9ed60a5b76460925ae93d",
+      "matchesLive": true
+    },
+    {
+      "name": "agent-annotations",
+      "scope": "plugin",
+      "pluginId": "agent-annotations",
+      "providers": [],
+      "observedSha256": "459c0cd08334210c695613f82110d627b7485a270da7386339fb1fe178213b62",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/agent-annotations/skills/agent-annotations/SKILL.md",
+        "pluginId": "agent-annotations"
+      },
+      "releaseSha256": "459c0cd08334210c695613f82110d627b7485a270da7386339fb1fe178213b62",
+      "matchesLive": true
+    },
+    {
+      "name": "agent-team",
+      "scope": "plugin",
+      "pluginId": "agent-team",
+      "providers": [],
+      "observedSha256": "7a470740510b6392b48dbd7c56618ac966aba001f2cfe1b597cb9d56fba70b8f",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/agent-team/skills/agent-team/SKILL.md",
+        "pluginId": "agent-team"
+      },
+      "releaseSha256": "7a470740510b6392b48dbd7c56618ac966aba001f2cfe1b597cb9d56fba70b8f",
+      "matchesLive": true
+    },
+    {
+      "name": "agent-traces",
+      "scope": "plugin",
+      "pluginId": "agent-traces",
+      "providers": [],
+      "observedSha256": "1df991e87d119217b46be93bef199030022bf4d7f8ad63b9c3db74de49517f2f",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/agent-traces/skills/agent-traces/SKILL.md",
+        "pluginId": "agent-traces"
+      },
+      "releaseSha256": "1df991e87d119217b46be93bef199030022bf4d7f8ad63b9c3db74de49517f2f",
+      "matchesLive": true
+    },
+    {
+      "name": "automations",
+      "scope": "plugin",
+      "pluginId": "automations",
+      "providers": [],
+      "observedSha256": "39c6ebae143d484e398ed3ed202601500b63591de3e6cbd384daba0bda91b3b8",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/automations/skills/automations/SKILL.md",
+        "pluginId": "automations"
+      },
+      "releaseSha256": "39c6ebae143d484e398ed3ed202601500b63591de3e6cbd384daba0bda91b3b8",
+      "matchesLive": true
+    },
+    {
+      "name": "bb-cli",
+      "scope": "plugin",
+      "pluginId": "bb-guide",
+      "providers": [],
+      "observedSha256": "35a496d3f806764b630c611b1a3a58f84da150bbbe412105dd3f8e11bc8596f0",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/bb-guide/skills/bb-cli/SKILL.md",
+        "pluginId": "bb-guide"
+      },
+      "releaseSha256": "35a496d3f806764b630c611b1a3a58f84da150bbbe412105dd3f8e11bc8596f0",
+      "matchesLive": true
+    },
+    {
+      "name": "bb-cloud-ai",
+      "scope": "plugin",
+      "pluginId": "bb-ai",
+      "providers": [],
+      "observedSha256": "e2a2e88c2e951e1175154afb89875aa488432d2a33ce925c9bfc5fc01636d154",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/bb-ai/skills/bb-cloud-ai/SKILL.md",
+        "pluginId": "bb-ai"
+      },
+      "releaseSha256": "e2a2e88c2e951e1175154afb89875aa488432d2a33ce925c9bfc5fc01636d154",
+      "matchesLive": true
+    },
+    {
+      "name": "bb-plugin-authoring",
+      "scope": "plugin",
+      "pluginId": "bb-guide",
+      "providers": [],
+      "observedSha256": "6bc44252f3d601386fdff1df63bc767bb1e620538e046bd1fdb16a46fa06b379",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/bb-guide/skills/bb-plugin-authoring/SKILL.md",
+        "pluginId": "bb-guide"
+      },
+      "releaseSha256": "6bc44252f3d601386fdff1df63bc767bb1e620538e046bd1fdb16a46fa06b379",
+      "matchesLive": true
+    },
+    {
+      "name": "bb-theme-authoring",
+      "scope": "plugin",
+      "pluginId": "theme-preview",
+      "providers": [],
+      "observedSha256": "083548671188a18c6f4584b2953a6949221ebbe236453ccc88d5ee69aa697e2c",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/theme-preview/skills/bb-theme-authoring/SKILL.md",
+        "pluginId": "theme-preview"
+      },
+      "releaseSha256": "083548671188a18c6f4584b2953a6949221ebbe236453ccc88d5ee69aa697e2c",
+      "matchesLive": true
+    },
+    {
+      "name": "browser-automation",
+      "scope": "plugin",
+      "pluginId": "browser-automation",
+      "providers": [],
+      "observedSha256": "3cb14ed1aeeddcbcb7db684cb41cc5c6c869da6d5e9bf9ab35e8c93fbd969882",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/browser-automation/skills/browser-automation/SKILL.md",
+        "pluginId": "browser-automation"
+      },
+      "releaseSha256": "3cb14ed1aeeddcbcb7db684cb41cc5c6c869da6d5e9bf9ab35e8c93fbd969882",
+      "matchesLive": true
+    },
+    {
+      "name": "canvas",
+      "scope": "plugin",
+      "pluginId": "design-canvas",
+      "providers": [],
+      "observedSha256": "0854c4b0366884655784a74257d8711ed57e0902a294a366bd0cc2f06f53d492",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/design-canvas/skills/canvas/SKILL.md",
+        "pluginId": "design-canvas"
+      },
+      "releaseSha256": "0854c4b0366884655784a74257d8711ed57e0902a294a366bd0cc2f06f53d492",
+      "matchesLive": true
+    },
+    {
+      "name": "claude-code-provider",
+      "scope": "plugin",
+      "pluginId": "provider-claude-code",
+      "providers": [],
+      "observedSha256": "cd8215084a0e5d66034eb63af9a64c81a8868fb58a8f646cd7579443e15ac2d0",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/provider-claude-code/skills/claude-code-provider/SKILL.md",
+        "pluginId": "provider-claude-code"
+      },
+      "releaseSha256": "8552457e137f393456e83b0e3147d8a214f7e0deaad4c1d5a6634f909d073e39",
+      "matchesLive": false,
+      "difference": "Source includes the documented native concurrency limit settings added after the installed build."
+    },
+    {
+      "name": "codex-provider",
+      "scope": "plugin",
+      "pluginId": "provider-codex",
+      "providers": [],
+      "observedSha256": "e7ecd0273fab5bca250a51afbd0f6e7f5785494b8c314d90d2b3a41f2e45a1a8",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/provider-codex/skills/codex-provider/SKILL.md",
+        "pluginId": "provider-codex"
+      },
+      "releaseSha256": "937f8c0317333a62599e7d50edf1ab78d436939e02460fc0ccb77f6374d157b8",
+      "matchesLive": false,
+      "difference": "Source includes the documented native concurrency limit settings added after the installed build."
+    },
+    {
+      "name": "concurrency-limit",
+      "scope": "plugin",
+      "pluginId": "concurrency-limit",
+      "providers": [],
+      "observedSha256": "30404069f3b32ed75616f0fd6a8c16ae5ed3918380248a49625c27b5f5687a6f",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/concurrency-limit/skills/concurrency-limit/SKILL.md",
+        "pluginId": "concurrency-limit"
+      },
+      "releaseSha256": "1ac0b8104101636913af5d5553197ad4896ebe785460179ac89aa2c79c8f3c11",
+      "matchesLive": false,
+      "difference": "Source includes the documented native concurrency limit settings added after the installed build."
+    },
+    {
+      "name": "docs",
+      "scope": "plugin",
+      "pluginId": "simple-notes",
+      "providers": [],
+      "observedSha256": "cb37af258ce0ca7c817de4ce46164e6b6a19cd8298540b6a99e3e96bf98a909b",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/docs/skills/docs/SKILL.md",
+        "pluginId": "simple-notes"
+      },
+      "releaseSha256": "cb37af258ce0ca7c817de4ce46164e6b6a19cd8298540b6a99e3e96bf98a909b",
+      "matchesLive": true
+    },
+    {
+      "name": "git",
+      "scope": "plugin",
+      "pluginId": "bb--git",
+      "providers": [],
+      "observedSha256": "bcea0d00ecad05dfc72e21977c4e0f9e5f57e92ec27ebc7f9c4c20c4d40ca6b8",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/git/skills/git/SKILL.md",
+        "pluginId": "bb--git"
+      },
+      "releaseSha256": "bcea0d00ecad05dfc72e21977c4e0f9e5f57e92ec27ebc7f9c4c20c4d40ca6b8",
+      "matchesLive": true
+    },
+    {
+      "name": "github-pr-status",
+      "scope": "plugin",
+      "pluginId": "bb--github-pr-status",
+      "providers": [],
+      "observedSha256": "73a1f132316b8f024767c6c75b925047db71ce80552d9bb289a4f6cf46128c9f",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/github-pr-status/skills/github-pr-status/SKILL.md",
+        "pluginId": "bb--github-pr-status"
+      },
+      "releaseSha256": "73a1f132316b8f024767c6c75b925047db71ce80552d9bb289a4f6cf46128c9f",
+      "matchesLive": true
+    },
+    {
+      "name": "gitlab",
+      "scope": "plugin",
+      "pluginId": "gitlab",
+      "providers": [],
+      "observedSha256": "26cf7d8771371fa9fab5ad2bf822e8f4313cdec0697ac5c64096e4dfc90fa4b6",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/gitlab/skills/gitlab/SKILL.md",
+        "pluginId": "gitlab"
+      },
+      "releaseSha256": "26cf7d8771371fa9fab5ad2bf822e8f4313cdec0697ac5c64096e4dfc90fa4b6",
+      "matchesLive": true
+    },
+    {
+      "name": "inline-vis",
+      "scope": "plugin",
+      "pluginId": "inline-vis",
+      "providers": [],
+      "observedSha256": "7330590e8559fb7091e334cad70801a19a91b0c908dc28205cd239a62dff3050",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/inline-vis/skills/inline-vis/SKILL.md",
+        "pluginId": "inline-vis"
+      },
+      "releaseSha256": "7330590e8559fb7091e334cad70801a19a91b0c908dc28205cd239a62dff3050",
+      "matchesLive": true
+    },
+    {
+      "name": "kubernetes",
+      "scope": "plugin",
+      "pluginId": "kube",
+      "providers": [],
+      "observedSha256": "ef1af3f652cdbfb20885b131aed928187d7250505560ecb47ba516738d314021",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/kube/skills/kubernetes/SKILL.md",
+        "pluginId": "kube"
+      },
+      "releaseSha256": "ef1af3f652cdbfb20885b131aed928187d7250505560ecb47ba516738d314021",
+      "matchesLive": true
+    },
+    {
+      "name": "mcp-hub",
+      "scope": "plugin",
+      "pluginId": "mcp-hub",
+      "providers": [],
+      "observedSha256": "9e7af7942cb5ad4bafab39623a1e9ec31abf8d6c9d596db89b6978db12533368",
+      "delivery": {
+        "kind": "first_run_plugin",
+        "pluginId": "mcp-hub",
+        "source": "git:https://github.com/fgbm/bb-plugin-mcp-hub.git@32da66b04f80bcf83dcc1e39ddc887264d555a17",
+        "subdirectory": null,
+        "skillPath": "skills/mcp-hub/SKILL.md"
+      }
+    },
+    {
+      "name": "mcp-manager",
+      "scope": "plugin",
+      "pluginId": "mcp-manager",
+      "providers": [],
+      "observedSha256": "0dd24d9da699cc542d82bb2a711909487c82ab0fa54e626c2b45ad7cbfc012a3",
+      "delivery": {
+        "kind": "first_run_plugin",
+        "pluginId": "mcp-manager",
+        "source": "git:https://github.com/sankalpaacharya/bb-mcp-manager.git@c42f91fa8343691002412f7e2307fdc6f9f667e7",
+        "subdirectory": null,
+        "skillPath": "skills/mcp-manager/SKILL.md"
+      }
+    },
+    {
+      "name": "memory",
+      "scope": "plugin",
+      "pluginId": "memory",
+      "providers": [],
+      "observedSha256": "cc9645006659cd5b800646baa4f283105634b55b2aa5748f1d40b4378eec79f0",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/memory/skills/memory/SKILL.md",
+        "pluginId": "memory"
+      },
+      "releaseSha256": "cc9645006659cd5b800646baa4f283105634b55b2aa5748f1d40b4378eec79f0",
+      "matchesLive": true
+    },
+    {
+      "name": "modal-sandboxes",
+      "scope": "plugin",
+      "pluginId": "environment-modal-sandbox",
+      "providers": [],
+      "observedSha256": "91e9bf16200d3c70d01a03c9fd140450a8cfaf83da95e83ef65a3354dbb7c2ab",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/environment-modal-sandbox/skills/modal-sandboxes/SKILL.md",
+        "pluginId": "environment-modal-sandbox"
+      },
+      "releaseSha256": "91e9bf16200d3c70d01a03c9fd140450a8cfaf83da95e83ef65a3354dbb7c2ab",
+      "matchesLive": true
+    },
+    {
+      "name": "native-sessions",
+      "scope": "plugin",
+      "pluginId": "native-session-folders",
+      "providers": [],
+      "observedSha256": "e32076bc5c5bacd79492c4d95d0f2e995448c332cd7efb194a0d458863e7e571",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/native-session-folders/skills/native-sessions/SKILL.md",
+        "pluginId": "native-session-folders"
+      },
+      "releaseSha256": "e32076bc5c5bacd79492c4d95d0f2e995448c332cd7efb194a0d458863e7e571",
+      "matchesLive": true
+    },
+    {
+      "name": "pi-provider",
+      "scope": "plugin",
+      "pluginId": "provider-pi",
+      "providers": [],
+      "observedSha256": "03512d20b966168bdd7413a0f80d99e404942aa50c5715c24370e2016fee312d",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/provider-pi/skills/pi-provider/SKILL.md",
+        "pluginId": "provider-pi"
+      },
+      "releaseSha256": "03512d20b966168bdd7413a0f80d99e404942aa50c5715c24370e2016fee312d",
+      "matchesLive": true
+    },
+    {
+      "name": "pr-review",
+      "scope": "plugin",
+      "pluginId": "code-review",
+      "providers": [],
+      "observedSha256": "1449d51d220138ffec7ea3605ced670f2b83e0451b817a94fd068fc62d0fe5e3",
+      "delivery": {
+        "kind": "first_run_plugin",
+        "pluginId": "code-review",
+        "source": "git:https://github.com/robennals/bb-plugins.git@fe0fd2636f2a45c64e6f1ad21bc6bd782a2cbe18",
+        "subdirectory": "plugins/code-review",
+        "skillPath": "skills/pr-review/SKILL.md"
+      }
+    },
+    {
+      "name": "project-files",
+      "scope": "plugin",
+      "pluginId": "files-editor",
+      "providers": [],
+      "observedSha256": "6aa191a7a8f1eacb355f69fec9fe06f473d914d0e1ca5a9e27d23ca2c9cd3634",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/files-editor/skills/project-files/SKILL.md",
+        "pluginId": "files-editor"
+      },
+      "releaseSha256": "6aa191a7a8f1eacb355f69fec9fe06f473d914d0e1ca5a9e27d23ca2c9cd3634",
+      "matchesLive": true
+    },
+    {
+      "name": "provider-retry",
+      "scope": "plugin",
+      "pluginId": "provider-retry",
+      "providers": [],
+      "observedSha256": "8e44c92e8698ed80802ee8cb910fd1b24b9adb29c87dd67cbd805dd8e3c39e79",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/provider-retry/skills/provider-retry/SKILL.md",
+        "pluginId": "provider-retry"
+      },
+      "releaseSha256": "8e44c92e8698ed80802ee8cb910fd1b24b9adb29c87dd67cbd805dd8e3c39e79",
+      "matchesLive": true
+    },
+    {
+      "name": "push-notifications",
+      "scope": "plugin",
+      "pluginId": "push-notifications",
+      "providers": [],
+      "observedSha256": "e677bcb03bed1b5807df7a96fa8839dac9d1106d11a8c9e3a0f3539c37cb9a0e",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/push-notifications/skills/push-notifications/SKILL.md",
+        "pluginId": "push-notifications"
+      },
+      "releaseSha256": "e677bcb03bed1b5807df7a96fa8839dac9d1106d11a8c9e3a0f3539c37cb9a0e",
+      "matchesLive": true
+    },
+    {
+      "name": "references",
+      "scope": "plugin",
+      "pluginId": "references",
+      "providers": [],
+      "observedSha256": "c1507abcfb749e43038ffdcaa4980b134531aad537fdceda6dea4aaf8ef20021",
+      "delivery": {
+        "kind": "first_run_plugin",
+        "pluginId": "references",
+        "source": "git:https://github.com/VanDalkvist/bb-plugin-references.git@d1f1b1868b9fd0b91ae17518149e98685d31b2d5",
+        "subdirectory": null,
+        "skillPath": "skills/references/SKILL.md"
+      }
+    },
+    {
+      "name": "rewind",
+      "scope": "plugin",
+      "pluginId": "rewind",
+      "providers": [],
+      "observedSha256": "8ed74abff1329abdbd939e274595fdd826f0e2f51b757e5c061a102b01045e07",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/rewind/skills/rewind/SKILL.md",
+        "pluginId": "rewind"
+      },
+      "releaseSha256": "8ed74abff1329abdbd939e274595fdd826f0e2f51b757e5c061a102b01045e07",
+      "matchesLive": true
+    },
+    {
+      "name": "russian",
+      "scope": "plugin",
+      "pluginId": "russian",
+      "providers": [],
+      "observedSha256": "8d4d19ffb3347f4b52f6315be896ea3bc62719ac9173356f5e496051352b1ec1",
+      "delivery": {
+        "kind": "first_run_plugin",
+        "pluginId": "russian",
+        "source": "git:https://github.com/g94590/bb-plugin-russian.git@ca7f08af5457563211f6957dab65e36d0bf519c0",
+        "subdirectory": null,
+        "skillPath": "skills/russian/SKILL.md"
+      }
+    },
+    {
+      "name": "secrets",
+      "scope": "plugin",
+      "pluginId": "secrets",
+      "providers": [],
+      "observedSha256": "368f2f912d17890e9ee137e7a8b8e978e6d3f8edf317e5c69eb449f5669b3f2b",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/secrets/skills/secrets/SKILL.md",
+        "pluginId": "secrets"
+      },
+      "releaseSha256": "368f2f912d17890e9ee137e7a8b8e978e6d3f8edf317e5c69eb449f5669b3f2b",
+      "matchesLive": true
+    },
+    {
+      "name": "skill-creator",
+      "scope": "plugin",
+      "pluginId": "bb-guide",
+      "providers": [],
+      "observedSha256": "d33bedeb1f3a75c877eea9ecbb9a804a97fd0a604dbfe3acbeebc286fa2a99ef",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/bb-guide/skills/skill-creator/SKILL.md",
+        "pluginId": "bb-guide"
+      },
+      "releaseSha256": "d33bedeb1f3a75c877eea9ecbb9a804a97fd0a604dbfe3acbeebc286fa2a99ef",
+      "matchesLive": true
+    },
+    {
+      "name": "ssh-fleet",
+      "scope": "plugin",
+      "pluginId": "ssh-fleet",
+      "providers": [],
+      "observedSha256": "e854c62b50fd181583c776a0bd38a47417e04a595ebbe639c058f7aae58b3b27",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/ssh-fleet/skills/ssh-fleet/SKILL.md",
+        "pluginId": "ssh-fleet"
+      },
+      "releaseSha256": "e854c62b50fd181583c776a0bd38a47417e04a595ebbe639c058f7aae58b3b27",
+      "matchesLive": true
+    },
+    {
+      "name": "submit-a-plugin",
+      "scope": "plugin",
+      "pluginId": "bb-guide",
+      "providers": [],
+      "observedSha256": "05628c2179e90073fbc843572d095f432dceb54377a8b789fdf7e98d34f6f678",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/bb-guide/skills/submit-a-plugin/SKILL.md",
+        "pluginId": "bb-guide"
+      },
+      "releaseSha256": "05628c2179e90073fbc843572d095f432dceb54377a8b789fdf7e98d34f6f678",
+      "matchesLive": true
+    },
+    {
+      "name": "tasks",
+      "scope": "plugin",
+      "pluginId": "tasks",
+      "providers": [],
+      "observedSha256": "c02eef5b2512e876702a72d708b1dbe42071ba4532ceebc6b128a727f1ce3d06",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/tasks/skills/tasks/SKILL.md",
+        "pluginId": "tasks"
+      },
+      "releaseSha256": "c02eef5b2512e876702a72d708b1dbe42071ba4532ceebc6b128a727f1ce3d06",
+      "matchesLive": true
+    },
+    {
+      "name": "thread-list",
+      "scope": "plugin",
+      "pluginId": "thread-list",
+      "providers": [],
+      "observedSha256": "ec01b781c3f8615be3a03ca0e10dea34566f934827bcb3e190cb745f63dd97f0",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/thread-list/skills/thread-list/SKILL.md",
+        "pluginId": "thread-list"
+      },
+      "releaseSha256": "ec01b781c3f8615be3a03ca0e10dea34566f934827bcb3e190cb745f63dd97f0",
+      "matchesLive": true
+    },
+    {
+      "name": "workflows",
+      "scope": "plugin",
+      "pluginId": "workflows",
+      "providers": [],
+      "observedSha256": "b2c86c8ca96c3eba2c08dfa47570dbe96db6ec9df43a70b7b916801422bfe77d",
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/workflows/skills/workflows/SKILL.md",
+        "pluginId": "workflows"
+      },
+      "releaseSha256": "b2c86c8ca96c3eba2c08dfa47570dbe96db6ec9df43a70b7b916801422bfe77d",
+      "matchesLive": true
+    },
+    {
+      "name": "build-ios-apps:ios-app-intents",
+      "scope": "plugin",
+      "pluginId": "build-ios-apps",
+      "providers": ["codex"],
+      "observedSha256": "ecfa87ec1070bccfdfa0d21ee997bbfbfd78edfb1f22da5da9c05ff006e9fa52",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/build-ios-apps/1e285826",
+        "skillPath": "skills/ios-app-intents/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "build-ios-apps:ios-debugger-agent",
+      "scope": "plugin",
+      "pluginId": "build-ios-apps",
+      "providers": ["codex"],
+      "observedSha256": "bb8ad932ec473cee097c9c8d106051134e9ab6cf9dc85d6a8e62ce80ad24c385",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/build-ios-apps/1e285826",
+        "skillPath": "skills/ios-debugger-agent/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "build-ios-apps:ios-ettrace-performance",
+      "scope": "plugin",
+      "pluginId": "build-ios-apps",
+      "providers": ["codex"],
+      "observedSha256": "1888c0b2fc6b7d9f3d54d06333e9628a2c4660b9d9b5ddf3edc37f126c773935",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/build-ios-apps/1e285826",
+        "skillPath": "skills/ios-ettrace-performance/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "build-ios-apps:ios-memgraph-leaks",
+      "scope": "plugin",
+      "pluginId": "build-ios-apps",
+      "providers": ["codex"],
+      "observedSha256": "f09a1e78c00b342196035f6570723f16e40e34a800d353c7c885d1dab4dc8781",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/build-ios-apps/1e285826",
+        "skillPath": "skills/ios-memgraph-leaks/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "build-ios-apps:ios-simulator-browser",
+      "scope": "plugin",
+      "pluginId": "build-ios-apps",
+      "providers": ["codex"],
+      "observedSha256": "f3f0216323cd7713a73f1bc4beee1b740a7867f20affef331760dd1932a1ec4b",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/build-ios-apps/1e285826",
+        "skillPath": "skills/ios-simulator-browser/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "build-ios-apps:swiftui-liquid-glass",
+      "scope": "plugin",
+      "pluginId": "build-ios-apps",
+      "providers": ["codex"],
+      "observedSha256": "8e9ec37d9b6ed146672faf12c88be61d367c280ab6159bfbc7726a122030b78b",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/build-ios-apps/1e285826",
+        "skillPath": "skills/swiftui-liquid-glass/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "build-ios-apps:swiftui-performance-audit",
+      "scope": "plugin",
+      "pluginId": "build-ios-apps",
+      "providers": ["codex"],
+      "observedSha256": "6fc6bd4d49b49ccb2089be706c449f195daa7db2c36d8097d883426488eb4b1a",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/build-ios-apps/1e285826",
+        "skillPath": "skills/swiftui-performance-audit/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "build-ios-apps:swiftui-ui-patterns",
+      "scope": "plugin",
+      "pluginId": "build-ios-apps",
+      "providers": ["codex"],
+      "observedSha256": "a96f078512c6c679a3504ec20e0eedff4a9be3a06eb9a95107f3556c081bb708",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/build-ios-apps/1e285826",
+        "skillPath": "skills/swiftui-ui-patterns/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "build-ios-apps:swiftui-view-refactor",
+      "scope": "plugin",
+      "pluginId": "build-ios-apps",
+      "providers": ["codex"],
+      "observedSha256": "129cbb511987985ed7bf9e3f20443632a7becdf0c2824ded6b52241cc339243a",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/build-ios-apps/1e285826",
+        "skillPath": "skills/swiftui-view-refactor/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "cloud-environment:cloud-desktop",
+      "scope": "plugin",
+      "pluginId": "cloud-environment",
+      "providers": ["codex"],
+      "observedSha256": "463d5099b416ed3ca4e0772d9d2f16edd3d0f8c8dd4141910c537f0f189e8d6e",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/cloud-environment/0.2.6",
+        "skillPath": "skills/cloud-desktop/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "cloud-environment:runtime",
+      "scope": "plugin",
+      "pluginId": "cloud-environment",
+      "providers": ["codex"],
+      "observedSha256": "53babd4e1b04ead7372eaafbdbcd8e56b08408a7f3815dffbd6090a538edba5b",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/cloud-environment/0.2.6",
+        "skillPath": "skills/runtime/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:assess-patch-risk",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "5e115b0ba2f346e52efd2033a191da4aa40f1ff3f7b1ff5e2bde586e48eabf0d",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/assess-patch-risk/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:attack-path-analysis",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "cacb4a0dc7676db7346b8295e555cb515092528cdd6b07a1ebb7c22790241eed",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/attack-path-analysis/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:check-skills",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "790204df7e162d44b4ea509bb67aaa1b61ffb1f602f6f01cad0ae89e085c16fb",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/check-skills/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:cloud-findings",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "a534ce50f358a1076b4d4c186a22675a0d23f6dd97564009ea66a08813497e64",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/cloud-findings/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:deep-security-scan",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "1d8328232b225b50526b2aaec54b253e4018956531ef22860c70789ae0410fe8",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/deep-security-scan/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:define-security-policy",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "8a63f6af4570ed2e152155d1891f61948fa66678d354930e6e7922e568af866a",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/define-security-policy/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:finding-discovery",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "ca30309e330daddc0caf2dd6ff6529dbb67e83084cb3e6387029305ea194de99",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/finding-discovery/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:fix-finding",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "5182ad87bd342a7785bb6ef1800abfe59af5d98662522f6fa43c53f4d7c5cf3e",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/fix-finding/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:propose-security-hardening",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "815d626877332e5178afedc2ef6ee267faa9d3b3ecfe411f09c7a16290406043",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/propose-security-hardening/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:publish-findings",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "3e233cde046fea1161417e5757393fe40de9ff234762636ed559c608bae38d69",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/publish-findings/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:resolve-dependency-alert",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "2a0e0a68e7dba39cebb5a810a9d15d10282638c6ad2c1b2f5f8ce219d3e78f23",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/resolve-dependency-alert/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:security-diff-scan",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "09232fd5d96cfed2a5bdccd176c09b7e9ca53ebd7ac136d283bec884fde94b0d",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/security-diff-scan/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:security-scan",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "1e678be7315aefe1c101baf6ef6c01c4002ea3e5297f029589244554c31fd78b",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/security-scan/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:threat-model",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "79a1b6282f80804227a28f9a1fae71bbfcd6928c1de5d2c84ab0ebf9c1f49226",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/threat-model/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:threat-model-visualize",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "96e1a7517575ee419284d219f5a6e75d9a7825ae499480bd78b7393b544b106a",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/threat-model-visualize/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:track-findings",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "ef1cbf5e8b0240a78f32903540f6c1b500cd329c00bfcefc405fec1e382c46e9",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/track-findings/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:triage-finding",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "2c71d6a89ef0c61ed2f5f1f6af9d05de43e38547eec777937774fd1054b0afaa",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/triage-finding/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:validation",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "aac2d8598af99fc27c163c24204b264427100b89f15e203822b108262fcb7876",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/validation/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:verify-fix",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "3569c165dffeae015ede1ab1c0dbfd03164673f5b6a54c263b4941ed9a9703a5",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/verify-fix/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "codex-security:vulnerability-writeup",
+      "scope": "plugin",
+      "pluginId": "codex-security",
+      "providers": ["codex"],
+      "observedSha256": "9c15d78cca5b847e270740daa405276e9e8ba5fcbfeeeb5b2a68d7752b1bda99",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/codex-security/0.1.33",
+        "skillPath": "skills/vulnerability-writeup/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "documents:documents",
+      "scope": "plugin",
+      "pluginId": "documents",
+      "providers": ["codex"],
+      "observedSha256": "4d0d14251466713b13a82eda8eee03c63497c4b7596ab4eab81d4286dcb5fc7e",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-primary-runtime/documents/26.1130.11929",
+        "skillPath": "skills/documents/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "figma:figma-code-connect",
+      "scope": "plugin",
+      "pluginId": "figma",
+      "providers": ["codex"],
+      "observedSha256": "87af3996edb167d6aa3c044cb1bbb6a0d8e2d631c731bb896b1e1e8669640415",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/figma/1e285826",
+        "skillPath": "skills/figma-code-connect/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "figma:figma-create-new-file",
+      "scope": "plugin",
+      "pluginId": "figma",
+      "providers": ["codex"],
+      "observedSha256": "82e0a018692d3d009b5d2c83ecce9203a4ce7dfbdb98b7b13a4f7e5b11832bc2",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/figma/1e285826",
+        "skillPath": "skills/figma-create-new-file/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "figma:figma-design-to-code",
+      "scope": "plugin",
+      "pluginId": "figma",
+      "providers": ["codex"],
+      "observedSha256": "936bbe68b4731d4a8748db15f85247efde232c8ae0902857c2c79a9ed40649ea",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/figma/1e285826",
+        "skillPath": "skills/figma-design-to-code/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "figma:figma-generate-design",
+      "scope": "plugin",
+      "pluginId": "figma",
+      "providers": ["codex"],
+      "observedSha256": "4585464c09bed50215151e468ab8476848adcf56da017811ddcbfff199ee0b56",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/figma/1e285826",
+        "skillPath": "skills/figma-generate-design/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "figma:figma-generate-diagram",
+      "scope": "plugin",
+      "pluginId": "figma",
+      "providers": ["codex"],
+      "observedSha256": "7297638dbf2130d1b37bfd85df65d290a4dd0b11a11b54abafcf7d07565922b5",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/figma/1e285826",
+        "skillPath": "skills/figma-generate-diagram/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "figma:figma-generate-library",
+      "scope": "plugin",
+      "pluginId": "figma",
+      "providers": ["codex"],
+      "observedSha256": "3c995d483bbf4761392ba0c2e00df2b1b1c632cc05c6e7df57a2e89c311f53b7",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/figma/1e285826",
+        "skillPath": "skills/figma-generate-library/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "figma:figma-implement-motion",
+      "scope": "plugin",
+      "pluginId": "figma",
+      "providers": ["codex"],
+      "observedSha256": "2e26e67284d47c6a74aedf9dca7543f4c8817dafc59a11abb156d4f7feedb2c2",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/figma/1e285826",
+        "skillPath": "skills/figma-implement-motion/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "figma:figma-swiftui",
+      "scope": "plugin",
+      "pluginId": "figma",
+      "providers": ["codex"],
+      "observedSha256": "868c4defe2c0854f5a3e27594d3fa0f20347c86a9b15d103483b7488bfa8affe",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/figma/1e285826",
+        "skillPath": "skills/figma-swiftui/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "figma:figma-use",
+      "scope": "plugin",
+      "pluginId": "figma",
+      "providers": ["codex"],
+      "observedSha256": "7de62bb574c7acf3241643e0aafcea13e48ff06a12ef5203447eda3584e6ff4f",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/figma/1e285826",
+        "skillPath": "skills/figma-use/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "figma:figma-use-figjam",
+      "scope": "plugin",
+      "pluginId": "figma",
+      "providers": ["codex"],
+      "observedSha256": "16b15da304f777e6bdc79bf425da73fa1ce0ea41af726cab8ddd6f40180acd74",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/figma/1e285826",
+        "skillPath": "skills/figma-use-figjam/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "figma:figma-use-motion",
+      "scope": "plugin",
+      "pluginId": "figma",
+      "providers": ["codex"],
+      "observedSha256": "d74fa8c9435a5260f8a61e3a8fbf11c068f940ae3423e9be2efde8b5e785d78c",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/figma/1e285826",
+        "skillPath": "skills/figma-use-motion/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "figma:figma-use-slides",
+      "scope": "plugin",
+      "pluginId": "figma",
+      "providers": ["codex"],
+      "observedSha256": "0a69a65e686dcc223581afb409a4d31cf318716e2c65cc9c926839a8737e71a4",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/figma/1e285826",
+        "skillPath": "skills/figma-use-slides/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "game-studio:game-playtest",
+      "scope": "plugin",
+      "pluginId": "game-studio",
+      "providers": ["codex"],
+      "observedSha256": "413f2453c602678962fab62446144f2929fcd5b9239f209c7889cc592d2b5be8",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/game-studio/1e285826",
+        "skillPath": "skills/game-playtest/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "game-studio:game-studio",
+      "scope": "plugin",
+      "pluginId": "game-studio",
+      "providers": ["codex"],
+      "observedSha256": "87c32773f787b338064e3b7cf5e237a46b5c12e9ffe082927349ebb9584fd15b",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/game-studio/1e285826",
+        "skillPath": "skills/game-studio/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "game-studio:game-ui-frontend",
+      "scope": "plugin",
+      "pluginId": "game-studio",
+      "providers": ["codex"],
+      "observedSha256": "cd017fe0761207dcfd801f236490896cbf1cd6627ee267c801a19c7c780b7a01",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/game-studio/1e285826",
+        "skillPath": "skills/game-ui-frontend/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "game-studio:phaser-2d-game",
+      "scope": "plugin",
+      "pluginId": "game-studio",
+      "providers": ["codex"],
+      "observedSha256": "f740df62cb4c6c0f7f5457be4f860d9d163f4cd1df78326c5a61de03d9d7efb8",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/game-studio/1e285826",
+        "skillPath": "skills/phaser-2d-game/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "game-studio:react-three-fiber-game",
+      "scope": "plugin",
+      "pluginId": "game-studio",
+      "providers": ["codex"],
+      "observedSha256": "45e5aa86ff3a6a71d1f3f2ab6f0267ce4ca4d35d9e1883a483c16bc9b201db4d",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/game-studio/1e285826",
+        "skillPath": "skills/react-three-fiber-game/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "game-studio:sprite-pipeline",
+      "scope": "plugin",
+      "pluginId": "game-studio",
+      "providers": ["codex"],
+      "observedSha256": "eaaca5ef3faef575164e0775394980318b5561ba54fe7552dbe41971717cc7fc",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/game-studio/1e285826",
+        "skillPath": "skills/sprite-pipeline/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "game-studio:three-webgl-game",
+      "scope": "plugin",
+      "pluginId": "game-studio",
+      "providers": ["codex"],
+      "observedSha256": "0e7dabddb98442387c29a8c1269c12b69430addca8d47df0fa9f1ee2e7a3dd7f",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/game-studio/1e285826",
+        "skillPath": "skills/three-webgl-game/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "game-studio:web-3d-asset-pipeline",
+      "scope": "plugin",
+      "pluginId": "game-studio",
+      "providers": ["codex"],
+      "observedSha256": "22f39ea4eaabd9e9771a90957ed7f3a52c6837ee37b054962675c689ba8ef630",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/game-studio/1e285826",
+        "skillPath": "skills/web-3d-asset-pipeline/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "game-studio:web-game-foundations",
+      "scope": "plugin",
+      "pluginId": "game-studio",
+      "providers": ["codex"],
+      "observedSha256": "ef35c1954fa07d10673c1a5a7749656319494fd0675dd2be9671e2dd3cbd7e1b",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated/game-studio/1e285826",
+        "skillPath": "skills/web-game-foundations/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "google-calendar:google-calendar",
+      "scope": "plugin",
+      "pluginId": "google-calendar",
+      "providers": ["codex"],
+      "observedSha256": "bd29e83353cde5df93682827875ad3c40c5dbb806e687b40c5c0bf95a1fa83e4",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "chatgpt-global/google-calendar/1.2.3",
+        "skillPath": "skills/google-calendar/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "google-calendar:google-calendar-daily-brief",
+      "scope": "plugin",
+      "pluginId": "google-calendar",
+      "providers": ["codex"],
+      "observedSha256": "df3ab49a6e04ecbee44f045a4de231e27eba47a9ee9ac8cbb2ffc226056d0242",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "chatgpt-global/google-calendar/1.2.3",
+        "skillPath": "skills/google-calendar-daily-brief/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "google-calendar:google-calendar-free-up-time",
+      "scope": "plugin",
+      "pluginId": "google-calendar",
+      "providers": ["codex"],
+      "observedSha256": "2408991103e925f0ea8d9183fe9a1e0fda10a7d3cb5423a1f6f3f6968322f6b9",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "chatgpt-global/google-calendar/1.2.3",
+        "skillPath": "skills/google-calendar-free-up-time/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "google-calendar:google-calendar-group-scheduler",
+      "scope": "plugin",
+      "pluginId": "google-calendar",
+      "providers": ["codex"],
+      "observedSha256": "be486e5505c16660c7e3e1ebd7a04c8529d782e80de0a32bd8f075cff3015d91",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "chatgpt-global/google-calendar/1.2.3",
+        "skillPath": "skills/google-calendar-group-scheduler/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "google-calendar:google-calendar-meeting-prep",
+      "scope": "plugin",
+      "pluginId": "google-calendar",
+      "providers": ["codex"],
+      "observedSha256": "001763823d4c8b578f6052b89ff5ee882b2e38dee37dd85af746eaa89eb51a64",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "chatgpt-global/google-calendar/1.2.3",
+        "skillPath": "skills/google-calendar-meeting-prep/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-analytics-dashboard",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "cf5360fd8b197673bb237c52c603c97fa319c875c3dfa2cd8efff52d4422f513",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-analytics-dashboard/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-business-review",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "27721fc1d67d1b41949caa75ac8f94f81952ff124406878af6524047929e60d2",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-business-review/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-design-report",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "563722f53854e606f8a9f87e37e72d7ef70a22d46d5836b8e4d6abfb1b79e9e0",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-design-report/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-experiment-analysis",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "0b05effc47df0a14f8e0c3e3597e6722224747435546385d38a2cae279bd20b9",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-experiment-analysis/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-financial-budget",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "c0b6b7a62a15597aaf2b1ec679e21da48f533b756127f0aef957cdfe9f3da738",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-financial-budget/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-investment-committee-memo",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "68abd08cfe5e073e3c446a3f675f44c5bf98f57434dba679e8acd8a763379a8b",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-investment-committee-memo/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-legal-memorandum",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "51fb9d21baf6119c4ccb1903638a6bac0e859210de63460fffa7025d52e997e0",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-legal-memorandum/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-market-trends-report",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "d58d019b89cb6f292ac3ab991d561489eef477ff53ce05fb024a0c936f5af26a",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-market-trends-report/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-minimal-letterhead",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "880ef094d4d0c89a7bde5ce9bbe4086625c186651e9e6efc8ba8bdd7cc77f9d5",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-minimal-letterhead/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-operating-calendar",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "33bb660791a0b9a21628a42c34934932220203b6aabd84e98cb1b45327d0384c",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-operating-calendar/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-operating-review",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "6d63c5cd025ffe936e7bab5db3023672bbaec26af55c2bb8b057d38c202c9c32",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-operating-review/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-project-kickoff",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "aa893ebd89e7c8d1db4261d01cc2b1add35d78d00785871ccaaa5fc8db783ec9",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-project-kickoff/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-project-tracker",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "d97d5be20189b7f53dd269b6e1c5f694eaf53e5a72f6559fcb1578911b7cda82",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-project-tracker/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-sales-pipeline",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "15cfeeedf440021f16ed3f3ad8c7c1ef6d48898b9447741e223d2fb41cfc9800",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-sales-pipeline/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-simple-dark-mode",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "b7c8d0c05f75878b9bc21e56a57c41ec1aa29700aca0a24822be0f9f1bd53207",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-simple-dark-mode/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-simple-light-mode",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "7c68430c6cf57b55b457d4735dbd1a46b889bef135a32222902dd0848b6e1752",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-simple-light-mode/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-strategy-memorandum",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "51d7882ac94e8e57b323394825728c33925af878806e37277217c2dc12a912e5",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-strategy-memorandum/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-system-design",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "87f7b7ed1b0d8410f5e5971cd7f7db9a4165e2f37069e97e52dbfb469b75a57c",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-system-design/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-team-alignment",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "26d7cafdcd1899a937b325c5d02ac57c162d45002153be33a934d35f81eb6110",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-team-alignment/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "openai-templates:artifact-template-three-statement-forecast",
+      "scope": "plugin",
+      "pluginId": "openai-templates",
+      "providers": ["codex"],
+      "observedSha256": "74f4a5cccec0107b861548b157e04c51d9b58ec13a990c86394b4c529b8ecf41",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/openai-templates/0.1.1",
+        "skillPath": "skills/artifact-template-three-statement-forecast/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "pages:maintain-space",
+      "scope": "plugin",
+      "pluginId": "pages",
+      "providers": ["codex"],
+      "observedSha256": "53570e6cb8663d370dce15ed0d67208876c3b13015832c352daa759213e7378e",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/pages/0.1.26",
+        "skillPath": "skills/maintain-space/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "pages:manage-schedules",
+      "scope": "plugin",
+      "pluginId": "pages",
+      "providers": ["codex"],
+      "observedSha256": "e0a464a83f15a6e896c5536cab775f667ebd0dd61eb64fe3c877a41935d64bd9",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/pages/0.1.26",
+        "skillPath": "skills/manage-schedules/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "pages:organize-space",
+      "scope": "plugin",
+      "pluginId": "pages",
+      "providers": ["codex"],
+      "observedSha256": "fe553fb15809c972ae528d64917489e958f8cbf9432629caa79fd6da6b207da4",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/pages/0.1.26",
+        "skillPath": "skills/organize-space/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "pages:write-page",
+      "scope": "plugin",
+      "pluginId": "pages",
+      "providers": ["codex"],
+      "observedSha256": "39cb2ab7aa056cd00a38067f833cf5a7f19206e104e58320fc113ba699c14493",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/pages/0.1.26",
+        "skillPath": "skills/write-page/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "pdf:pdf",
+      "scope": "plugin",
+      "pluginId": "pdf",
+      "providers": ["codex"],
+      "observedSha256": "cf00a6ecae684265a7694cb4f5a6c74bdf182dd11f873bdb2f8415969ee42f6a",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-primary-runtime/pdf/26.1130.11929",
+        "skillPath": "skills/pdf/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "plan:plan",
+      "scope": "plugin",
+      "pluginId": "plan",
+      "providers": ["codex"],
+      "observedSha256": "eb727d892d996de695247546ded01f226bfe648d48a547cad0145a75a7e08f38",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-bundled/plan/0.42.1",
+        "skillPath": "skills/plan/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "plugin-management:plugin-management",
+      "scope": "plugin",
+      "pluginId": "plugin-management",
+      "providers": ["codex"],
+      "observedSha256": "653841cc21205269f08b0ce135891e1518dac616a766bcfb0b57d788d3f68b10",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/plugin-management/0.1.0",
+        "skillPath": "skills/plugin-management/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "presentations:presentations",
+      "scope": "plugin",
+      "pluginId": "presentations",
+      "providers": ["codex"],
+      "observedSha256": "0b651931242b9da1c9aecadb41d2214de1e2dfe85c64f20a8569ea21c4a18cb5",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-primary-runtime/presentations/26.1130.11929",
+        "skillPath": "skills/presentations/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "sites:sites",
+      "scope": "plugin",
+      "pluginId": "sites",
+      "providers": ["codex"],
+      "observedSha256": "b3b6c890c559c422387882e8b2324487b2dc179d9881b933c63043ef1eea1ed1",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/sites/1.1.7",
+        "skillPath": "skills/sites/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "sites:sites-remix",
+      "scope": "plugin",
+      "pluginId": "sites",
+      "providers": ["codex"],
+      "observedSha256": "34a249750d98e38f676fa391819593ab5c14e5f46f9137832a8c49180d47022d",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/sites/1.1.7",
+        "skillPath": "skills/sites-remix/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "spreadsheets:excel-live-control",
+      "scope": "plugin",
+      "pluginId": "spreadsheets",
+      "providers": ["codex"],
+      "observedSha256": "1c27488fa2a59ce2cc8925a12527ee9c7aa40ccf0701f3f2719ab17858586e8b",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-primary-runtime/spreadsheets/26.1130.11929",
+        "skillPath": "skills/excel-live-control/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "spreadsheets:spreadsheets",
+      "scope": "plugin",
+      "pluginId": "spreadsheets",
+      "providers": ["codex"],
+      "observedSha256": "d9064bf9527b74046d880c235e1ace377791ea8d59f5958c07b31fa6df23944c",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-primary-runtime/spreadsheets/26.1130.11929",
+        "skillPath": "skills/spreadsheets/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "template-creator:template-creator",
+      "scope": "plugin",
+      "pluginId": "template-creator",
+      "providers": ["codex"],
+      "observedSha256": "f1d14fd2847a2e879611a8b8f872f5dc4676a0607958d015274d2dc61e812deb",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-primary-runtime/template-creator/26.1130.11929",
+        "skillPath": "skills/template-creator/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "visualize:visualize",
+      "scope": "plugin",
+      "pluginId": "visualize",
+      "providers": ["codex"],
+      "observedSha256": "4a24dd004e9a255b96ef03bfc854e0f0f74a0d8d9e7166b0f880658b47d8e7bb",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-bundled/visualize/1.0.114",
+        "skillPath": "skills/visualize/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "work-pets:create-pet",
+      "scope": "plugin",
+      "pluginId": "work-pets",
+      "providers": ["codex"],
+      "observedSha256": "841354fb8116f8fdfd3b643b30828f5180196c594d3fed9b669b948b88892af1",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/work-pets/0.1.6",
+        "skillPath": "skills/create-pet/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "work-pets:pets",
+      "scope": "plugin",
+      "pluginId": "work-pets",
+      "providers": ["codex"],
+      "observedSha256": "1bf5d45fd6a6390aab777229293fb05cef7cf898aac882f8955e40c378e52fcd",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/work-pets/0.1.6",
+        "skillPath": "skills/pets/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    },
+    {
+      "name": "work-pets:update-pet",
+      "scope": "plugin",
+      "pluginId": "work-pets",
+      "providers": ["codex"],
+      "observedSha256": "c63c98d67b6ad781a72a8f9837ba1fb5e2d2a8054a2562e4025890a97d8a0e67",
+      "delivery": {
+        "kind": "native_codex_plugin",
+        "package": "openai-curated-remote/work-pets/0.1.6",
+        "skillPath": "skills/update-pet/SKILL.md",
+        "requires": "native Codex plugin installation and any required account access"
+      }
+    }
+  ]
+}

@@ -1414,6 +1414,30 @@ bundled skills), and `bbCli`, `pluginAuthoring`, `skillCreator`, and
 configuration is assembled. Disabling the plugin removes its introduction and
 skills.
 
+### Agent concurrency
+
+The portable IDE profile sets `provider-codex.maxConcurrentSubagents` and
+`provider-claude-code.maxConcurrentSubagents` to 64 (integer range 1..256).
+These provider settings also default to 64 without a bundled profile. Native
+subagents disabled through `subagentsDisabled` remain disabled. Changes apply
+on the next turn with history preserved. Codex receives a native concurrency
+configuration; Claude receives `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` through
+the SDK environment (supported by Claude Code 2.1.217+). Claude ultracode,
+resumed agents and subtask forks can exceed its native Agent-spawn limit.
+
+`concurrency-limit.defaultHostLimit` sets the automatic BB thread limit per
+host across providers; 0 retains CPU-based detection, while this IDE's profile
+sets 64. An explicit per-host override and the global limit still take
+precedence. Configure through plugin Settings or
+`bb plugin config concurrency-limit set defaultHostLimit 64`; inspect with
+`bb concurrency-limit status --json`.
+
+The profile also sets `workflows.maxConcurrentAgents` to 64 per run. These
+limits do not start agents automatically and do not require changing the
+standalone CLI configuration. Antigravity's BB threads follow the common host
+limit; there is no verified public setting to change its native subagent
+concurrency, so BB does not send an unsupported key.
+
 ### Claude Code provider
 
 | Setting                      | Default | Effect                                                                                                                                                                                                                                                                |

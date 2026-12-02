@@ -150,6 +150,15 @@ export async function installPersonalProfileAssets(
       Buffer.from(JSON.stringify(state, null, 2) + "\n"),
     );
   }
+  const skillCatalogPath = join(resourcesRoot, "skill-catalog.json");
+  if (existsSync(skillCatalogPath)) {
+    await safePath(resourcesRoot, skillCatalogPath);
+    await install(
+      dataDir,
+      join(dataDir, "personal-profile", "skill-catalog.json"),
+      await readFile(skillCatalogPath),
+    );
+  }
   const skillRoot = join(resourcesRoot, "skills");
   for (const source of await files(skillRoot)) {
     const rel = relative(skillRoot, source);

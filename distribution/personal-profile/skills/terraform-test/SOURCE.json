@@ -1,0 +1,14 @@
+{
+  "name": "terraform-test",
+  "repo": "hashicorp/agent-skills",
+  "commit": "5e30fa5c867ba6777c37e4206babfd08049c396f",
+  "path": "plugins/terraform/skills/terraform-test",
+  "source": "https://github.com/hashicorp/agent-skills/tree/5e30fa5c867ba6777c37e4206babfd08049c396f/plugins/terraform/skills/terraform-test",
+  "files_sha256": {
+    "LICENSE": "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04",
+    "SKILL.md": "bba613c50727af9a8e47e690b0e16a4093f0239afec495016e016b5152c9a598",
+    "references/CI_CD.md": "88fdffa4d3b8f361c570cb7c0df90a44380c70eb4471b3e27d552f32820179c8",
+    "references/EXAMPLES.md": "e57ef65b6c6545e00f7dc6106c71d44d29e819923ea8e0040efb38fbfbc60f50",
+    "references/MOCK_PROVIDERS.md": "788a9fcb988df8a207c1251fd971a11d1cd59b6b8e4023907b00a0fee976c001"
+  }
+}

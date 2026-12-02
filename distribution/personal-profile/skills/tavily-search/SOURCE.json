@@ -1,0 +1,14 @@
+{
+  "name": "tavily-search",
+  "repo": "tavily-ai/skills",
+  "commit": "ec39437f3b4abe9b3ae52604f2c95cb852927ce6",
+  "path": "skills/core/tavily-search",
+  "source": "https://github.com/tavily-ai/skills/tree/ec39437f3b4abe9b3ae52604f2c95cb852927ce6/skills/core/tavily-search",
+  "files_sha256": {
+    "LICENSE": "3a6f01d3dc3c51e09a15c9fd63fa965688c8b549bf2dce183116d9c5528c596e",
+    "SKILL.md": "bcc9ca7864d721b5b939742ed2409d088f04ad64f4d9f09be31b847789cf122d",
+    "references/crawl.md": "007818e4360f2609177eb0664e9903f3120819205dcb6008c96c1d7dc67e79a1",
+    "references/map.md": "07c4716d5679bb5f510e9eb052152fb8d3a3db3c157118fd02c264def2dc68a4",
+    "references/setup.md": "45e150aa9e5e7f3de425772a4d574fae9412169daa3fc7b4772c6e817aa47a6b"
+  }
+}

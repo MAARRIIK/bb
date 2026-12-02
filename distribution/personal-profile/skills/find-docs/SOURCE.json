@@ -1,0 +1,11 @@
+{
+  "name": "find-docs",
+  "repo": "upstash/context7",
+  "commit": "51ccead2e791f5276438e7483903351785074cec",
+  "path": "skills/find-docs",
+  "source": "https://github.com/upstash/context7/tree/51ccead2e791f5276438e7483903351785074cec/skills/find-docs",
+  "files_sha256": {
+    "LICENSE": "85cfb556dc2b22b55d2565674fcdaac82f3f2f6b7a928d27003132721bb6736c",
+    "SKILL.md": "1688dcf1e2a16ed362a430415236085786a650b342f985d17caadadb6d2487d3"
+  }
+}

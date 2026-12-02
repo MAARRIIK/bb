@@ -823,3 +823,61 @@ it.each([
     );
   },
 );
+
+it("reconstructs the native session when the IDE subagent limit changes", async () => {
+  writeFileSync(
+    scriptPath,
+    JSON.stringify({
+      requestLogPath,
+      initializeResult: { userAgent: "codex/0.172.0 (Mac OS; arm64)" },
+    }),
+  );
+  harness.sendRequest(1, "thread/start", {
+    threadId: THREAD_ID,
+    cwd: workspaceDir,
+    instructionMode: "append",
+    options: {
+      ...FULL_ACCESS_SESSION_OPTIONS,
+      providerOptions: { maxConcurrentSubagents: 64 },
+    },
+  });
+  const started = await harness.waitForResponse(1);
+  expect(started.error).toBeUndefined();
+  const { providerThreadId } = z
+    .object({ providerThreadId: z.string() })
+    .parse(started.result);
+  harness.sendRequest(2, "turn/start", {
+    threadId: THREAD_ID,
+    providerThreadId,
+    clientRequestId: "creq_agentcap22",
+    input: [{ type: "text", text: "/respond-completed", mentions: [] }],
+    options: {
+      ...FULL_ACCESS_SESSION_OPTIONS,
+      providerOptions: { maxConcurrentSubagents: 64 },
+    },
+  });
+  expect((await harness.waitForResponse(2)).error).toBeUndefined();
+  harness.sendRequest(3, "turn/start", {
+    threadId: THREAD_ID,
+    providerThreadId,
+    clientRequestId: "creq_agentcap23",
+    input: [{ type: "text", text: "/respond-completed", mentions: [] }],
+    options: {
+      ...FULL_ACCESS_SESSION_OPTIONS,
+      providerOptions: { maxConcurrentSubagents: 32 },
+    },
+  });
+  expect((await harness.waitForResponse(3)).error).toBeUndefined();
+  expect(recordedRequests()).toContainEqual({
+    method: "thread/start",
+    params: expect.objectContaining({
+      config: expect.objectContaining({ "agents.max_threads": 64 }),
+    }),
+  });
+  expect(recordedRequests()).toContainEqual({
+    method: "thread/resume",
+    params: expect.objectContaining({
+      config: expect.objectContaining({ "agents.max_threads": 32 }),
+    }),
+  });
+}, 30_000);

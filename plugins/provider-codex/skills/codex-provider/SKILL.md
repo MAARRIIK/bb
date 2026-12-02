@@ -5,6 +5,16 @@ description: "Diagnose BB-specific Codex session controls, MCP elicitation and C
 
 # Codex provider
 
+The provider setting `maxConcurrentSubagents` defaults to 64 (1..256), excluding
+the primary agent. Configure it through Settings or
+`bb plugin config provider-codex set maxConcurrentSubagents 64`.
+BB passes it to native Codex on session creation/resume/fork. Changes take
+effect on the next turn through session reconstruction, preserving history.
+`Disable provider subagents` takes precedence. Compatible modern Codex uses
+`agents.max_threads` (the alias of `agents.max_concurrent_threads_per_session`);
+older supported versions receive the legacy multi-agent concurrency key.
+The setting only controls BB-launched sessions, not standalone Codex.
+
 The provider requires Codex CLI 0.136.0 or newer. On Codex 0.145.0 and newer,
 `Disable provider subagents` disables native subagent tools through
 `agents.enabled` and overrides `features.multi_agent_v2` to false for BB

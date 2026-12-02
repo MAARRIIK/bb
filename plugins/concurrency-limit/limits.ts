@@ -23,7 +23,9 @@ export function parseLimitValue(raw: string): number | null {
 
 export function automaticHostLimit(
   availableParallelism: number | null,
+  defaultHostLimit = 0,
 ): number {
+  if (defaultHostLimit > 0) return defaultHostLimit;
   if (availableParallelism === null) return 1;
   return availableParallelism;
 }
@@ -32,13 +34,14 @@ export function resolveHostLimit(
   configuration: LimitConfiguration,
   hostId: string,
   availableParallelism: number | null,
+  defaultHostLimit = 0,
 ): ResolvedHostLimit {
   const override = configuration.hostOverrides.find(
     (candidate) => candidate.hostId === hostId,
   );
   return override === undefined
     ? {
-        limit: automaticHostLimit(availableParallelism),
+        limit: automaticHostLimit(availableParallelism, defaultHostLimit),
         mode: "automatic",
       }
     : { limit: override.limit, mode: "override" };

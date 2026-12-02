@@ -1,8 +1,17 @@
 import { build } from "esbuild";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -37,6 +46,8 @@ const appBinary =
 const root = await mkdtemp(join(tmpdir(), "bb-personal-profile-smoke-"));
 const dataDir = join(root, "data");
 const userDataDir = join(root, "user-data");
+const manualInstructions =
+  "Keep this local instruction after restarting the IDE.";
 const screenshots = resolve(
   process.env.BB_SMOKE_SCREENSHOTS ?? join(root, "screenshots"),
 );
@@ -350,6 +361,58 @@ async function profileComplete() {
   return state;
 }
 
+async function verifySkillAssets() {
+  const root = resolve(packageRoot, "../../distribution/personal-profile");
+  const inventory = JSON.parse(
+    await readFile(join(root, "inventory.json"), "utf8"),
+  );
+  let files = 0;
+  for (const skill of inventory.personal_skills) {
+    const source = join(root, "skills", skill.name);
+    const target = join(dataDir, "skills", skill.name);
+    assert.deepEqual(
+      await readFile(join(target, "SKILL.md")),
+      await readFile(join(source, "SKILL.md")),
+      skill.name,
+    );
+    const manifestPath = join(source, "SOURCE.json");
+    if (!existsSync(manifestPath)) continue;
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    for (const [path, hash] of Object.entries(manifest.files_sha256 ?? {})) {
+      const installed = join(target, path);
+      assert.equal(
+        createHash("sha256")
+          .update(await readFile(installed))
+          .digest("hex"),
+        hash,
+        skill.name + "/" + path,
+      );
+      if ((await stat(join(source, path))).mode & 0o111)
+        assert.ok(
+          (await stat(installed)).mode & 0o111,
+          skill.name + "/" + path + " must remain executable",
+        );
+      files++;
+    }
+  }
+  const catalogPath = "skill-catalog.json";
+  const expectedCatalog = await readFile(join(root, catalogPath));
+  const installedCatalog = await readFile(
+    join(dataDir, "personal-profile", catalogPath),
+  );
+  assert.deepEqual(
+    installedCatalog,
+    expectedCatalog,
+    "Complete skill catalog must be installed",
+  );
+  const catalog = JSON.parse(installedCatalog.toString("utf8"));
+  return {
+    skills: inventory.personal_skills.length,
+    supportingFiles: files,
+    catalogEntries: catalog.counts.allEntries,
+  };
+}
+
 async function verifyServer(manual = false) {
   const config = await sdk.system.config();
   assert.equal(
@@ -399,10 +462,22 @@ async function verifyServer(manual = false) {
     const current = await sdk.plugins.getSettings({ pluginId: expected.id });
     for (const [key, value] of Object.entries(expected.settings)) {
       if (expected.id === "custom-instructions" && key === "instructions") {
-        assert.ok(
-          current.values[key].includes(
-            join(dataDir, "tools", "on-demand-mcp", "on-demand-mcp.mjs"),
-          ),
+        const helper = join(
+          dataDir,
+          "tools",
+          "on-demand-mcp",
+          "on-demand-mcp.mjs",
+        );
+        const quotedHelper = "'" + helper.replaceAll("'", `'"'"'`) + "'";
+        assert.equal(
+          current.values[key],
+          manual
+            ? manualInstructions
+            : value.replaceAll(
+                "~/.ai-ide/tools/on-demand-mcp/on-demand-mcp.mjs",
+                () => quotedHelper,
+              ),
+          "custom-instructions.instructions",
         );
       } else
         assert.deepEqual(current.values[key], value, `${expected.id}.${key}`);
@@ -526,11 +601,30 @@ async function clickUi(label, selector, labels = null) {
 }
 
 async function chooseLightMode() {
+  await cdp.send("Page.bringToFront");
   await cdp.send("Page.navigate", { url: `${baseUrl}/settings/appearance` });
-  await clickUi(
-    "Appearance theme control",
-    'button[aria-label="Theme"], button[aria-label="Тема"]',
+  await wait("Appearance theme control ready for keyboard input", async () =>
+    evaluate(`(() => {
+      if (location.pathname !== "/settings/appearance") return false;
+      const button = document.querySelector('button[aria-label="Theme"], button[aria-label="Тема"]');
+      if (!button || button.disabled || button.getBoundingClientRect().width === 0) return false;
+      button.focus();
+      return document.activeElement === button;
+    })()`),
   );
+  for (const type of ["keyDown", "keyUp"])
+    await cdp.send("Input.dispatchKeyEvent", {
+      type,
+      key: "ArrowDown",
+      code: "ArrowDown",
+      windowsVirtualKeyCode: 40,
+      nativeVirtualKeyCode: 40,
+    });
+  report.themeMenu = await evaluate(`(() => ({
+    focused: document.hasFocus(),
+    active: document.activeElement?.outerHTML,
+    menus: [...document.querySelectorAll('[role="menu"], [role="menuitem"], [role="option"]')].map((element) => ({role: element.getAttribute("role"), text: element.textContent.trim(), visible: element.getBoundingClientRect().width > 0}))
+  }))()`);
   await clickUi("Light theme option", '[role="menuitem"]', [
     "Light",
     "Светлая",
@@ -573,33 +667,46 @@ try {
     deviceScaleFactor: 1,
     mobile: false,
   });
+  report.profileUiReload = true;
+  await cdp.send("Page.reload");
   report.firstLaunch = await inspectUi(true);
   report.darkScreenshot = await screenshot("personal-profile-dark.png");
-  const registry = JSON.parse(
-    await readFile(
-      resolve(packageRoot, "../../distribution/personal-profile/mcp.json"),
-      "utf8",
-    ),
-  );
-  const expectedMcpNames = Object.keys(registry.servers).sort();
-  await cdp.send("Page.navigate", {
-    url: `${baseUrl}/plugins/bb--mcp/mcp-catalog`,
-  });
-  report.mcpCatalog = await wait("Visible IDE MCP catalog", async () => {
-    const view = await evaluate(`(() => ({
-      names: [...document.querySelectorAll('.mcp-catalog-name')].map((element) => element.textContent.trim()).sort(),
-      onDemand: [...document.querySelectorAll('.mcp-catalog-details')].filter((element) => element.textContent.includes('По запросу')).length
-    }))()`);
-    if (view.names.length !== expectedMcpNames.length) return false;
-    assert.deepEqual(view.names, expectedMcpNames);
-    assert.equal(view.onDemand, expectedMcpNames.length);
-    return view;
-  });
-  report.mcpScreenshot = await screenshot("personal-profile-mcp-catalog.png");
+  if (snapshot.plugins.find((plugin) => plugin.id === "bb--mcp")?.enabled) {
+    const registry = JSON.parse(
+      await readFile(
+        resolve(packageRoot, "../../distribution/personal-profile/mcp.json"),
+        "utf8",
+      ),
+    );
+    const expectedMcpNames = Object.keys(registry.servers).sort();
+    await cdp.send("Page.navigate", {
+      url: `${baseUrl}/plugins/bb--mcp/mcp-catalog`,
+    });
+    report.mcpCatalog = await wait("Visible IDE MCP catalog", async () => {
+      const view = await evaluate(`(() => ({
+        names: [...document.querySelectorAll('.mcp-catalog-name')].map((element) => element.textContent.trim()).sort(),
+        onDemand: [...document.querySelectorAll('.mcp-catalog-details')].filter((element) => element.textContent.includes('По запросу')).length
+      }))()`);
+      if (view.names.length !== expectedMcpNames.length) return false;
+      assert.deepEqual(view.names, expectedMcpNames);
+      assert.equal(view.onDemand, expectedMcpNames.length);
+      return view;
+    });
+    report.mcpScreenshot = await screenshot("personal-profile-mcp-catalog.png");
+  } else {
+    report.mcpCatalog = { enabled: false };
+  }
   const control = await fetch(`${baseUrl}/api/v1/plugins/bb--mcp/http/mcp`, {
     signal: AbortSignal.timeout(5_000),
   });
-  assert.equal(control.status, 404, "Inbound MCP control remains disabled");
+  const mcpEnabled = snapshot.plugins.find(
+    (plugin) => plugin.id === "bb--mcp",
+  )?.enabled;
+  assert.equal(
+    control.status,
+    mcpEnabled ? 404 : 503,
+    "Inbound MCP control remains unavailable",
+  );
   report.mcpControlStatus = control.status;
   await cdp.send("Page.navigate", { url: baseUrl });
   await inspectUi(true);
@@ -610,6 +717,10 @@ try {
     key: "sidebar.sortDirection",
     value: "ascending",
     expectedRevision: current.revision,
+  });
+  await sdk.plugins.updateSettings({
+    pluginId: "custom-instructions",
+    values: { instructions: manualInstructions },
   });
   report.manualThemeSelection = await chooseLightMode();
   await stop({ requireGraceful: true });
@@ -632,6 +743,7 @@ try {
   report.preservedScreenshot = await screenshot(
     "personal-profile-preserved-light.png",
   );
+  report.skillAssets = await verifySkillAssets();
   report.checks = [
     "actual packaged owned server",
     "complete profile journal",
@@ -640,7 +752,10 @@ try {
     "TailGrids navigation",
     "TailGrids workspace welcome",
     "dark canvas",
-    "all IDE MCP definitions visible without starting servers",
+    snapshot.plugins.find((plugin) => plugin.id === "bb--mcp")?.enabled
+      ? "all IDE MCP definitions visible without starting servers"
+      : "MCP catalog plugin remains disabled",
+    "all bundled skill bodies and supporting file hashes",
     "inbound MCP control remains disabled",
     "manual settings preserved after relaunch",
   ];

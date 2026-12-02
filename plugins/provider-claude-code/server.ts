@@ -1,3 +1,7 @@
+import {
+  DEFAULT_MAX_CONCURRENT_SUBAGENTS,
+  maxConcurrentSubagentsSchema,
+} from "./src/subagent-limits.js";
 import { registerUsageSource } from "./src/usage-source.js";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { CLAUDE_NATIVE_ROOTS_DECLARATION } from "./src/native-roots.js";
@@ -18,6 +22,14 @@ export default function plugin(bb: BbPluginApi) {
       description:
         "Hide Claude Code's native subagent tools so agents use bb for delegation. Changes restart Claude before the next turn, preserving the conversation.",
       default: false,
+    },
+    maxConcurrentSubagents: {
+      type: "number",
+      label: "Maximum concurrent subagents",
+      description:
+        "Native Agent tool concurrency (1-256). Changes restart Claude before the next turn, preserving the conversation. Ultracode, resumed agents, and forks can exceed this limit.",
+      experimental_schema: maxConcurrentSubagentsSchema,
+      default: DEFAULT_MAX_CONCURRENT_SUBAGENTS,
     },
     workflowsDisabled: {
       type: "boolean",
@@ -126,6 +138,10 @@ export default function plugin(bb: BbPluginApi) {
       return {
         memoryEnabled: context.settings.memoryEnabled !== false,
         providerSubagentsEnabled: context.settings.subagentsDisabled !== true,
+        maxConcurrentSubagents: maxConcurrentSubagentsSchema.parse(
+          context.settings.maxConcurrentSubagents ??
+            DEFAULT_MAX_CONCURRENT_SUBAGENTS,
+        ),
         workflowsEnabled: context.settings.workflowsDisabled !== true,
         chromeEnabled: context.settings.chromeEnabled === true,
         disable1MContext: context.settings.disable1MContext === true,

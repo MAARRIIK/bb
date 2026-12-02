@@ -1411,27 +1411,35 @@ describe("bridge", () => {
     }
   });
 
-  it("keeps manager sessions on a plain string system prompt", () => {
-    const options = buildSessionOptions(
-      {
-        chromeEnabled: false,
-        disable1MContext: false,
-        artifactsEnabled: false,
-        sandboxEnabled: true,
-        serviceTier: "default",
-        workflowsEnabled: false,
-        baseInstructions: "You are a manager.",
-        cwd: "/tmp/worktree",
-        instructionMode: "replace",
-        permissionMode: "default",
-        permissionScope: "workspace",
-      },
-      {},
-    );
+  it.each([1, 64, 256])(
+    "sets native concurrency to %s while preserving inherited environment",
+    (limit) => {
+      const options = buildSessionOptions(
+        {
+          chromeEnabled: false,
+          maxConcurrentSubagents: limit,
+          disable1MContext: false,
+          artifactsEnabled: false,
+          sandboxEnabled: true,
+          serviceTier: "default",
+          workflowsEnabled: false,
+          baseInstructions: "You are a manager.",
+          cwd: "/tmp/worktree",
+          instructionMode: "replace",
+          permissionMode: "default",
+          permissionScope: "workspace",
+        },
+        { PATH: "/custom/bin", CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: "2" },
+      );
 
-    expect(options.cwd).toBe("/tmp/worktree");
-    expect(options.systemPrompt).toBe("You are a manager.");
-  });
+      expect(options.env?.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS).toBe(
+        String(limit),
+      );
+      expect(options.env?.PATH).toBe("/custom/bin");
+      expect(options.cwd).toBe("/tmp/worktree");
+      expect(options.systemPrompt).toBe("You are a manager.");
+    },
+  );
 
   it.each([
     { artifactsEnabled: true, inherited: {}, expected: "1" },
@@ -1447,6 +1455,7 @@ describe("bridge", () => {
       const options = buildSessionOptions(
         {
           chromeEnabled: false,
+          maxConcurrentSubagents: 64,
           disable1MContext: false,
           artifactsEnabled,
           sandboxEnabled: true,
@@ -1469,6 +1478,7 @@ describe("bridge", () => {
     const options = buildSessionOptions(
       {
         chromeEnabled: false,
+        maxConcurrentSubagents: 64,
         disable1MContext: false,
         artifactsEnabled: false,
         sandboxEnabled: true,
@@ -1497,6 +1507,7 @@ describe("bridge", () => {
     const options = buildSessionOptions(
       {
         chromeEnabled: false,
+        maxConcurrentSubagents: 64,
         disable1MContext: false,
         artifactsEnabled: false,
         sandboxEnabled: true,
@@ -1525,6 +1536,7 @@ describe("bridge", () => {
     const options = buildSessionOptions(
       {
         chromeEnabled: false,
+        maxConcurrentSubagents: 64,
         disable1MContext: false,
         artifactsEnabled: false,
         sandboxEnabled: true,
@@ -1546,6 +1558,7 @@ describe("bridge", () => {
     const options = buildSessionOptions(
       {
         chromeEnabled: false,
+        maxConcurrentSubagents: 64,
         disable1MContext: false,
         artifactsEnabled: false,
         sandboxEnabled: true,
@@ -1573,6 +1586,7 @@ describe("bridge", () => {
     const options = buildSessionOptions(
       {
         chromeEnabled: false,
+        maxConcurrentSubagents: 64,
         disable1MContext: false,
         artifactsEnabled: false,
         sandboxEnabled: true,
@@ -1599,6 +1613,7 @@ describe("bridge", () => {
     const options = buildSessionOptions(
       {
         chromeEnabled: false,
+        maxConcurrentSubagents: 64,
         disable1MContext: false,
         artifactsEnabled: false,
         sandboxEnabled: true,
@@ -1635,6 +1650,7 @@ describe("bridge", () => {
       buildSessionOptions(
         {
           chromeEnabled: false,
+          maxConcurrentSubagents: 64,
           disable1MContext: false,
           artifactsEnabled: false,
           sandboxEnabled: true,
@@ -1665,6 +1681,7 @@ describe("bridge", () => {
     const options = buildSessionOptions(
       {
         chromeEnabled: false,
+        maxConcurrentSubagents: 64,
         disable1MContext: false,
         artifactsEnabled: false,
         sandboxEnabled: true,
@@ -1694,6 +1711,7 @@ describe("bridge", () => {
     const options = buildSessionOptions(
       {
         chromeEnabled: false,
+        maxConcurrentSubagents: 64,
         disable1MContext: false,
         artifactsEnabled: false,
         sandboxEnabled: true,
@@ -1716,6 +1734,7 @@ describe("bridge", () => {
     const options = buildSessionOptions(
       {
         chromeEnabled: false,
+        maxConcurrentSubagents: 64,
         disable1MContext: false,
         artifactsEnabled: false,
         sandboxEnabled: true,
@@ -1745,6 +1764,7 @@ describe("bridge", () => {
       buildSessionOptions(
         {
           chromeEnabled: false,
+          maxConcurrentSubagents: 64,
           disable1MContext: false,
           artifactsEnabled: false,
           sandboxEnabled: true,
@@ -1768,6 +1788,7 @@ describe("bridge", () => {
     const acceptEditsOptions = buildSessionOptions(
       {
         chromeEnabled: false,
+        maxConcurrentSubagents: 64,
         disable1MContext: false,
         artifactsEnabled: false,
         sandboxEnabled: true,
@@ -1784,6 +1805,7 @@ describe("bridge", () => {
     const autoOptions = buildSessionOptions(
       {
         chromeEnabled: false,
+        maxConcurrentSubagents: 64,
         disable1MContext: false,
         artifactsEnabled: false,
         sandboxEnabled: true,
@@ -1820,6 +1842,7 @@ describe("bridge", () => {
     const options = buildSessionOptions(
       {
         chromeEnabled: false,
+        maxConcurrentSubagents: 64,
         disable1MContext: false,
         artifactsEnabled: false,
         sandboxEnabled: true,
@@ -1845,6 +1868,7 @@ describe("bridge", () => {
     const options = buildSessionOptions(
       {
         chromeEnabled: false,
+        maxConcurrentSubagents: 64,
         disable1MContext: false,
         artifactsEnabled: false,
         sandboxEnabled: false,
@@ -4541,9 +4565,14 @@ describe("bridge", () => {
     }
   });
 
-  it.each(["chromeEnabled", "disable1MContext", "artifactsEnabled"])(
-    "restarts the Claude process before the next turn when %s changes",
-    async (setting) => {
+  it.each([
+    { setting: "chromeEnabled", initialValue: true, nextValue: false },
+    { setting: "disable1MContext", initialValue: true, nextValue: false },
+    { setting: "artifactsEnabled", initialValue: true, nextValue: false },
+    { setting: "maxConcurrentSubagents", initialValue: 64, nextValue: 256 },
+  ])(
+    "restarts the Claude process before the next turn when $setting changes",
+    async ({ setting, initialValue, nextValue }) => {
       const bridge = createBridgeJsonRpcTestHarness(handleLine);
       const queries: ControlledClaudeQuery[] = [];
       queryMock.mockImplementation(() => {
@@ -4564,7 +4593,10 @@ describe("bridge", () => {
             approvalReviewer: "user",
             permissionEscalation: "ask",
             instructions: "test",
-            providerOptions: { workflowsEnabled: false, [setting]: true },
+            providerOptions: {
+              workflowsEnabled: false,
+              [setting]: initialValue,
+            },
           },
         });
         await bridge.waitForResponse(1);
@@ -4575,6 +4607,10 @@ describe("bridge", () => {
           });
         } else if (setting === "artifactsEnabled") {
           expect(getLatestQueryOptions().env?.CLAUDE_CODE_ARTIFACT).toBe("1");
+        } else if (setting === "maxConcurrentSubagents") {
+          expect(
+            getLatestQueryOptions().env?.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS,
+          ).toBe("64");
         } else {
           expect(
             getLatestQueryOptions().env?.CLAUDE_CODE_DISABLE_1M_CONTEXT,
@@ -4588,7 +4624,7 @@ describe("bridge", () => {
             threadId,
             providerThreadId: threadId,
             input: [{ type: "text", text: "same setting" }],
-            providerOptions: { [setting]: true },
+            providerOptions: { [setting]: initialValue },
           }),
         );
         await readNextPrompt(getLatestQueryCall());
@@ -4605,13 +4641,16 @@ describe("bridge", () => {
             threadId,
             providerThreadId: threadId,
             input: [{ type: "text", text: "setting turned off" }],
-            providerOptions: { [setting]: false },
+            providerOptions: { [setting]: nextValue },
           }),
         );
         await bridge.flushWork();
         expect(queries).toHaveLength(2);
         expect(queries[0]?.close).toHaveBeenCalled();
         expect(getLatestQueryOptions()).toMatchObject({ resume: threadId });
+        expect(
+          getLatestQueryOptions().env?.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS,
+        ).toBe(setting === "maxConcurrentSubagents" ? "256" : "64");
         expect(getLatestQueryOptions().extraArgs).toEqual({
           "replay-user-messages": null,
         });
@@ -5086,7 +5125,10 @@ describe("bridge", () => {
         approvalReviewer: "user",
         permissionEscalation: "ask",
         instructions: "test",
-        providerOptions: { providerSubagentsEnabled },
+        providerOptions: {
+          providerSubagentsEnabled,
+          maxConcurrentSubagents: 64,
+        },
       });
       const expectedTools = (enabled: boolean) =>
         enabled ? undefined : ["Agent", "Task", "ListAgents"];
@@ -5104,6 +5146,9 @@ describe("bridge", () => {
         expect(getLatestQueryCall().options.disallowedTools).toEqual(
           expectedTools(initiallyEnabled),
         );
+        expect(
+          getLatestQueryOptions().env?.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS,
+        ).toBe("64");
 
         for (const [index, enabled] of [
           initiallyEnabled,

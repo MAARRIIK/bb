@@ -1,4 +1,8 @@
 import {
+  DEFAULT_MAX_CONCURRENT_SUBAGENTS,
+  maxConcurrentSubagentsSchema,
+} from "../subagent-limits.js";
+import {
   dynamicToolSchema,
   initializeParamsSchema,
   instructionModeValues,
@@ -56,6 +60,9 @@ export const claudeThreadStartParamsSchema = z.object({
   serviceTier: z.enum(["default", "fast"]),
   workflowsEnabled: z.boolean(),
   chromeEnabled: z.boolean(),
+  maxConcurrentSubagents: maxConcurrentSubagentsSchema.default(
+    DEFAULT_MAX_CONCURRENT_SUBAGENTS,
+  ),
   disable1MContext: z.boolean(),
   artifactsEnabled: z.boolean(),
   sandboxEnabled: z.boolean(),
@@ -89,6 +96,7 @@ export const claudeTurnStartParamsSchema = z.object({
   serviceTier: z.enum(["default", "fast"]).optional(),
   workflowsEnabled: z.boolean().optional(),
   chromeEnabled: z.boolean().optional(),
+  maxConcurrentSubagents: maxConcurrentSubagentsSchema.optional(),
   disable1MContext: z.boolean().optional(),
   artifactsEnabled: z.boolean().optional(),
   sandboxEnabled: z.boolean().optional(),

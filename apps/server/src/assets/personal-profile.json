@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-30.2",
+  "version": "2026-12-02.3",
   "appearance": {
     "themeId": "plugin:tailgrids-ide:workspace",
     "faviconColor": "default"
@@ -66,8 +66,7 @@
         "__bb__/skills",
         "__bb__/automations",
         "agent-traces/traces",
-        "provider-acp/subscriptions",
-        "bb--mcp/catalog"
+        "provider-acp/subscriptions"
       ]
     },
     {
@@ -79,8 +78,7 @@
         "__bb__/automations",
         "__bb__/search-threads",
         "provider-acp/subscriptions",
-        "agent-traces/traces",
-        "bb--mcp/catalog"
+        "agent-traces/traces"
       ]
     },
     {
@@ -221,10 +219,8 @@
     },
     {
       "id": "bb--mcp",
-      "enabled": true,
-      "settings": {
-        "serveControlEndpoint": false
-      }
+      "enabled": false,
+      "settings": {}
     },
     {
       "id": "bb--prompt-library",
@@ -306,7 +302,9 @@
     {
       "id": "concurrency-limit",
       "enabled": true,
-      "settings": {}
+      "settings": {
+        "defaultHostLimit": 64
+      }
     },
     {
       "id": "connect",
@@ -317,7 +315,7 @@
       "id": "custom-instructions",
       "enabled": true,
       "settings": {
-        "instructions": "Отвечай пользователю по-русски, если он явно не просит другой язык. Объясняй технические действия простыми словами. При передаче задачи другой модели или в новый диалог сохраняй краткую сводку цели, принятых решений, выполненных изменений и оставшихся шагов. Используй Memory для проверенных полезных знаний и предпочтений.\n\nРежим экономии контекста: внешние MCP не подключать глобально и не запускать заранее. Помощник `node ~/.ai-ide/tools/on-demand-mcp/on-demand-mcp.mjs`: `open <server>` создаёт сессию задачи и возвращает sessionId; `tools <sessionId>` даёт краткий список; `schema <sessionId> <tool>` — одну схему; `call <sessionId> <tool> <input.json>` выполняет вызов. Все связанные вызовы, включая snapshot и click по uid, выполняй в ОДНОЙ сессии. Не закрывай сессию между связанными вызовами. В конце задачи обязательно `close <sessionId>`; резервно сессия закрывается через 5 минут простоя. Истёкшую сессию не подменяй новой незаметно: ссылки на элементы из старых снимков недействительны. Для skills используй `skills <query>`, затем `bb skill show <id>` только для выбранного навыка; не читай все SKILL.md. Краткий каталог может добавлять сама IDE. Уже доступные системные инструменты используй без запуска дублирующих MCP.\n\nРаспределение задач в Codex: координатор — GPT-6.1 Sol с reasoning high (gpt-6.1-sol). Он ставит задачи субагентам и проверяет результаты. Сложные задачи и архитектура — gpt-6.1-sol с reasoning high; однотипные задачи средней сложности — gpt-6.1-terra с reasoning medium; документация, макеты и рутинные задачи — gpt-6-luna. Используй нативных субагентов и передавай им краткую сводку цели, решений, выполненной работы и оставшихся шагов. Эта схема относится только к Codex и его моделям. Если указанная модель недоступна, сообщи об этом; не подменяй её незаметно.\n\nИмена MCP доступны через `bb mcp catalog --json`; подключай нужный сервер по запросу через on-demand helper. Не загружай схемы и навыки всех серверов глобально."
+        "instructions": "Отвечай пользователю по-русски, если он явно не просит другой язык. Объясняй технические действия простыми словами. При передаче задачи другой модели или в новый диалог сохраняй краткую сводку цели, принятых решений, выполненных изменений и оставшихся шагов. Используй Memory для проверенных полезных знаний и предпочтений.\n\nРежим экономии контекста: внешние MCP не подключать глобально и не запускать заранее. Помощник `node ~/.ai-ide/tools/on-demand-mcp/on-demand-mcp.mjs`: `open <server>` создаёт сессию задачи и возвращает sessionId; `tools <sessionId>` даёт краткий список; `schema <sessionId> <tool>` — одну схему; `call <sessionId> <tool> <input.json>` выполняет вызов. Все связанные вызовы, включая snapshot и click по uid, выполняй в ОДНОЙ сессии. Не закрывай сессию между связанными вызовами. В конце задачи обязательно `close <sessionId>`; резервно сессия закрывается через 5 минут простоя. Истёкшую сессию не подменяй новой незаметно: ссылки на элементы из старых снимков недействительны. Для skills используй `skills <query>`, затем `bb skill show <id>` только для выбранного навыка; не читай все SKILL.md. Краткий каталог может добавлять сама IDE. Уже доступные системные инструменты используй без запуска дублирующих MCP.\n\nРаспределение задач в Codex: координатор — GPT-6.1 Sol с reasoning high (gpt-6.1-sol). Он ставит задачи субагентам и проверяет результаты. Сложные задачи и архитектура — gpt-6.1-sol с reasoning high; однотипные задачи средней сложности — gpt-6.1-terra с reasoning medium; документация, макеты и рутинные задачи — gpt-6-luna. Используй нативных субагентов и передавай им краткую сводку цели, решений, выполненной работы и оставшихся шагов. Эта схема относится только к Codex и его моделям. Если указанная модель недоступна, сообщи об этом; не подменяй её незаметно.\n\nИмена MCP доступны через `bb mcp catalog --json`; подключай нужный сервер по запросу через on-demand helper. Не загружай схемы и навыки всех серверов глобально.\n\nБраузерные проверки на macOS. Из песочницы агента не запускай нативный Chrome напрямую или через ChromeDriver, Selenium, Playwright и Puppeteer, включая headless. Для интерактивных проверок страниц используй headless-сессию Browser Automation IDE и закрывай её после проверки. Готовые автотесты запускай их штатным раннером через настроенный контейнер, CI или удалённый браузер. Если тесту нужен именно локальный Chrome, используй предусмотренный механизм разрешения для конкретной команды вне песочницы. Перед массовым запуском в новой среде проверь создание и закрытие одной сессии. При системном сбое старта браузера останови повторы и сообщи причину.\n\nПри изменении общих инструкций IDE вноси ту же правку в исходный профиль установщиков (`apps/server/src/assets/personal-profile.json`), чтобы новые сборки DMG и DEB включали её."
       }
     },
     {
@@ -488,7 +486,8 @@
         "artifactsEnabled": false,
         "sandboxEnabled": true,
         "fullAccessApprovalsEnabled": false,
-        "commandDescriptionsEnabled": false
+        "commandDescriptionsEnabled": false,
+        "maxConcurrentSubagents": 64
       }
     },
     {
@@ -496,7 +495,8 @@
       "enabled": true,
       "settings": {
         "memoryEnabled": true,
-        "subagentsDisabled": false
+        "subagentsDisabled": false,
+        "maxConcurrentSubagents": 64
       }
     },
     {
@@ -544,6 +544,16 @@
         "maxFileSizeMB": 10,
         "maxCheckpointsPerThread": 200,
         "retentionDays": 14
+      }
+    },
+    {
+      "id": "russian",
+      "enabled": true,
+      "source": "git:https://github.com/g94590/bb-plugin-russian.git@ca7f08af5457563211f6957dab65e36d0bf519c0",
+      "settings": {
+        "enabled": true,
+        "online": true,
+        "preserve": ""
       }
     },
     {
@@ -617,11 +627,20 @@
       "settings": {}
     },
     {
+      "id": "unslop",
+      "enabled": true,
+      "source": "git:https://github.com/prismatic7/bb-plugin-unslop.git@89c3a24b3867f313ce92e3206aa450f730bacba9",
+      "settings": {
+        "customPatterns": "",
+        "mode": "rewrite"
+      }
+    },
+    {
       "id": "workflows",
       "enabled": true,
       "settings": {
         "maxActiveRuns": 4,
-        "maxConcurrentAgents": 8,
+        "maxConcurrentAgents": 64,
         "maxAgentCalls": 100,
         "totalRunTimeoutMs": 86400000,
         "retentionDays": 7,

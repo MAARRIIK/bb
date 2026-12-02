@@ -4,6 +4,10 @@ import { registerUsageSource } from "./src/usage-source.js";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { codexExtensionKinds } from "./src/extension-kinds.js";
 import { CODEX_NATIVE_ROOTS_DECLARATION } from "./src/native-roots.js";
+import {
+  DEFAULT_MAX_CONCURRENT_SUBAGENTS,
+  maxConcurrentSubagentsSchema,
+} from "./src/subagent-limits.js";
 
 export default function plugin(bb: BbPluginApi) {
   registerUsageSource(bb);
@@ -24,6 +28,14 @@ export default function plugin(bb: BbPluginApi) {
       description:
         "Prevent Codex from starting native subagents so agents use bb for delegation.",
       default: false,
+    },
+    maxConcurrentSubagents: {
+      type: "number",
+      label: "Maximum concurrent subagents",
+      description:
+        "Maximum native Codex subagents per session, excluding the primary agent. Applies on the next turn; disabling provider subagents takes precedence.",
+      experimental_schema: maxConcurrentSubagentsSchema,
+      default: DEFAULT_MAX_CONCURRENT_SUBAGENTS,
     },
   });
 
@@ -86,6 +98,9 @@ export default function plugin(bb: BbPluginApi) {
       return {
         memoryEnabled: context.settings.memoryEnabled !== false,
         providerSubagentsEnabled: context.settings.subagentsDisabled !== true,
+        maxConcurrentSubagents:
+          context.settings.maxConcurrentSubagents ??
+          DEFAULT_MAX_CONCURRENT_SUBAGENTS,
       };
     },
     extensionKinds: codexExtensionKinds,

@@ -503,6 +503,24 @@ function applySubagentSetting(
   }
 }
 
+function applySubagentConcurrencySetting(
+  attachment: ThreadAttachment,
+  limit: number | undefined,
+): void {
+  const sessionOptions = attachment.sessionConstructionConfig.sessionOptions;
+  if (limit === undefined || sessionOptions.maxConcurrentSubagents === limit) {
+    return;
+  }
+  sessionOptions.maxConcurrentSubagents = limit;
+  refreshSessionEnv(attachment);
+  if (attachment.residentSession) {
+    attachment.residentSession.restartBeforeNextTurn = {
+      reason: "Claude Code subagent concurrency setting changed",
+      showRuntimeNote: false,
+    };
+  }
+}
+
 function applyContextWindowSetting(
   attachment: ThreadAttachment,
   disabled: boolean | undefined,
@@ -1079,6 +1097,7 @@ function toSessionConstructionConfig(
       additionalWorkspaceWriteRoots: params.additionalWorkspaceWriteRoots,
       baseInstructions: params.baseInstructions,
       chromeEnabled: params.chromeEnabled,
+      maxConcurrentSubagents: params.maxConcurrentSubagents,
       disable1MContext: params.disable1MContext,
       artifactsEnabled: params.artifactsEnabled,
       cwd: params.cwd,
@@ -2678,6 +2697,7 @@ async function runTurnInput(
     }
     applyChromeSetting(attachment, params.chromeEnabled);
     applySubagentSetting(attachment, params.providerSubagentsEnabled);
+    applySubagentConcurrencySetting(attachment, params.maxConcurrentSubagents);
     applyContextWindowSetting(attachment, params.disable1MContext);
     applyArtifactSetting(attachment, params.artifactsEnabled);
   }

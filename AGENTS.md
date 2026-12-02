@@ -6,6 +6,8 @@
 - Match verification to the change. Once relevant checks pass, broaden or repeat them only for new changes, failures, or unresolved concerns.
 - Read the linked guidance when its topic applies to the task.
 
+- When changing shared agent instructions for the IDE, update `custom-instructions.settings.instructions` in `apps/server/src/assets/personal-profile.json` in the same change. The DMG and DEB both ship this profile. Bump the profile version, its domain constant, and the inventory snapshot together.
+
 ## Code And Contracts
 
 - Code comments are forbidden, except for semantic tool directives and Plugin SDK declaration comments.

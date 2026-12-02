@@ -28,5 +28,17 @@
     "source": "git:https://github.com/VanDalkvist/bb-plugin-references.git@d1f1b1868b9fd0b91ae17518149e98685d31b2d5",
     "subdirectory": null,
     "version": "0.1.3"
+  },
+  {
+    "id": "russian",
+    "source": "git:https://github.com/g94590/bb-plugin-russian.git@ca7f08af5457563211f6957dab65e36d0bf519c0",
+    "subdirectory": null,
+    "version": "0.2.0"
+  },
+  {
+    "id": "unslop",
+    "source": "git:https://github.com/prismatic7/bb-plugin-unslop.git@89c3a24b3867f313ce92e3206aa450f730bacba9",
+    "subdirectory": null,
+    "version": "0.2.1"
   }
 ]

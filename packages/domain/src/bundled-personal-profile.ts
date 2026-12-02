@@ -8,7 +8,7 @@ import {
 } from "./ui-preferences.js";
 
 export const BUNDLED_PERSONAL_PROFILE_ID = "personal-mac";
-export const BUNDLED_PERSONAL_PROFILE_VERSION = "2026-11-30.2";
+export const BUNDLED_PERSONAL_PROFILE_VERSION = "2026-12-02.3";
 export const BUNDLED_PERSONAL_PROFILE_COLOR_MODE = "dark";
 
 const uiPreferenceSchema = z

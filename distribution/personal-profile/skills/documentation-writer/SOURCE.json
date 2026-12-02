@@ -1,0 +1,11 @@
+{
+  "name": "documentation-writer",
+  "repo": "github/awesome-copilot",
+  "commit": "caab1f623bb68a330f294a11279597d7ae7be737",
+  "path": "skills/documentation-writer",
+  "source": "https://github.com/github/awesome-copilot/tree/caab1f623bb68a330f294a11279597d7ae7be737/skills/documentation-writer",
+  "files_sha256": {
+    "LICENSE": "e32449d23085399adc1222f7a17408b730550258e51627c153cb108ca9955823",
+    "SKILL.md": "7e8244988c9f4eb63bf8c0edf160578544621eb96e5e51e2d848f1401c5de8f1"
+  }
+}

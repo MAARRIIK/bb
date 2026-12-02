@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-01T20:24:48.051Z",
+  "scope": "Public sitemap URLs and selected public listing metadata; no authenticated APIs, source code, SVG bodies or media downloaded",
+  "status": "public-sitemap-indexed",
+  "selectedSections": [
+    "components",
+    "themes",
+    "templates",
+    "apps",
+    "icons",
+    "video"
+  ],
+  "uniqueUrls": 13840,
+  "items": 11989,
+  "collections": 1851,
+  "retainedUrls": 0,
+  "sections": {
+    "components": {
+      "items": 10338,
+      "collections": 1531,
+      "withPreview": 439
+    },
+    "themes": {
+      "items": 1049,
+      "collections": 26,
+      "withPreview": 1
+    },
+    "templates": {
+      "items": 464,
+      "collections": 228,
+      "withPreview": 1
+    },
+    "apps": {
+      "items": 138,
+      "collections": 1,
+      "withPreview": 1
+    },
+    "icons": {
+      "items": 0,
+      "collections": 51,
+      "withPreview": 1
+    },
+    "video": {
+      "items": 435,
+      "collections": 14,
+      "withPreview": 436
+    }
+  },
+  "pages": {
+    "components": {
+      "url": "https://21st.dev/community/components",
+      "visibleItems": 0,
+      "links": 99
+    },
+    "themes": {
+      "url": "https://21st.dev/community/themes",
+      "visibleItems": 0,
+      "links": 99
+    },
+    "templates": {
+      "url": "https://21st.dev/community/templates",
+      "visibleItems": 0,
+      "links": 95
+    },
+    "apps": {
+      "url": "https://21st.dev/community/apps",
+      "declaredItems": 138,
+      "visibleItems": 138,
+      "links": 95
+    },
+    "icons": {
+      "url": "https://21st.dev/community/icons",
+      "declaredItems": 17579,
+      "visibleItems": 0,
+      "links": 129
+    },
+    "video": {
+      "url": "https://21st.dev/community/video",
+      "declaredItems": 435,
+      "visibleItems": 435,
+      "links": 448
+    }
+  },
+  "sources": [
+    {
+      "url": "https://21st.dev/sitemap.xml",
+      "type": "sitemap",
+      "entries": 16620
+    },
+    {
+      "url": "https://21st.dev/community/components",
+      "type": "section",
+      "entries": 99
+    },
+    {
+      "url": "https://21st.dev/community/themes",
+      "type": "section",
+      "entries": 99
+    },
+    {
+      "url": "https://21st.dev/community/templates",
+      "type": "section",
+      "entries": 95
+    },
+    {
+      "url": "https://21st.dev/community/apps",
+      "type": "section",
+      "entries": 95
+    },
+    {
+      "url": "https://21st.dev/community/icons",
+      "type": "section",
+      "entries": 129
+    },
+    {
+      "url": "https://21st.dev/community/video",
+      "type": "section",
+      "entries": 448
+    }
+  ],
+  "errors": [],
+  "network": {
+    "requests": 11,
+    "bytes": 12971771
+  },
+  "limitations": [
+    "Counts describe published public sitemap URLs, not a guarantee of every item in the service or authenticated catalogs.",
+    "Icons expose collection/filter URLs, not an enumerated list of individual icon URLs. Do not equate collection counts to the advertised icon count.",
+    "Unenriched titles are derived from URLs. Only records with previews have observed preview links; visual appearance and user preference are not assessed.",
+    "Legacy and author URLs may refer to the same design. This catalog deduplicates normalized URLs, not unverified semantic aliases.",
+    "Previously saved URLs absent from this run are retained with retainedFromPrevious=true; search excludes them by default. Unselected sections remain unchanged."
+  ]
+}

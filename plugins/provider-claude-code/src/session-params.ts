@@ -1,4 +1,8 @@
 import {
+  DEFAULT_MAX_CONCURRENT_SUBAGENTS,
+  maxConcurrentSubagentsSchema,
+} from "./subagent-limits.js";
+import {
   jsonValueSchema,
   removeCommandMentionsFromPromptInput,
   type DynamicTool,
@@ -75,6 +79,7 @@ export type ClaudeSessionExecutionOptions = RuntimePermissionPolicy & {
   claudeCodePermissionMode?: "plan" | undefined;
   workflowsEnabled: boolean;
   chromeEnabled: boolean;
+  maxConcurrentSubagents: number;
   disable1MContext: boolean;
   artifactsEnabled: boolean;
   sandboxEnabled: boolean;
@@ -139,6 +144,7 @@ function buildInternalSessionParams(
     serviceTier: args.options.serviceTier ?? "default",
     workflowsEnabled: args.options.workflowsEnabled,
     chromeEnabled: args.options.chromeEnabled,
+    maxConcurrentSubagents: args.options.maxConcurrentSubagents,
     disable1MContext: args.options.disable1MContext,
     artifactsEnabled: args.options.artifactsEnabled,
     sandboxEnabled: args.options.sandboxEnabled,
@@ -155,6 +161,7 @@ const claudeProviderOptionsSchema = z
     claudeCodePermissionMode: z.literal("plan").optional(),
     workflowsEnabled: z.boolean().optional(),
     chromeEnabled: z.boolean().optional(),
+    maxConcurrentSubagents: maxConcurrentSubagentsSchema.optional(),
     disable1MContext: z.boolean().optional(),
     artifactsEnabled: z.boolean().optional(),
     sandboxEnabled: z.boolean().optional(),
@@ -204,6 +211,9 @@ export function buildClaudeSessionParams(
       claudeCodePermissionMode: providerOptions.claudeCodePermissionMode,
       workflowsEnabled: providerOptions.workflowsEnabled ?? false,
       chromeEnabled: providerOptions.chromeEnabled ?? false,
+      maxConcurrentSubagents:
+        providerOptions.maxConcurrentSubagents ??
+        DEFAULT_MAX_CONCURRENT_SUBAGENTS,
       disable1MContext: providerOptions.disable1MContext ?? false,
       artifactsEnabled: providerOptions.artifactsEnabled ?? false,
       sandboxEnabled: providerOptions.sandboxEnabled ?? true,
@@ -264,6 +274,7 @@ export function buildClaudeTurnParams(
       : {}),
     workflowsEnabled: providerOptions.workflowsEnabled,
     chromeEnabled: providerOptions.chromeEnabled,
+    maxConcurrentSubagents: providerOptions.maxConcurrentSubagents,
     disable1MContext: providerOptions.disable1MContext,
     artifactsEnabled: providerOptions.artifactsEnabled,
     sandboxEnabled: providerOptions.sandboxEnabled,
@@ -274,7 +285,8 @@ export function buildClaudeTurnParams(
     ...(config ? { config } : {}),
     permissionMode: toClaudePermissionMode(args.options),
     permissionScope: args.options.permissionScope,
-    additionalWorkspaceWriteRoots: providerOptions.additionalWorkspaceWriteRoots ?? [],
+    additionalWorkspaceWriteRoots:
+      providerOptions.additionalWorkspaceWriteRoots ?? [],
     permissionEscalation: args.options.permissionEscalation,
     ...(providerOptions.claudeCodePermissionMode !== undefined
       ? { claudeCodePermissionMode: providerOptions.claudeCodePermissionMode }

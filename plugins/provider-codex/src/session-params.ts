@@ -27,6 +27,7 @@ export type CodexSessionOptions = {
   reasoningLevel?: ReasoningLevel;
   memoryEnabled?: boolean;
   providerSubagentsEnabled?: boolean;
+  maxConcurrentSubagents?: number;
   instructions?: string;
   envVars?: Record<string, string>;
 } & RuntimePermissionPolicy;
@@ -656,6 +657,11 @@ export function buildCodexConfig(
       config["features.multi_agent"] = false;
       config["features.multi_agent_v2.max_concurrent_threads_per_session"] = 1;
     }
+  } else if (args.options?.maxConcurrentSubagents !== undefined) {
+    const key = args.supportsAgentsEnabled
+      ? "agents.max_threads"
+      : "features.multi_agent_v2.max_concurrent_threads_per_session";
+    config[key] = args.options.maxConcurrentSubagents;
   }
   config["memories.use_memories"] = args.options?.memoryEnabled ?? true;
   config["memories.generate_memories"] = args.options?.memoryEnabled ?? true;

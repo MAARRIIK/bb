@@ -42,6 +42,11 @@ afterEach(async () => {
 describe("personal profile assets", () => {
   it("installs disabled MCP entries, updates owned files, and preserves edits", async () => {
     const options = await fixture();
+    const catalog = { schemaVersion: 1, counts: { allEntries: 259 } };
+    await writeFile(
+      join(options.resourcesRoot, "skill-catalog.json"),
+      JSON.stringify(catalog),
+    );
     await installPersonalProfileAssets(options);
     expect(
       JSON.parse(await readFile(join(options.dataDir, "mcp.json"), "utf8"))
@@ -57,6 +62,14 @@ describe("personal profile assets", () => {
       (await stat(join(options.dataDir, "skills", "demo", "script.sh"))).mode &
         0o100,
     ).toBe(0o100);
+    expect(
+      JSON.parse(
+        await readFile(
+          join(options.dataDir, "personal-profile", "skill-catalog.json"),
+          "utf8",
+        ),
+      ),
+    ).toEqual(catalog);
     const skill = join(options.dataDir, "skills", "demo", "SKILL.md");
     await writeFile(
       join(options.resourcesRoot, "skills", "demo", "SKILL.md"),

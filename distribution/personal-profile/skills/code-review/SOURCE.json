@@ -1,0 +1,12 @@
+{
+  "name": "code-review",
+  "repo": "mattpocock/skills",
+  "commit": "fe3b143d813e0d9f0b22531e4e4c5f239745d643",
+  "path": "skills/engineering/code-review",
+  "source": "https://github.com/mattpocock/skills/tree/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills/engineering/code-review",
+  "files_sha256": {
+    "LICENSE": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+    "SKILL.md": "9c921a8d88138a41401d8897ca1bb852088ab1b7b605cdd04edc13e3e8aab6dd",
+    "agents/openai.yaml": "8229ca854e11dc8e6aef2131ee03f31fb1561cf905fab9ccc325180cf3331352"
+  }
+}

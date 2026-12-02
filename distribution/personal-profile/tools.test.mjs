@@ -30,7 +30,7 @@ test("status reports bundled readiness separately from PATH availability", async
     );
     assert.equal(result.status, 0, result.stderr);
     const status = JSON.parse(result.stdout);
-    assert.equal(status.tools.length, 7);
+    assert.equal(status.tools.length, 9);
     for (const tool of status.tools) {
       assert.equal(
         tool.ready,

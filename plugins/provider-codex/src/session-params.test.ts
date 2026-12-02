@@ -552,6 +552,46 @@ describe("buildCodexConfig", () => {
     });
   });
 
+  it("applies the IDE native subagent limit without enabling disabled subagents", () => {
+    const config = configFor({ ...FULL_OPTIONS, maxConcurrentSubagents: 64 });
+    expect(config).toHaveProperty("agents.max_threads", 64);
+    expect(config).not.toHaveProperty("agents.enabled");
+    const disabled = configFor({
+      ...FULL_OPTIONS,
+      maxConcurrentSubagents: 64,
+      providerSubagentsEnabled: false,
+    });
+    expect(disabled).toHaveProperty("agents.enabled", false);
+    expect(disabled).not.toHaveProperty("agents.max_threads");
+  });
+
+  it("uses the legacy concurrency key on older supported Codex versions", () => {
+    const options = { ...FULL_OPTIONS, maxConcurrentSubagents: 64 };
+    const config = buildCodexConfig({
+      supportsAgentsEnabled: false,
+      threadId: "bb-thread-1",
+      additionalWorkspaceWriteRoots: [],
+      gitWritableRoots: [],
+      options,
+    });
+    expect(config).toHaveProperty(
+      "features.multi_agent_v2.max_concurrent_threads_per_session",
+      64,
+    );
+    expect(config).not.toHaveProperty("agents.max_threads");
+    const disabled = buildCodexConfig({
+      supportsAgentsEnabled: false,
+      threadId: "bb-thread-1",
+      additionalWorkspaceWriteRoots: [],
+      gitWritableRoots: [],
+      options: { ...options, providerSubagentsEnabled: false },
+    });
+    expect(disabled).toHaveProperty(
+      "features.multi_agent_v2.max_concurrent_threads_per_session",
+      1,
+    );
+  });
+
   it("disables Codex native subagents", () => {
     const config = configFor({
       ...FULL_OPTIONS,

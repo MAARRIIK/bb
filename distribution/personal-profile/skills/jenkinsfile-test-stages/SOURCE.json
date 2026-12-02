@@ -1,0 +1,15 @@
+{
+  "name": "jenkinsfile-test-stages",
+  "repo": "testland/qa",
+  "commit": "94a232c85cc1f3a95c16d8dbcae1b02172b412b5",
+  "path": "plugins/qa-ci-integration/skills/jenkinsfile-test-stages",
+  "source": "https://github.com/testland/qa/tree/94a232c85cc1f3a95c16d8dbcae1b02172b412b5/plugins/qa-ci-integration/skills/jenkinsfile-test-stages",
+  "files_sha256": {
+    ".tessl-plugin/plugin.json": "2f8b7c72d7bc79b648dcc3d5ad30ecc9cc4ec77aa934fa94de25c925a1626ccd",
+    "LICENSE": "be2a901f804294b67d7678d4efc9d1bde04b4ea95c0bc1c9f4c66feb254e3f1e",
+    "SKILL.md": "d174593390e42dffdd98f8cfcbce4de184a090c00996d3f877d889301e487985",
+    "references/environment-and-triggers.md": "812b907ff2d04ff023ada5cdca2e3a921c7e8306dae139fc040dcf951259702a",
+    "references/parallel-and-matrix.md": "d602eb84e325275409be1326a9789f28fefeeaca0373a7077f26608d6d4e80df",
+    "references/post-actions.md": "cbdb17b6634b664daf6684540bfe1a04e9a798368e05fe560cc2fc4db56c2588"
+  }
+}

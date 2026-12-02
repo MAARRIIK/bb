@@ -65,6 +65,7 @@ function dispatchContext(overrides: GateContextOverrides = {}) {
 }
 
 interface SetupOptions {
+  settings?: { defaultHostLimit: number };
   configuration?: {
     globalLimit: number | null;
     hostOverrides: Array<{ hostId: string; limit: number }>;
@@ -80,6 +81,7 @@ async function setup(options: SetupOptions = {}) {
   const subscribe: BbPluginApi["sdk"]["subscribe"] = () => () => {};
   const fake = createFakePluginHost({
     pluginId: PLUGIN_ID,
+    ...(options.settings ? { settings: options.settings } : {}),
     sdk: {
       subscribe: options.subscribe ?? subscribe,
       hosts: {
@@ -134,11 +136,66 @@ function hostChanges(): {
   };
 }
 
+describe("configured host default", () => {
+  it.each([63, 64])(
+    "enforces 64 BB threads across providers with %s running",
+    async (count) => {
+      const { hook, harness } = await setup({
+        settings: { defaultHostLimit: 64 },
+        hosts: [hostRecord("host-a")],
+        capacities: [{ hostId: "host-a", availableParallelism: 8 }],
+        running: Array.from({ length: count }, (_, index) =>
+          running({ id: `thread-${index}` }),
+        ),
+      });
+      await expect(
+        harness.behavior.callRpc("getConfiguration"),
+      ).resolves.toMatchObject({
+        hosts: [{ automaticLimit: 64, effectiveLimit: 64, override: null }],
+      });
+      expect((await hook(dispatchContext())).action).toBe(
+        count < 64 ? "proceed" : "wait",
+      );
+    },
+  );
+
+  it("rechecks queued work when the default limit changes", async () => {
+    const { hook, harness } = await setup({
+      capacities: [{ hostId: "host-a", availableParallelism: 1 }],
+      running: [running()],
+    });
+    await expect(hook(dispatchContext())).resolves.toMatchObject({
+      action: "wait",
+    });
+    await harness.setSettings({ defaultHostLimit: 64 });
+    await expect(hook(dispatchContext())).resolves.toEqual({
+      action: "proceed",
+    });
+    expect(harness.realtimeSignals).toContainEqual(
+      expect.objectContaining({ channel: "configuration-changed" }),
+    );
+  });
+
+  it("preserves explicit host overrides over the configured default", async () => {
+    const { hook } = await setup({
+      settings: { defaultHostLimit: 64 },
+      configuration: {
+        globalLimit: null,
+        hostOverrides: [{ hostId: "host-a", limit: 1 }],
+      },
+      running: [running()],
+    });
+    expect((await hook(dispatchContext())).action).toBe("wait");
+  });
+});
+
 describe("configuration", () => {
-  it("uses a custom settings section rather than generic setting descriptors", async () => {
+  it("exposes the default limit separately from per-host overrides", async () => {
     const { harness } = await setup();
 
-    expect(harness.registrations.settingsDescriptors).toEqual({});
+    expect(harness.registrations.settingsDescriptors).toHaveProperty(
+      "defaultHostLimit",
+    );
   });
 
   it("returns each host's detected automatic limit and retained offline capacity", async () => {

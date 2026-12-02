@@ -1,0 +1,10 @@
+{
+  "name": "doc-coauthoring",
+  "repo": "anthropics/skills",
+  "commit": "00756142ab04c82a447693cf373c4e0c554d1005",
+  "path": "skills/doc-coauthoring",
+  "source": "https://github.com/anthropics/skills/tree/00756142ab04c82a447693cf373c4e0c554d1005/skills/doc-coauthoring",
+  "files_sha256": {
+    "SKILL.md": "2e47d78846faeea4a56e9809c52700087a15a2155a3f293a3efbaded81398ef4"
+  }
+}

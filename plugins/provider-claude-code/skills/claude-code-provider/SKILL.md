@@ -13,6 +13,16 @@ with `bb plugin config provider-claude-code set <key> <value>`.
   native Agent, Task, and ListAgents tools from the model context. Changes
   restart Claude before the next turn, preserving the conversation. A deny hook
   also blocks native delegation during an active turn after disabling it.
+- `maxConcurrentSubagents` defaults to `64` and accepts whole numbers from `1`
+  to `256`. Set it with
+  `bb plugin config provider-claude-code set maxConcurrentSubagents 64` or the
+  SDK plugin settings API. bb passes `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`
+  through the Agent SDK environment. Changes restart Claude before its next
+  turn, preserving the conversation; `subagentsDisabled` still blocks native
+  delegation. Requires Claude Code v2.1.217 or later. This limits new Agent
+  tool spawns; ultracode sessions are exempt, and resumed agents and forks can
+  exceed it. Native workflows and agent teams have separate limits. See the
+  [Claude Code limit reference](https://code.claude.com/docs/en/sub-agents#concurrent-subagent-limit).
 - `disable1MContext` defaults to `false`. Enable with
   `bb plugin config provider-claude-code set disable1MContext true` to set
   `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` (`0` when off). Changes restart the

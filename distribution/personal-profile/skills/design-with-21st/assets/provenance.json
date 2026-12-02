@@ -1,0 +1,36 @@
+{
+  "generatedAt": "2026-12-01T20:32:38.325Z",
+  "catalogTimestamp": "2026-12-01T20:24:48.051Z",
+  "files": [
+    {
+      "source": "tools/21st-catalog/search.mjs",
+      "sourceSha256": "6b7c8ac59a9692b183197c0b771361aee8d2db0084716a4a21a7b7b2492043d6",
+      "bundled": "scripts/search.mjs",
+      "bundledSha256": "ab13c7b965358c6b0000758dc7082ec1bed0533dd16eb1f2e2606d907ddfded6"
+    },
+    {
+      "source": "tools/21st-catalog/catalog.mjs",
+      "sourceSha256": "18c7d5a582c061defd6380e5a2818f6fca040950f4a9233b47da3708a93f3ba0",
+      "bundled": "scripts/catalog.mjs",
+      "bundledSha256": "18c7d5a582c061defd6380e5a2818f6fca040950f4a9233b47da3708a93f3ba0"
+    },
+    {
+      "source": "tools/21st-catalog/parse.mjs",
+      "sourceSha256": "80f51340f438c0c71d742dcc7a6f22889200070f39fcb873c4f687878eab2da7",
+      "bundled": "scripts/parse.mjs",
+      "bundledSha256": "80f51340f438c0c71d742dcc7a6f22889200070f39fcb873c4f687878eab2da7"
+    },
+    {
+      "source": "design/reference-catalogs/21st/catalog.jsonl",
+      "sourceSha256": "38f0e520905fbfb13b1270df995773ed7397ee579858c01217209cda7e322293",
+      "bundled": "assets/catalog.jsonl",
+      "bundledSha256": "38f0e520905fbfb13b1270df995773ed7397ee579858c01217209cda7e322293"
+    },
+    {
+      "source": "design/reference-catalogs/21st/manifest.json",
+      "sourceSha256": "03350b80fb1383396e51e96a91fd003227955fc9c996b092b4e505eda5a72228",
+      "bundled": "assets/manifest.json",
+      "bundledSha256": "03350b80fb1383396e51e96a91fd003227955fc9c996b092b4e505eda5a72228"
+    }
+  ]
+}

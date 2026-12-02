@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { maxConcurrentSubagentsSchema } from "../subagent-limits.js";
 
 import { experimental_selectedSkillMentions as selectedSkillMentions } from "@get-bb/plugin-sdk/provider-bridge";
 import { createHash } from "node:crypto";
@@ -540,6 +541,7 @@ const codexProviderOptionsSchema = z
   .object({
     memoryEnabled: z.boolean().optional(),
     providerSubagentsEnabled: z.boolean().optional(),
+    maxConcurrentSubagents: maxConcurrentSubagentsSchema.optional(),
     additionalWorkspaceWriteRoots: z.array(z.string()).optional(),
   })
   .passthrough();
@@ -564,6 +566,9 @@ function decodeCodexOptions(
         : {}),
       ...(decoded.providerSubagentsEnabled !== undefined
         ? { providerSubagentsEnabled: decoded.providerSubagentsEnabled }
+        : {}),
+      ...(decoded.maxConcurrentSubagents !== undefined
+        ? { maxConcurrentSubagents: decoded.maxConcurrentSubagents }
         : {}),
     },
     additionalWorkspaceWriteRoots: decoded.additionalWorkspaceWriteRoots ?? [],
@@ -595,6 +600,7 @@ function constructionSignature(
     reasoningLevel: sessionOptions.reasoningLevel ?? null,
     memoryEnabled: sessionOptions.memoryEnabled ?? null,
     providerSubagentsEnabled: sessionOptions.providerSubagentsEnabled ?? null,
+    maxConcurrentSubagents: sessionOptions.maxConcurrentSubagents ?? null,
     envHash,
   });
 }

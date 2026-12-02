@@ -81,7 +81,9 @@ describe("Concurrency limit settings", () => {
 
     expect(await slot.findByText("Host limits")).toBeTruthy();
     expect(
-      slot.getByText("Auto allows one thread per available processor."),
+      slot.getByText(
+        "Auto uses the configured default, or one thread per available processor when the default is 0.",
+      ),
     ).toBeTruthy();
     expect(slot.getByText("8 processors")).toBeTruthy();
     expect(slot.getByText("Offline")).toBeTruthy();

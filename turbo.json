@@ -8,6 +8,9 @@
     "PSModuleAnalysisCachePath"
   ],
   "tasks": {
+    "@bb/21st-catalog#test": {
+      "outputs": []
+    },
     "//#test:personal-tools": {
       "inputs": [
         "distribution/personal-profile/tools*",

@@ -28,6 +28,7 @@ export interface BuildSessionOptionsArgs {
   serviceTier: ServiceTier;
   workflowsEnabled: boolean;
   chromeEnabled: boolean;
+  maxConcurrentSubagents: number;
   disable1MContext: boolean;
   artifactsEnabled: boolean;
   sandboxEnabled: boolean;
@@ -91,10 +92,11 @@ function buildFlagSettings(params: BuildSessionOptionsArgs): Settings {
 export function buildClaudeFeatureEnv(
   params: Pick<
     BuildSessionOptionsArgs,
-    "artifactsEnabled" | "disable1MContext"
+    "artifactsEnabled" | "disable1MContext" | "maxConcurrentSubagents"
   >,
 ): Record<string, string> {
   return {
+    CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: String(params.maxConcurrentSubagents),
     CLAUDE_CODE_DISABLE_1M_CONTEXT: params.disable1MContext ? "1" : "0",
     ...(params.artifactsEnabled ? { CLAUDE_CODE_ARTIFACT: "1" } : {}),
   };

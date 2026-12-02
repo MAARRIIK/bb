@@ -179,7 +179,8 @@ function ConcurrencyLimitSettings() {
       <div className="border-t border-border/60 pt-4">
         <h3 className="text-sm font-medium text-foreground">Host limits</h3>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          Auto allows one thread per available processor.
+          Auto uses the configured default, or one thread per available
+          processor when the default is 0.
         </p>
 
         <div className="ml-2 mt-2 border-l border-border/60 pl-2">

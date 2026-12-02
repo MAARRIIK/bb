@@ -50,6 +50,50 @@ describe("the Claude Code provider settings", () => {
     expect(providerOptions(declaration, { [key]: true })[key]).toBe(true);
   });
 
+  it("defaults native subagent concurrency to 64 even when delegation is disabled", () => {
+    const { declaration, host } = loadClaudeCodePlugin();
+    expect(
+      host.harness.registrations.settingsDescriptors.maxConcurrentSubagents,
+    ).toMatchObject({
+      type: "number",
+      default: 64,
+    });
+    expect(providerOptions(declaration, {}).maxConcurrentSubagents).toBe(64);
+    expect(
+      providerOptions(declaration, {
+        subagentsDisabled: true,
+        maxConcurrentSubagents: 256,
+      }),
+    ).toMatchObject({
+      providerSubagentsEnabled: false,
+      maxConcurrentSubagents: 256,
+    });
+  });
+
+  it.each([1, 64, 256])(
+    "accepts native subagent concurrency %s",
+    async (limit) => {
+      const { declaration, host } = loadClaudeCodePlugin();
+      await host.harness.behavior.setSettings({
+        maxConcurrentSubagents: limit,
+      });
+      expect(
+        providerOptions(declaration, { maxConcurrentSubagents: limit })
+          .maxConcurrentSubagents,
+      ).toBe(limit);
+    },
+  );
+
+  it.each([0, -1, 257, 1.5])(
+    "rejects native subagent concurrency %s",
+    async (limit) => {
+      const { host } = loadClaudeCodePlugin();
+      await expect(
+        host.harness.behavior.setSettings({ maxConcurrentSubagents: limit }),
+      ).rejects.toThrow();
+    },
+  );
+
   it("keeps the Claude Code sandbox on by default and derives an explicit opt-out", () => {
     const { declaration, host } = loadClaudeCodePlugin();
 
