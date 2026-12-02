@@ -41,7 +41,7 @@ jobs:
     if: github.repository == 'MAARRIIK/bb'
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(inputs.target_platform == 'linux' && '{"include":[{"os":"ubuntu-22.04","platform":"linux","architecture":"x64"}]}' || inputs.target_platform == 'macos' && '{"include":[{"os":"macos-15","platform":"macos","architecture":"arm64"}]}' || '{"include":[{"os":"macos-15","platform":"macos","architecture":"arm64"},{"os":"ubuntu-22.04","platform":"linux","architecture":"x64"}]}') }}
+      matrix: ${{ fromJSON(inputs.target_platform == 'linux' && '{"include":[{"os":"ubuntu-22.04","platform":"linux","architecture":"x64"}]}' || inputs.target_platform == 'macos' && '{"include":[{"os":"macos-26","platform":"macos","architecture":"arm64"}]}' || '{"include":[{"os":"macos-26","platform":"macos","architecture":"arm64"},{"os":"ubuntu-22.04","platform":"linux","architecture":"x64"}]}') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

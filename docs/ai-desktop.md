@@ -57,7 +57,7 @@ launcher; the normal installed AI profile remains separate from upstream bb.
 ## Repeatable CI and publication
 
 The manual **Build AI Desktop** workflow builds macOS arm64 DMG/ZIP on
-`macos-15` and Ubuntu x64 DEB/AppImage on `ubuntu-22.04`. Its jobs typecheck and
+`macos-26` and Ubuntu x64 DEB/AppImage on `ubuntu-22.04`. Its jobs typecheck and
 test the desktop and launcher, smoke-test the packaged app, and install the
 actual Debian package. The Ubuntu baseline fixes the build environment's glibc
 version. The macOS runner labels are documented in the
