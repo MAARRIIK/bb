@@ -94,6 +94,19 @@ Missing all signing secrets produces unsigned installers; a partial set fails
 the build. Unsigned installers can be published for manual installation, but
 that does not establish working macOS automatic updates.
 
+## Publish an already tested build
+
+Use **Publish Tested AI Desktop** with the successful **Build AI Desktop** run ID
+to publish existing Actions artifacts without rebuilding or downloading the
+installers to a workstation. It requires both platform artifacts, matching
+stable versions, and a successful build from this repository's main branch.
+The versioned tag points to the producer commit; the workflow also updates
+`desktop-latest`. This is a separate publication action from building artifacts.
+
+```sh
+gh workflow run publish-ai-desktop.yml --repo MAARRIIK/bb --ref main -f source_run_id=RUN_ID
+```
+
 ## Updates
 
 Both the desktop update checker and electron-updater use only these fork feeds:

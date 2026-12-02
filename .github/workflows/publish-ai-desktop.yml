@@ -1,0 +1,96 @@
+name: Publish Tested AI Desktop
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful Build AI Desktop run containing both platforms
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-desktop-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'MAARRIIK/bb'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: MAARRIIK/bb
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+    steps:
+      - name: Require a successful trusted build
+        id: producer
+        run: |
+          set -euo pipefail
+          # Only a numeric same-repository run ID reaches quoted shell arguments.
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          gh run watch "$SOURCE_RUN_ID" --exit-status --interval 30
+          gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID" > producer.json
+          jq -e --arg repo "$GH_REPO" '
+            .repository.full_name == $repo and
+            .path == ".github/workflows/build-ai-desktop.yml" and
+            .head_branch == "main" and
+            .conclusion == "success" and
+            (.head_sha | test("^[0-9a-f]{40}$"))
+          ' producer.json
+          echo "sha=$(jq -r .head_sha producer.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run_id }}
+          pattern: AI-latest-*
+          merge-multiple: true
+          path: release
+      - name: Publish installers and update channel
+        env:
+          SOURCE_SHA: ${{ steps.producer.outputs.sha }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./release/desktop-version.json').version")"
+          linux_version="$(node -p "require('./release/desktop-version-linux.json').version")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$version" = "$linux_version"
+          for extension in dmg zip deb AppImage; do
+            compgen -G "release/*.$extension" > /dev/null
+          done
+          test -f release/latest-mac.yml
+          test -f release/latest-linux.yml
+          tag="desktop-v$version"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "::error::Release $tag already exists."
+            exit 1
+          fi
+          if [[ -f "distribution/release-notes/$version.md" ]]; then
+            cp "distribution/release-notes/$version.md" release-notes.md
+          else
+            printf 'AI Desktop %s. Built and verified in GitHub Actions.\n\n> AGENT GENERATED\n' "$version" > release-notes.md
+          fi
+          (cd release && sha256sum *) > SHA256SUMS
+          mv SHA256SUMS release/
+          gh release create "$tag" release/* --target "$SOURCE_SHA" \
+            --title "AI Desktop $version" --notes-file release-notes.md --latest
+          git fetch --depth=1 origin "$SOURCE_SHA"
+          git tag -f desktop-latest "$SOURCE_SHA"
+          git push --force origin refs/tags/desktop-latest
+          if gh release view desktop-latest > /dev/null 2>&1; then
+            gh release view desktop-latest --json assets --jq '.assets[].name' > old-assets.txt
+            while IFS= read -r asset; do
+              gh release delete-asset desktop-latest "$asset" --yes
+            done < old-assets.txt
+            gh release upload desktop-latest release/*
+          else
+            gh release create desktop-latest release/* --target "$SOURCE_SHA" \
+              --title "AI latest" --notes-file release-notes.md --latest=false
+          fi
+          gh release view "$tag" --json url,tagName,assets
