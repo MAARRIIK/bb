@@ -101,7 +101,7 @@ const ITEM_EVENT_TYPES = threadEventTypeValues.filter((type) =>
 );
 
 const isRootTurnStartedEventData = isNull(events.parentToolCallId);
-const isNotNestedTurnUsageEvent = sql`NOT EXISTS (
+const isNotNestedTurnEvent = sql`NOT EXISTS (
   SELECT 1
   FROM events AS nested_turn_started
   WHERE nested_turn_started.thread_id = ${events.threadId}
@@ -4224,7 +4224,7 @@ const prepareLatestContextWindowBoundary = (
         eq(events.threadId, placeholder("threadId")),
         gte(events.sequence, placeholder("sequenceStart")),
         eq(events.type, "thread/contextWindowUsage/updated"),
-        isNotNestedTurnUsageEvent,
+        isNotNestedTurnEvent,
         scope === "current-session"
           ? currentProviderSessionPredicate(sql`${events}`)
           : undefined,
@@ -4284,7 +4284,7 @@ function listLatestRowsForContextWindowUsage(
             eq(events.threadId, placeholder("threadId")),
             gte(events.sequence, placeholder("sequenceStart")),
             eq(events.type, args.eventType),
-            isNotNestedTurnUsageEvent,
+            isNotNestedTurnEvent,
             currentProviderSessionPredicate(sql`${events}`),
           ),
         )
@@ -4309,7 +4309,7 @@ function listLatestRowsForContextWindowUsage(
             eq(events.threadId, placeholder("threadId")),
             gte(events.sequence, placeholder("sequenceStart")),
             eq(events.type, args.eventType),
-            isNotNestedTurnUsageEvent,
+            isNotNestedTurnEvent,
             currentProviderSessionPredicate(sql`${events}`),
             sql`json_extract(${events.data}, ${args.contextWindowJsonPath}) IS NOT NULL`,
           ),
@@ -4366,7 +4366,7 @@ const prepareLatestTokenUsageRow = (db: DbQueryConnection) =>
         eq(events.threadId, placeholder("threadId")),
         gte(events.sequence, placeholder("sequenceStart")),
         eq(events.type, "thread/tokenUsage/updated"),
-        isNotNestedTurnUsageEvent,
+        isNotNestedTurnEvent,
         currentProviderSessionPredicate(sql`${events}`),
       ),
     )
@@ -5221,6 +5221,7 @@ export function getLatestThreadStopAim(
         eq(events.threadId, args.threadId),
         eq(events.type, "turn/completed"),
         isNull(events.parentToolCallId),
+        isNotNestedTurnEvent,
         lt(events.sequence, stop.sequence),
       ),
     )

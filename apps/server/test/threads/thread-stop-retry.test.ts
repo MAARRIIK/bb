@@ -91,6 +91,97 @@ async function waitForStopRpcIdle(args: WaitForStopRpcIdleArgs): Promise<void> {
 }
 
 describe("thread stop dispatch", () => {
+  it("retries an explicit stop when the host retains a mismatched active turn", async () => {
+    await withTestHarness(async (harness) => {
+      const { environment, thread } = seedActiveThreadStopFixture({
+        harness,
+        value: 10,
+      });
+      seedTurnStarted(harness.deps, {
+        environmentId: environment.id,
+        threadId: thread.id,
+        turnId: "turn-retained-stop",
+      });
+      const stopped = stopThreadForCurrentState(
+        harness.deps,
+        thread,
+        environment,
+      );
+      const first = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === thread.id,
+      );
+      expect(first.command).toMatchObject({
+        intent: "interrupt",
+        aimedAt: { turnId: "turn-retained-stop" },
+      });
+      await reportQueuedCommandSuccess(harness, first, {
+        providerCheckpointId: null,
+        activeTurnRetained: true,
+      });
+      const retry = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "thread.stop" && command.threadId === thread.id,
+      );
+      expect(retry.command).toMatchObject({
+        intent: "interrupt",
+        aimedAt: null,
+      });
+      await reportQueuedCommandSuccess(harness, retry, {
+        providerCheckpointId: null,
+      });
+      await stopped;
+
+      expect(getThread(harness.db, thread.id)?.status).toBe("idle");
+      expect(
+        listEvents(harness.db, { threadId: thread.id }).filter(
+          (event) => event.type === "system/thread/interrupted",
+        ),
+      ).toHaveLength(1);
+    });
+  });
+
+  it("reports an unfinished explicit stop after bounded retained responses", async () => {
+    await withTestHarness(async (harness) => {
+      const { environment, thread } = seedActiveThreadStopFixture({
+        harness,
+        value: 11,
+      });
+      seedTurnStarted(harness.deps, {
+        environmentId: environment.id,
+        threadId: thread.id,
+        turnId: "turn-always-retained",
+      });
+      const stopped = stopThreadForCurrentState(
+        harness.deps,
+        thread,
+        environment,
+      ).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const queued = await waitForQueuedCommand(
+          harness,
+          ({ command }) =>
+            command.type === "thread.stop" && command.threadId === thread.id,
+        );
+        await reportQueuedCommandSuccess(harness, queued, {
+          providerCheckpointId: null,
+          activeTurnRetained: true,
+        });
+      }
+      expect(await stopped).toMatchObject({
+        body: { code: "thread_stop_unfinished" },
+      });
+      expect(
+        listQueuedThreadCommands(harness, "thread.stop", thread.id),
+      ).toHaveLength(0);
+    });
+  });
+
   it("keeps a deleted thread tombstone until storage deletion succeeds", async () => {
     await withTestHarness(async (harness) => {
       const { environment, thread } = seedActiveThreadStopFixture({

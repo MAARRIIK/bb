@@ -985,7 +985,11 @@ export async function stopThreadForCurrentState(
   if (failure === null) {
     return;
   }
-  if (options?.requireStopped) {
+  if (
+    options?.requireStopped ||
+    (failure.error instanceof ApiError &&
+      failure.error.body.code === "thread_stop_unfinished")
+  ) {
     throw failure.error;
   }
   if (
@@ -1043,7 +1047,7 @@ async function stopThreadUntilSettled(
       const interrupted = await runAwaitedThreadStopCommand(deps, {
         command: buildThreadStopCommand({
           source,
-          aimedAt: threadStopAim(deps.db, threadId),
+          aimedAt: round === 0 ? threadStopAim(deps.db, threadId) : null,
           environmentId: environment.id,
           hostId: environment.hostId,
           intent: "interrupt",
@@ -1059,6 +1063,9 @@ async function stopThreadUntilSettled(
           }
           continue;
         }
+      }
+      if (interrupted.result?.activeTurnRetained === true) {
+        continue;
       }
       return interrupted.failure;
     }
@@ -1104,8 +1111,8 @@ async function stopThreadUntilSettled(
   return {
     error: new ApiError(
       409,
-      "invalid_request",
-      `Thread ${threadId} kept starting turns while it was being stopped`,
+      "thread_stop_unfinished",
+      `Thread ${threadId} kept running while it was being stopped`,
     ),
     intent: "interrupt",
   };

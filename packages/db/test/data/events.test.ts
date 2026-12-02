@@ -32,6 +32,7 @@ import {
   findStoredTimelineWindowByteBudgetFloor,
   findTimelineWindowBudgetFloorSequence,
   getActiveStoredTurnId,
+  getLatestThreadStopAim,
   getHighWaterMarks,
   getLastStoredProviderThreadId,
   classifyStoredProviderThreadClaim,
@@ -3301,6 +3302,71 @@ describe("events", () => {
     ).toBe(completedSequence);
     expect(listEvents(db, { threadId: thread.id })).toHaveLength(3);
   });
+
+  it.each([false, true])(
+    "keeps the root stop target after a child completes with parent metadata %s",
+    (parentMetadata) => {
+      const { db, thread } = setup();
+      appendStoredThreadEvent(db, noopNotifier, {
+        threadId: thread.id,
+        scope: threadScope(),
+        type: "client/turn/requested",
+        data: {
+          direction: "outbound",
+          source: "tell",
+          initiator: "user",
+          senderThreadId: null,
+          requestId: "creq_stop_root",
+          input: textInput("work"),
+          target: { kind: "new-turn" },
+          request: { method: "turn/start", params: {} },
+          execution: {
+            model: "gpt-5",
+            reasoningLevel: "medium",
+            permissionMode: "workspace-write",
+            source: "client/turn/requested",
+            serviceTier: "default",
+          },
+        },
+      });
+      appendStoredThreadEvent(db, noopNotifier, {
+        threadId: thread.id,
+        scope: turnScope("root_stop"),
+        type: "turn/started",
+        data: { providerThreadId: "provider_stop" },
+      });
+      appendStoredThreadEvent(db, noopNotifier, {
+        threadId: thread.id,
+        scope: turnScope("child_stop"),
+        type: "turn/started",
+        data: {
+          providerThreadId: "provider_stop",
+          parentToolCallId: "delegation_stop",
+        },
+      });
+      appendStoredThreadEvent(db, noopNotifier, {
+        threadId: thread.id,
+        scope: turnScope("child_stop"),
+        type: "turn/completed",
+        data: {
+          providerThreadId: "provider_stop",
+          status: "completed",
+          ...(parentMetadata ? { parentToolCallId: "delegation_stop" } : {}),
+        },
+      });
+      appendStoredThreadEvent(db, noopNotifier, {
+        threadId: thread.id,
+        scope: threadScope(),
+        type: "system/thread/interrupted",
+        data: { reason: "manual-stop" },
+      });
+
+      expect(getLatestThreadStopAim(db, { threadId: thread.id })).toEqual({
+        turnId: "root_stop",
+        requestIds: ["creq_stop_root"],
+      });
+    },
+  );
 
   it("ignores delegated child turn starts when reconstructing the active stored turn", () => {
     const { db, thread } = setup();
