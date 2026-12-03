@@ -152,7 +152,9 @@ jobs:
           fi
           (cd release && sha256sum *) > SHA256SUMS
           mv SHA256SUMS release/
-          gh release create "$tag" release/* --target "$SOURCE_SHA" \
+          tag_sha="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)"
+          test "$tag_sha" = "$SOURCE_SHA"
+          gh release create "$tag" release/* --verify-tag \
             --title "AI Desktop $version" --notes-file release-notes.md --latest
           git tag -f desktop-latest "$SOURCE_SHA"
           git push --force origin refs/tags/desktop-latest
@@ -164,7 +166,7 @@ jobs:
             gh release upload desktop-latest release/*
             gh release edit desktop-latest --title "AI Desktop $version" --notes-file release-notes.md --latest=false
           else
-            gh release create desktop-latest release/* --target "$SOURCE_SHA" \
+            gh release create desktop-latest release/* --verify-tag \
               --title "AI Desktop $version" --notes-file release-notes.md --latest=false
           fi
           gh api "repos/$GH_REPO/releases/latest" --jq .tag_name > latest-tag.txt
