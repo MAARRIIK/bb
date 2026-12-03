@@ -355,3 +355,61 @@ describe("codex app-server connection", () => {
     }
   }, 30_000);
 });
+
+it("cancels a metadata request without consuming its late response or interrupting other requests", async () => {
+  const received = deferred<void>();
+  const exited = deferred<CodexAppServerExitInfo>();
+  const connection = createCodexAppServerConnection({
+    command: process.execPath,
+    args: [
+      "-e",
+      [
+        'const lines = require("node:readline").createInterface({ input: process.stdin });',
+        'lines.on("line", (line) => { const request = JSON.parse(line);',
+        'if (request.method === "metadata") { process.stdout.write(JSON.stringify({method: "metadata-requested"}) + "\\n");',
+        'setTimeout(() => process.stdout.write(JSON.stringify({id: request.id, result: "stale"}) + "\\n"), 50);',
+        '} else { setTimeout(() => process.stdout.write(JSON.stringify({id: request.id, result: "current"}) + "\\n"), 100); } });',
+        'lines.on("close", () => process.exit(0));',
+      ].join(""),
+    ],
+    cwd: process.cwd(),
+    env: process.env,
+    recordThreadId: null,
+    onNotification: () => received.resolve(),
+    onRequest: () => undefined,
+    onExit: exited.resolve,
+  });
+  try {
+    const controller = new AbortController();
+    const pending = connection.request({
+      method: "metadata",
+      resultSchema: z.string(),
+      timeoutMs: 10000,
+      signal: controller.signal,
+    });
+    const rejected = expect(pending).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    await received.promise;
+    controller.abort();
+    await rejected;
+    await expect(
+      connection.request({
+        method: "next",
+        resultSchema: z.string(),
+        timeoutMs: 1000,
+      }),
+    ).resolves.toBe("current");
+    const alreadyAborted = new AbortController();
+    alreadyAborted.abort();
+    await expect(
+      connection.request({
+        method: "metadata",
+        resultSchema: z.string(),
+        signal: alreadyAborted.signal,
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  } finally {
+    await stopConnection(connection, exited.promise);
+  }
+});

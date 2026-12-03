@@ -51,6 +51,7 @@ interface CodexAppServerRequestArgs<TResult> {
   params?: unknown;
   resultSchema: z.ZodType<TResult>;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export interface CodexAppServerConnection {
@@ -364,7 +365,8 @@ export function createCodexAppServerConnection(
       return finalized || stdinFailure !== null;
     },
 
-    request({ method, params, resultSchema, timeoutMs }) {
+    request({ method, params, resultSchema, timeoutMs, signal }) {
+      if (signal?.aborted) return Promise.reject(signal.reason);
       if (finalized || killStarted) {
         return Promise.reject(
           new CodexAppServerExitedError("codex app-server is not running", {
@@ -378,8 +380,15 @@ export function createCodexAppServerConnection(
       const id = nextRequestId;
       nextRequestId += 1;
       return new Promise((resolve, reject) => {
+        const cleanup = (): void => {
+          pending.delete(id);
+          if (entry.timeout !== null) clearTimeout(entry.timeout);
+          signal?.removeEventListener("abort", onAbort);
+        };
+        const onAbort = (): void => entry.reject(signal?.reason);
         const entry: PendingChildRequest = {
           resolve: (value) => {
+            cleanup();
             const parsed = resultSchema.safeParse(value);
             if (parsed.success) {
               resolve(parsed.data);
@@ -391,13 +400,15 @@ export function createCodexAppServerConnection(
               );
             }
           },
-          reject,
+          reject: (error) => {
+            cleanup();
+            reject(error);
+          },
           timeout: null,
         };
         if (timeoutMs !== undefined) {
           entry.timeout = setTimeout(() => {
-            pending.delete(id);
-            reject(
+            entry.reject(
               new Error(
                 `codex app-server did not answer ${method} within ${timeoutMs}ms`,
               ),
@@ -406,6 +417,7 @@ export function createCodexAppServerConnection(
           entry.timeout.unref?.();
         }
         pending.set(id, entry);
+        signal?.addEventListener("abort", onAbort, { once: true });
         writeLine({ jsonrpc: "2.0", id, method, params });
       });
     },

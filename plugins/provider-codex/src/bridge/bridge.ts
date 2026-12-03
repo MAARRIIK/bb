@@ -490,6 +490,7 @@ interface CodexBridgeSession {
   goalStatus: CodexGoalStatus | null;
   stopsRequested: number;
   stopping: boolean;
+  metadataAbortController: AbortController;
   pendingChildRequests: Map<string | number, AbortController>;
 }
 
@@ -521,6 +522,7 @@ function releaseSession(session: CodexBridgeSession): Promise<void> {
     return session.releasePromise;
   }
   session.closing = true;
+  session.metadataAbortController.abort();
   if (sessionsByBbThreadId.get(session.bbThreadId) === session) {
     sessionsByBbThreadId.delete(session.bbThreadId);
   }
@@ -644,15 +646,7 @@ function sendThreadDeltas(
       }
     }
     if (delta.kind === "turn.boundary" && delta.providerTurnId !== undefined) {
-      session.openCodexTurnIds.delete(delta.providerTurnId);
-      settleResponseOpenedTurn(session, delta.providerTurnId);
-      const waiters = session.turnSettledWaiters.get(delta.providerTurnId);
-      if (waiters !== undefined) {
-        session.turnSettledWaiters.delete(delta.providerTurnId);
-        for (const resolve of waiters) {
-          resolve();
-        }
-      }
+      settleCodexTurn(session, delta.providerTurnId);
     }
     if (session.awaitingReplayedUsage) {
       if (delta.kind === "usage") {
@@ -674,6 +668,19 @@ function sendThreadDeltas(
     threadId: session.bbThreadId,
     deltas: outDeltas,
   });
+}
+
+function settleCodexTurn(
+  session: CodexBridgeSession,
+  providerTurnId: string,
+): void {
+  session.openCodexTurnIds.delete(providerTurnId);
+  settleResponseOpenedTurn(session, providerTurnId);
+  const waiters = session.turnSettledWaiters.get(providerTurnId);
+  if (waiters !== undefined) {
+    session.turnSettledWaiters.delete(providerTurnId);
+    for (const resolve of waiters) resolve();
+  }
 }
 
 function announceSessionIdentity(
@@ -764,6 +771,20 @@ async function handleChildNotification(
   const deltas = session.translator.translateEvent(
     toProviderRuntimeEvent(method, params),
   );
+  if (session.stopping) {
+    for (const delta of deltas) {
+      if (delta.kind === "item.close" && delta.item.type === "delegation") {
+        sendThreadDeltas(session, [delta]);
+      } else if (delta.kind === "turn.boundary") {
+        if (delta.status !== "failed") {
+          sendThreadDeltas(session, [delta]);
+        } else if (delta.providerTurnId !== undefined) {
+          settleCodexTurn(session, delta.providerTurnId);
+        }
+      }
+    }
+    return;
+  }
   const quotaFailure = deltas.some(
     (delta) =>
       delta.kind === "provider.error" &&
@@ -795,15 +816,19 @@ async function handleChildNotification(
               params: { excludeResetCreditDetails: true },
               resultSchema: codexRateLimitReadResponseSchema,
               timeoutMs: RATE_LIMIT_RECOVERY_TIMEOUT_MS,
+              signal: session.metadataAbortController.signal,
             })
           : null;
-      if (currentSession(bbThreadId, serial) !== session) return;
+      if (currentSession(bbThreadId, serial) !== session || session.stopping)
+        return;
       sendThreadDeltas(session, session.translator.recoverRateLimits(snapshot));
     } catch {
-      if (currentSession(bbThreadId, serial) !== session) return;
+      if (currentSession(bbThreadId, serial) !== session || session.stopping)
+        return;
       sendThreadDeltas(session, session.translator.recoverRateLimits(null));
     }
-    if (currentSession(bbThreadId, serial) !== session) return;
+    if (currentSession(bbThreadId, serial) !== session || session.stopping)
+      return;
   }
   sendThreadDeltas(session, deltas);
   for (const delta of deltas) {
@@ -1424,6 +1449,7 @@ async function constructThreadSession(
     goalStatus: existing?.goalStatus ?? null,
     stopsRequested: 0,
     stopping: false,
+    metadataAbortController: new AbortController(),
   };
   sessionsByBbThreadId.set(args.threadId, session);
   if (existing) {
@@ -1683,6 +1709,7 @@ function registerResumableSession(session: CodexBridgeSession): void {
     goalStatus: session.goalStatus,
     stopsRequested: 0,
     stopping: false,
+    metadataAbortController: new AbortController(),
   });
 }
 
@@ -2416,6 +2443,7 @@ async function handleThreadStop(
   if (session) {
     session.stopsRequested += 1;
     session.stopping = true;
+    session.metadataAbortController.abort();
     withdrawChildRequests(session, session.pendingChildRequests.keys());
   }
 

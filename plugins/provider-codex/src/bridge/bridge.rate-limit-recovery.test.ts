@@ -42,6 +42,7 @@ it.each([
   "error",
   "timeout",
   "release",
+  "interrupt",
   "other-error",
   "no-update-error",
   "credits",
@@ -95,7 +96,10 @@ it.each([
       JSON.stringify({
         requestLogPath,
         rateLimitRead: {
-          hang: outcome === "timeout" || outcome === "release",
+          hang:
+            outcome === "timeout" ||
+            outcome === "release" ||
+            outcome === "interrupt",
           error: outcome === "error" || outcome === "no-update-error",
           delayMs: 20,
           result:
@@ -186,7 +190,7 @@ it.each([
       options,
     });
     await harness.waitForResponse(2);
-    if (outcome === "release") {
+    if (outcome === "release" || outcome === "interrupt") {
       await vi.waitFor(() =>
         expect(
           requests().some((r) => r.method === "account/rateLimits/read"),
@@ -195,13 +199,29 @@ it.each([
       harness.sendRequest(3, "thread/stop", {
         threadId: THREAD_ID,
         providerThreadId,
-        intent: "release",
-        activeTurnId: null,
+        intent: outcome,
+        activeTurnId: outcome === "interrupt" ? "turn-limit" : null,
       });
-      await harness.waitForResponse(3);
+      await expect(
+        Promise.race([
+          harness.waitForResponse(3),
+          new Promise((_, reject) => {
+            const timer = setTimeout(
+              () => reject(new Error("Stop waited for quota metadata")),
+              2000,
+            );
+            timer.unref?.();
+          }),
+        ]),
+      ).resolves.toMatchObject({ result: { ok: true } });
       expect(
         assembleCapturedThreadEvents(harness.messages, "codex").filter(
           (e) => e.type === "turn/completed",
+        ),
+      ).toEqual([]);
+      expect(
+        assembleCapturedThreadEvents(harness.messages, "codex").filter(
+          (event) => event.type === "provider/error",
         ),
       ).toEqual([]);
       return;
