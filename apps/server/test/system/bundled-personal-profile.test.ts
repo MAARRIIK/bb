@@ -191,7 +191,8 @@ describe("bundled personal profile", () => {
       );
       const closed = once(owner, "close");
       let application:
-        ReturnType<typeof applyBundledPersonalProfile> | undefined;
+        | ReturnType<typeof applyBundledPersonalProfile>
+        | undefined;
       try {
         const ready = await Promise.race([
           once(owner.stdout, "data").then(([chunk]) => String(chunk)),
@@ -417,12 +418,17 @@ it.each(["My own agent rules.", ""])(
         pluginId: "custom-instructions",
         values: { instructions: initial },
       });
+      const releaseInstructions = loadBundledPersonalProfile().plugins.find(
+        (entry) => entry.id === "custom-instructions",
+      )?.settings.instructions;
+      if (typeof releaseInstructions !== "string")
+        throw new Error("Bundled instructions are missing");
       const first = profile("instructions-1");
       first.plugins = [
         {
           id: "custom-instructions",
           enabled: true,
-          settings: { instructions: "Generic release defaults." },
+          settings: { instructions: releaseInstructions },
         },
       ];
       await applyBundledPersonalProfile({
@@ -433,7 +439,7 @@ it.each(["My own agent rules.", ""])(
       expect(
         (await sdk.plugins.getSettings({ pluginId: "custom-instructions" }))
           .values.instructions,
-      ).toBe(initial || "Generic release defaults.");
+      ).toBe(initial || releaseInstructions);
       await sdk.plugins.updateSettings({
         pluginId: "custom-instructions",
         values: { instructions: "User edited after first install." },

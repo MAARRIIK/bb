@@ -1379,6 +1379,15 @@ active or archived Codex thread's latest native session. Claude and Antigravity
 folder assignment is currently unsupported; see the plugin's `native-sessions`
 skill and README for provider limitations.
 
+### Custom instructions
+
+The `custom-instructions` plugin accepts up to 32,768 characters in its
+`instructions` setting, through Settings, the SDK and `bb instructions set`.
+The full text is contributed to the next agent task. `bb instructions get`
+reads it and `bb instructions clear` clears it. Existing user text survives
+bundled profile upgrades. New installations receive the bundled routing
+instructions; profile updates do not replace user edits.
+
 ### Multi-plugin repositories
 
 An optional `.bb/plugins.json` collection manifest at a repository root

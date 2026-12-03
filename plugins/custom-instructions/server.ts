@@ -8,7 +8,7 @@ import {
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 
-export const MAX_CUSTOM_INSTRUCTIONS_LENGTH = 4096;
+export const MAX_CUSTOM_INSTRUCTIONS_LENGTH = 32_768;
 const STORAGE_KEY = "customInstructions";
 const customInstructionsSchema = z
   .string()

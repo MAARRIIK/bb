@@ -73,8 +73,36 @@ describe("custom instructions plugin", () => {
       stdout: "Prefer small commits.",
     });
     await expect(
-      harness.setSettings({ instructions: "x".repeat(4097) }),
-    ).rejects.toThrow("at most 4096 characters");
+      harness.setSettings({
+        instructions: "x".repeat(MAX_CUSTOM_INSTRUCTIONS_LENGTH + 1),
+      }),
+    ).rejects.toThrow("at most 32768 characters");
+  });
+
+  it("preserves the full 32768-character instructions through settings, CLI, and agent injection", async () => {
+    const { bb, harness } = createFakePluginHost({
+      pluginId: "custom-instructions",
+    });
+    await plugin(bb);
+    const instructions = "П".repeat(32_768);
+    await harness.setSettings({ instructions });
+    expect(
+      harness.registrations.instructionProvider?.({
+        threadId: "thr_1",
+        projectId: "proj_1",
+      }),
+    ).toBe(instructions);
+    const result = await harness.runCli(["set", instructions, "--json"]);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ instructions });
+    expect((await harness.runCli(["get"])).stdout).toBe(instructions);
+    const rejected = await harness.runCli([
+      "set",
+      instructions + "П",
+      "--json",
+    ]);
+    expect(rejected.exitCode).toBe(1);
+    expect((await harness.runCli(["get"])).stdout).toBe(instructions);
   });
 
   it("contributes nothing for blank text and rejects oversized CLI updates", async () => {
@@ -93,7 +121,7 @@ describe("custom instructions plugin", () => {
       harness.runCli(["set", "x".repeat(MAX_CUSTOM_INSTRUCTIONS_LENGTH + 1)]),
     ).resolves.toMatchObject({
       exitCode: 1,
-      stderr: expect.stringContaining("at most 4096 characters"),
+      stderr: expect.stringContaining("at most 32768 characters"),
     });
   });
 
@@ -105,7 +133,7 @@ describe("custom instructions plugin", () => {
 
     const help = (await harness.runCli(["set", "--help"])).stdout;
     expect(help).toContain("bb instructions set");
-    expect(help).toContain("at most 4096 characters");
+    expect(help).toContain("at most 32768 characters");
 
     const dashed = await harness.runCli(["set", "--", "-n", "no flags here"]);
     expect(dashed.exitCode, dashed.stderr).toBe(0);
@@ -130,7 +158,7 @@ describe("custom instructions plugin", () => {
       ok: false,
       error: {
         code: "invalid_instructions",
-        message: expect.stringContaining("at most 4096 characters"),
+        message: expect.stringContaining("at most 32768 characters"),
       },
     });
   });

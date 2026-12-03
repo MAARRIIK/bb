@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_snapshot": "personal-profile/2026-12-02.3",
+  "source_snapshot": "personal-profile/2026-12-03.1",
   "plugins": [
     {
       "id": "account-pool",

@@ -17,10 +17,14 @@ on:
         type: boolean
         default: false
       macos_runner:
-        description: GitHub-hosted ARM64 macOS runner
+        description: ARM64 macOS runner
         type: choice
-        options: [macos-26, macos-15]
+        options: [macos-26, macos-15, self-hosted]
         default: macos-26
+      self_hosted_label:
+        description: Unique label of the temporary macOS runner
+        type: string
+        default: ""
       target_platform:
         description: Platform to build; publishing requires all
         type: choice
@@ -48,7 +52,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.target_platform == 'linux' && '{"include":[{"os":"ubuntu-22.04","platform":"linux","architecture":"x64"}]}' || inputs.target_platform == 'macos' && '{"include":[{"os":"macos-26","platform":"macos","architecture":"arm64"}]}' || '{"include":[{"os":"macos-26","platform":"macos","architecture":"arm64"},{"os":"ubuntu-22.04","platform":"linux","architecture":"x64"}]}') }}
     name: build (${{ matrix.platform == 'macos' && inputs.macos_runner || matrix.os }}, ${{ matrix.platform }}, ${{ matrix.architecture }})
-    runs-on: ${{ matrix.platform == 'macos' && inputs.macos_runner || matrix.os }}
+    runs-on: ${{ matrix.platform == 'macos' && (inputs.macos_runner == 'self-hosted' && (inputs.self_hosted_label || 'bb-release-runner-not-configured') || inputs.macos_runner) || matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

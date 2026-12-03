@@ -124,3 +124,11 @@ remain separate. No credentials or Hermes user data are included in installers.
 A failed attempt is logged and retried on the next IDE launch; an IDE shutdown
 aborts the installer. Set BB_DISABLE_BUNDLED_HERMES=1 to opt out. Source and CI
 runs do not automatically install Hermes.
+
+## Default agent routing instructions
+
+Profile `2026-12-03.1` uses `agent-routing.md` as the default Custom instructions
+text for new installations. The installer snapshot carries the same text;
+personal home paths are replaced with the portable IDE data directory path.
+Existing nonempty custom text and user edits remain preserved during upgrades.
+The Custom instructions field accepts up to 32,768 characters.
