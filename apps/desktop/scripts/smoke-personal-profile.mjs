@@ -600,6 +600,47 @@ async function clickUi(label, selector, labels = null) {
   });
 }
 
+async function inspectInstructionsDialog(expectedText) {
+  return wait(
+    "One centered instructions review with complete text and visible buttons",
+    async () => {
+      const metrics = await evaluate(`(() => {
+      const review = document.querySelector('[data-testid="custom-instructions-welcome"]');
+      const panel = review?.closest('[role="dialog"][data-state="open"]');
+      if (!panel) return null;
+      const rect = panel.getBoundingClientRect();
+      return {
+        width: innerWidth, height: innerHeight,
+        top: rect.top, bottom: rect.bottom, center: (rect.top + rect.bottom) / 2,
+        dialogs: document.querySelectorAll('[role="dialog"][data-state="open"]').length,
+        completeText: review.querySelector('pre')?.textContent === ${JSON.stringify(expectedText)},
+        buttonsVisible: [...review.querySelectorAll('button')].every(button => {
+          const bounds = button.getBoundingClientRect();
+          return bounds.top >= 0 && bounds.bottom <= innerHeight;
+        }),
+      };
+    })()`);
+      report.lastInstructionsLayout = metrics;
+      if (
+        !metrics ||
+        metrics.dialogs !== 1 ||
+        !metrics.completeText ||
+        !metrics.buttonsVisible
+      )
+        return false;
+      if (
+        metrics.width >= 768 &&
+        (Math.abs(metrics.center - metrics.height / 2) > 3 ||
+          metrics.top < 8 ||
+          metrics.bottom > metrics.height - 8)
+      )
+        return false;
+      return metrics;
+    },
+    30_000,
+  );
+}
+
 async function chooseLightMode() {
   await cdp.send("Page.bringToFront");
   await cdp.send("Page.navigate", { url: `${baseUrl}/settings/appearance` });
@@ -618,7 +659,7 @@ async function chooseLightMode() {
       key: "ArrowDown",
       code: "ArrowDown",
       windowsVirtualKeyCode: 40,
-      nativeVirtualKeyCode: 40,
+      nativeVirtualKeyCode: process.platform === "darwin" ? 125 : 40,
     });
   report.themeMenu = await evaluate(`(() => ({
     focused: document.hasFocus(),
@@ -661,12 +702,21 @@ try {
   await wait("Complete bundled personal profile", profileComplete);
   report.server = await waitForProfileServices();
   cdp = await connectCdp();
+  const smokeViewport = await evaluate(
+    "({width: innerWidth, height: innerHeight})",
+  );
   await cdp.send("Emulation.setDeviceMetricsOverride", {
-    width: 1440,
-    height: 1000,
+    width: smokeViewport.width,
+    height: smokeViewport.height,
     deviceScaleFactor: 1,
     mobile: false,
   });
+  const expectedInstructions = (
+    await sdk.plugins.getSettings({ pluginId: "custom-instructions" })
+  ).values.instructions;
+  assert.equal(typeof expectedInstructions, "string");
+  report.initialInstructionsLayout =
+    await inspectInstructionsDialog(expectedInstructions);
   report.profileUiReload = true;
   await cdp.send("Page.reload");
   report.firstLaunch = await inspectUi(true);
@@ -680,6 +730,8 @@ try {
     })()`),
     30_000,
   );
+  report.instructionsLayout =
+    await inspectInstructionsDialog(expectedInstructions);
   report.instructionsScreenshot = await screenshot(
     "custom-instructions-welcome.png",
   );
@@ -693,7 +745,8 @@ try {
     async () =>
       evaluate(`(() => {
     const element = document.querySelector('[data-testid="custom-instructions-welcome"]');
-    return !element || !element.closest('[role="dialog"][data-state="open"]');
+    const panel = element?.closest('[role="dialog"]');
+    return !panel || (panel.dataset.state !== "open" && panel.getBoundingClientRect().top >= innerHeight - 1);
   })()`),
     30_000,
   );
@@ -769,8 +822,8 @@ try {
   report.restoredServer = await waitForProfileServices(true);
   cdp = await connectCdp();
   await cdp.send("Emulation.setDeviceMetricsOverride", {
-    width: 1440,
-    height: 1000,
+    width: smokeViewport.width,
+    height: smokeViewport.height,
     deviceScaleFactor: 1,
     mobile: false,
   });

@@ -873,3 +873,11 @@ export const systemProviderEnabledRequestSchema = z
 export type SystemProviderEnabledRequest = z.infer<
   typeof systemProviderEnabledRequestSchema
 >;
+
+export const systemPersonalProfileStatusSchema = z.object({
+  version: z.string().min(1),
+  instructionsReady: z.boolean(),
+});
+export type SystemPersonalProfileStatus = z.infer<
+  typeof systemPersonalProfileStatusSchema
+>;

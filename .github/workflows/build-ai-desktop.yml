@@ -92,9 +92,11 @@ jobs:
           version: "1.3.14"
       - name: Typecheck and test desktop
         run: pnpm exec turbo run typecheck test --filter=@bb/desktop --filter=bb-app --filter=bb-plugin-provider-pi --filter=bb-plugin-provider-acp --filter=bb-plugin-provider-codex --filter=bb-plugin-custom-instructions --filter=@bb/provider-bridge-acp --output-logs=new-only
+      - name: Typecheck setup UI and shared contracts
+        run: pnpm exec turbo run typecheck --filter=@bb/app --filter=@bb/sdk --filter=@bb/server-contract --filter=@bb/shared-ui --output-logs=new-only
       - name: Test desktop update controls
         working-directory: apps/app
-        run: pnpm exec vitest run --config vitest.config.ts src/components/settings/UpdatesSettingsSection.test.tsx src/components/plugin/FreeLlmApiInstallOffer.test.tsx src/components/plugin/PluginInstallJobsHost.test.ts src/components/plugin/CustomInstructionsWelcome.test.tsx
+        run: pnpm exec vitest run --config vitest.config.ts src/components/settings/UpdatesSettingsSection.test.tsx src/components/plugin/FreeLlmApiInstallOffer.test.tsx src/components/plugin/PluginInstallJobsHost.test.ts src/components/plugin/CustomInstructionsWelcome.test.tsx src/components/ui/responsive-overlay.test.tsx
       - name: Test default Hermes installation
         working-directory: apps/server
         run: pnpm exec vitest run src/services/system/bundled-hermes.test.ts test/system/bundled-personal-profile-privacy.test.ts test/system/bundled-personal-profile.test.ts

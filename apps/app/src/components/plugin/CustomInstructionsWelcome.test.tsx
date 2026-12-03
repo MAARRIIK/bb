@@ -8,9 +8,13 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { FreeLlmApiInstallOffer } from "./FreeLlmApiInstallOffer";
+import { useCustomInstructionsReview } from "./use-custom-instructions-review";
 import { CustomInstructionsWelcome } from "./CustomInstructionsWelcome";
 
 const mocks = vi.hoisted(() => ({
+  profileReady: true,
+  profileStatus: vi.fn(),
   version: "0.51.5",
   completed: true,
   state: {
@@ -21,7 +25,13 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   navigate: vi.fn(),
 }));
-vi.mock("@/lib/sdk", () => ({ sdk: { plugins: { callRpc: mocks.rpc } } }));
+vi.mock("@/lib/sdk", () => ({
+  BbHttpError: class extends Error {},
+  sdk: {
+    system: { personalProfileStatus: mocks.profileStatus },
+    plugins: { callRpc: mocks.rpc },
+  },
+}));
 vi.mock("react-router-dom", () => ({ useNavigate: () => mocks.navigate }));
 vi.mock("@/lib/interface-language", () => ({
   useResolvedInterfaceLanguage: () => "en",
@@ -49,6 +59,11 @@ vi.mock("@bb/shared-ui/responsive-overlay", () => ({
   }) => (open ? <section role="dialog">{children}</section> : null),
 }));
 beforeEach(() => {
+  mocks.profileReady = true;
+  mocks.profileStatus.mockImplementation(async () => ({
+    version: "profile-1",
+    instructionsReady: mocks.profileReady,
+  }));
   mocks.version = "0.51.5";
   mocks.completed = true;
   mocks.state = {
@@ -69,16 +84,29 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
-function mount() {
+function QueuedGatewayOffer() {
+  const { blocksOtherOffers } = useCustomInstructionsReview();
+  return (
+    <FreeLlmApiInstallOffer
+      open={!blocksOtherOffers}
+      onLater={() => {}}
+      onNever={() => {}}
+      onSetup={() => {}}
+    />
+  );
+}
+function mount(withGateway = false) {
   const client = new QueryClient();
   const element = (
     <QueryClientProvider client={client}>
       <CustomInstructionsWelcome />
+      {withGateway ? <QueuedGatewayOffer /> : null}
     </QueryClientProvider>
   );
   const view = render(element);
   return {
     ...view,
+    client,
     refresh: () =>
       view.rerender(
         <QueryClientProvider client={client}>
@@ -139,4 +167,36 @@ it("keeps the window open if saving the review fails", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Got it" }));
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(screen.getByRole("dialog")).toBeTruthy();
+});
+
+it("waits for bundled instructions to apply before fetching and showing the review", async () => {
+  mocks.profileReady = false;
+  mocks.state.instructions = "";
+  const view = mount();
+  await waitFor(() => expect(mocks.profileStatus).toHaveBeenCalled());
+  expect(mocks.rpc).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  mocks.state.instructions = "New bundled instructions.";
+  mocks.profileReady = true;
+  await view.client.invalidateQueries({
+    queryKey: ["personal-profile-instructions-status"],
+  });
+  expect(await screen.findByText("New bundled instructions.")).toBeTruthy();
+});
+
+it("opens the queued gateway dialog only after the instructions dialog closes", async () => {
+  mount(true);
+  expect(
+    await screen.findByRole("heading", { name: "Custom instructions" }),
+  ).toBeTruthy();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(screen.queryByRole("heading", { name: /FreeLLMAPI/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+  expect(
+    await screen.findByRole("heading", { name: /FreeLLMAPI/ }),
+  ).toBeTruthy();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(
+    screen.queryByRole("heading", { name: "Custom instructions" }),
+  ).toBeNull();
 });

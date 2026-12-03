@@ -9,9 +9,15 @@ import { PluginInstallJobsHost } from "./PluginInstallJobsHost";
 const mocks = vi.hoisted(() => ({
   jobs: [] as PluginInstallJob[],
   setupComplete: true,
+  reviewBlocked: false,
   navigate: vi.fn(),
   cancel: vi.fn(),
   action: () => ({ label: "Details", onClick: () => {} }),
+}));
+vi.mock("./use-custom-instructions-review", () => ({
+  useCustomInstructionsReview: () => ({
+    blocksOtherOffers: mocks.reviewBlocked,
+  }),
 }));
 vi.mock("@/hooks/queries/system-queries", () => ({
   useSystemConfig: () => ({
@@ -64,6 +70,7 @@ const base = {
 beforeEach(() => {
   localStorage.clear();
   mocks.setupComplete = true;
+  mocks.reviewBlocked = false;
   mocks.jobs = [];
   mocks.navigate.mockClear();
 });
@@ -152,4 +159,29 @@ it("defers the installation offer until onboarding finishes", () => {
   mocks.setupComplete = true;
   view.publish([done]);
   expect(screen.getByRole("dialog")).toBeTruthy();
+});
+
+it("queues the gateway offer while the instructions review is pending or open", () => {
+  mocks.reviewBlocked = true;
+  mocks.jobs = [{ ...base, state: "running" }];
+  const view = mount();
+  const done: PluginInstallJob = { ...base, state: "succeeded", plugin };
+  view.publish([done]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  mocks.reviewBlocked = false;
+  view.publish([done]);
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+});
+
+it("waits for the installation batch before showing one offer", () => {
+  mocks.jobs = [
+    { ...base, state: "running" },
+    { ...base, id: "job-2", state: "running" },
+  ];
+  const view = mount();
+  const done: PluginInstallJob = { ...base, state: "succeeded", plugin };
+  view.publish([done, { ...base, id: "job-2", state: "running" }]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  view.publish([done, { ...done, id: "job-2" }]);
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
 });

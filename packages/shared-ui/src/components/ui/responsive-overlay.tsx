@@ -399,6 +399,7 @@ interface PersistentResponsiveDrawerShellProps extends DrawerDismissalHandlers {
   labelledBy?: string;
   describedBy?: string;
   contentClassName?: string;
+  desktopCentered?: boolean;
   motionDurationMs?: number;
   onContentAnimationEnd?: (open: boolean) => void;
   children: React.ReactNode;
@@ -660,6 +661,7 @@ export function PersistentResponsiveDrawerShell({
   labelledBy,
   describedBy,
   contentClassName,
+  desktopCentered = false,
   motionDurationMs = 220,
   onContentAnimationEnd,
   onEscapeKeyDown,
@@ -667,6 +669,8 @@ export function PersistentResponsiveDrawerShell({
   onInteractOutside,
   children,
 }: PersistentResponsiveDrawerShellProps) {
+  const compactViewport = useIsCompactViewport();
+  const centered = desktopCentered && !compactViewport;
   const panelRef = React.useRef<HTMLDivElement>(null);
   const backdropRef = React.useRef<HTMLDivElement>(null);
   const backdropPointerDownRef = React.useRef<PointerEvent | null>(null);
@@ -864,10 +868,16 @@ export function PersistentResponsiveDrawerShell({
         tabIndex={-1}
         className={cn(
           "fixed inset-x-0 bottom-0 z-50 mt-24 flex max-h-[calc(92dvh-var(--bb-drawer-keyboard-inset,0px))] flex-col rounded-t-xl border bg-background pb-[var(--bb-safe-area-bottom,env(safe-area-inset-bottom))] outline-none",
+          centered &&
+            "top-1/2 bottom-auto mt-0 w-[calc(100%-2rem)] -translate-y-1/2 rounded-xl max-h-[calc(100dvh-3rem)]",
           contentClassName,
         )}
         style={{
-          transform: open ? "translate3d(0, 0, 0)" : "translate3d(0, 100%, 0)",
+          transform: open
+            ? "translate3d(0, 0, 0)"
+            : centered
+              ? "translate3d(0, calc(50dvh + 100%), 0)"
+              : "translate3d(0, 100%, 0)",
           transition,
           willChange: open ? "transform" : undefined,
         }}
@@ -882,7 +892,10 @@ export function PersistentResponsiveDrawerShell({
       >
         <div
           data-persistent-drawer-handle=""
-          className="mx-auto flex h-8 w-16 shrink-0 touch-none cursor-grab items-center justify-center active:cursor-grabbing"
+          className={cn(
+            "mx-auto flex h-8 w-16 shrink-0 touch-none cursor-grab items-center justify-center active:cursor-grabbing",
+            centered && "hidden",
+          )}
           onPointerDown={handleDragStart}
           onPointerMove={handleDragMove}
           onPointerUp={(event) => finishDrag(event, false)}

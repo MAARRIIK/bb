@@ -25,6 +25,7 @@ import type {
   SystemAttentionResponse,
   SystemConfigReloadResponse,
   SystemConfigResponse,
+  SystemPersonalProfileStatus,
   SystemMobileAppReleasesResponse,
   SystemExecutionOptionsQuery,
   SystemExecutionOptionsResponse,
@@ -87,6 +88,7 @@ export interface SystemAppUpdateArgs {
 export type SystemApplyAppUpdateArgs = SystemAppUpdateApplyRequest;
 export type SystemAcknowledgeAppUpdateArgs = SystemAppUpdateAcknowledgeRequest;
 export type SystemAppUpdateStatusResult = SystemAppUpdateStatus;
+export type SystemPersonalProfileStatusResult = SystemPersonalProfileStatus;
 
 export interface SystemCliCommandArgs {
   signal?: AbortSignal;
@@ -178,6 +180,7 @@ export interface SystemArea {
   aiServices(args?: SystemAiServicesArgs): Promise<SystemAiServicesResult>;
   attention(args?: SystemAttentionArgs): Promise<SystemAttentionResult>;
   config(args?: SystemConfigArgs): Promise<SystemConfigResult>;
+  personalProfileStatus(): Promise<SystemPersonalProfileStatusResult>;
   executionOptions(
     args?: SystemExecutionOptionsArgs,
   ): Promise<SystemExecutionOptionsResult>;
@@ -331,6 +334,11 @@ export function createSystemArea(args: CreateSdkAreaArgs): SystemArea {
     async testAiService(input) {
       return transport.readJson(
         transport.api.v1.system["ai-services"].test.$post({ json: input }),
+      );
+    },
+    async personalProfileStatus() {
+      return transport.readJson(
+        transport.api.v1.system["personal-profile-status"].$get(),
       );
     },
     async config(input) {

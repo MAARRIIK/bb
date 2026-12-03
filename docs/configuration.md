@@ -1388,6 +1388,12 @@ reads it and `bb instructions clear` clears it. Existing user text survives
 bundled profile upgrades. New installations receive the bundled routing
 instructions; profile updates do not replace user edits.
 
+The initial review waits for the profile instruction operation, rather than all
+optional plugin installs. `sdk.system.personalProfileStatus()` exposes the
+profile version and instruction readiness. The profile CLI status command
+(`personal-profile-assets/apply.mjs --status`) exposes the same operation
+journal without changing settings. Setup offers are shown sequentially.
+
 ### Multi-plugin repositories
 
 An optional `.bb/plugins.json` collection manifest at a repository root

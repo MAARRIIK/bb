@@ -483,3 +483,52 @@ it.each(["My own agent rules.", ""])(
     });
   },
 );
+
+it("reports instruction readiness through the SDK only after the setting is applied or preserved", async () => {
+  await withTestHarness(async (harness) => {
+    const sdk = createNodeBbSdk({
+      baseUrl: "http://localhost",
+      fetch: async (input, init) => harness.app.fetch(new Request(input, init)),
+    });
+    const bundled = loadBundledPersonalProfile();
+    expect(await sdk.system.personalProfileStatus()).toEqual({
+      version: bundled.version,
+      instructionsReady: false,
+    });
+    await sdk.plugins.install({ source: "builtin:custom-instructions" });
+    expect((await sdk.system.personalProfileStatus()).instructionsReady).toBe(
+      false,
+    );
+    await sdk.plugins.updateSettings({
+      pluginId: "custom-instructions",
+      values: { instructions: "My own instructions." },
+    });
+    expect((await sdk.system.personalProfileStatus()).instructionsReady).toBe(
+      true,
+    );
+    await sdk.plugins.updateSettings({
+      pluginId: "custom-instructions",
+      values: { instructions: "" },
+    });
+    expect((await sdk.system.personalProfileStatus()).instructionsReady).toBe(
+      false,
+    );
+    const minimal = profile(bundled.version);
+    minimal.id = bundled.id;
+    minimal.plugins = [
+      {
+        id: "custom-instructions",
+        enabled: true,
+        settings: { instructions: "" },
+      },
+    ];
+    await applyBundledPersonalProfile({
+      dataDir: harness.config.dataDir,
+      sdk,
+      profile: minimal,
+    });
+    expect((await sdk.system.personalProfileStatus()).instructionsReady).toBe(
+      true,
+    );
+  });
+});

@@ -31,6 +31,7 @@ import {
   type TestAiServiceRequest,
   type TestAiServiceResponse,
   type SystemSetupGuideResponse,
+  type SystemPersonalProfileStatus,
 } from "./api/system.js";
 import {
   desktopBrowserBrokerProofRequestSchema,
@@ -2023,6 +2024,12 @@ export const publicApiRoutes = {
         testAiServiceRequestSchema,
       ),
       response: jsonResponse<TestAiServiceResponse>(),
+    }),
+    personalProfileStatus: defineRoute({
+      path: "/system/personal-profile-status",
+      method: "get",
+      request: noRequest(),
+      response: jsonResponse<SystemPersonalProfileStatus>(),
     }),
     setupGuide: defineRoute({
       path: "/system/setup-guide",

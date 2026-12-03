@@ -1,3 +1,4 @@
+import { useCustomInstructionsReview } from "./use-custom-instructions-review";
 import { useSystemConfig } from "@/hooks/queries/system-queries";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -125,6 +126,7 @@ function offerDismissed(): boolean {
 export function PluginInstallJobsHost() {
   const setupComplete =
     useSystemConfig().data?.generalSettings.onboardingCompletedAt != null;
+  const { blocksOtherOffers } = useCustomInstructionsReview();
   const navigate = useNavigate();
   const [dismissed, setDismissed] = useState(offerDismissed);
   const [offerOpen, setOfferOpen] = useState(false);
@@ -160,7 +162,12 @@ export function PluginInstallJobsHost() {
 
   return (
     <FreeLlmApiInstallOffer
-      open={offerOpen && setupComplete}
+      open={
+        offerOpen &&
+        setupComplete &&
+        !blocksOtherOffers &&
+        !jobs?.some(isActivePluginInstallJob)
+      }
       onLater={() => setOfferOpen(false)}
       onNever={dismissPermanently}
       onSetup={(prompt) => {

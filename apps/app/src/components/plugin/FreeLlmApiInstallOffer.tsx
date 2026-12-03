@@ -18,6 +18,7 @@ export function FreeLlmApiInstallOffer({
   const t = freeLlmApiSetup(language);
   return (
     <PersistentResponsiveDrawerShell
+      desktopCentered
       open={open}
       onOpenChange={(value) => {
         if (!value) onLater();
@@ -25,12 +26,17 @@ export function FreeLlmApiInstallOffer({
       srLabel={t.title}
       contentClassName="mx-auto max-w-lg"
     >
-      <div className="space-y-4 p-6">
-        <h2 className="text-lg font-semibold">{t.title}</h2>
-        <p className="text-sm text-muted-foreground">{t.description}</p>
-        <p className="text-sm text-muted-foreground">{t.disclosure}</p>
-        <p className="text-xs text-muted-foreground">{t.review}</p>
-        <div className="flex flex-wrap gap-2">
+      <div
+        data-testid="freellmapi-install-offer"
+        className="flex min-h-0 flex-col"
+      >
+        <div className="min-h-0 space-y-4 overflow-y-auto p-6">
+          <h2 className="text-lg font-semibold">{t.title}</h2>
+          <p className="text-sm text-muted-foreground">{t.description}</p>
+          <p className="text-sm text-muted-foreground">{t.disclosure}</p>
+          <p className="text-xs text-muted-foreground">{t.review}</p>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2 border-t border-border px-6 py-4">
           <Button onClick={() => onSetup(t.prompt)}>{t.action}</Button>
           <Button variant="outline" onClick={onLater}>
             {t.skip}

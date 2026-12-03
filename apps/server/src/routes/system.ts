@@ -1,3 +1,4 @@
+import { personalProfileInstructionsStatus } from "../services/system/bundled-personal-profile-readiness.js";
 import { operationComplete } from "../services/lib/operation-response.js";
 import { withReportedProviderId } from "../services/system/provider-telemetry.js";
 import { rememberPluginRecommendation } from "../services/plugins/plugin-use-telemetry.js";
@@ -350,6 +351,15 @@ export function registerSystemRoutes(
     deps.hub.notifySystem(["config-changed"]);
     return context.json(compatibleGeneralSettings());
   });
+
+  get(routes.personalProfileStatus, async (context) =>
+    context.json(
+      await personalProfileInstructionsStatus({
+        dataDir: deps.config.dataDir,
+        pluginService,
+      }),
+    ),
+  );
 
   get(routes.setupGuide, (context) => context.json({ variant: "new" }));
 
