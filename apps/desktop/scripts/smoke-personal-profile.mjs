@@ -670,6 +670,41 @@ try {
   report.profileUiReload = true;
   await cdp.send("Page.reload");
   report.firstLaunch = await inspectUi(true);
+  report.instructionsWelcome = await wait(
+    "Custom instructions first-run review",
+    async () =>
+      evaluate(`(() => {
+      const review = document.querySelector('[data-testid="custom-instructions-welcome"]');
+      const text = review?.querySelector('pre')?.textContent ?? '';
+      return text.length > 0 && review.closest('[role="dialog"][data-state="open"]') !== null;
+    })()`),
+    30_000,
+  );
+  report.instructionsScreenshot = await screenshot(
+    "custom-instructions-welcome.png",
+  );
+  await clickUi(
+    "Acknowledge custom instructions",
+    '[data-testid="custom-instructions-welcome"] button',
+    ["Got it", "Понятно"],
+  );
+  await wait(
+    "Custom instructions review closed",
+    async () =>
+      evaluate(`(() => {
+    const element = document.querySelector('[data-testid="custom-instructions-welcome"]');
+    return !element || !element.closest('[role="dialog"][data-state="open"]');
+  })()`),
+    30_000,
+  );
+  const optionalSetup =
+    await evaluate(`[...document.querySelectorAll('button')].some(element =>
+    ["Not now", "Не сейчас"].includes(element.textContent.trim()) && element.closest('[inert], [aria-hidden="true"]') === null)`);
+  if (optionalSetup)
+    await clickUi("Defer optional gateway setup", "button", [
+      "Not now",
+      "Не сейчас",
+    ]);
   report.darkScreenshot = await screenshot("personal-profile-dark.png");
   if (snapshot.plugins.find((plugin) => plugin.id === "bb--mcp")?.enabled) {
     const registry = JSON.parse(

@@ -428,7 +428,8 @@ function takeScriptedTurnIndex() {
 async function runScriptFileTurn(threadId) {
   const turn = scriptedTurns[takeScriptedTurnIndex()] ?? [];
   for (const entry of turn) {
-    const params = withThreadId(entry.params ?? {}, threadId);
+    const targetThreadId = entry.threadId ?? threadId;
+    const params = withThreadId(entry.params ?? {}, targetThreadId);
     if (entry.kind === "request") {
       if (typeof entry.withdrawAfterMs === "number") {
         await withdrawnRequestFromClient(
@@ -442,10 +443,10 @@ async function runScriptFileTurn(threadId) {
       continue;
     }
     if (entry.method === "turn/started") {
-      openTurnIdsByThreadId.set(threadId, params.turn.id);
+      openTurnIdsByThreadId.set(targetThreadId, params.turn.id);
     }
     if (entry.method === "turn/completed") {
-      openTurnIdsByThreadId.delete(threadId);
+      openTurnIdsByThreadId.delete(targetThreadId);
     }
     notify(entry.method, params);
   }

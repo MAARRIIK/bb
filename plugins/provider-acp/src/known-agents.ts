@@ -18,8 +18,7 @@ const CLAUDE_SKILLS_ROOT = {
   skipIfManifest: ".claude-plugin/plugin.json",
 } as const;
 type RootEntry =
-  | string
-  | { readonly path: string; readonly skipIfManifest?: string };
+  string | { readonly path: string; readonly skipIfManifest?: string };
 function entryOf(entry: RootEntry) {
   return typeof entry === "string" ? { path: entry } : entry;
 }
@@ -41,6 +40,9 @@ export const KNOWN_ACP_AGENTS: readonly AcpAgentDefinition[] = [
     displayName: profile.name,
     icon: registryAgentIcon(profile.id),
     visibility: "always",
+    dialect: profile.id,
+    providerInstallation: true,
+    guidedSignIn: profile.id !== "qwen-code",
     signInCommand: profile.signInCommand,
     installUrl: profile.documentationUrl,
     launch: {

@@ -52,3 +52,25 @@ What lives here:
 
 The kit itself, including the ACP wire schema, the delta translation, the
 per-agent dialects and the bridge process, is `packages/provider-bridge-acp`.
+
+## First-run installation and account checks
+
+Antigravity, Kimi Code and Qwen Code participate in the normal first-run agent
+setup. Their installed executable is checked independently of Node/npm/npx.
+The Install action uses the official Antigravity installer or pinned npm
+packages for Qwen Code 0.28.4 and Kimi Code 2.7.3. No installation runs during
+an availability or account check.
+
+Account checks use ACP without sending a model prompt. Qwen and Antigravity
+open and close an empty session in a temporary directory; Kimi validates its
+cached login using the ACP authenticate method. Missing credentials show
+Sign in, while protocol errors and timeouts show an unknown state with retry.
+Client tool and filesystem requests are refused during the check. Successful
+sign-in does not guarantee quota or access to every model.
+
+CLI: inspect with `bb machine provider-cli status <machine> --json`, install
+with `bb machine provider-cli install <machine> acp-qwen-code` (or
+`acp-kimi-code` / `acp-antigravity-acp`), then use the existing
+`bb acp subscriptions login <profile-id> --machine <machine>` flow. SDK clients
+use the same provider installation/health methods and subscription RPCs.
+Custom launch configurations are preserved and retain their own setup requirements.

@@ -21,6 +21,13 @@ describe("custom instructions plugin", () => {
         experimental_schema: expect.any(Object),
         default: "",
       },
+      remindOnUpdate: {
+        type: "boolean",
+        label: "Remind me about custom instructions after updates",
+        description:
+          "Show the instructions again after the IDE version changes.",
+        default: false,
+      },
     });
     await expect(
       bb.storage.kv.get("customInstructions"),
@@ -127,4 +134,47 @@ describe("custom instructions plugin", () => {
       },
     });
   });
+});
+
+it("persists review acknowledgements and reminder preference through RPC and CLI", async () => {
+  const { bb, harness } = createFakePluginHost({
+    pluginId: "custom-instructions",
+  });
+  try {
+    await plugin(bb);
+    expect(await harness.callRpc("review.get", {})).toMatchObject({
+      reviewedVersion: null,
+      remindOnUpdate: false,
+    });
+    await harness.setSettings({ instructions: "Use focused tests." });
+    expect(
+      await harness.callRpc("review.acknowledge", {
+        version: "0.51.5",
+        remindOnUpdate: true,
+      }),
+    ).toEqual({
+      instructions: "Use focused tests.",
+      reviewedVersion: "0.51.5",
+      remindOnUpdate: true,
+    });
+    const read = await harness.runCli(["review-status", "--json"]);
+    expect(JSON.parse(read.stdout)).toMatchObject({
+      reviewedVersion: "0.51.5",
+      remindOnUpdate: true,
+    });
+    const review = await harness.runCli([
+      "review",
+      "--version",
+      "0.51.6",
+      "--json",
+    ]);
+    expect(review.exitCode, review.stderr).toBe(0);
+    expect(JSON.parse(review.stdout)).toMatchObject({
+      reviewedVersion: "0.51.6",
+      remindOnUpdate: false,
+    });
+    expect(await bb.storage.kv.get("reviewedVersion")).toBe("0.51.6");
+  } finally {
+    await harness.lifecycle.dispose();
+  }
 });

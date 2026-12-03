@@ -42,11 +42,14 @@ bb acp subscriptions login kimi-code --machine <host-id>
 
 Profile ids are `antigravity-acp`, `kimi-code`, and `qwen-code`; resulting
 providers are `acp-antigravity-acp`, `acp-kimi-code`, and `acp-qwen-code`.
-Antigravity requires the official `agy` CLI installed on that machine and uses
-`agy acp --login`. Kimi and Qwen require Node.js/npx and download pinned official
-packages on first use. Kimi opens its `login` command; Qwen opens its native
-interactive account selection. Choose the subscription/account route offered
-by the agent, not an API-key route. These are separate from local Ollama Qwen
+All three require their actual CLI installed on the selected machine.
+The first-run agent page offers Install and Sign in and checks cached credentials
+over ACP without sending a model prompt. The presence of npx alone is not
+readiness. Use `bb machine provider-cli install <machine> acp-kimi-code`,
+`acp-qwen-code`, or `acp-antigravity-acp` to install through the same path.
+Antigravity uses the official installer and `agy acp --login`; Kimi and Qwen
+use pinned npm packages and the native `kimi login` / `qwen` account flows.
+These are separate from local Ollama Qwen
 and Pi API connections. A web-chat subscription is not proof of agent access.
 
 The same operations are available through `sdk.plugins.callRpc` on
@@ -64,7 +67,7 @@ keep their command, arguments, environment, and working directory; removing an
 override restores the built-in provider. Disable it with `bb provider disable
 <provider-id>` to hide it from the picker. Models come from the agent's ACP
 catalog; presence in the picker does not confirm account authentication.
- A changed command, arguments, environment or cwd requires
+A changed command, arguments, environment or cwd requires
 its own sign-in procedure; the subscription shortcut is disabled for it. Login
 credentials remain in the native agent's storage on the chosen machine. No new
 credentials are copied between machines. GLM subscription support through ZCode

@@ -357,7 +357,13 @@ async function applyUnlockedPersonalProfile(args: {
         status: "pending",
       };
       version.operations[operation.key] = entry;
+      const existingInstructions =
+        operation.key === "plugin:custom-instructions:setting:instructions" &&
+        typeof current === "string" &&
+        current.length > 0 &&
+        !same(current, operation.desired);
       if (
+        existingInstructions ||
         (previous &&
           (previous.status === "preserved" ||
             !same(current, previous.desired))) ||

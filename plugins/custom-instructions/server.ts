@@ -1,3 +1,5 @@
+import { instructionsReviewInputSchema } from "./review-schema.js";
+import { instructionsReviewContract } from "./review-contract.js";
 import {
   PluginCliError,
   cliCommand,
@@ -31,6 +33,12 @@ export default async function plugin(bb: BbPluginApi) {
       experimental_schema: customInstructionsSchema,
       default: "",
     },
+    remindOnUpdate: {
+      type: "boolean",
+      label: "Remind me about custom instructions after updates",
+      description: "Show the instructions again after the IDE version changes.",
+      default: false,
+    },
   });
 
   let current = await settings.get();
@@ -42,9 +50,33 @@ export default async function plugin(bb: BbPluginApi) {
     await bb.storage.kv.delete(STORAGE_KEY);
   }
   let customInstructions = current.instructions;
+  let remindOnUpdate = current.remindOnUpdate;
+  const readReview = async () => ({
+    instructions: customInstructions,
+    remindOnUpdate,
+    reviewedVersion:
+      (await bb.storage.kv.get<string>("reviewedVersion")) ?? null,
+  });
+  const acknowledge = async (input: {
+    version: string;
+    remindOnUpdate: boolean;
+  }) => {
+    input = instructionsReviewInputSchema.parse(input);
+    const next = await settings.experimental_set({
+      remindOnUpdate: input.remindOnUpdate,
+    });
+    remindOnUpdate = next.remindOnUpdate;
+    await bb.storage.kv.set("reviewedVersion", input.version);
+    return readReview();
+  };
+  bb.rpc.register(instructionsReviewContract, {
+    "review.get": readReview,
+    "review.acknowledge": acknowledge,
+  });
 
   settings.onChange((next) => {
     customInstructions = next.instructions;
+    remindOnUpdate = next.remindOnUpdate;
   });
 
   bb.agents.contributeInstructions(() =>
@@ -58,6 +90,35 @@ export default async function plugin(bb: BbPluginApi) {
       description:
         "The text is appended to the instructions bb already gives every agent on this host.",
       commands: {
+        "review-status": cliCommand({
+          summary: "Show the instructions review and update reminder state",
+          options: { json: JSON_OPTION },
+          async run() {
+            return { exitCode: 0, stdout: JSON.stringify(await readReview()) };
+          },
+        }),
+        review: cliCommand({
+          summary: "Acknowledge the instructions for an IDE version",
+          options: {
+            version: {
+              type: "string",
+              required: true,
+              description: "Reviewed IDE version",
+            },
+            remind: {
+              type: "boolean",
+              description: "Remind after IDE updates",
+            },
+            json: JSON_OPTION,
+          },
+          async run(input) {
+            const result = await acknowledge({
+              version: input.options.version,
+              remindOnUpdate: input.options.remind === true,
+            });
+            return { exitCode: 0, stdout: JSON.stringify(result) };
+          },
+        }),
         get: cliCommand({
           summary: "Print the current custom instructions",
           options: { json: JSON_OPTION },

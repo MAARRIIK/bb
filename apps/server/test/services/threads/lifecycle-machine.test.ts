@@ -874,3 +874,22 @@ describe("lost daemons and thread starts", () => {
     expect(reported.next.status).toBe("active");
   });
 });
+
+it.each(["completed", "failed", "interrupted"] as const)(
+  "keeps the next turn running after a stopped turn reports %s late",
+  (status) => {
+    const current = state({
+      status: "active",
+      activeTurnId: "next-turn",
+      requests: [request({ phase: "unconfirmed" })],
+    });
+    const transition = transitionThreadLifecycle(current, {
+      type: "turn.completed",
+      turnId: "stopped-turn",
+      status,
+    });
+    expect(transition.next.status).toBe("active");
+    expect(transition.next.requests).toEqual(current.requests);
+    expect(transition.effects).toEqual([]);
+  },
+);

@@ -583,10 +583,18 @@ export function createCodexEventTranslator(
     delegationParentToolCallIdsByProviderThreadId.delete(providerThreadId);
     pendingDelegationTurnLinksByProviderThreadId.delete(providerThreadId);
     const closes: ThreadDelta[] = [];
+    const relatedThreadIds = new Set([providerThreadId]);
+    for (const threadId of relatedThreadIds) {
+      for (const tracked of trackedSubAgentsByCallId.values()) {
+        if (tracked.parentProviderThreadId === threadId) {
+          relatedThreadIds.add(tracked.agentThreadId);
+        }
+      }
+    }
     for (const [callId, tracked] of trackedSubAgentsByCallId) {
       if (
-        tracked.parentProviderThreadId !== providerThreadId &&
-        tracked.agentThreadId !== providerThreadId
+        !relatedThreadIds.has(tracked.parentProviderThreadId) &&
+        !relatedThreadIds.has(tracked.agentThreadId)
       ) {
         continue;
       }

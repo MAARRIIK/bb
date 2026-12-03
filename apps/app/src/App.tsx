@@ -1,3 +1,4 @@
+import { CustomInstructionsWelcome } from "./components/plugin/CustomInstructionsWelcome";
 import { appQueryClient } from "./lib/app-query-client";
 import { environmentProvidersQueryOptions } from "./hooks/queries/environment-provider-queries";
 import { machineProvidersQueryOptions } from "./hooks/queries/machine-provider-queries";
@@ -497,6 +498,7 @@ export function App() {
               <ServerMoveOverlay />
               <AppUpdateHost />
               <PluginInstallJobsHost />
+              <CustomInstructionsWelcome />
               <PluginUpdateJobsHost />
             </AppFileExternalNavigationHost>
           </AppNavigationUrlHost>

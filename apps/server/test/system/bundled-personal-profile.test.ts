@@ -191,8 +191,7 @@ describe("bundled personal profile", () => {
       );
       const closed = once(owner, "close");
       let application:
-        | ReturnType<typeof applyBundledPersonalProfile>
-        | undefined;
+        ReturnType<typeof applyBundledPersonalProfile> | undefined;
       try {
         const ready = await Promise.race([
           once(owner.stdout, "data").then(([chunk]) => String(chunk)),
@@ -403,3 +402,78 @@ it("applies the bundled offline profile through a real HTTP server and reports u
     }
   }
 }, 180_000);
+
+it.each(["My own agent rules.", ""])(
+  "preserves user instruction text across profile upgrades, initial value %j",
+  async (initial) => {
+    await withTestHarness(async (harness) => {
+      const sdk = createNodeBbSdk({
+        baseUrl: "http://localhost",
+        fetch: async (input, init) =>
+          harness.app.fetch(new Request(input, init)),
+      });
+      await sdk.plugins.install({ source: "builtin:custom-instructions" });
+      await sdk.plugins.updateSettings({
+        pluginId: "custom-instructions",
+        values: { instructions: initial },
+      });
+      const first = profile("instructions-1");
+      first.plugins = [
+        {
+          id: "custom-instructions",
+          enabled: true,
+          settings: { instructions: "Generic release defaults." },
+        },
+      ];
+      await applyBundledPersonalProfile({
+        dataDir: harness.config.dataDir,
+        sdk,
+        profile: first,
+      });
+      expect(
+        (await sdk.plugins.getSettings({ pluginId: "custom-instructions" }))
+          .values.instructions,
+      ).toBe(initial || "Generic release defaults.");
+      await sdk.plugins.updateSettings({
+        pluginId: "custom-instructions",
+        values: { instructions: "User edited after first install." },
+      });
+      const upgraded = profile("instructions-2");
+      upgraded.plugins = [
+        {
+          id: "custom-instructions",
+          enabled: true,
+          settings: { instructions: "Changed release defaults." },
+        },
+      ];
+      const state = await applyBundledPersonalProfile({
+        dataDir: harness.config.dataDir,
+        sdk,
+        profile: upgraded,
+      });
+      expect(
+        (await sdk.plugins.getSettings({ pluginId: "custom-instructions" }))
+          .values.instructions,
+      ).toBe("User edited after first install.");
+      expect(
+        state.versions[upgraded.version].operations[
+          "plugin:custom-instructions:setting:instructions"
+        ].status,
+      ).toBe("preserved");
+      await sdk.plugins.updateSettings({
+        pluginId: "custom-instructions",
+        values: { instructions: "" },
+      });
+      const next = { ...upgraded, version: "instructions-3" };
+      await applyBundledPersonalProfile({
+        dataDir: harness.config.dataDir,
+        sdk,
+        profile: next,
+      });
+      expect(
+        (await sdk.plugins.getSettings({ pluginId: "custom-instructions" }))
+          .values.instructions,
+      ).toBe("");
+    });
+  },
+);

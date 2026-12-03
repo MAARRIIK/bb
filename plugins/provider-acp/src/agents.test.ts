@@ -411,3 +411,42 @@ describe("acpProviderDeclaration", () => {
     expect(declaration.maintenance?.usage).toBe(false);
   });
 });
+
+it.each([
+  ["acp-qwen-code", "qwen", "qwen-code"],
+  ["acp-kimi-code", "kimi", "kimi-code"],
+  ["acp-antigravity-acp", "agy", "antigravity-acp"],
+])(
+  "exposes installation and account maintenance for %s including an unchanged saved profile",
+  (id, command, dialect) => {
+    const shipped = KNOWN_ACP_AGENTS.find((agent) => agent.id === id);
+    if (!shipped) throw new Error("Missing shipped provider");
+    expect(shipped.launch.command).toBe(command);
+    expect(shipped.dialect).toBe(dialect);
+    expect(acpProviderDeclaration(shipped)).toMatchObject({
+      experimental_visibility: "always",
+      maintenance: { health: true, installation: true },
+      experimental_bridgeOptions: { acpDialect: dialect },
+    });
+    const result = parseCustomAcpAgents({
+      entries: [
+        {
+          id: id.slice(4),
+          displayName: shipped.displayName,
+          command,
+          args: [...shipped.launch.args],
+          env: {},
+        },
+      ],
+      reservedProviderIds: reserved,
+    });
+    const custom = result.agents[0];
+    if (!custom) throw new Error("Missing parsed provider");
+    expect(
+      acpProviderDeclaration(customAcpAgentDefinition(custom, shipped)),
+    ).toMatchObject({
+      maintenance: { health: true, installation: true },
+      experimental_bridgeOptions: { acpDialect: dialect },
+    });
+  },
+);

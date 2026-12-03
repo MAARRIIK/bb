@@ -108,7 +108,17 @@ export function customAcpAgentDefinition(
         : { permissionCli: agent.permissionCli }),
     },
     ...(agent.providerUsage ? { providerUsage: true } : {}),
-    ...(agent.dialect === undefined ? {} : { dialect: agent.dialect }),
+    ...(agent.dialect !== undefined
+      ? { dialect: agent.dialect }
+      : matchesShippedLaunch && shipped.dialect !== undefined
+        ? { dialect: shipped.dialect }
+        : {}),
+    ...(matchesShippedLaunch && shipped.providerInstallation === true
+      ? { providerInstallation: true }
+      : {}),
+    ...(matchesShippedLaunch && shipped.guidedSignIn === true
+      ? { guidedSignIn: true }
+      : {}),
     ...(shipped?.nativeRootsResolver === undefined
       ? {}
       : { nativeRootsResolver: shipped.nativeRootsResolver }),

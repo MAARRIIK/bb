@@ -910,6 +910,9 @@ export function transitionThreadLifecycle(
       }
       break;
     case "turn.completed": {
+      if (state.activeTurnId !== null && state.activeTurnId !== input.turnId) {
+        break;
+      }
       rejectUnconfirmed(draft, ["steer"]);
       const completion = { turnId: input.turnId, status: input.status };
       if (draft.awaitingAnswers()) {

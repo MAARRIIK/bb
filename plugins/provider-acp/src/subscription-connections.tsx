@@ -25,7 +25,8 @@ const copy = {
     login: "Sign in",
     busy: "Working…",
     guide: "Setup guide",
-    installed: "Install the official Antigravity CLI on this machine first.",
+    installed:
+      "Install this agent on the execution machine using first-run setup or the provider CLI controls.",
     package:
       "Requires Node.js and npx on the execution machine. The pinned official agent is downloaded on first use.",
     custom:
@@ -49,7 +50,8 @@ const copy = {
     login: "Войти",
     busy: "Выполняется…",
     guide: "Инструкция подключения",
-    installed: "Сначала установи официальный Antigravity CLI на этой машине.",
+    installed:
+      "Сначала установи CLI этого агента на машине выполнения через первоначальную настройку или управление CLI провайдеров.",
     package:
       "На машине выполнения нужны Node.js и npx. Официальный агент закреплённой версии загрузится при первом запуске.",
     custom:

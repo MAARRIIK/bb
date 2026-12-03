@@ -8,9 +8,19 @@ import { PluginInstallJobsHost } from "./PluginInstallJobsHost";
 
 const mocks = vi.hoisted(() => ({
   jobs: [] as PluginInstallJob[],
+  setupComplete: true,
   navigate: vi.fn(),
   cancel: vi.fn(),
   action: () => ({ label: "Details", onClick: () => {} }),
+}));
+vi.mock("@/hooks/queries/system-queries", () => ({
+  useSystemConfig: () => ({
+    data: {
+      generalSettings: {
+        onboardingCompletedAt: mocks.setupComplete ? "done" : null,
+      },
+    },
+  }),
 }));
 vi.mock("react-router-dom", () => ({ useNavigate: () => mocks.navigate }));
 vi.mock("@/lib/interface-language", () => ({
@@ -53,6 +63,7 @@ const base = {
 
 beforeEach(() => {
   localStorage.clear();
+  mocks.setupComplete = true;
   mocks.jobs = [];
   mocks.navigate.mockClear();
 });
@@ -129,4 +140,16 @@ it("remembers don't offer again across mounts", () => {
   next.publish([{ ...base, id: "job-2", state: "succeeded", plugin }]);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(mocks.navigate).not.toHaveBeenCalled();
+});
+
+it("defers the installation offer until onboarding finishes", () => {
+  mocks.setupComplete = false;
+  mocks.jobs = [{ ...base, state: "running" }];
+  const view = mount();
+  const done: PluginInstallJob = { ...base, state: "succeeded", plugin };
+  view.publish([done]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  mocks.setupComplete = true;
+  view.publish([done]);
+  expect(screen.getByRole("dialog")).toBeTruthy();
 });

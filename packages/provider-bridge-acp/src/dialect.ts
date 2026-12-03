@@ -1,3 +1,8 @@
+import {
+  QWEN_ACP_MAINTENANCE,
+  KIMI_ACP_MAINTENANCE,
+  ANTIGRAVITY_ACP_MAINTENANCE,
+} from "./bridge/subscription-maintenance.js";
 import type { AvailableModel } from "@bb/domain";
 import type { DeltaItemShape } from "@bb/provider-bridge-protocol";
 import { basename } from "node:path";
@@ -480,6 +485,9 @@ export const OPENCODE_ACP_DIALECT: AcpDialect = {
 
 const BUILT_IN_DIALECTS: readonly AcpDialect[] = [
   GENERIC_ACP_DIALECT,
+  { id: "qwen-code", maintenance: QWEN_ACP_MAINTENANCE },
+  { id: "kimi-code", maintenance: KIMI_ACP_MAINTENANCE },
+  { id: "antigravity-acp", maintenance: ANTIGRAVITY_ACP_MAINTENANCE },
   CURSOR_ACP_DIALECT,
   GROK_ACP_DIALECT,
   OMP_ACP_DIALECT,
@@ -504,6 +512,9 @@ export function registerAcpDialect(dialect: AcpDialect): void {
 
 const DIALECT_IDS_BY_COMMAND: Readonly<Record<string, string>> = {
   "cursor-agent": CURSOR_ACP_DIALECT.id,
+  qwen: "qwen-code",
+  kimi: "kimi-code",
+  agy: "antigravity-acp",
   grok: GROK_ACP_DIALECT.id,
   omp: OMP_ACP_DIALECT.id,
   opencode: OPENCODE_ACP_DIALECT.id,

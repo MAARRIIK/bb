@@ -1,3 +1,4 @@
+import { useSystemConfig } from "@/hooks/queries/system-queries";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getRootComposeRoutePath } from "@/lib/route-paths";
@@ -122,6 +123,8 @@ function offerDismissed(): boolean {
 }
 
 export function PluginInstallJobsHost() {
+  const setupComplete =
+    useSystemConfig().data?.generalSettings.onboardingCompletedAt != null;
   const navigate = useNavigate();
   const [dismissed, setDismissed] = useState(offerDismissed);
   const [offerOpen, setOfferOpen] = useState(false);
@@ -157,7 +160,7 @@ export function PluginInstallJobsHost() {
 
   return (
     <FreeLlmApiInstallOffer
-      open={offerOpen}
+      open={offerOpen && setupComplete}
       onLater={() => setOfferOpen(false)}
       onNever={dismissPermanently}
       onSetup={(prompt) => {

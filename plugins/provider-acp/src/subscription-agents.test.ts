@@ -33,12 +33,12 @@ const profiles = [
   {
     id: "kimi-code",
     name: "Kimi Code",
-    command: "npx -y @moonshot-ai/kimi-code@2.7.3 login",
+    command: "kimi login",
   },
   {
     id: "qwen-code",
     name: "Qwen Code",
-    command: "npx -y @qwen-code/qwen-code@0.28.4",
+    command: "qwen",
   },
 ];
 
@@ -318,15 +318,13 @@ describe("ACP subscription setup", () => {
         displayName: "Kimi Code",
         experimental_bridgeOptions: {
           acpLaunchSpec: {
-            command: "npx",
-            args: ["-y", "@moonshot-ai/kimi-code@2.7.3", "acp"],
+            command: "kimi",
+            args: ["acp"],
             env: {},
           },
         },
         strings: {
-          signInHint: expect.stringContaining(
-            "npx -y @moonshot-ai/kimi-code@2.7.3 login",
-          ),
+          signInHint: expect.stringContaining("kimi login"),
         },
       }),
     );

@@ -19,26 +19,21 @@ export const SUBSCRIPTION_AGENT_PROFILES = [
   {
     id: "kimi-code",
     name: "Kimi Code",
-    command: "npx",
-    args: ["-y", "@moonshot-ai/kimi-code@2.7.3", "acp"],
-    signInCommand: "npx -y @moonshot-ai/kimi-code@2.7.3 login",
+    command: "kimi",
+    args: ["acp"],
+    signInCommand: "kimi login",
     documentationUrl: "https://moonshotai.github.io/kimi-code/",
-    requiresInstallation: false,
+    requiresInstallation: true,
   },
   {
     id: "qwen-code",
     name: "Qwen Code",
-    command: "npx",
-    args: [
-      "-y",
-      "@qwen-code/qwen-code@0.28.4",
-      "--acp",
-      "--experimental-skills",
-    ],
-    signInCommand: "npx -y @qwen-code/qwen-code@0.28.4",
+    command: "qwen",
+    args: ["--acp", "--experimental-skills"],
+    signInCommand: "qwen",
     documentationUrl:
       "https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/",
-    requiresInstallation: false,
+    requiresInstallation: true,
   },
 ] satisfies {
   id: z.infer<typeof subscriptionAgentIdSchema>;
@@ -49,4 +44,3 @@ export const SUBSCRIPTION_AGENT_PROFILES = [
   documentationUrl: string;
   requiresInstallation: boolean;
 }[];
-

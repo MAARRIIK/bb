@@ -470,6 +470,7 @@ interface CodexBridgeSession {
   hasSubmittedTurn: boolean;
   turnPermissionSettings: ReturnType<typeof toCodexPermissionSettings>;
   openCodexTurnIds: Set<string>;
+  nativeOpenTurnsByThreadId: Map<string, Set<string>>;
   responseOpenedTurns: Map<string, ResponseOpenedTurn>;
   unopenedCompactionDispatches: PendingCompactionDispatch[];
   turnSettledWaiters: Map<string, Array<() => void>>;
@@ -488,6 +489,7 @@ interface CodexBridgeSession {
   releasePromise: Promise<void> | null;
   goalStatus: CodexGoalStatus | null;
   stopsRequested: number;
+  stopping: boolean;
   pendingChildRequests: Map<string | number, AbortController>;
 }
 
@@ -739,10 +741,24 @@ async function handleChildNotification(
       withdrawChildRequests(session, [parsed.data.requestId]);
     }
   }
-  if (method === "turn/started") {
+  if (method === "turn/started" || method === "turn/completed") {
     const parsed = codexTurnNotificationPeekSchema.safeParse(params);
-    if (parsed.success && parsed.data.threadId === session.codexThreadId) {
-      markResponseOpenedTurnNativelyStarted(session, parsed.data.turn.id);
+    if (parsed.success) {
+      const { threadId, turn } = parsed.data;
+      if (method === "turn/started") {
+        const turns =
+          session.nativeOpenTurnsByThreadId.get(threadId) ?? new Set<string>();
+        turns.add(turn.id);
+        session.nativeOpenTurnsByThreadId.set(threadId, turns);
+        if (threadId === session.codexThreadId) {
+          markResponseOpenedTurnNativelyStarted(session, turn.id);
+        }
+      } else {
+        const turns = session.nativeOpenTurnsByThreadId.get(threadId);
+        turns?.delete(turn.id);
+        if (turns?.size === 0)
+          session.nativeOpenTurnsByThreadId.delete(threadId);
+      }
     }
   }
   const deltas = session.translator.translateEvent(
@@ -834,7 +850,7 @@ function handleChildRequest(
   responder: CodexAppServerRequestResponder,
 ): void {
   const session = currentSession(bbThreadId, serial);
-  if (!session) {
+  if (!session || session.stopping) {
     responder.error(
       BRIDGE_JSON_RPC_ERRORS.BRIDGE_ERROR,
       "codex session is no longer current",
@@ -1387,6 +1403,7 @@ async function constructThreadSession(
       options: decoded.sessionOptions,
     }),
     openCodexTurnIds: new Set(),
+    nativeOpenTurnsByThreadId: new Map(),
     pendingChildRequests: new Map(),
     responseOpenedTurns: new Map(),
     unopenedCompactionDispatches: [],
@@ -1406,6 +1423,7 @@ async function constructThreadSession(
     releasePromise: null,
     goalStatus: existing?.goalStatus ?? null,
     stopsRequested: 0,
+    stopping: false,
   };
   sessionsByBbThreadId.set(args.threadId, session);
   if (existing) {
@@ -1644,6 +1662,7 @@ function registerResumableSession(session: CodexBridgeSession): void {
     hasSubmittedTurn: session.hasSubmittedTurn,
     turnPermissionSettings: session.turnPermissionSettings,
     openCodexTurnIds: new Set(),
+    nativeOpenTurnsByThreadId: new Map(),
     pendingChildRequests: new Map(),
     responseOpenedTurns: new Map(),
     unopenedCompactionDispatches: [],
@@ -1663,6 +1682,7 @@ function registerResumableSession(session: CodexBridgeSession): void {
     releasePromise: null,
     goalStatus: session.goalStatus,
     stopsRequested: 0,
+    stopping: false,
   });
 }
 
@@ -2393,75 +2413,70 @@ async function handleThreadStop(
   params: ThreadStopParamsShape,
 ): Promise<void> {
   const session = sessionsByBbThreadId.get(params.threadId);
-  if (session && params.intent === "interrupt") {
+  if (session) {
     session.stopsRequested += 1;
+    session.stopping = true;
+    withdrawChildRequests(session, session.pendingChildRequests.keys());
   }
 
-  if (params.intent === "release") {
-    if (session) {
-      await releaseSession(session);
-    }
+  if (!session) {
     sendResult(id, { ok: true });
     return;
   }
-
-  if (
-    !session ||
-    session.closing ||
-    session.connection === null ||
-    session.connection.exited ||
-    session.codexThreadId === null ||
-    params.activeTurnId === null
-  ) {
-    sendResult(id, { ok: true });
-    return;
+  const codexThreadId = session.codexThreadId;
+  if (codexThreadId !== null && session.goalStatus === "active") {
+    await pauseActiveGoalForInterrupt(session, codexThreadId);
   }
-
-  if (session.goalStatus === "active") {
-    await pauseActiveGoalForInterrupt(session, session.codexThreadId);
-  }
-  const interruptFailure = await interruptCodexTurn(
-    session,
-    session.codexThreadId,
-    params.activeTurnId,
+  const turns = new Map(
+    [...session.nativeOpenTurnsByThreadId].map(([threadId, ids]) => [
+      threadId,
+      new Set(ids),
+    ]),
   );
-  const nativeStartTimedOut =
-    interruptFailure instanceof CodexAppServerRpcError &&
-    interruptFailure.code === -32600 &&
-    interruptFailure.message === "no active turn to interrupt" &&
-    session.responseOpenedTurns.get(params.activeTurnId)?.nativeStarted ===
-      false;
-  if (interruptFailure !== null && !nativeStartTimedOut) {
-    sendError(
-      id,
-      BRIDGE_JSON_RPC_ERRORS.BRIDGE_ERROR,
-      interruptFailure.message,
-    );
-    return;
+  if (codexThreadId !== null && params.activeTurnId !== null) {
+    const rootTurns = turns.get(codexThreadId) ?? new Set<string>();
+    rootTurns.add(params.activeTurnId);
+    turns.set(codexThreadId, rootTurns);
   }
-  const settled =
-    !nativeStartTimedOut &&
-    (await waitForCodexTurnSettlement(
-      session,
-      params.activeTurnId,
-      INTERRUPT_SETTLEMENT_TIMEOUT_MS,
-    ));
-  if (!settled) {
-    sendThreadDeltas(session, [
-      {
-        kind: "turn.boundary",
-        providerTurnId: params.activeTurnId,
-        status: "interrupted",
-      },
-    ]);
-  }
-  sendThreadDeltas(
-    session,
-    session.translator.clearExitedChildThreadState({
-      providerThreadId: session.codexThreadId,
-    }),
+  await Promise.all(
+    [...turns].flatMap(([threadId, ids]) =>
+      [...ids].map(async (turnId) => {
+        const failure =
+          threadId === codexThreadId
+            ? await interruptCodexTurn(session, threadId, turnId)
+            : await requestCodexTurnInterrupt(session, threadId, turnId);
+        if (failure !== null) {
+          process.stderr.write(
+            `codex interrupt failed; releasing session: ${failure.message}\n`,
+          );
+          return;
+        }
+        await waitForCodexTurnSettlement(
+          session,
+          turnId,
+          INTERRUPT_SETTLEMENT_TIMEOUT_MS,
+        );
+      }),
+    ),
   );
   await releaseSession(session);
+  sendThreadDeltas(
+    session,
+    [...session.openCodexTurnIds].map((providerTurnId) => ({
+      kind: "turn.boundary",
+      providerTurnId,
+      status: "interrupted",
+    })),
+  );
+  if (codexThreadId !== null) {
+    sendThreadDeltas(
+      session,
+      session.translator.clearExitedChildThreadState({
+        providerThreadId: codexThreadId,
+      }),
+    );
+  }
+  session.nativeOpenTurnsByThreadId.clear();
   sendResult(id, { ok: true });
 }
 
@@ -2469,12 +2484,13 @@ async function setCodexGoalStatus(
   connection: CodexAppServerConnection,
   codexThreadId: string,
   status: "active" | "paused",
+  timeoutMs = CHILD_REQUEST_TIMEOUT_MS,
 ): Promise<CodexGoal> {
   const { goal } = await connection.request({
     method: "thread/goal/set",
     params: { threadId: codexThreadId, origin: "user", status },
     resultSchema: z.object({ goal: codexThreadGoalSchema }).passthrough(),
-    timeoutMs: CHILD_REQUEST_TIMEOUT_MS,
+    timeoutMs,
   });
   return {
     objective: goal.objective,
@@ -2494,7 +2510,12 @@ async function pauseActiveGoalForInterrupt(
     return;
   }
   try {
-    const goal = await setCodexGoalStatus(connection, codexThreadId, "paused");
+    const goal = await setCodexGoalStatus(
+      connection,
+      codexThreadId,
+      "paused",
+      INTERRUPT_SETTLEMENT_TIMEOUT_MS,
+    );
     sendThreadDeltas(session, [
       {
         kind: "extension.state",
@@ -2582,7 +2603,7 @@ async function requestCodexTurnInterrupt(
       method: "turn/interrupt",
       params: { threadId: codexThreadId, turnId: codexTurnId },
       resultSchema: ignoredChildResultSchema,
-      timeoutMs: CHILD_REQUEST_TIMEOUT_MS,
+      timeoutMs: INTERRUPT_SETTLEMENT_TIMEOUT_MS,
     });
     return null;
   } catch (error) {

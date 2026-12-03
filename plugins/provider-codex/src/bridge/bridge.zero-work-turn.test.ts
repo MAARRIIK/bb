@@ -522,7 +522,7 @@ it.each([
   { code: -32603, message: "interrupt storage failure" },
   { code: -32603, message: "no active turn to interrupt" },
 ])(
-  "does not retry an unrelated interrupt rejection $code $message",
+  "releases the session without retrying an unrelated interrupt rejection $code $message",
   async (error) => {
     const requestLogPath = join(workspaceDir, "requests.jsonl");
     const scriptPath = join(workspaceDir, "script.json");
@@ -552,7 +552,7 @@ it.each([
       activeTurnId: "turn-fx-1",
     });
     const stopped = await harness.waitForResponse(3);
-    expect(stopped.error).toMatchObject({ message: error.message });
+    expect(stopped.error).toBeUndefined();
     expect(
       readFileSync(requestLogPath, "utf8")
         .split("\n")
@@ -560,7 +560,7 @@ it.each([
     ).toHaveLength(1);
     expect(
       threadEvents().filter((event) => event.type === "turn/completed"),
-    ).toHaveLength(0);
+    ).toEqual([expect.objectContaining({ status: "interrupted" })]);
   },
 );
 
@@ -596,39 +596,34 @@ it.each([
     delay: 450,
     script: {},
     attempts: 1,
-    succeeds: false,
   },
   {
     name: "native activation before rejection",
     delay: 0,
     script: { startBeforeInterruptError: true },
     attempts: 2,
-    succeeds: true,
   },
   {
     name: "second rejection",
     delay: 0,
     script: { interruptErrorCount: 2 },
     attempts: 2,
-    succeeds: false,
   },
   {
     name: "completion before rejection",
     delay: 0,
     script: { settleBeforeInterruptError: true },
     attempts: 1,
-    succeeds: true,
   },
   {
     name: "activation timeout",
     delay: 0,
     script: { neverStart: true },
     attempts: 1,
-    succeeds: true,
   },
 ])(
   "bounds interrupt retry for $name",
-  async ({ delay, script, attempts, succeeds }) => {
+  async ({ delay, script, attempts }) => {
     const requestLogPath = join(workspaceDir, "requests.jsonl");
     const scriptPath = join(workspaceDir, "script.json");
     writeFileSync(
@@ -665,16 +660,10 @@ it.each([
       activeTurnId: "turn-fx-1",
     });
     const stopped = await harness.waitForResponse(3);
-    if (succeeds) {
-      expect(stopped.error).toBeUndefined();
-    } else {
-      expect(stopped.error).toMatchObject({
-        message: "no active turn to interrupt",
-      });
-      expect(
-        threadEvents().filter((event) => event.type === "turn/completed"),
-      ).toHaveLength(0);
-    }
+    expect(stopped.error).toBeUndefined();
+    expect(
+      threadEvents().filter((event) => event.type === "turn/completed"),
+    ).toHaveLength(1);
     expect(
       readFileSync(requestLogPath, "utf8")
         .split("\n")

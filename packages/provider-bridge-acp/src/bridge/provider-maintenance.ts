@@ -132,6 +132,10 @@ export interface AcpMaintenanceDialect {
   loginCommand: string;
   installer(): { command: string; args: string[]; displayCommand: string };
   readAccount(): Promise<{ email: string | null } | null>;
+  checkAuth?(args: {
+    command: string;
+    env: NodeJS.ProcessEnv;
+  }): Promise<boolean>;
   readUsage(): Promise<ProviderUsageResult>;
 }
 
@@ -208,6 +212,17 @@ export async function getAcpProviderHealth(args: {
     });
   }
   try {
+    if (maintenance.checkAuth !== undefined) {
+      const authenticated = await maintenance.checkAuth({
+        command: args.command,
+        env: args.env,
+      });
+      return healthResult({
+        maintenance,
+        status: authenticated ? "ready" : "unauthenticated",
+        installedVersion: version,
+      });
+    }
     const account = await maintenance.readAccount();
     return healthResult({
       maintenance,

@@ -23,7 +23,7 @@ export function FreeLlmApiInstallOffer({
         if (!value) onLater();
       }}
       srLabel={t.title}
-      contentClassName="max-w-lg"
+      contentClassName="mx-auto max-w-lg"
     >
       <div className="space-y-4 p-6">
         <h2 className="text-lg font-semibold">{t.title}</h2>
