@@ -75,6 +75,11 @@ jobs:
             echo "::error::Use the nightly channel for prerelease versions."
             exit 1
           fi
+      - name: Set up Bun for Pi runtime tests
+        timeout-minutes: 4
+        uses: ./.github/actions/setup-bun
+        with:
+          version: "1.3.14"
       - name: Typecheck and test desktop
         run: pnpm exec turbo run typecheck test --filter=@bb/desktop --filter=bb-app --filter=bb-plugin-provider-pi --output-logs=new-only
       - name: Test desktop update controls
