@@ -601,6 +601,8 @@ async function clickUi(label, selector, labels = null) {
 }
 
 async function inspectInstructionsDialog(expectedText) {
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await cdp.send("Page.bringToFront");
   return wait(
     "One centered instructions review with complete text and visible buttons",
     async () => {
