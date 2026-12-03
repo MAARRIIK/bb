@@ -19,6 +19,7 @@ export function useCustomInstructionsReview() {
     queryKey: ["personal-profile-instructions-status"],
     enabled,
     queryFn: () => sdk.system.personalProfileStatus(),
+    refetchIntervalInBackground: true,
     retry: false,
     refetchInterval: (query) =>
       query.state.status === "error" || query.state.data?.instructionsReady

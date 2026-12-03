@@ -6,7 +6,11 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FreeLlmApiInstallOffer } from "./FreeLlmApiInstallOffer";
 import { useCustomInstructionsReview } from "./use-custom-instructions-review";
@@ -83,7 +87,10 @@ beforeEach(() => {
     return { ...mocks.state };
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  focusManager.setFocused(undefined);
+});
 function QueuedGatewayOffer() {
   const { blocksOtherOffers } = useCustomInstructionsReview();
   return (
@@ -199,4 +206,14 @@ it("opens the queued gateway dialog only after the instructions dialog closes", 
   expect(
     screen.queryByRole("heading", { name: "Custom instructions" }),
   ).toBeNull();
+});
+
+it("finishes profile readiness while the application window is inactive", async () => {
+  focusManager.setFocused(false);
+  mocks.profileStatus.mockClear();
+  mocks.profileReady = false;
+  mount();
+  await waitFor(() => expect(mocks.profileStatus).toHaveBeenCalledTimes(1));
+  mocks.profileReady = true;
+  expect(await screen.findByRole("dialog", {}, { timeout: 2500 })).toBeTruthy();
 });
