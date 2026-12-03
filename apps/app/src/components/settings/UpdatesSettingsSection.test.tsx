@@ -2017,28 +2017,40 @@ The published lede.
     });
   });
 
-  it("does not claim a legacy desktop shell is downloading an available update", () => {
-    const desktopInfo: BbDesktopInfo = {
-      lastCheckedAt: null,
-      latestVersion: "0.0.6",
-      pendingVersion: null,
-      platform: "macos",
-      updateAvailable: true,
-      updateDownloaded: false,
-      version: "0.0.5",
-    };
-    useDesktopUpdateInfoMock.mockReturnValue({
-      desktopApi: {} as BbDesktopApi,
-      desktopInfo,
-      isDesktop: true,
-    });
-    useUpdateInventoryMock.mockReturnValue(makeInventory({ desktopInfo }));
+  it.each(["macos", "linux"] as const)(
+    "offers a manual update when the %s desktop cannot download it",
+    (platform) => {
+      const desktopInfo: BbDesktopInfo = {
+        lastCheckedAt: null,
+        latestVersion: "0.0.6",
+        pendingVersion: null,
+        platform,
+        updateAvailable: true,
+        updateDownloaded: false,
+        version: "0.0.5",
+      };
+      useDesktopUpdateInfoMock.mockReturnValue({
+        desktopApi: {} as BbDesktopApi,
+        desktopInfo,
+        isDesktop: true,
+      });
+      useUpdateInventoryMock.mockReturnValue(makeInventory({ desktopInfo }));
 
-    renderSection();
+      renderSection();
 
-    expect(screen.getByText("Update available")).toBeDefined();
-    expect(screen.queryByText("Downloading in the background…")).toBeNull();
-  });
+      expect(screen.queryByText("Downloading in the background…")).toBeNull();
+      expect(
+        screen
+          .getByRole("link", { name: "Download AI update" })
+          .getAttribute("href"),
+      ).toBe("https://github.com/MAARRIIK/bb/releases/tag/desktop-latest");
+      expect(
+        screen.getByText(
+          "Automatic installation is unavailable. Download and install the new desktop version manually.",
+        ),
+      ).toBeDefined();
+    },
+  );
 
   it("retries a failed desktop download through the desktop bridge", async () => {
     const desktopInfo: BbDesktopInfo = {
@@ -2060,6 +2072,9 @@ The published lede.
     useUpdateInventoryMock.mockReturnValue(makeInventory({ desktopInfo }));
 
     renderSection();
+    expect(
+      screen.getByRole("link", { name: "Download AI update" }),
+    ).toBeDefined();
     await waitFor(() => {
       expect(checkForUpdates).toHaveBeenCalledTimes(1);
     });
@@ -2740,6 +2755,45 @@ The published lede.
     ).toBeDefined();
   });
 
+  it("offers a manual installer when the desktop update fails", async () => {
+    useDesktopApp();
+    const inventory = desktopFleet();
+    const version = {
+      ...inventory.systemVersion!,
+      installKind: "desktop" as const,
+      updateAvailable: true,
+    };
+    useUpdateInventoryMock.mockReturnValue({
+      ...inventory,
+      systemVersion: version,
+    });
+    vi.mocked(sdk.system.version).mockResolvedValue(version);
+    vi.mocked(sdk.system.appUpdate).mockResolvedValue(
+      makeAppUpdateStatus({
+        support: { kind: "unsupported", reason: "desktop" },
+        desktopUpdateSupported: true,
+        lastResult: {
+          acknowledged: false,
+          finishedAt: "2026-09-23T00:00:00.000Z",
+          from: { commit: null, version: "0.0.5" },
+          id: "desktop-update-1",
+          logTail: ["SQRLCodeSignatureErrorDomain"],
+          message: "Code signature did not pass validation",
+          outcome: "failed",
+          phase: "install",
+          to: { commit: null, version: "0.0.6" },
+        },
+      }),
+    );
+    renderSection();
+    expect(await screen.findByText("Last update failed")).toBeDefined();
+    expect(
+      screen
+        .getByRole("link", { name: "Download AI update" })
+        .getAttribute("href"),
+    ).toBe("https://github.com/MAARRIIK/bb/releases/tag/desktop-latest");
+  });
+
   it("marks a failed update once when no retry is available", async () => {
     useWebApp();
     vi.mocked(sdk.system.appUpdate).mockResolvedValue(
@@ -3105,6 +3159,66 @@ The published lede.
     });
   });
 
+  it.each(["host_primary", "host_laptop"])(
+    "only opens a local installer when the server belongs to %s",
+    async (localHostId) => {
+      const { installUpdate } = useDesktopApp();
+      installUpdate.mockResolvedValue(undefined);
+      const desktop = useDesktopUpdateInfoMock();
+      useDesktopUpdateInfoMock.mockReturnValue({
+        ...desktop,
+        desktopInfo: {
+          ...desktop.desktopInfo,
+          installerUpdateSupported: true,
+          updateAvailable: localHostId === "host_primary",
+        },
+      });
+      hostDaemon.localDaemonHostId = localHostId;
+      const inventory = desktopFleet();
+      const version = {
+        ...inventory.systemVersion!,
+        installKind: "desktop" as const,
+        updateAvailable: true,
+      };
+      useUpdateInventoryMock.mockReturnValue({
+        ...inventory,
+        systemVersion: version,
+      });
+      vi.mocked(sdk.system.version).mockResolvedValue(version);
+      vi.mocked(sdk.system.appUpdate).mockResolvedValue(
+        makeAppUpdateStatus({
+          support: { kind: "unsupported", reason: "desktop" },
+        }),
+      );
+      renderSection();
+      await waitFor(() => expect(sdk.system.appUpdate).toHaveBeenCalled());
+      const button = screen.queryByRole("button", {
+        name: "Download and open AI installer",
+      });
+      if (localHostId === "host_primary") {
+        await waitFor(() =>
+          expect(
+            screen.queryByRole("button", {
+              name: "Download and open AI installer",
+            }),
+          ).not.toBeNull(),
+        );
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: "Download and open AI installer",
+          }),
+        );
+        await waitFor(() => expect(installUpdate).toHaveBeenCalledOnce());
+      } else {
+        expect(button).toBeNull();
+        expect(
+          await screen.findByRole("link", { name: "Download AI update" }),
+        ).toBeDefined();
+        expect(installUpdate).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it("uses the Server label when the desktop runs the server itself", async () => {
     useDesktopApp();
     hostDaemon.localDaemonHostId = "host_primary";
@@ -3168,6 +3282,11 @@ The published lede.
           name: /Copy the upgrade command|Relaunch AI|Download the update/,
         }),
       ).toBeNull();
+      expect(
+        within(bbCard)
+          .getByRole("link", { name: "Download AI update" })
+          .getAttribute("href"),
+      ).toBe("https://github.com/MAARRIIK/bb/releases/tag/desktop-latest");
       expect(sdk.system.version).toHaveBeenCalledWith({ force: true });
     },
   );

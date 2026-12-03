@@ -1,3 +1,7 @@
+import {
+  downloadDesktopInstaller,
+  supportsInstallerUpdate,
+} from "./desktop-installer-update.js";
 import { resolveBbAppRuntimeState } from "../../../packages/bb-app/src/launcher.js";
 import { pathToFileURL } from "node:url";
 import { spawnHostProcess as spawn, hostToolchain } from "@bb/process-utils";
@@ -369,8 +373,7 @@ interface LoadLogViewerWindowArgs {
 }
 
 type StartupRaceResult =
-  | ProcessExitedStartupRaceResult
-  | ServerProbeStartupRaceResult;
+  ProcessExitedStartupRaceResult | ServerProbeStartupRaceResult;
 
 interface ProcessExitedStartupRaceResult {
   exit: BbAppProcessExit;
@@ -556,6 +559,10 @@ function getCurrentDesktopInfo(): BbDesktopInfo | null {
   return {
     ...info,
     serverDaemonLogsAvailable: true,
+    installerUpdateSupported:
+      app.isPackaged &&
+      supportsInstallerUpdate(process.platform, process.arch) &&
+      !process.env.APPIMAGE?.trim(),
   };
 }
 
@@ -2406,7 +2413,29 @@ async function checkDesktopUpdates(): Promise<void> {
   ]);
 }
 
+let desktopInstallerUpdateInFlight: Promise<void> | null = null;
+
 async function installDesktopUpdate(): Promise<void> {
+  if (
+    app.isPackaged &&
+    supportsInstallerUpdate(process.platform, process.arch) &&
+    !process.env.APPIMAGE?.trim() &&
+    desktopAutoUpdateService?.getInfo().updateDownloaded !== true
+  ) {
+    desktopInstallerUpdateInFlight ??= downloadDesktopInstaller({
+      platform: process.platform,
+      arch: process.arch,
+      currentVersion: getDesktopVersion(process.env.BB_DESKTOP_VERSION),
+      directory: app.getPath("temp"),
+      openInstaller: (path) => shell.openPath(path),
+    })
+      .then(() => undefined)
+      .finally(() => {
+        desktopInstallerUpdateInFlight = null;
+      });
+    await desktopInstallerUpdateInFlight;
+    return;
+  }
   if (
     desktopAutoUpdateService === null ||
     !desktopAutoUpdateService.getInfo().updateDownloaded

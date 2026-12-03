@@ -339,6 +339,61 @@ function FailureIndicator({
   );
 }
 
+function ManualDesktopUpdate({ local = false }: { local?: boolean }) {
+  const { desktopApi, desktopInfo } = useDesktopUpdateInfo();
+  const [pending, setPending] = useState(false);
+  if (
+    local &&
+    desktopInfo?.installerUpdateSupported === true &&
+    desktopApi !== null
+  ) {
+    return (
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={pending}
+        aria-label="Download and open AI installer"
+        onClick={() => {
+          setPending(true);
+          void desktopApi
+            .installUpdate()
+            .then(() => {
+              appToast.success("Installer opened", {
+                description:
+                  "Complete installation in the system installer, then restart AI.",
+              });
+            })
+            .catch((error: unknown) => {
+              appToast.error("Could not open the update installer", {
+                description: checkErrorDescription(error),
+              });
+            })
+            .finally(() => setPending(false));
+        }}
+      >
+        {pending ? "Downloading…" : "Download and install"}
+      </Button>
+    );
+  }
+  return (
+    <Button
+      asChild
+      variant="outline"
+      size="sm"
+      className="h-6 shrink-0 px-2 text-xs"
+    >
+      <a
+        href="https://github.com/MAARRIIK/bb/releases/tag/desktop-latest"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Download AI update"
+      >
+        Download update
+      </a>
+    </Button>
+  );
+}
+
 function RowStateControl({
   state,
   actionIcon,
@@ -455,6 +510,7 @@ function RowActions({ children }: { children: ReactNode }) {
 }
 
 interface BbAppUpdateRowsProps {
+  localInstaller?: boolean;
   name?: string;
   systemVersion: SystemVersionResponse | undefined;
   appUpdate?: SystemAppUpdateStatus | undefined;
@@ -505,6 +561,7 @@ function ReleaseNotesToggleButton({
 }
 
 export function BbAppUpdateRows({
+  localInstaller = false,
   name: rowName = "Server",
   systemVersion,
   appUpdate,
@@ -605,18 +662,26 @@ export function BbAppUpdateRows({
     if (desktopInfo.downloadState === "failed") {
       return row(
         name,
-        <RowStateControl
-          state="failed"
-          actionIcon={RETRY_ACTION_ICON as IconName}
-          actionTooltip="Retry"
-          actionLabel="Retry the download"
-          onClick={() => onRetryDesktop?.()}
-        />,
+        <span className="flex items-center gap-2">
+          <RowStateControl
+            state="failed"
+            actionIcon={RETRY_ACTION_ICON as IconName}
+            actionTooltip="Retry"
+            actionLabel="Retry the download"
+            onClick={() => onRetryDesktop?.()}
+          />
+          <ManualDesktopUpdate local />
+        </span>,
         <FailureIndicator reason="Download failed" />,
       );
     }
     if (desktopInfo.updateAvailable) {
-      return row(name, <RowStateControl state="update-available" />);
+      return row(
+        name,
+        <ManualDesktopUpdate local />,
+        undefined,
+        "Automatic installation is unavailable. Download and install the new desktop version manually.",
+      );
     }
     if (desktopInfo.latestVersion === null) {
       const checkDesktop = onRetryAppCheck ?? onRetryDesktop;
@@ -658,6 +723,7 @@ export function BbAppUpdateRows({
   ) {
     return (
       <InAppUpdateRow
+        localInstaller={localInstaller}
         name={rowName}
         installKind={systemVersion?.installKind ?? null}
         status={appUpdate}
@@ -730,7 +796,12 @@ export function BbAppUpdateRows({
 
   if (systemVersion.updateAvailable) {
     if (desktopHostedServer) {
-      return row(name, <RowStateControl state="update-available" />);
+      return row(
+        name,
+        <ManualDesktopUpdate local={localInstaller} />,
+        undefined,
+        "Automatic installation is unavailable. Download and install the new desktop version manually.",
+      );
     }
     return row(
       name,
@@ -801,6 +872,7 @@ type BbAppRowRenderer = (
 ) => ReactNode;
 
 function InAppUpdateRow({
+  localInstaller,
   name: rowName,
   status,
   installKind,
@@ -814,6 +886,7 @@ function InAppUpdateRow({
   onCancelScheduled,
   onShowResult,
 }: {
+  localInstaller: boolean;
   name: string;
   status: SystemAppUpdateStatus;
   installKind: SystemVersionResponse["installKind"];
@@ -827,6 +900,9 @@ function InAppUpdateRow({
   onCancelScheduled: (() => void) | null;
   onShowResult: ((result: SystemAppUpdateResult) => void) | null;
 }) {
+  const { desktopInfo } = useDesktopUpdateInfo();
+  const nativeInstaller =
+    localInstaller && desktopInfo?.installerUpdateSupported === true;
   const available = status.available;
   const name = (
     <RowName
@@ -884,7 +960,11 @@ function InAppUpdateRow({
       ? failedResult
       : null;
   const updateButton =
-    available === null || status.blocked !== null || onApply === null ? null : (
+    available === null ||
+    status.blocked !== null ||
+    onApply === null ? null : nativeInstaller ? (
+      <ManualDesktopUpdate local />
+    ) : (
       <RowStateControl
         state={failure === null ? "update-available" : "failed"}
         buttonLabel={failure === null ? "Update" : undefined}
@@ -900,7 +980,12 @@ function InAppUpdateRow({
   if (failure !== null) {
     return row(
       name,
-      updateButton,
+      <span className="flex items-center gap-2">
+        {updateButton}
+        {installKind === "desktop" && !nativeInstaller ? (
+          <ManualDesktopUpdate local={localInstaller} />
+        ) : null}
+      </span>,
       <FailureIndicator
         reason="Last update failed"
         openLabel="View the failed AI update"
@@ -2266,6 +2351,7 @@ export function UpdatesSettingsSection() {
   const serverAppRow = (
     <BbAppUpdateRows
       name="Server"
+      localInstaller={isDesktop && !serverRunsSeparately}
       systemVersion={inventory.systemVersion}
       appUpdate={
         useServerUpdate || desktopInfo === null ? appUpdate : undefined
@@ -2287,6 +2373,7 @@ export function UpdatesSettingsSection() {
   const desktopClientRow = (
     <BbAppUpdateRows
       name="Desktop"
+      localInstaller
       systemVersion={undefined}
       desktopInfo={desktopInfo}
       isDesktop={isDesktop}

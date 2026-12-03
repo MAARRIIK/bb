@@ -1,6 +1,6 @@
 {
   "name": "bb-app",
-  "version": "0.51.3",
+  "version": "0.51.4",
   "license": "MIT",
   "description": "bb app launcher for npx",
   "keywords": [

@@ -77,6 +77,9 @@ jobs:
           fi
       - name: Typecheck and test desktop
         run: pnpm exec turbo run typecheck test --filter=@bb/desktop --filter=bb-app --output-logs=new-only
+      - name: Test desktop update controls
+        working-directory: apps/app
+        run: pnpm exec vitest run --config vitest.config.ts src/components/settings/UpdatesSettingsSection.test.tsx
       - name: Verify lazy CLI tooling
         run: pnpm exec turbo run test:personal-tools --filter=// --output-logs=new-only
       - name: Build desktop
