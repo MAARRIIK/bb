@@ -193,19 +193,21 @@ jobs:
           test -s "$notes_file"
           tag="desktop-v${version}"
           moving_tag=desktop-latest
-          release_flags=(--latest=false)
+          version_flags=(--latest=true)
+          channel_flags=(--latest=false)
           if [[ "$BB_DESKTOP_RELEASE_CHANNEL" == nightly ]]; then
             moving_tag=desktop-nightly
-            release_flags+=(--prerelease)
+            version_flags=(--latest=false --prerelease)
+            channel_flags+=(--prerelease)
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "::error::Release $tag exists; choose a new version."
             exit 1
           fi
           gh release create "$tag" release/* --target "$GITHUB_SHA" \
-            --title "AI $version" \
+            --title "AI Desktop $version" \
             --notes-file "$notes_file" \
-            "${release_flags[@]}"
+            "${version_flags[@]}"
           git tag -f "$moving_tag" "$GITHUB_SHA"
           git push --force origin "refs/tags/$moving_tag"
           if gh release view "$moving_tag" >/dev/null 2>&1; then
@@ -213,10 +215,10 @@ jobs:
               gh release delete-asset "$moving_tag" "$asset" --yes
             done
             gh release upload "$moving_tag" release/*
-            gh release edit "$moving_tag" --title "AI $version" --notes-file "$notes_file"
+            gh release edit "$moving_tag" --title "AI Desktop $version" --notes-file "$notes_file" --latest=false
           else
             gh release create "$moving_tag" release/* --target "$GITHUB_SHA" \
               --title "AI $BB_DESKTOP_RELEASE_CHANNEL" \
               --notes-file "$notes_file" \
-              "${release_flags[@]}"
+              "${channel_flags[@]}"
           fi
