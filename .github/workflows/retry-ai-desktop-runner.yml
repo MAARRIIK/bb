@@ -1,0 +1,80 @@
+name: Retry Unavailable AI Desktop Runner
+
+on:
+  workflow_run:
+    workflows: [Build AI Desktop]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-desktop-runner-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    if: github.repository == 'MAARRIIK/bb' && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_REPO: MAARRIIK/bb
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Retry only an unallocated macOS runner
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID" > producer.json
+          if ! jq -e --arg repo "$GH_REPO" '
+            .repository.full_name == $repo and
+            .head_repository.full_name == $repo and
+            .path == ".github/workflows/build-ai-desktop.yml" and
+            .event == "workflow_dispatch" and
+            .head_branch == "main" and
+            .status == "completed" and
+            .conclusion == "failure" and
+            .run_attempt < 5
+          ' producer.json > /dev/null; then
+            echo "This run is ineligible for automatic runner recovery."
+            exit 0
+          fi
+          gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100" > jobs.json
+          if ! jq -e '
+            any(.jobs[];
+              .name == "build (ubuntu-22.04, linux, x64)" and
+              .conclusion == "success"
+            )
+          ' jobs.json > /dev/null; then
+            echo "Linux did not succeed; leave the build failure for review."
+            exit 0
+          fi
+          job_id="$(jq -r '
+            [.jobs[] | select(
+              (.name == "build (macos-26, macos, arm64)" or
+               .name == "build (macos-15, macos, arm64)") and
+              .conclusion == "cancelled" and
+              (.steps | length) == 0
+            )] | if length == 1 then .[0].id else empty end
+          ' jobs.json)"
+          if [[ -z "$job_id" ]]; then
+            echo "No unallocated macOS job to retry."
+            exit 0
+          fi
+          [[ "$job_id" =~ ^[0-9]+$ ]]
+          check_url="$(jq -r --argjson job_id "$job_id" '.jobs[] | select(.id == $job_id) | .check_run_url' jobs.json)"
+          [[ "$check_url" =~ ^https://api\.github\.com/repos/MAARRIIK/bb/check-runs/[0-9]+$ ]]
+          gh api "$check_url/annotations?per_page=100" > annotations.json
+          if ! jq -e '
+            any(.[]; .message | contains("The job was not acquired by Runner of type hosted")) and
+            any(.[]; .message | contains("Due to capacity constraints"))
+          ' annotations.json > /dev/null; then
+            echo "The cancellation is not a confirmed hosted-runner capacity failure."
+            exit 0
+          fi
+          gh run rerun "$SOURCE_RUN_ID" --repo "$GH_REPO" --job "$job_id"
+          echo "Retried the macOS job and its dependent publication; successful Linux artifacts are retained." >> "$GITHUB_STEP_SUMMARY"
