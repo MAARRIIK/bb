@@ -4,6 +4,28 @@ import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import piPlugin from "./server.js";
 
+it("returns the same opt-in setup guide through CLI and RPC without configuring a gateway", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: "provider-pi" });
+  try {
+    piPlugin(bb);
+    const cli = await harness.behavior.runCli([
+      "freellmapi-setup",
+      "--language",
+      "ru",
+      "--json",
+    ]);
+    expect(cli.exitCode).toBe(0);
+    const rpc = await harness.behavior.callRpc("freellmapi-setup.get", {
+      language: "ru",
+    });
+    expect(JSON.parse(cli.stdout)).toEqual(rpc);
+    expect(cli.stdout).toContain("сторонних провайдеров");
+    expect(cli.stdout).toContain("Секреты не запрашивай в чате");
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
 it("exposes presets through CLI and RPC that configure Pi's native catalog", async () => {
   const { bb, harness } = createFakePluginHost({ pluginId: "provider-pi" });
   try {

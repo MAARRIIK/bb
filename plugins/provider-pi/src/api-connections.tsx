@@ -1,3 +1,4 @@
+import { FreeLlmApiOffer } from "./freellmapi-offer.js";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import {
   experimental_useInterfaceLanguage,
@@ -199,6 +200,7 @@ export function PiApiConnections() {
 
   return (
     <form onSubmit={submit} className="min-w-0 space-y-4 text-sm">
+      <FreeLlmApiOffer />
       <h3 className="font-medium">{t.title}</h3>
       <p className="text-muted-foreground">{t.introduction}</p>
       <div className="space-y-2">

@@ -35,6 +35,70 @@ function inputElement(element: HTMLElement): HTMLInputElement {
 afterEach(cleanup);
 
 describe("Pi API connections", () => {
+  it("offers FreeLLMAPI without enabling it and only prepares a setup draft", async () => {
+    const save = vi.fn();
+    const slot = renderSlot(
+      app.settingsSections[0]!,
+      {},
+      {
+        interfaceLanguage: "ru",
+        sdk: {
+          projects: { list: async () => projects },
+          system: {
+            machineEnvironment: async () => emptyEnvironment,
+            setMachineEnvironmentVariable: save,
+          },
+        },
+      },
+    );
+    await slot.findByText("Для выбранной области ключ не сохранён.");
+    expect(
+      slot.getByText(/Запросы и переданный контекст уходят/),
+    ).toBeDefined();
+    expect(save).not.toHaveBeenCalled();
+    expect(slot.inspection.navigateCalls).toEqual([]);
+    fireEvent.click(
+      slot.getByRole("button", { name: "Настроить с помощником" }),
+    );
+    expect(slot.inspection.navigateCalls).toEqual([
+      {
+        method: "toCompose",
+        options: {
+          focusPrompt: true,
+          initialPrompt: expect.stringContaining(
+            "Настрой необязательное подключение FreeLLMAPI",
+          ),
+        },
+      },
+    ]);
+    expect(save).not.toHaveBeenCalled();
+    expect(
+      slot.inspection.sdkCalls.some((call) =>
+        call.method.startsWith("threads."),
+      ),
+    ).toBe(false);
+  });
+
+  it("can skip FreeLLMAPI without saving or starting setup", async () => {
+    const slot = renderSlot(
+      app.settingsSections[0]!,
+      {},
+      {
+        interfaceLanguage: "ru",
+        sdk: {
+          projects: { list: async () => projects },
+          system: { machineEnvironment: async () => emptyEnvironment },
+        },
+      },
+    );
+    await slot.findByText("Для выбранной области ключ не сохранён.");
+    fireEvent.click(slot.getByRole("button", { name: "Не сейчас" }));
+    expect(
+      slot.queryByText("FreeLLMAPI — необязательное подключение"),
+    ).toBeNull();
+    expect(slot.inspection.navigateCalls).toEqual([]);
+  });
+
   it.each([
     ["gemini", "GEMINI_API_KEY"],
     ["kimi", "MOONSHOT_API_KEY"],

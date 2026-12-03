@@ -1,3 +1,4 @@
+import { freeLlmApiSetup } from "./src/freellmapi-setup.js";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { piProviderDeclaration } from "./src/declaration.js";
 import { listPiApiProviders } from "./src/api-providers.js";
@@ -10,6 +11,7 @@ export default function plugin(bb: BbPluginApi): void {
     piApiProvidersContract,
     {
       "api-providers.list": listPiApiProviders,
+      "freellmapi-setup.get": (input) => freeLlmApiSetup(input.language),
     },
     {
       experimental_discoverable: true,

@@ -47,3 +47,18 @@ After saving, inspect `bb provider models pi --project <project-id> --json` on t
 intended host. A listed model proves configuration discovery, not successful
 remote authentication. A real model request is a separate verification and may
 consume paid API usage.
+
+## Optional FreeLLMAPI setup
+
+Pi settings offer FreeLLMAPI as an opt-in gateway to third-party free-tier models.
+The offer explains remote data processing, limits and Docker requirements. It opens
+an editable setup request in the new-thread composer; it does not send a message,
+install software, enable a gateway, or change credentials by itself. Not now dismisses
+the offer for the current settings view.
+
+CLI: `bb pi freellmapi-setup --language ru --json` returns the explanation and setup
+request without making changes. SDK: call provider-pi RPC `freellmapi-setup.get`
+with `{language: "ru"}`; the same guide is used by the UI and CLI.
+Personal gateway configuration, model lists, keys and history are never bundled by
+this feature. Setup is performed by the chosen assistant only after the user sends
+the reviewed request.
