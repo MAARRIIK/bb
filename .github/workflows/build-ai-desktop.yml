@@ -54,6 +54,8 @@ jobs:
     name: build (${{ matrix.platform == 'macos' && inputs.macos_runner || matrix.os }}, ${{ matrix.platform }}, ${{ matrix.architecture }})
     runs-on: ${{ matrix.platform == 'macos' && (inputs.macos_runner == 'self-hosted' && (inputs.self_hosted_label || 'bb-release-runner-not-configured') || inputs.macos_runner) || matrix.os }}
     timeout-minutes: 60
+    env:
+      VITEST_MAX_WORKERS: ${{ matrix.platform == 'macos' && inputs.macos_runner == 'self-hosted' && '2' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
@@ -93,7 +95,7 @@ jobs:
       - name: Typecheck and test desktop
         run: pnpm exec turbo run typecheck test --filter=@bb/desktop --filter=bb-app --filter=bb-plugin-provider-pi --filter=bb-plugin-provider-acp --filter=bb-plugin-provider-codex --filter=bb-plugin-custom-instructions --filter=@bb/provider-bridge-acp --output-logs=new-only
       - name: Typecheck setup UI and shared contracts
-        run: pnpm exec turbo run typecheck --filter=@bb/app --filter=@bb/sdk --filter=@bb/server-contract --filter=@bb/shared-ui --output-logs=new-only
+        run: pnpm exec turbo run typecheck --filter=@bb/app --filter=@bb/server --filter=@bb/sdk --filter=@bb/server-contract --filter=@bb/shared-ui --output-logs=new-only
       - name: Test desktop update controls
         working-directory: apps/app
         run: pnpm exec vitest run --config vitest.config.ts src/components/settings/UpdatesSettingsSection.test.tsx src/components/plugin/FreeLlmApiInstallOffer.test.tsx src/components/plugin/PluginInstallJobsHost.test.ts src/components/plugin/CustomInstructionsWelcome.test.tsx src/components/ui/responsive-overlay.test.tsx

@@ -3227,62 +3227,66 @@ describe("acp bridge", () => {
     });
     expect((await waitForResponse(configureId)).error).toBeUndefined();
 
-    const promptLog = join(workspaceDir, "canonical-skills-prompt-log.jsonl");
-    const threadId = "thread-canonical-skills";
-    const startId = sendRequest("thread/start", {
-      threadId,
-      cwd: workspaceDir,
-      instructionMode: "append",
-      options: {
-        instructions: "Be terse.",
-        envVars: { FAKE_ACP_PROMPT_LOG: promptLog },
-        permissionMode: "full",
-        permissionScope: "full",
-        approvalReviewer: null,
-        permissionEscalation: null,
-        providerOptions: {
-          acpLaunchSpec: {
-            displayName: "Fake ACP Agent",
-            command: process.execPath,
-            args: [FAKE_AGENT_PATH],
-            env: {},
+    try {
+      const promptLog = join(workspaceDir, "canonical-skills-prompt-log.jsonl");
+      const threadId = "thread-canonical-skills";
+      const startId = sendRequest("thread/start", {
+        threadId,
+        cwd: workspaceDir,
+        instructionMode: "append",
+        options: {
+          instructions: "Be terse.",
+          envVars: { FAKE_ACP_PROMPT_LOG: promptLog },
+          permissionMode: "full",
+          permissionScope: "full",
+          approvalReviewer: null,
+          permissionEscalation: null,
+          providerOptions: {
+            acpLaunchSpec: {
+              displayName: "Fake ACP Agent",
+              command: process.execPath,
+              args: [FAKE_AGENT_PATH],
+              env: {},
+            },
           },
         },
-      },
-    });
-    const startResponse = await waitForResponse(startId);
-    expect(startResponse.error).toBeUndefined();
-    const providerThreadId =
-      typeof startResponse.result === "object" &&
-      startResponse.result !== null &&
-      !Array.isArray(startResponse.result) &&
-      typeof startResponse.result.providerThreadId === "string"
-        ? startResponse.result.providerThreadId
-        : "";
+      });
+      const startResponse = await waitForResponse(startId);
+      expect(startResponse.error).toBeUndefined();
+      const providerThreadId =
+        typeof startResponse.result === "object" &&
+        startResponse.result !== null &&
+        !Array.isArray(startResponse.result) &&
+        typeof startResponse.result.providerThreadId === "string"
+          ? startResponse.result.providerThreadId
+          : "";
 
-    const turnId = sendRequest("turn/start", {
-      threadId,
-      providerThreadId,
-      clientRequestId: "creq_abcdefghjk",
-      input: [{ type: "text", text: "hi", mentions: [] }],
-      options: {
-        permissionMode: "full",
-        permissionScope: "full",
-        approvalReviewer: null,
-        permissionEscalation: null,
-      },
-    });
-    await waitForResponse(turnId);
-    await waitForFileWithRealTimer(promptLog);
+      const turnId = sendRequest("turn/start", {
+        threadId,
+        providerThreadId,
+        clientRequestId: "creq_abcdefghjk",
+        input: [{ type: "text", text: "hi", mentions: [] }],
+        options: {
+          permissionMode: "full",
+          permissionScope: "full",
+          approvalReviewer: null,
+          permissionEscalation: null,
+        },
+      });
+      await waitForResponse(turnId);
+      await waitForTurnCompleted();
+      await waitForFileWithRealTimer(promptLog);
 
-    const prompt: unknown = JSON.parse(
-      readFileSync(promptLog, "utf8").trim().split("\n")[0] ?? "null",
-    );
-    expect(prompt).toContain("Available bb skills:");
-    expect(prompt).toContain(
-      `- deploy: Ship the app. (SKILL.md: ${join("/staged/acp-skills", "deploy", "SKILL.md")})`,
-    );
-    await waitForResponse(sendRequest("skills/configure", { roots: [] }));
+      const prompt: unknown = JSON.parse(
+        readFileSync(promptLog, "utf8").trim().split("\n")[0] ?? "null",
+      );
+      expect(prompt).toContain("Available bb skills:");
+      expect(prompt).toContain(
+        `- deploy: Ship the app. (SKILL.md: ${join("/staged/acp-skills", "deploy", "SKILL.md")})`,
+      );
+    } finally {
+      await waitForResponse(sendRequest("skills/configure", { roots: [] }));
+    }
   });
 
   it("prepends instructions to the first prompt only", async () => {
