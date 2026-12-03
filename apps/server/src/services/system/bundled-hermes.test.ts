@@ -1,7 +1,14 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import {
+  mkdtemp,
+  mkdir,
+  writeFile,
+  readFile,
+  rm,
+  stat,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
@@ -79,4 +86,70 @@ it("does not publish a launcher after a failed installation and can retry", asyn
     readFile(join(f.args.dataDir, "bin", "hermes")),
   ).rejects.toThrow();
   expect(await ensureBundledHermes(f.args)).toBe("installed");
+});
+
+it("records download failures before the upstream Hermes log exists", async () => {
+  const f = await fixture();
+  f.fetchScript.mockRejectedValueOnce(new Error("network unavailable"));
+  await expect(ensureBundledHermes(f.args)).rejects.toThrow(
+    "hermes-install.log",
+  );
+  const log = await readFile(
+    join(f.args.dataDir, "logs", "hermes-install.log"),
+    "utf8",
+  );
+  expect(log).toContain("download");
+  expect(log).toContain("network unavailable");
+  expect(f.runInstaller).not.toHaveBeenCalled();
+});
+
+it("persists early installer output and the failed stage", async () => {
+  const f = await fixture();
+  const script =
+    "#!/bin/bash\nprintf 'early installation output\\n'\nprintf 'git is required\\n' >&2\nexit 23\n";
+  f.fetchScript.mockResolvedValue(script);
+  await expect(
+    ensureBundledHermes({
+      ...f.args,
+      env: { PATH: "/usr/bin:/bin" },
+      runInstaller: undefined,
+      source: {
+        ...f.args.source,
+        sha256: createHash("sha256").update(script).digest("hex"),
+      },
+    }),
+  ).rejects.toThrow("did not complete");
+  const logPath = join(f.args.dataDir, "logs", "hermes-install.log");
+  const log = await readFile(logPath, "utf8");
+  expect(log).toContain("early installation output");
+  expect(log).toContain("git is required");
+  expect(log).toContain("23");
+  expect((await stat(logPath)).mode & 0o777).toBe(0o600);
+});
+
+it("shares an existing manually installed Hermes skill with IDE and other CLIs", async () => {
+  const f = await fixture();
+  await f.runInstaller();
+  const skill = join(
+    f.args.home,
+    ".hermes",
+    "skills",
+    "development",
+    "portable",
+  );
+  await mkdir(skill, { recursive: true });
+  const content =
+    "---\nname: portable\ndescription: Portable skill\n---\nRead prerequisites.\n";
+  await writeFile(join(skill, "SKILL.md"), content);
+  expect(await ensureBundledHermes(f.args)).toBe("existing");
+  for (const root of [
+    join(f.args.dataDir, "skills"),
+    join(f.args.home, ".agents", "skills"),
+    join(f.args.home, ".claude", "skills"),
+  ]) {
+    expect(await readFile(join(root, "portable", "SKILL.md"), "utf8")).toBe(
+      content,
+    );
+  }
+  expect(f.fetchScript).not.toHaveBeenCalled();
 });

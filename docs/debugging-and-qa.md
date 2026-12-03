@@ -13,6 +13,10 @@
 - API routes are under `/api/v1/`, for example `GET /api/v1/threads/:id`. Use `curl` against the server API to isolate frontend issues from server behavior.
 - Use the CLI to inspect state: `pnpm bb thread show <id>`, `pnpm bb project list`, `pnpm bb status`. From source, use `pnpm bb:dev`.
 
+Hermes auto-installation writes `<data dir>/logs/hermes-install.log` before downloading the installer. This private local log records installation stages and streams installer stdout/stderr, including failures before Hermes creates `~/.hermes/logs/install.log`. The server log also records the failed stage and diagnostic file path. Restart the IDE to retry; an existing Hermes installation is preserved. On Debian/Ubuntu, the bootstrap needs git, curl and libatomic1; the DEB declares them as dependencies.
+
+Hermes skills supported on the current operating system are linked into `<data dir>/skills` for every IDE provider, and into the native global skill directories of Codex, Claude Code, Cursor, Qwen Code, Antigravity/Gemini, OpenCode, Pi, OMP and Grok. Kimi reads the shared `.agents` skills; existing Kimi-specific and generic priority roots are populated too, without creating a new priority root that would hide the user's existing skills. Configured Claude, Pi, OpenCode, Grok and Kimi homes and XDG config paths are respected. This runs after installation and when an existing manual installation is detected on desktop startup. Existing files, directories and symlinks are preserved. Archived and organization-private skills are excluded. The original instructions, prerequisites and supporting files remain in Hermes; sharing a skill does not install its external tools or account credentials. Other IDE providers receive the shared BB skills through the existing skill injection path. Start a new CLI session or turn to refresh the catalog.
+
 The desktop main process also writes rotating `logs/desktop.log` immediately,
 including updater, Connect, and startup errors. View → Local Logs is available
 on every desktop platform and when attached to an existing server; it follows

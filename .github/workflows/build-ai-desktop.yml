@@ -101,7 +101,7 @@ jobs:
         run: pnpm exec vitest run --config vitest.config.ts src/components/settings/UpdatesSettingsSection.test.tsx src/components/plugin/FreeLlmApiInstallOffer.test.tsx src/components/plugin/PluginInstallJobsHost.test.ts src/components/plugin/CustomInstructionsWelcome.test.tsx src/components/ui/responsive-overlay.test.tsx
       - name: Test default Hermes installation
         working-directory: apps/server
-        run: pnpm exec vitest run src/services/system/bundled-hermes.test.ts test/system/bundled-personal-profile-privacy.test.ts test/system/bundled-personal-profile.test.ts
+        run: pnpm exec vitest run src/services/system/bundled-hermes.test.ts src/services/system/shared-hermes-skills.test.ts test/system/bundled-personal-profile-privacy.test.ts test/system/bundled-personal-profile.test.ts
       - name: Verify lazy CLI tooling
         run: pnpm exec turbo run test:personal-tools --filter=// --output-logs=new-only
       - name: Build desktop

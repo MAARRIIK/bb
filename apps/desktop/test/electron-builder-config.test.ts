@@ -291,6 +291,19 @@ const readResolvedConfig: ReadResolvedConfig = async (overrides) => {
 };
 
 describe("electron-builder signing config", () => {
+  it("declares runtime audio and Hermes bootstrap dependencies for a clean Linux install", async () => {
+    const config = await readStaticConfig();
+    const deb = z.object({ depends: z.array(z.string()) }).parse(config.deb);
+    expect(deb.depends).toEqual(
+      expect.arrayContaining([
+        "libasound2",
+        "libatomic1",
+        "git",
+        "curl",
+        "ca-certificates",
+      ]),
+    );
+  });
   it("keeps package metadata compatible with electron universal's CJS entry asar", async () => {
     const packageJsonText = await readFile(
       resolve(desktopPackageRoot, "package.json"),

@@ -577,9 +577,10 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
                 { outcome },
                 "Default Hermes Agent installation checked",
               ),
-            () => {
+            (error: unknown) => {
               if (!hermesInstall.signal.aborted)
                 logger.warn(
+                  { err: error },
                   "Default Hermes Agent installation incomplete; restart IDE to retry",
                 );
             },
