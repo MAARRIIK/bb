@@ -21,6 +21,8 @@ it("returns the same opt-in setup guide through CLI and RPC without configuring 
     expect(JSON.parse(cli.stdout)).toEqual(rpc);
     expect(cli.stdout).toContain("сторонних провайдеров");
     expect(cli.stdout).toContain("Секреты не запрашивай в чате");
+    expect(cli.stdout).toContain("настрой все модели");
+    expect(cli.stdout).toContain("Недоступные модели не помечай рабочими");
   } finally {
     await harness.lifecycle.dispose();
   }

@@ -84,7 +84,10 @@ jobs:
         run: pnpm exec turbo run typecheck test --filter=@bb/desktop --filter=bb-app --filter=bb-plugin-provider-pi --output-logs=new-only
       - name: Test desktop update controls
         working-directory: apps/app
-        run: pnpm exec vitest run --config vitest.config.ts src/components/settings/UpdatesSettingsSection.test.tsx
+        run: pnpm exec vitest run --config vitest.config.ts src/components/settings/UpdatesSettingsSection.test.tsx src/components/plugin/FreeLlmApiInstallOffer.test.tsx src/components/plugin/PluginInstallJobsHost.test.ts
+      - name: Test default Hermes installation
+        working-directory: apps/server
+        run: pnpm exec vitest run src/services/system/bundled-hermes.test.ts
       - name: Verify lazy CLI tooling
         run: pnpm exec turbo run test:personal-tools --filter=// --output-logs=new-only
       - name: Build desktop

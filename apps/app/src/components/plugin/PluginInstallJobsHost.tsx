@@ -1,4 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { getRootComposeRoutePath } from "@/lib/route-paths";
+import { FreeLlmApiInstallOffer } from "./FreeLlmApiInstallOffer";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type {
   PluginInstallJob,
@@ -39,12 +42,14 @@ export function reportPluginInstallJobs({
   queryClient,
   cancelJob,
   action,
+  onInstalled,
 }: {
   jobs: readonly PluginInstallJob[];
   seenStates: Map<string, PluginInstallJobState>;
   queryClient: QueryClient;
   cancelJob: (jobId: string) => void;
   action: ReturnType<typeof usePluginNotificationAction>;
+  onInstalled?: () => void;
 }): void {
   for (const job of jobs) {
     const previous = seenStates.get(job.id);
@@ -74,6 +79,7 @@ export function reportPluginInstallJobs({
       applyInstalledPlugin({ queryClient, plugin: job.plugin });
       void invalidatePluginList({ queryClient });
       invalidatePluginCatalogSearch({ queryClient });
+      onInstalled?.();
       const name = job.plugin.name ?? job.plugin.id;
       if (job.plugin.sourceNotice === null) {
         appToast.success("Plugin installed", {
@@ -105,7 +111,32 @@ export function reportPluginInstallJobs({
   }
 }
 
+const FREE_LLM_API_OFFER_DISMISSED = "bb.freellmapi.install-offer.dismissed";
+
+function offerDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(FREE_LLM_API_OFFER_DISMISSED) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function PluginInstallJobsHost() {
+  const navigate = useNavigate();
+  const [dismissed, setDismissed] = useState(offerDismissed);
+  const [offerOpen, setOfferOpen] = useState(false);
+  const offer = useCallback(() => {
+    if (!dismissed) setOfferOpen(true);
+  }, [dismissed]);
+  const dismissPermanently = () => {
+    setDismissed(true);
+    setOfferOpen(false);
+    try {
+      window.localStorage.setItem(FREE_LLM_API_OFFER_DISMISSED, "1");
+    } catch {
+      return;
+    }
+  };
   const action = usePluginNotificationAction();
   const queryClient = useQueryClient();
   const { data: jobs } = usePluginInstallJobs();
@@ -120,8 +151,21 @@ export function PluginInstallJobsHost() {
       queryClient,
       cancelJob,
       action,
+      onInstalled: offer,
     });
-  }, [cancelJob, jobs, queryClient, action]);
+  }, [cancelJob, jobs, queryClient, action, offer]);
 
-  return null;
+  return (
+    <FreeLlmApiInstallOffer
+      open={offerOpen}
+      onLater={() => setOfferOpen(false)}
+      onNever={dismissPermanently}
+      onSetup={(prompt) => {
+        dismissPermanently();
+        void navigate(getRootComposeRoutePath(), {
+          state: { focusPrompt: true, initialPrompt: prompt },
+        });
+      }}
+    />
+  );
 }

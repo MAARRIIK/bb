@@ -3165,6 +3165,8 @@ The published lede.
       const { installUpdate } = useDesktopApp();
       installUpdate.mockResolvedValue(undefined);
       const desktop = useDesktopUpdateInfoMock();
+      if (desktop.desktopInfo === null)
+        throw new Error("Expected local desktop metadata");
       useDesktopUpdateInfoMock.mockReturnValue({
         ...desktop,
         desktopInfo: {

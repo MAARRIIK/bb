@@ -110,3 +110,17 @@ catalog appears when the matching providers and accounts are configured.
 The three provider/concurrency skill descriptions include the newer source
 settings for agent limits. Their source hashes intentionally differ from the
 older installed IDE and are recorded separately.
+
+## Default Hermes Agent installation
+
+Packaged desktop IDE launches a background installation of Hermes Agent on its
+server machine on startup, preserving an executable already on PATH or in
+~/.local/bin. The official v0.23.6 installer and its source commit are pinned;
+SHA-256 is checked before execution. Installation is non-interactive, skips
+browser/computer-use downloads and interactive account setup, and exposes the
+existing or newly installed command through the IDE data directory's bin folder.
+Internet, git and curl are required. Provider authentication and model selection
+remain separate. No credentials or Hermes user data are included in installers.
+A failed attempt is logged and retried on the next IDE launch; an IDE shutdown
+aborts the installer. Set BB_DISABLE_BUNDLED_HERMES=1 to opt out. Source and CI
+runs do not automatically install Hermes.

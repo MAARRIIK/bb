@@ -125,3 +125,15 @@ with `{language: "ru"}`; the same guide is used by the UI and CLI.
 Personal gateway configuration, model lists, keys and history are never bundled by
 this feature. Setup is performed by the chosen assistant only after the user sends
 the reviewed request.
+
+## Optional setup after plugin installation
+
+After a plugin installation watched by the open IDE succeeds, the app offers
+FreeLLMAPI setup in a dismissible window. Failed, cancelled and historical jobs
+do not trigger it. "Not now" defers until another installation. "Don't offer
+again" and starting setup suppress future offers in that browser profile.
+Setup opens an editable assistant request; it does not install software or send
+messages automatically. The request asks the assistant to discover and configure
+the entire available gateway model catalog, retain real capabilities, and report
+providers requiring credentials or quota separately. It never assumes unavailable
+models work.

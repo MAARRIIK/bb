@@ -1,3 +1,4 @@
+import { ensureBundledHermes } from "./services/system/bundled-hermes.js";
 import { startBundledPersonalProfile } from "./services/system/bundled-personal-profile-command.js";
 export { runBundledPersonalProfileCommand } from "./services/system/bundled-personal-profile-command.js";
 import { seedDefaultAppearance } from "./services/system/default-appearance.js";
@@ -551,12 +552,39 @@ export async function runServer(serverConfig: ServerConfig): Promise<void> {
         pluginService,
         providerRegistry,
       }).then(() => {
-        stopPersonalProfile = startBundledPersonalProfile({
+        const stopProfile = startBundledPersonalProfile({
           baseUrl: `http://127.0.0.1:${serverConfig.BB_SERVER_PORT}`,
           dataDir: serverConfig.BB_DATA_DIR,
           ownerAuth: serverConfig.BB_OWNER_AUTH,
           logger,
         });
+        const hermesInstall = new AbortController();
+        stopPersonalProfile = () => {
+          stopProfile();
+          hermesInstall.abort();
+        };
+        if (
+          serverConfig.BB_APP_INSTALL_KIND === "desktop" &&
+          process.env.CI !== "true" &&
+          process.env.BB_DISABLE_BUNDLED_HERMES !== "1"
+        ) {
+          void ensureBundledHermes({
+            dataDir: serverConfig.BB_DATA_DIR,
+            signal: hermesInstall.signal,
+          }).then(
+            (outcome) =>
+              logger.info(
+                { outcome },
+                "Default Hermes Agent installation checked",
+              ),
+            () => {
+              if (!hermesInstall.signal.aborted)
+                logger.warn(
+                  "Default Hermes Agent installation incomplete; restart IDE to retry",
+                );
+            },
+          );
+        }
         void serverMove.handlePluginsStarted();
       });
     }
