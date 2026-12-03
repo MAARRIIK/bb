@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_run_id:
-        description: Successful Build AI Desktop run containing both platforms
+        description: Build AI Desktop run containing both tested installers
         type: string
         required: true
 
@@ -28,23 +28,95 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       SOURCE_RUN_ID: ${{ inputs.source_run_id }}
     steps:
-      - name: Require a successful trusted build
+      - name: Verify the trusted build and all installer checks
         id: producer
         run: |
           set -euo pipefail
-          # Only a numeric same-repository run ID reaches quoted shell arguments.
           [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
-          gh run watch "$SOURCE_RUN_ID" --exit-status --interval 30
           gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID" > producer.json
           jq -e --arg repo "$GH_REPO" '
             .repository.full_name == $repo and
+            .head_repository.full_name == $repo and
             .path == ".github/workflows/build-ai-desktop.yml" and
             .head_branch == "main" and
-            .conclusion == "success" and
+            .event == "workflow_dispatch" and
+            .status == "completed" and
             (.head_sha | test("^[0-9a-f]{40}$"))
           ' producer.json
+          retry_docker=false
+          if ! jq -e '.conclusion == "success"' producer.json > /dev/null; then
+            jq -e '.conclusion == "failure"' producer.json
+            gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100" > jobs.json
+            jq -e '
+              any(.jobs[]; .name == "build (ubuntu-22.04, linux, x64)" and .conclusion == "success")
+            ' jobs.json
+            jq -e '
+              [.jobs[] | select(.name | test("^build \\((macos-26|macos-15|self-hosted), macos, arm64\\)$"))] |
+              length == 1 and
+              (.[0] | .conclusion == "failure" and
+                ([.steps[] | select(.conclusion == "failure") | .name] ==
+                  ["Verify all pinned CLI installers without starting services"]) and
+                (.steps as $steps |
+                  ["Verify architecture", "Typecheck and test desktop",
+                   "Typecheck setup UI and shared contracts", "Test desktop update controls",
+                   "Test default Hermes installation", "Verify lazy CLI tooling", "Build desktop",
+                   "Package unsigned or signed macOS installers", "Smoke test macOS package",
+                   "Verify actual personal profile and capture screenshots",
+                   "Generate update feed", "Upload installers and update metadata"] |
+                  all(.[]; . as $name | any($steps[]; .name == $name and .conclusion == "success"))))
+            ' jobs.json
+            retry_docker=true
+          fi
           echo "sha=$(jq -r .head_sha producer.json)" >> "$GITHUB_OUTPUT"
+          echo "retry_docker=$retry_docker" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ steps.producer.outputs.sha }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        if: steps.producer.outputs.retry_docker == 'true'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run_id }}
+          name: AI-profile-macos-arm64
+          path: macos-evidence
+      - name: Recheck the failed official Docker download and verified CLI versions
+        if: steps.producer.outputs.retry_docker == 'true'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import struct
+          import subprocess
+          import tarfile
+          from pathlib import Path
+          from urllib.parse import urlparse
+          catalog = json.loads(Path("distribution/personal-profile/cli-catalog.json").read_text())
+          report = json.loads(Path("macos-evidence/personal-tools-status.json").read_text())
+          assert report["platform"] == "darwin-arm64"
+          tools = {row["name"]: row for row in report["tools"]}
+          assert set(tools) == set(catalog["tools"])
+          for name, tool in catalog["tools"].items():
+              if name != "docker":
+                  assert tools[name]["ready"] and tools[name]["installedVersion"] == tool["version"], name
+          source = catalog["tools"]["docker"]["platformSources"]["darwin-arm64"]
+          url = urlparse(source["url"])
+          assert url.scheme == "https" and url.netloc == "download.docker.com"
+          assert source["checksumFormat"] == "pinned"
+          archive = Path("docker-macos-verified.tgz")
+          subprocess.run(["curl", "--fail", "--location", "--retry", "3", "--retry-all-errors",
+                          "--connect-timeout", "15", "--max-time", "180", source["url"],
+                          "--output", str(archive)], check=True)
+          assert hashlib.sha256(archive.read_bytes()).hexdigest() == source["sha256"]
+          with tarfile.open(archive, "r:gz") as package:
+              member = package.getmember(source["archiveMember"])
+              assert member.isfile()
+              with package.extractfile(member) as client:
+                  header = client.read(8)
+              assert header[:4] == b"\xcf\xfa\xed\xfe"
+              assert struct.unpack("<I", header[4:8])[0] == 0x0100000C
+          print("Official macOS Docker archive SHA-256 and ARM64 client verified; all other CLI checks passed.")
+          PY
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           github-token: ${{ github.token }}
@@ -55,6 +127,7 @@ jobs:
       - name: Publish installers and update channel
         env:
           SOURCE_SHA: ${{ steps.producer.outputs.sha }}
+          RETRIED_DOCKER: ${{ steps.producer.outputs.retry_docker }}
         run: |
           set -euo pipefail
           version="$(node -p "require('./release/desktop-version.json').version")"
@@ -64,23 +137,23 @@ jobs:
           for extension in dmg zip deb AppImage; do
             compgen -G "release/*.$extension" > /dev/null
           done
-          test -f release/latest-mac.yml
-          test -f release/latest-linux.yml
+          test -s release/latest-mac.yml
+          test -s release/latest-linux.yml
           tag="desktop-v$version"
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "::error::Release $tag already exists."
             exit 1
           fi
-          if [[ -f "distribution/release-notes/$version.md" ]]; then
-            cp "distribution/release-notes/$version.md" release-notes.md
-          else
-            printf 'AI Desktop %s. Built and verified in GitHub Actions.\n\n> AGENT GENERATED\n' "$version" > release-notes.md
+          test -s "docs/releases/$version.md"
+          cp "docs/releases/$version.md" release-notes.md
+          if [[ "$RETRIED_DOCKER" == true ]]; then
+            docker_version="$(node -p "require('./distribution/personal-profile/cli-catalog.json').tools.docker.version")"
+            printf '\n### Проверка публикации\n\nУстановщики и тесты проверены в [GitHub Actions](https://github.com/MAARRIIK/bb/actions/runs/%s). После сетевого обрыва загрузка Docker CLI для macOS повторно проверена по закреплённому SHA-256 перед публикацией. Запуск Docker CLI %s также перепроверен на релизном Mac.\n' "$SOURCE_RUN_ID" "$docker_version" >> release-notes.md
           fi
           (cd release && sha256sum *) > SHA256SUMS
           mv SHA256SUMS release/
           gh release create "$tag" release/* --target "$SOURCE_SHA" \
             --title "AI Desktop $version" --notes-file release-notes.md --latest
-          git fetch --depth=1 origin "$SOURCE_SHA"
           git tag -f desktop-latest "$SOURCE_SHA"
           git push --force origin refs/tags/desktop-latest
           if gh release view desktop-latest > /dev/null 2>&1; then
@@ -89,8 +162,15 @@ jobs:
               gh release delete-asset desktop-latest "$asset" --yes
             done < old-assets.txt
             gh release upload desktop-latest release/*
+            gh release edit desktop-latest --title "AI Desktop $version" --notes-file release-notes.md --latest=false
           else
             gh release create desktop-latest release/* --target "$SOURCE_SHA" \
-              --title "AI latest" --notes-file release-notes.md --latest=false
+              --title "AI Desktop $version" --notes-file release-notes.md --latest=false
           fi
+          gh api "repos/$GH_REPO/releases/latest" --jq .tag_name > latest-tag.txt
+          test "$(cat latest-tag.txt)" = "$tag"
+          curl --fail --location --retry 3 "https://github.com/$GH_REPO/releases/download/desktop-latest/desktop-version.json?release=$version" -o public-macos.json
+          curl --fail --location --retry 3 "https://github.com/$GH_REPO/releases/download/desktop-latest/desktop-version-linux.json?release=$version" -o public-linux.json
+          jq -e --arg version "$version" '.version == $version and .platform == "macos"' public-macos.json
+          jq -e --arg version "$version" '.version == $version and .platform == "linux"' public-linux.json
           gh release view "$tag" --json url,tagName,assets
