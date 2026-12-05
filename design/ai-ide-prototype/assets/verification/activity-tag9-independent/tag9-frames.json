@@ -1,0 +1,136 @@
+{
+  "ancestorMask": null,
+  "bodyMarker": "url(\"#graph-arrow\")",
+  "circleMarker": "none",
+  "counts": {
+    "c": 4,
+    "m": 0
+  },
+  "dpr": 2,
+  "frames": 277,
+  "glow": "drop-shadow(rgba(255, 255, 255, 0.565) 0px 0px 2px)",
+  "groupOpacity": "1",
+  "h": 800,
+  "hasFocus": true,
+  "length": 329.609130859375,
+  "mask": null,
+  "motion": [
+    [
+      "animateMotion",
+      "2.8s"
+    ]
+  ],
+  "opacity": "1",
+  "pointDiameter": 5.4000244140625,
+  "pointTag": "circle",
+  "r": "3.478958785249458",
+  "samples": [
+    {
+      "focus": true,
+      "ms": 0,
+      "vis": 1,
+      "vs": "visible",
+      "x": 699.33,
+      "y": 397.33
+    },
+    {
+      "focus": true,
+      "ms": 208,
+      "vis": 1,
+      "vs": "visible",
+      "x": 680.32,
+      "y": 397.33
+    },
+    {
+      "focus": true,
+      "ms": 408,
+      "vis": 1,
+      "vs": "visible",
+      "x": 662.08,
+      "y": 397.33
+    },
+    {
+      "focus": true,
+      "ms": 617,
+      "vis": 1,
+      "vs": "visible",
+      "x": 643.06,
+      "y": 397.33
+    },
+    {
+      "focus": true,
+      "ms": 825,
+      "vis": 2,
+      "vs": "visible",
+      "x": 624.06,
+      "y": 397.33
+    },
+    {
+      "focus": true,
+      "ms": 1033,
+      "vis": 2,
+      "vs": "visible",
+      "x": 605.05,
+      "y": 397.33
+    },
+    {
+      "focus": true,
+      "ms": 1233,
+      "vis": 2,
+      "vs": "visible",
+      "x": 586.8,
+      "y": 397.33
+    },
+    {
+      "focus": true,
+      "ms": 1433,
+      "vis": 3,
+      "vs": "visible",
+      "x": 568.55,
+      "y": 397.33
+    },
+    {
+      "focus": true,
+      "ms": 1633,
+      "vis": 3,
+      "vs": "visible",
+      "x": 550.29,
+      "y": 397.33
+    },
+    {
+      "focus": true,
+      "ms": 1833,
+      "vis": 3,
+      "vs": "visible",
+      "x": 532.04,
+      "y": 397.33
+    },
+    {
+      "focus": true,
+      "ms": 2033,
+      "vis": 3,
+      "vs": "visible",
+      "x": 513.79,
+      "y": 397.33
+    },
+    {
+      "focus": true,
+      "ms": 2233,
+      "vis": 4,
+      "vs": "visible",
+      "x": 495.53,
+      "y": 397.33
+    }
+  ],
+  "scale": 0.7760942578315735,
+  "tag": "http://localhost:8769/design/ai-ide-prototype/app.js?v=prototype-polish-20261205-9",
+  "timing": {
+    "max": 9.400000000000091,
+    "over25": 0,
+    "p50": 8.299999999999997,
+    "p95": 9.300000000000011
+  },
+  "viewportStage": 1,
+  "visibility": "visible",
+  "w": 1280
+}

@@ -1,0 +1,718 @@
+{
+  "revision": "light-actions-and-compact-spacing",
+  "sessionId": "808e9bd0-85d4-4ca1-909b-6ab405bddc30",
+  "backend": "desktop",
+  "hostId": "host_rmfs8j8ztw",
+  "instanceId": "68ec6bcc-cefe-4298-bef9-5ebf868249a8",
+  "sessionClose": {
+    "state": "closed",
+    "confirmedBy": "bb browser-automation close"
+  },
+  "renderedAndVisuallyInspected": [
+    "accounts-v2/antigravity",
+    "accounts-v2/codex",
+    "accounts-v2/connect"
+  ],
+  "sendDetail": "../shared-controls/send-detail.png",
+  "reports": [
+    {
+      "blocks": [
+        {
+          "class": "v2-panel v2-provider-head",
+          "font": "14px",
+          "padding": "14px 16px",
+          "rect": {
+            "bottom": 199,
+            "height": 68,
+            "right": 1569,
+            "width": 1047,
+            "x": 522,
+            "y": 131
+          }
+        },
+        {
+          "class": "v2-panel v2-summary",
+          "font": "14px",
+          "padding": "11px 14px",
+          "rect": {
+            "bottom": 299,
+            "height": 88,
+            "right": 864.328125,
+            "width": 342.328125,
+            "x": 522,
+            "y": 211
+          }
+        },
+        {
+          "class": "v2-panel v2-summary",
+          "font": "14px",
+          "padding": "11px 14px",
+          "rect": {
+            "bottom": 299,
+            "height": 88,
+            "right": 1216.6640625,
+            "width": 342.3359375,
+            "x": 874.328125,
+            "y": 211
+          }
+        },
+        {
+          "class": "v2-panel v2-summary",
+          "font": "14px",
+          "padding": "11px 14px",
+          "rect": {
+            "bottom": 299,
+            "height": 88,
+            "right": 1569,
+            "width": 342.3359375,
+            "x": 1226.6640625,
+            "y": 211
+          }
+        },
+        {
+          "class": "v2-account selected",
+          "font": "13px",
+          "padding": "10px 9px",
+          "rect": {
+            "bottom": 439,
+            "height": 60,
+            "right": 1555,
+            "width": 1019,
+            "x": 536,
+            "y": 379
+          }
+        },
+        {
+          "class": "v2-model",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 580,
+            "height": 49,
+            "right": 1553,
+            "width": 1015,
+            "x": 538,
+            "y": 531
+          }
+        },
+        {
+          "class": "v2-model",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 629,
+            "height": 49,
+            "right": 1553,
+            "width": 1015,
+            "x": 538,
+            "y": 580
+          }
+        }
+      ],
+      "clippedText": [],
+      "conversationComposerGap": null,
+      "document": {
+        "height": 1000,
+        "width": 1600
+      },
+      "eventAttributes": [],
+      "images": [
+        {
+          "loaded": true,
+          "src": "assets/codex.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/claude-code.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/antigravity.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/qwen.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/kimi.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/gemini.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/antigravity.svg"
+        }
+      ],
+      "nav": [
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Новый диалог ⌘ N"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Поиск ⌘ K"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Команды 2"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Модели и аккаунты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Автоматизации"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Расход и лимиты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Диагностика"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Браузер"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Инструменты"
+        }
+      ],
+      "nonzeroScroll": 0,
+      "primary": [
+        {
+          "background": "rgb(241, 241, 242)",
+          "class": "v2-button primary",
+          "color": "rgb(28, 29, 31)",
+          "font": "12px",
+          "rect": {
+            "bottom": 98,
+            "height": 30,
+            "right": 1569,
+            "width": 170.375,
+            "x": 1398.625,
+            "y": 68
+          },
+          "text": "Подключить аккаунт"
+        }
+      ],
+      "scripts": 0,
+      "send": {
+        "chevron": null,
+        "count": 0,
+        "stop": false
+      },
+      "sidebar": {
+        "bottom": 991,
+        "height": 946,
+        "right": 329,
+        "width": 320,
+        "x": 9,
+        "y": 45
+      },
+      "slug": "accounts-v2/antigravity",
+      "viewport": {
+        "dpr": 1,
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "blocks": [
+        {
+          "class": "v2-panel v2-provider-head",
+          "font": "14px",
+          "padding": "14px 16px",
+          "rect": {
+            "bottom": 199,
+            "height": 68,
+            "right": 1569,
+            "width": 1047,
+            "x": 522,
+            "y": 131
+          }
+        },
+        {
+          "class": "v2-panel v2-summary",
+          "font": "14px",
+          "padding": "11px 14px",
+          "rect": {
+            "bottom": 299,
+            "height": 88,
+            "right": 864.328125,
+            "width": 342.328125,
+            "x": 522,
+            "y": 211
+          }
+        },
+        {
+          "class": "v2-panel v2-summary",
+          "font": "14px",
+          "padding": "11px 14px",
+          "rect": {
+            "bottom": 299,
+            "height": 88,
+            "right": 1216.6640625,
+            "width": 342.3359375,
+            "x": 874.328125,
+            "y": 211
+          }
+        },
+        {
+          "class": "v2-panel v2-summary",
+          "font": "14px",
+          "padding": "11px 14px",
+          "rect": {
+            "bottom": 299,
+            "height": 88,
+            "right": 1569,
+            "width": 342.3359375,
+            "x": 1226.6640625,
+            "y": 211
+          }
+        },
+        {
+          "class": "v2-account selected",
+          "font": "13px",
+          "padding": "10px 9px",
+          "rect": {
+            "bottom": 439,
+            "height": 60,
+            "right": 1555,
+            "width": 1019,
+            "x": 536,
+            "y": 379
+          }
+        },
+        {
+          "class": "v2-account",
+          "font": "13px",
+          "padding": "10px 9px",
+          "rect": {
+            "bottom": 499,
+            "height": 60,
+            "right": 1555,
+            "width": 1019,
+            "x": 536,
+            "y": 439
+          }
+        },
+        {
+          "class": "v2-account",
+          "font": "13px",
+          "padding": "10px 9px",
+          "rect": {
+            "bottom": 559,
+            "height": 60,
+            "right": 1555,
+            "width": 1019,
+            "x": 536,
+            "y": 499
+          }
+        },
+        {
+          "class": "v2-model",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 700,
+            "height": 49,
+            "right": 1553,
+            "width": 1015,
+            "x": 538,
+            "y": 651
+          }
+        },
+        {
+          "class": "v2-model",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 749,
+            "height": 49,
+            "right": 1553,
+            "width": 1015,
+            "x": 538,
+            "y": 700
+          }
+        },
+        {
+          "class": "v2-model",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 798,
+            "height": 49,
+            "right": 1553,
+            "width": 1015,
+            "x": 538,
+            "y": 749
+          }
+        }
+      ],
+      "clippedText": [],
+      "conversationComposerGap": null,
+      "document": {
+        "height": 1000,
+        "width": 1600
+      },
+      "eventAttributes": [],
+      "images": [
+        {
+          "loaded": true,
+          "src": "assets/codex.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/claude-code.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/antigravity.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/qwen.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/kimi.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/gemini.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/codex.svg"
+        }
+      ],
+      "nav": [
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Новый диалог ⌘ N"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Поиск ⌘ K"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Команды 2"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Модели и аккаунты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Автоматизации"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Расход и лимиты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Диагностика"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Браузер"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Инструменты"
+        }
+      ],
+      "nonzeroScroll": 0,
+      "primary": [
+        {
+          "background": "rgb(241, 241, 242)",
+          "class": "v2-button primary",
+          "color": "rgb(28, 29, 31)",
+          "font": "12px",
+          "rect": {
+            "bottom": 98,
+            "height": 30,
+            "right": 1569,
+            "width": 170.375,
+            "x": 1398.625,
+            "y": 68
+          },
+          "text": "Подключить аккаунт"
+        }
+      ],
+      "scripts": 0,
+      "send": {
+        "chevron": null,
+        "count": 0,
+        "stop": false
+      },
+      "sidebar": {
+        "bottom": 991,
+        "height": 946,
+        "right": 329,
+        "width": 320,
+        "x": 9,
+        "y": 45
+      },
+      "slug": "accounts-v2/codex",
+      "viewport": {
+        "dpr": 1,
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "blocks": [
+        {
+          "class": "v2-panel v2-provider-head",
+          "font": "14px",
+          "padding": "13px 11px",
+          "rect": {
+            "bottom": 203,
+            "height": 68,
+            "right": 1215,
+            "width": 713,
+            "x": 502,
+            "y": 135
+          }
+        },
+        {
+          "class": "v2-account selected",
+          "font": "12px",
+          "padding": "9px",
+          "rect": {
+            "bottom": 361,
+            "height": 78,
+            "right": 1206,
+            "width": 695,
+            "x": 511,
+            "y": 283
+          }
+        },
+        {
+          "class": "v2-account",
+          "font": "12px",
+          "padding": "9px",
+          "rect": {
+            "bottom": 439,
+            "height": 78,
+            "right": 1206,
+            "width": 695,
+            "x": 511,
+            "y": 361
+          }
+        },
+        {
+          "class": "v2-account",
+          "font": "12px",
+          "padding": "9px",
+          "rect": {
+            "bottom": 517,
+            "height": 78,
+            "right": 1206,
+            "width": 695,
+            "x": 511,
+            "y": 439
+          }
+        },
+        {
+          "class": "connect-drawer",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 991,
+            "height": 946,
+            "right": 1591,
+            "width": 360,
+            "x": 1231,
+            "y": 45
+          }
+        }
+      ],
+      "clippedText": [],
+      "conversationComposerGap": null,
+      "document": {
+        "height": 1000,
+        "width": 1600
+      },
+      "eventAttributes": [],
+      "images": [
+        {
+          "loaded": true,
+          "src": "assets/codex.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/claude-code.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/antigravity.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/qwen.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/kimi.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/gemini.svg"
+        },
+        {
+          "loaded": true,
+          "src": "assets/codex.svg"
+        }
+      ],
+      "nav": [
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Новый диалог ⌘ N"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Поиск ⌘ K"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Команды 2"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Модели и аккаунты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Автоматизации"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Расход и лимиты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Диагностика"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Браузер"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Инструменты"
+        }
+      ],
+      "nonzeroScroll": 0,
+      "primary": [
+        {
+          "background": "rgb(241, 241, 242)",
+          "class": "action-btn primary",
+          "color": "rgb(28, 29, 31)",
+          "font": "12px",
+          "rect": {
+            "bottom": 567.5,
+            "height": 38,
+            "right": 1560,
+            "width": 297,
+            "x": 1263,
+            "y": 529.5
+          },
+          "text": "Открыть вход"
+        }
+      ],
+      "scripts": 0,
+      "send": {
+        "chevron": null,
+        "count": 0,
+        "stop": false
+      },
+      "sidebar": {
+        "bottom": 991,
+        "height": 946,
+        "right": 329,
+        "width": 320,
+        "x": 9,
+        "y": 45
+      },
+      "slug": "accounts-v2/connect",
+      "viewport": {
+        "dpr": 1,
+        "height": 1000,
+        "width": 1600
+      }
+    }
+  ],
+  "comparisonFile": "../shared-controls/density-comparison.json",
+  "files": {
+    "accounts-v2/codex.html": {
+      "bytes": 48289,
+      "sha256": "442bd65d0b35144b0e3136ee9d411b1813aba43ae01f3e47784a3ec9c982d5f5"
+    },
+    "accounts-v2/tweaks.css": {
+      "bytes": 4899,
+      "sha256": "a8d8616b6aa19408853039528020203fb44e6e07dae7d3a8b34316531823124f"
+    },
+    "accounts-v2/antigravity.png": {
+      "bytes": 137708,
+      "sha256": "a153f3660cc44d9aa6eb0c9a8cd8ad8675174c622c2b020708b0d99f5a301b8e"
+    },
+    "accounts-v2/connect.png": {
+      "bytes": 170209,
+      "sha256": "5d5a6aed550e47550066a8ddd6e0f3278e6ca01eb703c2acdaaa619f7b989345"
+    },
+    "accounts-v2/antigravity.html": {
+      "bytes": 47276,
+      "sha256": "e9228948623f14a3230b4d3fb81885f549eca9ab5c4ced5f489eee21dee0f205"
+    },
+    "accounts-v2/connect.html": {
+      "bytes": 51107,
+      "sha256": "859024310036463defbc5aa0de15ebcf164e0e7691df50dad6ebe2945f77a02a"
+    },
+    "accounts-v2/codex.png": {
+      "bytes": 159717,
+      "sha256": "725b1c250138abc847b6f1a7c1541a8d7425fcb8998ccc8ccd7dda8b3340efe1"
+    },
+    "shared-controls/compact.css": {
+      "bytes": 6303,
+      "sha256": "16a9439e9024ed4f941c297ab4c0a2a8c305c345d11622940608e5aa7e9a6917"
+    }
+  }
+}

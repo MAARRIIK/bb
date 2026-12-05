@@ -3,6 +3,7 @@ import {
   getLatestStoredRateLimitsEvent,
   getLatestStoredThreadEventOfTypes,
   getThread,
+  getThreadRunDispatch,
   listStoredTurnInputAcceptedRowsByClientRequestIds,
   listStoredTurnRejectedRowsByClientRequestIds,
   type DbConnection,
@@ -94,21 +95,15 @@ export function retryChain(request: TurnRequestEventData): {
   };
 }
 
-/**
- * Whether the provider accepted the failed turn's input before the failure.
- *
- * Acceptance is the provider's own statement that the input entered its
- * conversation, recorded as the mandatory `turn/input/accepted` event keyed by
- * the request id. It is the fact that splits a failure into its two shapes:
- * accepted-then-failed means the provider holds the message (and possibly
- * partial output) that no provider rolls back, while never-accepted means the
- * request died at the door and the provider has no record of it.
- */
 export function wasFailedTurnInputAccepted(
   db: DbConnection,
   args: { threadId: string; failed: FailedTurnRecord },
 ): boolean {
   return (
+    getThreadRunDispatch(db, {
+      threadId: args.threadId,
+      requestId: args.failed.request.requestId,
+    })?.state === "accepted" ||
     listStoredTurnInputAcceptedRowsByClientRequestIds(db, {
       threadId: args.threadId,
       clientRequestIds: [args.failed.request.requestId],
@@ -195,7 +190,19 @@ function currentFailedTurnRecord(
   }
   const failed = loadFailedTurn(db, threadId);
   if (failed === null) return null;
+  if (isTurnDispatchUncertain(db, threadId, failed)) return null;
   return { thread, failed };
+}
+
+export function isTurnDispatchUncertain(
+  db: DbConnection,
+  threadId: string,
+  failed: FailedTurnRecord,
+): boolean {
+  return (
+    getThreadRunDispatch(db, { threadId, requestId: failed.request.requestId })
+      ?.state === "uncertain"
+  );
 }
 
 export function buildLastFailedDispatch(

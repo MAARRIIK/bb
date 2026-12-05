@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "title": "AI IDE · Аккаунты v1",
+  "kind": "mockup",
+  "description": "Статичные макеты управления аккаунтами: обзор, выбранный провайдер и контекстное подключение. Все данные демонстрационные.",
+  "artboards": [
+    {
+      "id": "overview",
+      "title": "01 · Обзор провайдеров",
+      "file": "overview.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "provider",
+      "title": "02 · Аккаунты Codex",
+      "file": "provider.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "connect",
+      "title": "03 · Подключить аккаунт",
+      "file": "connect.html",
+      "width": 1600,
+      "height": 1000
+    }
+  ],
+  "tweaks": [
+    {
+      "id": "accent",
+      "label": "Акцент",
+      "type": "color",
+      "var": "--accent",
+      "default": "#D1A36D"
+    }
+  ]
+}

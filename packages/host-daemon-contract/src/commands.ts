@@ -178,6 +178,10 @@ const hostDaemonBridgeLaunchSchema = z
       .strict(),
     providerOptions: jsonObjectSchema,
     envPassthrough: z.array(z.string().min(1)),
+    privateEnvNames: z
+      .array(z.string().regex(/^[A-Z_][A-Z0-9_]*$/u))
+      .max(32)
+      .optional(),
   })
   .strict();
 export type HostDaemonBridgeLaunch = z.infer<

@@ -1,0 +1,980 @@
+/* Accepted artboard tokens and compact rhythm over the existing SPA blocks. */
+:root {
+  color-scheme: dark;
+  --bg: #19191b; --surface: #242323; --raised: #2b2b2e;
+  --line: #393a3d; --line-strong: #4a4a4d;
+  --text: #efefed; --muted: #b4b5b8; --dim: #929397;
+  --accent: #d7d7da; --green: #84be98; --red: #e18b9b;
+  --side: 320px; --motion: 180ms; --ease: cubic-bezier(.22,1,.36,1);
+  --primary-action-bg: #f1f1f2; --primary-action-ink: #1c1d1f;
+}
+html,body {width:100%; min-width:0; height:100%; overflow:hidden}
+body {background:#222122; font-size:14px; font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+button,input,textarea,select {font:inherit}
+button {transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease,opacity 120ms ease; min-height:28px}
+button:active {transform:none; transition-duration:0ms}
+button:disabled {opacity:.4; filter:saturate(.25)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible {outline:2px solid #e5e5e8;outline-offset:3px;transition:none}
+input,textarea,select {font-size:14px; background:#202022; border-color:#4a4a4d}
+input::placeholder,textarea::placeholder {color:#a1a1a6}
+button.primary,.primary,.send:not(.stop) {background:var(--primary-action-bg);border-color:var(--primary-action-bg);color:var(--primary-action-ink);border-radius:20px}
+button.primary:hover,.primary:hover,.send:not(.stop):hover {background:#fff;border-color:#fff;color:var(--primary-action-ink)}
+.danger {color:#efa1af;border-color:#80515a}
+.danger:hover {background:#43282e;border-color:#b17480}
+svg.icon {width:18px;height:18px;stroke-width:1.5}
+.provider-logo {display:block;width:24px;height:24px;object-fit:contain;filter:invert(.88);flex-shrink:0}
+.prototype-topbar {height:36px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;color:#c0bfc2;font-size:12px;white-space:nowrap;overflow:hidden}
+.prototype-topbar a {color:#dedee0;flex-shrink:0}
+.prototype-topbar .prototype-note {overflow:hidden;text-overflow:ellipsis}
+.app-shell {height:calc(100dvh - 44px);min-height:0;margin:0 8px 8px;border-color:#3a393a;border-radius:9px;position:relative}
+.sidebar {background:#242323;padding:0 8px 8px;border-color:#3a393a;overflow:hidden}
+.sidebar-head {height:83px;min-height:83px;margin:0;padding:14px 12px 9px;gap:10px}
+.sidebar-head .brand {display:flex;align-items:center;gap:10px;margin:0;letter-spacing:0;font-size:15px;color:#f1f0f1;font-weight:550}
+.sidebar-head .brand>.icon {width:27px;height:27px}
+.sidebar-head button {margin-left:auto;color:#b9b8bc;min-width:28px}
+.nav-row {height:34px;min-height:34px;margin:0 0 3px;padding:0 11px;font-size:13px;border-radius:8px;gap:10px;color:#c7c6c8;border-color:transparent}
+.nav-row .icon {width:16px;height:16px}
+.nav-row:hover {background:#302f31;border-color:transparent;color:#f1f0f1}
+.nav-row.active,.nav-row[aria-current=page] {background:#363536;border-color:transparent;color:#f1f0f1}
+.nav-row[data-nav=home],.nav-row[data-action=new-chat] {background:#333233;color:#f1f0f1;font-weight:500}
+.nav-row[data-action=open-search],.nav-row[data-action=search] {background:#19191a;border-color:#3b3a3b;margin-bottom:12px}
+.nav-row .key {font-size:11px;letter-spacing:0;padding:1px 5px;color:#a8a6ac;border-color:#4b494e}
+.nav-row .count {font-size:12px;color:#d7d7da}
+.tools-toggle>.icon:last-child {width:13px;height:13px;margin-left:auto}
+.tools-toggle[aria-expanded=true]>.icon:last-child {transform:rotate(180deg)}
+.tools-list {padding-left:0}
+.side-tabs {display:flex;align-items:center;gap:3px;margin:21px 3px 11px}
+.side-tabs button {font-size:12px;min-height:26px;padding:4px 9px;border:0;border-radius:6px;color:#aaa9ae}
+.side-tabs button.selected {background:#39373b;color:#f0eff0}
+.side-label {font-size:12px;margin:18px 11px 8px;color:#aaa9ae}
+.side-project {font-size:13px;padding:0 10px;height:34px;min-height:34px;width:100%;border:0;border-radius:6px;text-align:left;color:#dedde0}
+.side-project .icon {width:16px;height:16px}
+.side-project small {font-size:12px}
+.thread-row {height:34px;min-height:34px;font-size:13px;padding:0 10px 0 30px;border-radius:6px;color:#c0bec4;gap:8px}
+.thread-row.selected {background:#393638;color:#f3eef0}
+.thread-row small {font-size:11px;color:#a3a1a8}
+.sidebar-scroll {scrollbar-color:#555156 transparent;padding-bottom:10px}
+.side-footer {border:0;border-radius:0;margin-top:8px;padding:8px 10px;border-top:1px solid #3a383b;background:transparent;min-height:47px}
+.side-footer .name {font-size:12px;color:#b8b5bd}
+.side-footer button {min-width:28px;min-height:28px}
+.avatar {background:#d7d7da;color:#29211a;width:27px;height:27px;font-size:12px}
+.topbar {height:65px;padding:0 26px;gap:10px;border-color:#353438}
+.topbar h1 {font-size:15px;font-weight:500}
+.prototype-badge {font-size:10px;letter-spacing:.7px;padding:3px 5px;border-color:#584b3d;color:#cdb79b}
+.top-actions {gap:6px}
+.pill {font-size:12px;padding:6px 10px;min-height:28px;color:#c4c3c8}
+.pill .icon {width:15px;height:15px}
+.pill.selected {color:#ededf0;border-color:#77777c;background:#353538}
+.icon-btn {width:30px;height:30px;min-height:30px}
+.icon-btn .icon {width:16px;height:16px}
+.plain {font-size:12px}
+.page {padding:24px;min-width:0;background:#19191b}
+.page-heading {margin-bottom:22px;gap:12px;flex-wrap:wrap}
+.page-heading h2 {font-size:26px;letter-spacing:-.6px;font-weight:550;margin-bottom:7px}
+.page-heading p {font-size:14px;line-height:1.6}
+.page-heading .actions {flex-wrap:wrap}
+.sub,.tiny,.note {font-size:12px;line-height:1.65;color:#b4b5b8}
+.cap {font:12px Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.7px;color:#aaa8af}
+.box {padding:16px;border-color:#3c3b3f;background:#202022;border-radius:10px;min-width:0}
+.box-head {margin-bottom:14px}
+.box-head h3 {font-size:15px}
+.box-head small {font-size:12px}
+.empty {font-size:14px;padding:32px 18px}
+.stack {gap:12px}
+.home {max-width:825px;width:calc(100% - 64px);padding:36px 0 24px;min-height:0}
+.home-title {font-size:30px;line-height:1.15;margin-bottom:24px}
+.home .eyebrow {font-size:12px;letter-spacing:.5px;margin-bottom:17px}
+.examples {padding:12px 16px 3px;margin-bottom:15px;background:#202022;border-color:#3c3b3f}
+.example {padding:10px 0;gap:12px}
+.example b {font-size:14px}
+.example span {font-size:12px;color:#b4b5b8}
+.example .icon {width:16px;color:#b4b5b8}
+.destination {padding:14px 16px;background:#202022;border-color:#3c3b3f}
+.destination-grid {gap:12px;margin-top:14px}
+.destination-cell .cap,.destination-cell small {font-size:12px}
+.destination-cell button {font-size:13px;overflow-wrap:anywhere;line-height:1.5;align-items:flex-start}
+.destination-cell small {line-height:1.6}
+.destination-icon {margin-bottom:8px;width:27px;height:27px}
+.destination-cell:not(:last-child) .destination-icon:after {width:40px}
+.composer {padding:14px;border:1px solid #4a4a4d;background:#272729;border-radius:12px;box-shadow:none}
+.composer:focus-within {border-color:#96969c;box-shadow:0 0 0 2px #d7d7da16}
+.composer textarea {font-size:15px;line-height:1.6;min-height:65px;color:#eeeeef}
+.composer-tools {gap:6px;margin-top:10px;min-height:28px}
+.composer-tools .pill {font-size:12px;padding:5px 8px}
+.composer-model {min-width:0;max-width:100%;gap:5px}
+.composer-model small {font-size:12px;text-transform:none;font-family:inherit;color:#b4b5b8}
+.send-split {display:flex;align-items:center;background:var(--primary-action-bg);border:1px solid var(--primary-action-bg);border-radius:20px;overflow:hidden;flex-shrink:0;height:30px}
+.send-split .send {width:37px;min-width:37px;height:28px;min-height:28px;padding:0;border:0;border-radius:20px 0 0 20px;display:grid;place-items:center}
+.send-split .send .icon {width:20px;height:20px;color:var(--primary-action-ink)}
+.send-split .send-menu {width:25px;height:20px;min-height:20px;padding:0;border:0;border-left:1px solid #dadbdd;border-radius:0;display:grid;place-items:center;color:#77797c;background:transparent}
+.send-split .send-menu:hover {color:#1c1d1f;background:#e1e1e3}
+.send-split .send-menu .icon {width:14px;height:14px}
+.send.stop {background:#e1e1e4;border-color:#e1e1e4;color:#1c1d1f}
+.send.stop .icon {color:#1c1d1f}
+.composer-meta {font-size:12px;letter-spacing:0;font-family:inherit;margin-top:12px;gap:10px;flex-wrap:wrap;line-height:1.5}
+.composer-meta span {display:flex;align-items:center;gap:6px}
+.composer-meta .icon {width:14px;height:14px}
+.attachment {font-size:12px}
+.ecc-line {font-size:12px;margin-top:18px}
+.status-footer {font-size:11px;font-family:inherit;letter-spacing:0;height:27px;padding:0 24px;gap:12px;color:#a8a5ae}
+.chat-column {position:relative}
+.chat-history {max-width:779px;width:100%;padding:29px 24px 12px;margin:0 auto}
+.chat-message {font-size:15px;line-height:1.65;margin-bottom:24px;animation:none}
+.chat-message.user {max-width:590px;margin-left:auto;padding:13px 16px;background:#2c2b2e;border-color:#3d3b40}
+.chat-message .byline {font-size:13px;margin-bottom:14px}
+.chat-message .byline b {font-size:14px;color:#eeedef}
+.message-actions button {font-size:12px;padding:5px 8px}
+.chat-composer {padding:12px max(24px,calc((100% - 756px)/2)) 19px}
+.chat-composer .composer textarea {min-height:43px;font-size:15px}
+.chat-composer .composer-tools .pill {font-size:12px;padding:5px 8px}
+.chat-composer .composer-meta {font-size:12px}
+.tool-summary,.change-card {font-size:13px}
+.providers-layout {grid-template-columns:176px minmax(0,1fr);gap:15px}
+.provider-nav {padding:11px 7px;background:#202022;border-color:#3c3b3f;border-radius:10px}
+.provider-nav .cap {padding:3px 8px 10px}
+.provider-item {padding:12px 8px;gap:9px;border-radius:7px}
+.provider-item b {font-size:14px}
+.provider-item small {font-size:12px;margin-top:5px}
+.provider-item.selected {border-color:#717177;background:#303033}
+.provider-item .glyph {width:24px;flex-shrink:0;display:grid;place-items:center}
+.provider-header {height:auto;min-height:68px;padding:14px 16px;border-radius:10px;background:#202022;border-color:#3c3b3f;gap:11px;flex-wrap:wrap}
+.provider-header .glyph {width:31px;display:grid;place-items:center}
+.provider-header h2 {font-size:22px;margin-bottom:5px}
+.provider-header .actions {gap:6px;flex-wrap:wrap}
+.provider-summary {gap:10px}
+.provider-summary button {height:88px;padding:11px 14px;border-color:#3c3b3f;background:#202022;border-radius:9px}
+.provider-summary button:hover {background:#2b292d;border-color:#656067}
+.provider-summary strong {font-size:20px;margin:6px 0 4px;line-height:1.1}
+.provider-summary small {font-size:12px;line-height:1.3}
+.account-table {border-spacing:0 4px;table-layout:auto}
+.account-table th {font:12px Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.5px;padding:0 9px 7px;line-height:1.4}
+.account-table td {font-size:13px;padding:10px 9px;height:60px;overflow-wrap:anywhere}
+.account-table b {font-size:14px}
+.account-table small {font-size:12px;line-height:1.4;margin-top:3px}
+.account-table .name-cell {min-width:110px}
+.account-table tr.is-default td {background:#2b2827;border-color:#695442}
+.table-actions {gap:3px;flex-wrap:wrap}
+.table-actions button {font-size:12px;padding:4px 6px;min-height:27px}
+.model-row {min-height:49px;gap:12px;padding:10px 0}
+.model-row b {font-size:14px;overflow-wrap:anywhere}
+.model-row small {font:12px Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.4;margin-top:4px}
+.note {margin-top:11px;padding-top:10px;border-color:#464148}
+.team-grid {max-width:918px;gap:15px}
+.team-summary {padding:21px;background:#242326;border-color:#454047;border-radius:12px;transition:border-color 120ms ease,background-color 120ms ease}
+.team-summary:hover {transform:none;background:#29262a;border-color:#78787e}
+.team-summary h3 {font-size:22px;margin:17px 0 7px;line-height:1.25}
+.team-summary .sub {font-size:14px;line-height:1.6}
+.team-summary .actions {margin-top:19px;gap:6px;flex-wrap:wrap}
+.team-summary .actions button {font-size:12px;padding:7px 10px}
+.team-summary .mini-stat {font-size:13px;padding-top:15px;gap:8px}
+.role-avatars {margin:24px 0 20px}
+.role-avatars span {width:30px;height:30px}
+.role-avatars .provider-logo {width:17px;height:17px}
+.create-tile {min-height:247px;font-size:14px;gap:15px;color:#c0b9c3;border-color:#57505b}
+.team-top {margin-bottom:18px;flex-wrap:wrap;gap:10px}
+.team-top h2 {font-size:24px}
+.team-top .sub {font-size:12px}
+.team-top .controls {gap:6px;flex-wrap:wrap}
+.team-tabs {gap:4px;padding-bottom:11px;margin-bottom:15px;flex-wrap:wrap}
+.team-tabs button {font-size:12px;padding:6px 10px}
+.builder-layout {grid-template-columns:minmax(0,1fr) 250px;gap:15px;height:calc(100dvh - 255px);min-height:420px}
+.graph-wrap {border-color:#403b43;background:#1d1c1e;border-radius:12px}
+.graph-toolbar {top:14px;left:15px;right:15px;gap:5px;flex-wrap:wrap}
+.graph-toolbar .segmented button {font-size:12px;padding:5px 7px}
+.segmented button {font-size:12px;padding:5px 8px}
+.graph-viewport {top:68px}
+.role-node {width:210px;padding:13px;background:#2b282c;border-color:#524955;border-radius:10px;transition:border-color 120ms ease,box-shadow 120ms ease}
+.role-node .node-head {font-size:14px}
+.role-node p {font-size:13px;line-height:1.55;min-height:34px;margin:11px 0}
+.role-node .cap,.role-node small,.role-node .node-meta,.node-account {font-size:12px}
+.role-node .node-meta {gap:7px;padding-top:10px}
+.role-node .provider-logo {width:20px;height:20px}
+.queue {padding:15px;background:#202022;border-color:#403b43;border-radius:12px;min-width:0}
+.queue h3 {font-size:15px}
+.queue-card {padding:12px;font-size:13px}
+.queue-card h4 {font-size:14px}
+.queue-card small,.queue-filters button {font-size:12px}
+.log-row {padding:13px 0;font-size:14px;gap:14px}
+.log-row time {font:12px ui-monospace,monospace}
+.metric-grid {gap:13px;margin-bottom:20px}
+.metric-grid article {padding:18px;border-color:#403b43;background:#242326;border-radius:11px}
+.metric-grid strong {font-size:29px;margin:12px 0 7px}
+.stats-table {table-layout:fixed;width:100%}
+.stats-table th {font-size:12px;letter-spacing:.4px;line-height:1.5;overflow-wrap:anywhere}
+.stats-table td {font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.stats-table .usage-provider-logo {width:24px;height:24px}
+.usage-provider-cell {gap:9px}
+.usage-provider-cell small {font-size:12px}
+.inspector,.inspector.wide {width:340px;background:#242326;border-color:#4b434e;animation:none;transform:translateX(0);opacity:1;transition:transform 180ms var(--ease),opacity 140ms ease}
+.inspector.closing {transform:translateX(20px);opacity:0;pointer-events:none}
+.inspector-tabs {padding:11px;gap:2px;flex-wrap:wrap}
+.inspector-tabs button {font-size:12px;padding:6px 7px}
+.inspector-content {padding:19px;font-size:14px;line-height:1.65;overflow-wrap:anywhere}
+.helper-message {font-size:14px;background:#302c32;padding:13px;line-height:1.65}
+.code-content,.code-view,.terminal-output {font-size:12px;line-height:1.7;overflow:auto;max-width:100%}
+.dialog-backdrop.context-backdrop {background:#0005;backdrop-filter:none;padding:44px 8px 8px;display:flex;justify-content:flex-end;align-items:stretch;animation:none;opacity:1;transition:opacity 140ms ease}
+.dialog.context-drawer,.dialog.context-drawer.large {width:440px;max-width:calc(100vw - 32px);max-height:none;height:100%;padding:23px;background:#242326;border:1px solid #524955;border-radius:12px 0 0 12px;box-shadow:-20px 0 60px #0005;animation:none;transform:translateX(0);opacity:1;transition:transform 180ms var(--ease),opacity 140ms ease;overflow:auto;overscroll-behavior:contain}
+.dialog-backdrop.closing {opacity:0;pointer-events:none}
+.dialog.context-drawer.closing,.context-backdrop.closing .context-drawer {transform:translateX(24px);opacity:0}
+.dialog h2 {font-size:22px;line-height:1.3;letter-spacing:-.3px}
+.dialog p {font-size:14px;line-height:1.65;color:#bcb6c1}
+.dialog-head {margin-bottom:18px;gap:12px}
+.dialog-head button {min-width:30px;min-height:30px;display:grid;place-items:center;padding:0}
+.form-group {margin:16px 0;gap:7px}
+.form-group label {font-size:13px;color:#d2ccd7}
+.form-group small {font-size:12px;color:#b4acbb}
+.form-group input,.form-group textarea,.form-group select {font-size:14px;line-height:1.5;min-height:37px;padding:8px 10px}
+.form-group input[type=checkbox] {min-height:0}
+.form-actions {gap:8px;margin-top:22px;flex-wrap:wrap}
+.form-actions button {font-size:13px;padding:7px 12px}
+.form-error {font-size:13px;color:#f2a4b4;background:#552e383d;border-left:2px solid #d88a9d;padding:7px 10px;border-radius:3px}
+.field-error,input[aria-invalid=true],select[aria-invalid=true] {border-color:#d88a9d}
+.view-in {animation:none}
+.picker-popover {animation:none;opacity:1;transform:translateY(0);transition:opacity 120ms ease,transform 140ms var(--ease);transform-origin:bottom right}
+.picker-popover.closing {opacity:0;transform:translateY(4px);pointer-events:none}
+@starting-style {
+  .dialog.context-drawer {transform:translateX(24px);opacity:0}
+  .dialog-backdrop.context-backdrop {opacity:0}
+  .inspector {transform:translateX(20px);opacity:0}
+  .picker-popover {opacity:0;transform:translateY(4px)}
+}
+@media (max-width:1400px) {
+  .builder-layout {grid-template-columns:minmax(0,1fr) 230px}
+  .provider-header .actions {margin-left:0}
+  .table-actions button {padding:4px 5px}
+}
+@media (max-width:1280px) {
+  .inspector,.inspector.wide {position:absolute;inset:0 0 0 auto;z-index:10;width:min(380px,calc(100% - 24px));box-shadow:-20px 0 55px #0006}
+  .chat-history {width:100%;padding-left:24px;padding-right:24px}
+  .destination-grid {grid-template-columns:repeat(3,minmax(0,1fr));row-gap:14px}
+  .destination-cell:not(:last-child) .destination-icon:after {display:none}
+  .home {width:calc(100% - 48px);padding-top:27px}
+  .home-title {font-size:28px;margin-bottom:20px}
+  .page {padding:22px}
+  .page-heading h2 {font-size:25px}
+  .topbar {padding:0 22px}
+  .builder-layout {grid-template-columns:minmax(0,1fr) 215px;gap:12px}
+  .graph-toolbar .segmented {display:none}
+}
+@media (max-width:1180px) {
+  .providers-layout {grid-template-columns:minmax(0,1fr)}
+  .provider-nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-self:stretch;gap:3px;padding:7px}
+  .provider-nav .cap {grid-column:1/-1;padding:3px 8px 5px}
+  .provider-item {padding:7px;gap:7px}
+  .provider-item b {font-size:13px}
+  .provider-item small {font-size:12px;margin-top:3px}
+  .provider-header {gap:10px}
+  .provider-header .actions {margin-left:auto}
+  .team-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .team-summary {padding:17px}
+  .team-summary .mini-stat {flex-wrap:wrap;font-size:12px}
+  .team-summary h3 {font-size:20px}
+  .top-actions .pill {padding:5px 8px}
+  .builder-layout {grid-template-columns:minmax(0,1fr);height:calc(100dvh - 270px);min-height:440px}
+  .builder-layout .queue {display:none}
+  .page-heading .actions {margin-left:0}
+}
+@media (max-width:900px) {
+  .app-shell {--side:260px}
+  .sidebar-head {padding-left:10px}
+  .home {width:calc(100% - 36px)}
+  .topbar {padding:0 18px}
+  .page {padding:18px}
+  .metric-grid {grid-template-columns:1fr}
+  .team-grid {grid-template-columns:1fr}
+  .provider-summary {grid-template-columns:1fr}
+  .provider-summary button {height:auto;min-height:78px}
+  .account-table th,.account-table td {padding-left:6px;padding-right:6px}
+}
+@media (max-width:700px) {
+  .app-shell:not(.collapsed) {--side:66px}
+  .sidebar .label,.sidebar .brand,.sidebar .key,.sidebar .count,.sidebar .side-tabs,.sidebar .side-label,.sidebar .side-project,.sidebar .thread-row,.sidebar .side-footer .name,.window-dots {display:none}
+  .sidebar-head button {margin:auto}
+  .nav-row {justify-content:center;padding:0 3px}
+  .tools-toggle>.icon:last-child {display:none}
+  .side-footer {padding:8px 0;justify-content:center}
+  .side-footer button {margin:auto}
+  .top-actions {gap:3px}
+  .prototype-badge {display:none}
+  .example {align-items:flex-start;flex-wrap:wrap;gap:5px}
+  .example span {flex-basis:100%}
+  .destination-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .chat-composer {padding-left:12px;padding-right:12px}
+  .composer-model {margin-left:0}
+  .composer-tools {flex-wrap:wrap}
+  .provider-nav {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .account-table {display:block;overflow:auto}
+  .account-table th,.account-table td {min-width:96px}
+  .provider-header .actions {margin-left:0}
+  .chat-message.user {margin-left:0}
+}
+/* A settings opt-out keeps all state changes immediate, including inherited SVG motion. */
+.no-motion *, .no-motion *::before,.no-motion *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+.no-motion .edge-active,.no-motion .beam-overlay {animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce) {
+  *,*::before,*::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .edge-active,.beam-overlay {animation-play-state:paused!important}
+}
+/* Markup-specific accepted sidebar and conversation refinements. */
+.sidebar-head>.icon {width:27px;height:27px;color:#ededed}
+.sidebar-head .brand {font-size:16px;font-weight:550;display:flex;flex-direction:column;align-items:flex-start;gap:3px;line-height:1.15}
+.sidebar-head .brand small {font-size:12px;font-weight:400;color:#a6a4aa}
+.sidebar .nav-row.primary {background:#333233;border-color:transparent;color:#f1f0f1;border-radius:8px}
+.sidebar .nav-row.primary:hover {background:#3d3b3e;color:#fff}
+.sidebar .nav-row.search {background:#19191a;border:1px solid #3b3a3b;border-radius:8px;margin-bottom:10px}
+.transcript {padding:29px max(24px,calc((100% - 731px)/2)) 15px;line-height:1.65}
+.check-record {font-size:12px;padding:10px 0;color:#bcb6c1;display:flex;gap:8px;align-items:center}
+.setting-row {padding:17px 0;gap:16px;flex-wrap:wrap}
+.setting-row h3 {font-size:15px;line-height:1.4}
+.setting-row p {font-size:13px;line-height:1.65;color:#b5adbc}
+.setting-row>div:first-child {flex:1;min-width:180px}
+.setting-row .demo-actions {display:flex;flex-wrap:wrap;gap:7px;max-width:100%}
+.demo-state {padding:16px;margin-bottom:22px;border:1px solid #625744;border-radius:10px;background:#302a23;max-width:578px}
+.demo-state h3 {font-size:17px;margin:0 0 9px;line-height:1.4;font-weight:550}
+.demo-state p {font-size:14px;line-height:1.65;margin:0 0 14px}
+.demo-state .actions {display:flex;gap:7px;flex-wrap:wrap}
+.demo-state.error-card {background:#35262d;border-color:#80515e}
+.demo-state.approval-card {background:#302b24;border-color:#7c6649}
+.toast {font-size:13px;line-height:1.5;background:#302a33;border-color:#75647c;padding:11px 15px}
+.toast button {font-size:12px}
+@media (max-width:1280px) {
+  .transcript {padding-left:24px;padding-right:24px}
+  .topbar h1 {max-width:240px}
+}
+.provider-summary button {height:auto;min-height:88px}
+.status-footer>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.status-footer>span:first-child {flex:1}
+.status-footer>span:last-child {flex-shrink:0;max-width:48%}
+/* Keep account data at compact desktop widths; wrap cells rather than shrink type. */
+.account-table .route-col,.account-table .quota-col {display:table-cell}
+@media (min-width:901px) and (max-width:1180px) {
+  .account-table th,.account-table td {padding-left:6px;padding-right:6px}
+  .account-table .name-cell {min-width:98px}
+  .account-table .route-col {width:112px}
+  .account-table .quota-col {width:125px}
+}
+.sidebar .nav-row .key,.thread-row small,.prototype-badge,.status-footer {font-size:12px}
+.file-tree button {font-size:13px;padding:8px 7px}
+.file-preview,.terminal-output {font:12px/1.75 ui-monospace,SFMono-Regular,Consolas,monospace}
+.terminal-form input {font:13px/1.6 ui-monospace,monospace}
+.terminal-form button {font-size:12px}
+.role-node h3 {font-size:14px;line-height:1.4}
+.role-state,.node-account {font:12px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.node-meta div {font-size:12px;line-height:1.5}
+.role-node .node-head button {font-size:12px;min-width:24px}
+.graph-bottom button,.queue-header button,.queue-section .cap {font-size:12px}
+.graph-bottom .hint {font-size:12px;max-width:260px;line-height:1.45}
+.graph-toolbar .segmented {display:flex;flex-wrap:wrap}
+.graph-toolbar .segmented button {font-size:12px}
+.graph-bottom {flex-wrap:wrap;gap:6px;min-height:44px}
+@media (max-width:1280px) {
+  .graph-toolbar .segmented {display:flex}
+  .graph-toolbar .segmented button {font-size:12px}
+  .graph-bottom .hint {display:none}
+  .status-footer>span:last-child {display:none}
+}
+/* At compact desktop heights, bring the existing task input before examples. */
+@media (max-height:850px) and (min-width:901px) {
+  .home {display:flex;flex-direction:column;align-self:flex-start;margin:0 auto;padding:14px 0 20px;width:calc(100% - 24px);max-width:825px}
+  .home .eyebrow {order:0;margin-bottom:12px}
+  .home-title {order:1;font-size:28px;margin-bottom:17px}
+  .home>.destination {order:2;margin-bottom:10px;padding:12px 14px}
+  .home .destination-grid {grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:12px}
+  .home .destination-icon {width:24px;height:24px;margin-bottom:7px}
+  .home .destination-cell button {font-size:13px;padding:4px 0;gap:3px;line-height:1.4}
+  .home .destination-cell button .truncate {white-space:normal;overflow:visible;overflow-wrap:anywhere}
+  .home .destination-cell small {font-size:12px;line-height:1.4}
+  .home .destination-cell .cap {font-size:12px;letter-spacing:0;line-height:1.4}
+  .home>.composer {order:3;flex-shrink:0}
+  .home>.composer textarea {min-height:43px}
+  .home>.composer-meta {order:4;margin-top:9px;min-height:25px}
+  .home>.ecc-line {order:5;margin:12px 0 16px}
+  .home>.examples {order:6;margin:0 0 15px}
+}
+/* Match the accepted desktop frame (44px title strip, 8px outer gutter). */
+.prototype-topbar {height:44px}
+.app-shell {height:calc(100dvh - 52px)}
+.sidebar-head {height:72px;min-height:72px;padding:0 12px;gap:11px}
+.sidebar-head>.icon {width:24px;height:27px;color:#9394ff}
+.sidebar-head .brand {font-size:20px;letter-spacing:-.4px;line-height:1;display:inline-flex;flex-direction:row;align-items:baseline;gap:4px}
+.sidebar-head .brand small,.sidebar-head .brand .ide {font-size:13px;font-weight:600;letter-spacing:0;color:#c4c3c4}
+.side-footer {min-height:30px;border:0;margin-top:8px;padding:0 7px;justify-content:flex-start}
+.side-footer button {margin-left:0;width:28px;height:28px;display:grid;place-items:center}
+.form-error:empty {display:none}
+.main[data-page=models]>.topbar,.main[data-page=teams]>.topbar,.main[data-page=team]>.topbar,.main[data-page=automations]>.topbar,.main[data-page=usage]>.topbar,.main[data-page=diagnostics]>.topbar,.main[data-page=settings]>.topbar {display:none}
+/* The accepted account/team panels share these neutral surfaces. */
+.provider-header,.provider-summary button,.box {background:#1c1c1e}
+.provider-nav,.team-summary,.queue {background:#1d1d1f}
+.provider-item b {font-size:13px}
+.account-table tr.is-default td {background:#2b2b2e;border-color:#737379}
+.page-heading h2 {font-size:25px}
+@media (min-width:1181px) {
+  .providers-layout {grid-template-columns:156px minmax(0,1fr)}
+}
+.main[data-page=models] .page-heading {min-height:63px;margin-bottom:0;align-items:flex-start}
+.provider-header {height:68px;min-height:68px;padding:12px 16px}
+.provider-header h2 {font-size:21px;line-height:25px;margin:0 0 4px}
+.provider-header .sub {font-size:12px;line-height:16px}
+.account-table td {padding-top:7px;padding-bottom:7px}
+.account-table .quota-bar {margin-top:5px}
+.prototype-topbar {position:relative;justify-content:flex-start}
+.prototype-topbar>span:nth-child(2) {position:absolute;left:50%;transform:translateX(-50%)}
+.prototype-topbar>span:last-child {margin-left:auto}
+.prototype-topbar>.icon-btn {margin-left:44px;border:0;color:#a8a5ae}
+/* Width changes are direct user manipulation, never a layout animation. */
+.app-shell {grid-template-columns:var(--sidebar-width,320px) minmax(0,1fr)}
+.app-shell.collapsed {grid-template-columns:66px minmax(0,1fr)}
+.sidebar-resizer {position:absolute;top:0;bottom:0;left:calc(var(--sidebar-width,320px) - 3px);width:6px;z-index:18;cursor:ew-resize;touch-action:none;user-select:none;outline-offset:-1px}
+.sidebar-resizer::before {content:"";position:absolute;top:0;bottom:0;left:2px;width:2px;background:#d7d7da;opacity:0;transition:opacity 100ms ease}
+.sidebar-resizer:hover::before,.sidebar-resizer:focus-visible::before,.sidebar-resizing .sidebar-resizer::before {opacity:1}
+.sidebar-resizer:focus-visible {outline:1px solid #e5e5e8;background:#d7d7da20}
+.app-shell.collapsed .sidebar-resizer {display:none}
+body.sidebar-resizing,body.sidebar-resizing * {cursor:ew-resize!important;user-select:none!important}
+body.sidebar-resizing .app-shell,body.sidebar-resizing .sidebar,body.sidebar-resizing .main {transition:none!important}
+@media (max-width:900px) {
+  .app-shell {grid-template-columns:66px minmax(0,1fr)}
+  .sidebar-resizer {display:none}
+  .sidebar .label,.sidebar .brand,.sidebar .key,.sidebar .count,.sidebar .side-tabs,.sidebar .side-label,.sidebar .side-project,.sidebar .thread-row,.sidebar .side-footer .name,.window-dots {display:none}
+  .sidebar-head {justify-content:center;padding:0}
+  .sidebar .nav-row {justify-content:center;padding:0 3px}
+  .tools-toggle>.icon:last-child {display:none}
+  .sidebar .side-footer {padding:0;justify-content:center}
+  .sidebar .side-footer button {display:grid;margin:auto}
+}
+.role-port {min-height:10px;min-width:10px;width:10px;height:10px}
+.task-row b {font-size:14px;line-height:1.55}
+.task-row small {font-size:12px;line-height:1.5;color:#b4b5b8}
+.task-row .task-id {font:12px ui-monospace,monospace;color:#a6a4ad}
+.graph-plane {min-height:920px}
+.graph-plane {height:920px}
+.edges {height:920px}
+.status-label {font-size:12px;line-height:1.5;color:#b4b5b8}
+.status-card p {font-size:13px;line-height:1.6;color:#b4b5b8}
+.status-card h3 {font-size:15px}
+.automation {padding:18px;border-color:#393a3d;background:#1d1d1f;gap:14px}
+.automation>div {min-width:0}
+.automation h3 {font-size:15px;line-height:1.4}
+.automation p {font-size:13px;line-height:1.6;color:#b4b5b8}
+.automation .plain {font-size:12px}
+@media (max-width:1180px) {
+  .automation {flex-wrap:wrap}
+  .automation>div {flex:1;min-width:230px}
+  .automation>.switch {margin-left:auto}
+}
+/* Magic UI Interactive Hover Button: authored dot fill + paired label travel.
+   Source and adaptation notes: MOTION.md. The primary surface stays light. */
+button.interactive-hover {position:relative;isolation:isolate;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;background:#f1f1f2;color:#1c1d1f}
+.interactive-hover .hover-content {display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.interactive-hover .hover-dot {display:block;position:relative;z-index:0;width:8px;height:8px;min-width:8px;flex-shrink:0;border-radius:50%;background:#dadbdd;transform:scale(1);transition:transform 300ms cubic-bezier(.4,0,.2,1),background-color 300ms cubic-bezier(.4,0,.2,1)}
+.interactive-hover .hover-label {display:inline-flex;align-items:center;justify-content:center;gap:6px;position:relative;z-index:1;transform:translateX(0);opacity:1;transition:transform 300ms cubic-bezier(.4,0,.2,1),opacity 300ms cubic-bezier(.4,0,.2,1)}
+.interactive-hover .hover-arrival {position:absolute;top:0;left:20px;z-index:2;display:flex;width:100%;height:100%;align-items:center;justify-content:center;gap:8px;transform:translateX(48px);opacity:0;pointer-events:none;color:#1c1d1f;transition:transform 300ms cubic-bezier(.4,0,.2,1),opacity 300ms cubic-bezier(.4,0,.2,1)}
+.interactive-hover .hover-arrival>.icon {width:17px;height:17px;flex-shrink:0}
+.interactive-hover:focus-visible:not(:disabled) .hover-dot {transform:scale(100.8);background:#fff}
+.interactive-hover:focus-visible:not(:disabled) .hover-label {transform:translateX(48px);opacity:0}
+.interactive-hover:focus-visible:not(:disabled) .hover-arrival {transform:translateX(-20px);opacity:1}
+button {transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,opacity 140ms ease,transform 120ms cubic-bezier(.22,1,.36,1)}
+button:focus-visible {outline:2px solid #e5e5e8;outline-offset:3px}
+button:disabled {transform:none;transition:none}
+button:not(:disabled):not(.switch):not(.role-port):not(.team-card-open):not(.picker-option):not(.custom-select-option):not(.origin-button):active {transform:translateY(1px);transition-duration:0ms}
+.pill>.icon,.plain>.icon,.icon-btn>.icon,.send-menu>.icon {transition:transform 160ms cubic-bezier(.22,1,.36,1),opacity 120ms ease}
+.send-menu[aria-expanded=true]>.icon {transform:rotate(180deg)}
+@media (hover:hover) and (pointer:fine) {
+  .interactive-hover:hover:not(:disabled) .hover-dot {transform:scale(100.8);background:#fff}
+  .interactive-hover:hover:not(:disabled) .hover-label {transform:translateX(48px);opacity:0}
+  .interactive-hover:hover:not(:disabled) .hover-arrival {transform:translateX(-20px);opacity:1}
+  .pill:not(:disabled):hover,.icon-btn:not(:disabled):hover {transform:translateY(-1px)}
+  .plain:not(:disabled):hover>.icon {transform:translateX(2px)}
+  .send-menu:not(:disabled):hover>.icon {transform:rotate(90deg)}
+  .send-menu[aria-expanded=true]:hover>.icon {transform:rotate(180deg)}
+  .team-summary .actions [data-action=team-edit]:hover>.icon {transform:rotate(14deg)}
+  .team-summary .actions [data-action=team-copy]:hover>.icon {transform:translate(1px,-1px)}
+}
+/* A native stretched button makes the accepted team card itself actionable. */
+.team-summary {position:relative}
+.team-summary .team-card-open {position:absolute;inset:0;z-index:1;width:100%;height:100%;padding:0;border:0;border-radius:inherit;background:transparent;transform:none}
+.team-summary .team-card-open:hover,.team-summary .team-card-open:active {background:transparent;transform:none}
+.team-summary .team-card-open:focus-visible {outline:2px solid #e5e5e8;outline-offset:3px;background:#ffffff03}
+.team-summary .actions {align-items:center}
+.team-summary .actions button {position:relative;z-index:2}
+.team-summary .actions .icon-btn {display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;min-width:32px;min-height:32px;padding:0;border-radius:50%;overflow:visible;line-height:1}
+.team-summary .actions .icon-btn>.icon {display:block;width:24px;height:24px;margin:0;flex-shrink:0;transform-origin:center}
+.role-avatars>span {display:grid;place-items:center;width:30px;height:30px;flex:0 0 30px;padding:0;line-height:1}
+.role-avatars>span>.provider-logo,.role-avatars>span>.icon {display:block;width:18px;height:18px;margin:0;vertical-align:middle;line-height:1}
+/* Team create/edit is the requested compact centered dialog; other forms stay drawers. */
+.dialog-backdrop.context-backdrop:has(.team-dialog) {justify-content:center;align-items:center;padding:24px;background:#0007}
+.dialog.context-drawer.team-dialog {width:480px;max-width:calc(100vw - 32px);height:auto;max-height:calc(100dvh - 64px);padding:24px;border-radius:14px;box-shadow:0 22px 70px #0007;transform:translateY(0)}
+.dialog.context-drawer.team-dialog.closing,.context-backdrop.closing .team-dialog {transform:translateY(8px);opacity:0}
+@starting-style {.dialog.context-drawer.team-dialog {transform:translateY(8px);opacity:0}}
+/* Custom select keeps native select state in core while using the graphite control. */
+.custom-select-trigger {display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:38px;padding:8px 10px;border:1px solid #4a4a4d;border-radius:8px;background:#202022;color:#efefed;text-align:left;font-size:14px;line-height:1.5}
+.custom-select-trigger>span:first-child {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.custom-select-trigger>.icon {width:16px;height:16px;flex-shrink:0;transition:transform 140ms var(--ease)}
+.custom-select-trigger[aria-expanded=true] {border-color:#96969c;background:#292729}
+.custom-select-trigger[aria-expanded=true]>.icon {transform:rotate(180deg)}
+.custom-select-trigger:disabled {opacity:.45;cursor:not-allowed}
+.custom-select-menu {position:fixed;z-index:50;display:flex;flex-direction:column;max-height:240px;padding:4px;overflow:auto;overscroll-behavior:contain;border:1px solid #575457;border-radius:9px;background:#29282b;box-shadow:0 10px 35px #0006;scrollbar-width:thin;scrollbar-color:#625c66 transparent;font-size:14px}
+.custom-select-option {display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:34px;padding:8px 10px;border:0;border-radius:6px;background:transparent;color:#efefed;text-align:left;font-size:14px;line-height:1.45;transition:background-color 120ms ease,color 120ms ease}
+.custom-select-option>.icon {width:16px;height:16px;flex-shrink:0}
+.custom-select-option {display:grid;grid-template-columns:minmax(0,1fr) 16px;justify-content:initial}
+.custom-select-option>span:first-child {min-width:0;justify-self:start;text-align:left;overflow-wrap:anywhere}
+.custom-select-option>.select-check {justify-self:end;text-align:right;width:16px}
+.custom-select-option[aria-selected=true] {background:#363639;box-shadow:inset 2px 0 #d7d7da;color:#f1f1f2}
+.custom-select-option:hover,.custom-select-option.is-active {background:#3b373d}
+.custom-select-option.is-active {outline:1px solid #e5e5e8;outline-offset:-2px}
+.custom-select-option:disabled {opacity:.4;cursor:not-allowed}
+/* Local queue/drafts/later shelf belongs to the existing composer. */
+.composer-outbox {margin-top:10px;padding:10px 12px;border:1px solid #393a3d;border-radius:10px;background:#202022;font-size:13px;line-height:1.5;min-width:0;max-height:245px;overflow:auto;scrollbar-width:thin;scrollbar-color:#625c66 transparent}
+.home>.composer-outbox {order:4;flex-shrink:0}
+.home>.composer-meta {order:5}
+.outbox-tabs {display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-bottom:5px}
+.outbox-tabs button {font-size:12px;padding:5px 8px;min-height:28px;border-color:transparent}
+.outbox-tabs button.selected {background:#37373a;border-color:#727278;color:#ededf0}
+.outbox-row {display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-top:1px solid #3c393f;min-width:0}
+.outbox-row>div:first-child {flex:1;min-width:0}
+.outbox-row b,.outbox-row strong {display:block;font-size:14px;font-weight:500;line-height:1.5;overflow-wrap:anywhere}
+.outbox-row p {font-size:13px;margin:3px 0;line-height:1.5;overflow-wrap:anywhere}
+.outbox-meta {display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;color:#b4b5b8;line-height:1.5}
+.outbox-actions {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px}
+.outbox-actions button {font-size:12px;min-height:28px;padding:4px 7px}
+@media (max-width:1100px) {.outbox-row {flex-wrap:wrap}.outbox-actions {width:100%;justify-content:flex-start}}
+/* Reduced motion keeps the original label and immediate static feedback. */
+.no-motion button {transform:none!important}
+.no-motion .interactive-hover .hover-dot {transform:none!important}
+.no-motion .interactive-hover .hover-label {transform:none!important;opacity:1!important}
+.no-motion .interactive-hover .hover-arrival {transform:none!important;opacity:0!important}
+.no-motion .pill>.icon,.no-motion .plain>.icon,.no-motion .icon-btn>.icon,.no-motion .send-menu>.icon {transform:none!important}
+@media (prefers-reduced-motion:reduce) {
+  button {transform:none!important}
+  .interactive-hover .hover-dot {transform:none!important}
+  .interactive-hover .hover-label {transform:none!important;opacity:1!important}
+  .interactive-hover .hover-arrival {transform:none!important;opacity:0!important}
+  .pill>.icon,.plain>.icon,.icon-btn>.icon,.send-menu>.icon {transform:none!important}
+}
+/* The 14-inch overview uses compact existing nodes; full fields stay in role edit. */
+.graph-plane {width:860px;height:570px;min-height:570px}
+.edges {width:860px;height:570px}
+.role-node {width:190px;height:160px;padding:12px;border-radius:10px}
+.role-node .node-head {gap:6px;min-height:24px}
+.role-node h3 {font-size:13px;line-height:18px}
+.role-node .node-head button {display:grid;place-items:center;width:24px;height:24px;min-height:24px;min-width:24px;padding:0;line-height:1;font-size:14px}
+.role-node p,.role-node .node-meta>div:last-child {display:none}
+.role-node .role-state {font-size:12px;line-height:18px;margin-top:6px}
+.role-node .node-meta {padding-top:8px;gap:4px;margin-top:5px}
+.role-node .node-meta>div {font-size:12px;line-height:18px;gap:6px}
+.role-node .node-account {font-size:12px;line-height:18px;margin-top:8px}
+.role-node .provider-logo {width:20px;height:20px}
+.graph-toolbar {top:10px;left:12px;right:12px;gap:6px}
+.graph-bottom {bottom:8px;left:12px;right:12px;min-height:32px}
+.graph-bottom button {min-height:27px;padding:4px 8px}
+.graph-bottom .hint {font-size:12px;max-width:245px}
+.graph-viewport {top:52px;bottom:44px}
+.main[data-page=team] .page:has(>.builder-layout) {display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.main[data-page=team] .page>.team-top,.main[data-page=team] .page>.team-tabs {flex-shrink:0}
+.main[data-page=team] .builder-layout {height:auto;min-height:0;flex:1}
+.builder-layout .graph-wrap,.builder-layout .queue {min-height:0}
+@media (max-width:1600px) {
+  .page {padding:20px}
+  .page-heading {margin-bottom:18px}
+  .team-top {margin-bottom:14px}
+  .team-tabs {padding-bottom:8px;margin-bottom:12px}
+  .box {padding:14px}
+  .team-summary {padding:18px}
+}
+@media (max-width:1360px) {
+  .builder-layout {grid-template-columns:minmax(0,1fr)}
+  .builder-layout>.queue {display:none}
+  .graph-bottom .hint {display:none}
+}
+/* Team dialogs are deliberately centered and do not inherit drawer geometry. */
+.dialog-backdrop:has(.dialog.team-dialog) {display:flex;justify-content:center;align-items:center;padding:24px;background:#0007;backdrop-filter:none}
+.dialog.team-dialog {width:480px;max-width:calc(100vw - 32px);height:auto;max-height:calc(100dvh - 64px);padding:24px;border-radius:14px;background:#242326;border:1px solid #524955;box-shadow:0 22px 70px #0007;animation:none;transform:translateY(0);opacity:1;transition:transform 180ms var(--ease),opacity 140ms ease}
+.dialog.team-dialog.closing,.dialog-backdrop.closing .team-dialog {transform:translateY(8px);opacity:0}
+@starting-style {.dialog.team-dialog {transform:translateY(8px);opacity:0}}
+/* All interactive states are neutral white/gray, including inherited legacy states. */
+:root {--accent:#d7d7da!important;--ui-focus:#e5e5e8;--ui-selected:#363639;--ui-selected-border:#74747b}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,.graph-viewport:focus-visible {outline-color:var(--ui-focus)}
+.composer:focus-within {border-color:#96969c;box-shadow:0 0 0 2px #d7d7da16}
+.pill.selected,.team-tabs button.selected,.segmented button.selected,.queue-filters button.selected,.choice.selected,.outbox-tabs button.selected {background:#363639;border-color:#74747b;color:#f1f1f2}
+.nav-row.active,.nav-row[aria-current=page],.thread-row.selected,.provider-item.selected,.side-tabs button.selected {background:#363639;border-color:#73737a;color:#f1f1f2}
+.role-node.orchestrator {background:#29292c;border-color:#77777e}
+.role-node.active {border-color:#ededf0;box-shadow:0 0 0 2px #e1e1e415}
+.role-node .node-head>span {color:inherit!important}
+.role-node .node-account {color:#b4b5b8}
+.role-port {border-color:#939398}
+.role-port:hover {border-color:#f1f1f2;background:#d7d7da}
+.star.active {color:#f1f1f2}
+.send.stop {background:#e1e1e4;border-color:#e1e1e4;color:#1c1d1f}
+.send.stop .icon {color:#1c1d1f}
+.account-table tr.is-default td {background:#2b2b2e;border-color:#737379}
+.custom-select-trigger[aria-expanded=true] {border-color:#96969c}
+.custom-select-option[aria-selected=true] {background:#363639;box-shadow:inset 2px 0 #d7d7da;color:#f1f1f2}
+/* Composer geometry follows its own width, including a narrowed pane or sidebar. */
+.composer {container-type:inline-size;container-name:composer}
+.composer-tools,.chat-composer .composer-tools {display:flex;flex-flow:row nowrap;align-items:center;gap:6px;min-width:0;width:100%}
+.composer .composer-tools>.hide-small {display:inline-flex}
+.composer-tools>button {white-space:nowrap;flex-shrink:0}
+.composer-tools>.icon-btn {display:inline-grid;place-items:center;flex:0 0 32px;width:32px;height:32px;min-width:32px;min-height:32px;padding:0}
+.composer-tools>.composer-model {display:inline-flex;align-items:center;justify-content:flex-start;gap:5px;margin-left:auto;flex:0 1 auto;min-width:0;max-width:clamp(110px,35cqw,300px);overflow:hidden;white-space:nowrap}
+.composer-model>.provider-logo,.composer-model>.icon {display:block;width:22px;height:22px;flex-shrink:0}
+.composer-model>.icon:last-child {width:13px;height:13px}
+.composer-model-name {display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.composer-model small {min-width:0;flex-shrink:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.composer-tools>.send-split {display:flex;align-items:center;flex:0 0 64px;width:64px;min-width:64px;height:32px;min-height:32px;margin:0}
+.send-split .send {width:38px;min-width:38px;height:30px;min-height:30px;flex:0 0 38px}
+.send-split .send-menu {width:24px;min-width:24px;flex:0 0 24px}
+@container composer (max-width:850px) {
+ .composer-tools>button[data-action=mode],.composer-tools>button[data-action=permissions],.composer-tools>button[data-action=skills] {display:inline-flex;align-items:center;justify-content:center;flex:0 0 32px;width:32px;min-width:32px;height:32px;min-height:32px;padding:0;font-size:0;gap:0;overflow:hidden}
+ .composer-tools>button[data-action=mode]>.icon,.composer-tools>button[data-action=permissions]>.icon,.composer-tools>button[data-action=skills]>.icon {display:block;width:16px;height:16px;flex:0 0 16px;margin:0}
+}
+@container composer (max-width:650px) {
+ .composer-model small {display:none}
+ .composer-tools>.composer-model {max-width:clamp(110px,34cqw,220px)}
+}
+.composer-tools>.composer-model {height:32px;min-height:32px;padding:4px 8px}
+/* SVG always fills the logical plane chosen by core; no stale fixed viewBox sizing. */
+.graph-plane {min-height:0}
+.edges {position:absolute;inset:0;width:100%;height:100%;min-height:0;z-index:2;pointer-events:none}
+.edge-base {stroke:#b3b3ba;stroke-opacity:.65;pointer-events:none}
+.edge-active,.edge-preview {stroke:#e5e5e8;pointer-events:none}
+.beam-overlay {pointer-events:none}
+.edges linearGradient[id^="beam-"] stop {stop-color:#e5e5e8}
+.edge-hit {pointer-events:stroke}
+.edge-hit:hover {stroke:#e5e5e824}
+.edge-handle {fill:#28282b;stroke:#e2e2e6;stroke-width:1.5;pointer-events:all;cursor:grab}
+.edge-handle:hover,.edge-handle:focus-visible {fill:#eeeeF0;stroke:#fff;stroke-width:2;outline:none}
+.edge-handle:active {cursor:grabbing}
+.edge-handle-hit {fill:transparent;stroke:transparent;pointer-events:all;cursor:grab}
+/* Team cards use the whole existing page width rather than a fixed two-column island. */
+.team-grid {width:100%;max-width:none;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:15px}
+.team-summary {min-width:0}
+.main[data-page=teams] .page-heading {width:100%}
+.main[data-page=teams] .page-heading .actions {margin-left:auto}
+.edge-handle,.edge-handle-hit {visibility:hidden;pointer-events:none}
+.edge-selected .edge-handle,.edge-selected .edge-handle-hit {visibility:visible;pointer-events:all}
+.edge-selected .edge-base {stroke:#ededf0;stroke-width:1.8;stroke-opacity:1}
+.edge-failure .edge-base {stroke:#d69aa3;stroke-dasharray:5 4;stroke-opacity:.9}
+
+/* One switch geometry everywhere: track36×20, thumb16, no global button sizing. */
+button.switch,button.switch:hover,button.switch:active {position:relative;display:block;flex:0 0 36px;width:36px;height:20px;min-width:36px;min-height:20px;max-height:20px;padding:0;border:0;border-radius:20px;background:#5b5d65;transform:none;line-height:1;box-sizing:border-box;transition:background-color 120ms ease}
+button.switch::after {content:"";position:absolute;display:block;left:2px;top:2px;width:16px;height:16px;margin:0;padding:0;border:0;border-radius:50%;background:#d7d7da;transform:translateX(0);transition:transform 150ms var(--ease),background-color 120ms ease;box-sizing:border-box}
+button.switch[aria-checked=true] {background:#f1f1f2}
+button.switch[aria-checked=true]::after {background:#1c1d1f;transform:translateX(16px)}
+.model-row {min-width:0;gap:12px}
+.model-row>.switch {margin-left:auto;margin-right:0}
+.model-row>.star {display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;min-width:28px;min-height:28px;margin-left:2px;padding:0;line-height:1}
+/* Labels use normal mixed-case typography; content casing is authored in core. */
+.cap,th,.model-row small,.sidebar .side-label,.sidebar .side-project small,.prototype-badge,.composer-meta,.picker-muted,.picker-option small,.composer-model small,.provider-summary small {text-transform:none!important;letter-spacing:normal!important}
+/* Account and team forms share the requested centered, compact modal geometry. */
+.dialog-backdrop:has(.dialog.account-dialog),.dialog-backdrop:has(.dialog.center-dialog) {display:flex;justify-content:center;align-items:center;padding:24px;background:#0007;backdrop-filter:none}
+.dialog.account-dialog,.dialog.center-dialog {width:480px;max-width:calc(100vw - 32px);height:auto;max-height:calc(100dvh - 64px);padding:24px;border-radius:14px;background:#24262a;border:1px solid #52545b;box-shadow:0 22px 70px #0007;animation:none;transform:translateY(0);opacity:1;transition:transform 180ms var(--ease),opacity 140ms ease}
+.dialog.role-dialog {width:580px}
+.advisor-control {position:relative}
+.advisor-control::after {content:attr(data-tooltip);position:absolute;right:0;bottom:calc(100% + 9px);width:270px;padding:10px 12px;border:1px solid #525762;border-radius:8px;background:#30343b;color:#f1f1f2;font:12px/1.5 -apple-system,sans-serif;text-align:left;opacity:0;pointer-events:none;transform:translateY(3px);transition:opacity 120ms ease,transform 120ms ease;z-index:25}
+.advisor-control:hover::after,.advisor-control:focus-visible::after {opacity:1;transform:none}
+.check-record {display:grid;grid-template-columns:18px minmax(0,1fr);align-items:start;gap:10px;padding:12px 14px;line-height:20px}
+.check-icon {display:block;color:#86c5a3}
+.check-icon .icon {display:block;width:18px;height:18px;margin-top:1px}
+.check-message {min-width:0;font-size:13px;overflow-wrap:anywhere}
+.role-node .node-meta>div {display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center;gap:6px;min-height:17px}
+.role-node .node-model {min-height:17px;height:17px;padding:0;line-height:17px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right;display:block}
+.node-permission {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.role-node .node-account {margin-top:8px;line-height:16px;min-height:16px}
+.dialog.account-dialog.closing,.dialog.center-dialog.closing,.dialog-backdrop.closing .account-dialog,.dialog-backdrop.closing .center-dialog {transform:translateY(8px);opacity:0}
+@starting-style {.dialog.account-dialog,.dialog.center-dialog {transform:translateY(8px);opacity:0}}
+.side-project-row {display:flex;align-items:center;gap:3px;min-width:0}
+.side-project-row>.side-project {flex:1;min-width:0;width:auto;padding-right:2px}
+.side-project-row>.side-project .truncate {flex:1;min-width:0}
+.side-project-row>.project-chat-add {display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;min-width:28px;min-height:28px;padding:0;border:0;border-radius:6px;color:#b4b5b8;opacity:.8}
+.side-project-row>.project-chat-add>.icon {width:16px;height:16px}
+.side-project-row>.project-chat-add:hover,.side-project-row>.project-chat-add:focus-visible {opacity:1;background:#363639}
+.collapsed .side-project-row {display:none}
+@media (max-width:900px) {.side-project-row {display:none}}
+/* Four neutral surfaces clarify hierarchy without recoloring individual cards. */
+.main,.page {background:#17181a}
+.box,.provider-nav,.provider-header,.provider-summary button,.team-summary,.queue,.automation,.composer-outbox {background:#1d1f22;border-color:#3b3e44}
+.examples,.destination,.composer,.role-node,.custom-select-trigger,.dialog.team-dialog,.dialog.account-dialog,.dialog.center-dialog {background:#24262a;border-color:#484c54}
+.provider-item.selected,.pill.selected,.team-tabs button.selected,.segmented button.selected,.queue-filters button.selected,.choice.selected,.outbox-tabs button.selected,.nav-row.active,.nav-row[aria-current=page],.thread-row.selected,.account-table tr.is-default td {background:#303337;border-color:#747982;color:#f1f1f2}
+.role-node.orchestrator {background:#2b2e33;border-color:#858a93}
+.role-node .node-head h3,.box-head h3,.provider-header h2,.page-heading h2 {color:#f4f4f6}
+button.primary,.primary,.send:not(.stop),button.interactive-hover {background:#f1f1f2;border-color:#f1f1f2;color:#1c1d1f}
+.node-meta button.node-model {display:block;min-width:0;min-height:0;height:18px;max-width:112px;padding:0;border:0;border-radius:4px;background:transparent;color:#efefed;font-size:12px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.node-meta button.node-model:hover {background:#ffffff0b;color:#fff}
+/* Native and attributed brand colors are preserved; never invert or grayscale them. */
+.provider-logo,.usage-provider-logo,.role-avatars .provider-logo,.picker-provider-icon>.provider-logo,.provider-item .glyph .provider-logo,.stats-table .usage-provider-logo {filter:none!important;color:#efefed}
+svg.provider-logo {display:block;width:24px;height:24px;flex-shrink:0;fill:none}
+svg.provider-logo path[fill=currentColor] {fill:currentColor}
+.role-avatars>span>svg.provider-logo {width:18px;height:18px}
+.role-node svg.provider-logo {width:20px;height:20px}
+.picker-provider-icon>svg.provider-logo {width:23px;height:23px}
+.composer-model>svg.provider-logo {width:22px;height:22px}
+svg.provider-logo:not(.icon) {fill:currentColor}
+.account-table tr.is-default td:first-child,.account-table tr.is-default td:last-child {border-color:#747982}
+/* Chosen: the existing NVP / 21st Origin interaction. Labels and control geometry stay put. */
+button.origin-button {
+  --origin-fill:#30343b;--origin-ink:#fff;
+  position:relative;isolation:isolate;overflow:hidden;
+  background:#f1f1f2;border-color:#f1f1f2;color:#1c1d1f;
+  touch-action:manipulation;
+  transition:color var(--motion-feedback,100ms) ease-out,border-color var(--motion-feedback,100ms) ease-out,transform var(--motion-press,80ms) ease-out;
+}
+.origin-button::before {
+  content:"";display:block;position:absolute;inset:auto;z-index:-1;pointer-events:none;
+  left:var(--origin-x,50%);top:var(--origin-y,50%);
+  width:var(--origin-cover,0px);height:var(--origin-cover,0px);
+  border-radius:50%;background:var(--origin-fill);clip-path:none;
+  transform:translate(-50%,-50%) scale(0);
+  transition:transform var(--motion-control,300ms) var(--motion-easing,cubic-bezier(.2,.8,.2,1));
+}
+button.origin-button:is(:hover,:focus-visible):not(:disabled):not([aria-disabled=true]):not([aria-busy=true]) {
+  background:#f1f1f2;border-color:var(--origin-fill);color:var(--origin-ink);
+}
+.origin-button:is(:hover,:focus-visible):not(:disabled):not([aria-disabled=true]):not([aria-busy=true])::before {
+  transform:translate(-50%,-50%) scale(1);
+}
+button.origin-button:focus-visible {outline:2px solid #e5e5e8;outline-offset:3px}
+button.origin-button:active:not(:disabled):not([aria-disabled=true]):not([aria-busy=true]) {transform:scale(.985)}
+button.origin-button:is(:disabled,[aria-disabled=true],[aria-busy=true]) {opacity:.48;cursor:default;pointer-events:none;transform:none}
+.origin-button:is(:disabled,[aria-disabled=true],[aria-busy=true])::before {transform:translate(-50%,-50%) scale(0)}
+.no-motion .origin-button,.no-motion .origin-button::before {transition:none!important}
+.no-motion button.origin-button:active {transform:none!important}
+@media (prefers-reduced-motion:reduce) {
+  .origin-button,.origin-button::before {transition:none!important}
+  button.origin-button:active {transform:none!important}
+}
+/* Critical: every Origin carrier clips its own fill, including circular utility controls. */
+button.origin-button {overflow:hidden!important;isolation:isolate}
+button.origin-button:is(:hover,:focus-visible):not(:disabled):not([aria-disabled=true]):not([aria-busy=true]) {border-color:var(--origin-fill)!important}
+/* NVP selection backgrounds move independently: no label or control is transformed. */
+.sidebar.sidebar-motion,.provider-nav.provider-motion {position:relative;isolation:isolate}
+.ide-selection-marker {position:absolute;display:block;z-index:0;pointer-events:none;background:#303337;border:1px solid #747982;border-radius:8px;transform-origin:top left}
+.sidebar-motion .nav-row,.sidebar-motion .thread-row,.provider-motion .provider-item {position:relative;z-index:1}
+.sidebar-motion .motion-selected,.provider-motion .motion-selected {background:transparent!important;border-color:transparent!important}
+.sidebar-motion .sidebar-head,.sidebar-motion .side-footer,.sidebar-motion .side-label {position:relative;z-index:1}
+/* White circular copy/settings retain the existing 32px carrier and a centered 20px glyph. */
+.team-summary .actions button.icon-btn.origin-button {display:grid;place-items:center;flex:0 0 32px;width:32px;height:32px;min-width:32px;min-height:32px;padding:0;border-radius:50%;background:#f1f1f2;border-color:#f1f1f2;color:#1c1d1f}
+.team-summary .actions button.icon-btn.origin-button>.icon {display:block;width:20px;height:20px;margin:0;color:inherit;transform-origin:center}
+.team-summary .actions button.icon-btn.origin-button:is(:hover,:focus-visible):not(:disabled):not([aria-busy=true]) {background:#f1f1f2;border-color:#30343b!important;color:#fff}
+/* Ellipsis is the inverse utility interaction: graphite base, visible white circle. */
+button.origin-button.origin-utility {--origin-fill:#f1f1f2;--origin-ink:#1c1d1f;--motion-control:150ms;background:#282c32;border-color:#4b5058;color:#e5e5e8}
+button.origin-button.origin-utility:is(:hover,:focus-visible):not(:disabled):not([aria-disabled=true]):not([aria-busy=true]) {background:#282c32;border-color:#f1f1f2!important;color:#1c1d1f}
+button.origin-button.origin-utility:focus-visible {outline-color:#f1f1f2}
+/* Track feedback is visible while the thumb keeps its exact native 16px travel. */
+button.switch {transition:background-color 140ms ease,box-shadow 140ms ease}
+button.switch::after {transition:transform 180ms cubic-bezier(.2,.8,.2,1),background-color 140ms ease}
+button.switch:hover:not(:disabled) {background:#747882;box-shadow:0 0 0 3px #d7dbe324}
+button.switch[aria-checked=true]:hover:not(:disabled) {background:#fff;box-shadow:0 0 0 3px #ffffff2e}
+button.switch:focus-visible {outline:2px solid #e5e5e8;outline-offset:3px;box-shadow:0 0 0 3px #ffffff22}
+/* Keep every circular Origin fill inside its carrier, above legacy overflow rules. */
+button.origin-button {overflow:hidden!important;isolation:isolate}
+.sidebar-scroll.sidebar-motion {position:relative;isolation:isolate}
+/* User choice: white actions change only their neutral surface colors. */
+:is(#app,#portal) :is(button.primary:not(.nav-row),.team-summary .actions button.icon-btn,.send-split>button,button.send) {
+  background:#f1f1f2!important;border-color:#f1f1f2!important;color:#1c1d1f!important;
+  transform:none!important;transition:background-color 120ms ease,border-color 120ms ease;animation:none!important;
+}
+:is(#app,#portal) :is(button.primary:not(.nav-row),.team-summary .actions button.icon-btn,.send-split>button,button.send) * {
+  color:inherit!important;transform:none!important;transition:none!important;animation:none!important;
+}
+:is(#app,#portal) :is(button.primary:not(.nav-row),.team-summary .actions button.icon-btn,.send-split>button,button.send)::before,
+:is(#app,#portal) :is(button.primary:not(.nav-row),.team-summary .actions button.icon-btn,.send-split>button,button.send)::after {
+  content:none!important;display:none!important;transform:none!important;transition:none!important;animation:none!important;
+}
+:is(#app,#portal) .send-split {background:#f1f1f2;transform:none!important;transition:background-color 120ms ease,border-color 120ms ease;animation:none!important}
+:is(#app,#portal) .send-split>.send-menu {border-left-color:#dadbdd!important}
+.team-summary .actions button.icon-btn>.icon {width:20px;height:20px}
+/* Footer groups occupy only their controls; no full-width dark plate over the graph. */
+.graph-bottom {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;background:transparent;border:0;box-shadow:none;min-height:32px}
+.graph-control-group {display:inline-flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0;max-width:100%}
+.graph-action-controls {margin-left:auto}
+.graph-control-group>.icon-btn {display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;min-width:28px;min-height:28px;padding:0}
+.graph-control-group>button {font-size:12px;white-space:nowrap}
+.graph-zoom-controls>#zoom-value {min-width:35px;text-align:center;padding:0 2px}
+/* Profiles use one quiet dashed divider, never permanent selection frames. */
+.account-table {border-collapse:separate;border-spacing:0}
+.account-table tbody tr td,.account-table tbody tr.is-default td,
+.account-table tbody tr td:first-child,.account-table tbody tr td:last-child,
+.account-table tbody tr.is-default td:first-child,.account-table tbody tr.is-default td:last-child {
+ border:0;border-bottom:1px dashed #34373d;border-radius:0;
+}
+.account-table tbody tr td,.account-table tbody tr.is-default td {background:transparent;transition:background-color 120ms ease}
+.account-table tbody tr:last-child td,.account-table tbody tr.is-default:last-child td {border-bottom:0}
+.account-table tbody tr:focus-within td {background:#2b292d}
+@media (hover:hover) and (pointer:fine) {.account-table tbody tr:hover td {background:#2b292d}}
+.edge-bend {cursor:grab}
+.edge-bend:hover,.edge-bend:focus-visible {fill:#f1f1f2;stroke:#fff;stroke-width:2;outline:none}
+.edge-bend:active {cursor:grabbing}
+.handoff-badge {position:absolute;top:-10px;right:8px;z-index:6;display:inline-flex;align-items:center;padding:3px 7px;border:1px solid #5e9677;border-radius:10px;background:#20382c;color:#b1d7c1;font-size:12px;line-height:16px;white-space:nowrap;pointer-events:none;box-shadow:0 3px 8px #0003}
+.handoff-badge.rework {border-color:#b87283;background:#3b242b;color:#f3bdc8}
+.handoff-badge[hidden] {display:none}
+@media (hover:hover) and (pointer:fine) {
+ :is(#app,#portal) :is(button.primary:not(.nav-row),.team-summary .actions button.icon-btn,.send-split>button,button.send):hover:not(:disabled):not([aria-disabled=true]):not([aria-busy=true]),
+ :is(#app,#portal) .send-split:hover>button:not(:disabled) {background:#e1e3e7!important;border-color:#e1e3e7!important}
+ :is(#app,#portal) .send-split:hover {background:#e1e3e7;border-color:#e1e3e7}
+}
+:is(#app,#portal) :is(button.primary:not(.nav-row),.team-summary .actions button.icon-btn,.send-split>button,button.send):active:not(:disabled):not([aria-disabled=true]):not([aria-busy=true]),
+:is(#app,#portal) .send-split:has(>button:active)>button:not(:disabled) {background:#d7d9de!important;border-color:#d7d9de!important;transition-duration:80ms}
+:is(#app,#portal) .send-split:has(>button:active) {background:#d7d9de;border-color:#d7d9de;transition-duration:80ms}
+:is(#app,#portal) .send-split>.send-menu {border-left-color:#dadbdd!important}
+/* Natural graph rows reserve real space for both condition options and wrapped controls. */
+.graph-wrap {display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.graph-wrap>.graph-toolbar {position:relative;inset:auto;min-height:48px;margin:0;padding:10px 12px}
+.graph-wrap>.graph-viewport {position:relative;inset:auto;width:100%;height:auto;min-height:0}
+.graph-wrap>.graph-bottom {position:relative;inset:auto;margin:0;padding:8px 12px;min-height:44px;background:transparent}
+.graph-action-controls {flex-wrap:wrap;justify-content:flex-end}
+.graph-zoom-controls {flex-wrap:nowrap}
+.edge-condition-controls {display:inline-flex;align-items:center;flex-wrap:nowrap;gap:2px;padding:2px;border:1px solid #4b5058;border-radius:18px;background:#202328}
+.edge-condition-controls>button {min-height:26px;padding:4px 8px;border:1px solid transparent;border-radius:14px;font-size:12px;white-space:nowrap;color:#c1c5cd}
+.edge-condition-controls>button[aria-pressed=true] {background:#3a3f46;border-color:#818792;color:#f1f1f2}
+/* Small perimeter affordance only; anchor coordinates and hit testing remain in core. */
+.role-node.anchor-hover {border-color:#d7dbe3;box-shadow:0 0 0 1px #d7dbe326;cursor:crosshair}
+.anchor-ghost {fill:#f1f1f2;stroke:#25282e;stroke-width:1.5;pointer-events:none}
+/* Activity is class-driven per role/route: static contour, never a pulse or layout change. */
+.role-node.active {border-color:#86c5a3;box-shadow:0 7px 20px #0002,0 0 0 1px #86c5a329,0 0 14px #86c5a31a;animation:none}
+.role-node.active .role-state>.dot {background:#86c5a3}
+.role-node.failed {border-color:#df8b98;box-shadow:0 7px 20px #0002,0 0 0 1px #df8b9829,0 0 14px #df8b981a;animation:none}
+.role-node.failed .role-state>.dot {background:#df8b98}
+/* A failure branch is neutral while idle; only an actual current error makes it red. */
+.edge-failure .edge-base {stroke:#b3b3ba;stroke-opacity:.65}
+.edge-selected.edge-failure .edge-base {stroke:#ededf0;stroke-opacity:1}
+.edges .edge-working .edge-base,.edges .edge-working .activity-line {stroke:#86c5a3;stroke-opacity:.95;stroke-width:1.6;stroke-dasharray:none}
+.activity-line {fill:none;stroke:#86c5a3;stroke-opacity:.95;pointer-events:none}
+.activity-packet {fill:#fff;fill-opacity:1;stroke:none;opacity:1;filter:drop-shadow(0 0 3px #ffffffb3);pointer-events:none}
+.edges .edge-failed .edge-base,.edges .edge-failed .activity-line {stroke:#df8b98;stroke-opacity:.95;stroke-width:1.6;stroke-dasharray:none}
+.edge-failed .activity-packet {display:none!important}
+.no-motion .activity-packet,.graph-wrap.paused .activity-packet {display:none!important}
+@media (prefers-reduced-motion:reduce) {.activity-packet {display:none!important}}
+/* A short highlighted edge segment replaces the old circular hover ghost. */
+.anchor-ghost {fill:none;stroke:#e5e9ef;stroke-width:2;stroke-linecap:round;pointer-events:none}
+.graph-viewport.anchor-ready {cursor:crosshair}
+/* Usage only: plain reset count and a compact pair of row actions. */
+.usage-table {table-layout:fixed;width:100%}
+.usage-table th {padding:10px;line-height:17px;white-space:normal;overflow-wrap:normal;word-break:normal}
+.usage-table td {padding:10px;vertical-align:middle}
+.usage-table :is(th,td):nth-child(-n+5) {width:calc((100% - 200px) / 5)}
+.usage-table th:last-child,.usage-table td:last-child {width:200px}
+.usage-table .usage-provider-cell,.usage-table .usage-provider-cell>span {min-width:0}
+.usage-table .reset-count {display:inline-block;width:auto;height:auto;min-width:0;min-height:0;margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;font-size:15px;line-height:20px;font-weight:500;color:#efefed}
+.usage-table .usage-actions {display:flex;flex-flow:row nowrap;align-items:center;justify-content:flex-end;gap:6px;min-width:0}
+.usage-table .usage-actions>button {flex:0 0 auto;min-height:28px;padding:5px 8px;white-space:nowrap;font-size:12px;line-height:16px}
+
+.usage-table :is(th,td):nth-child(n+2):nth-child(-n+5) {text-align:center;vertical-align:middle}
+
+.usage-table tbody tr {height:66px}
+
+/* Activity begins with the working lifecycle, then reveals without delaying task state.
+   The negative delay derives from activeSince, so DOM rebuilds keep the same fade phase. */
+@keyframes activity-appear {from {opacity:.12} to {opacity:1}}
+.activity-line,.activity-packet {animation:activity-appear 200ms cubic-bezier(.2,0,.2,1) both;animation-delay:var(--activity-enter-delay,0ms)}
+.no-motion .activity-line,.graph-wrap.paused .activity-line {animation:none;opacity:1}
+@media (prefers-reduced-motion:reduce) {.activity-line {animation:none;opacity:1}}
+
+/* Activity lifecycle: one finite queued transfer; working keeps the same route clock. */
+@keyframes activity-card-appear {from {border-color:#6e747c;box-shadow:0 7px 20px #0002,0 0 0 1px #86c5a305,0 0 2px #86c5a303} to {border-color:#86c5a3;box-shadow:0 7px 20px #0002,0 0 0 1px #86c5a329,0 0 14px #86c5a31a}}
+@keyframes activity-edge-appear {from {stroke:#b3b3ba;stroke-opacity:.65} to {stroke:#86c5a3;stroke-opacity:.95}}
+@keyframes activity-transfer {0% {opacity:.12} 6.667% {opacity:1} 93.333% {opacity:1} 100% {opacity:0}}
+@keyframes activity-disappear {from {opacity:1} to {opacity:0}}
+.role-node.active {animation:activity-card-appear 200ms cubic-bezier(.2,0,.2,1) both;animation-delay:var(--activity-enter-delay,0ms)}
+.edges .edge-working .edge-base {animation:activity-edge-appear 200ms cubic-bezier(.2,0,.2,1) both;animation-delay:var(--activity-enter-delay,0ms)}
+.activity-queued {animation:activity-transfer 3000ms linear both;animation-delay:var(--transfer-age,0ms)}
+.activity-queued .activity-line,.activity-queued .activity-packet {animation:none}
+.activity-exit {animation:activity-disappear 200ms cubic-bezier(.2,0,.2,1) both;pointer-events:none}
+.activity-exit-line {stroke:#86c5a3;stroke-width:1.6;stroke-opacity:.95;pointer-events:none}
+.activity-exit-packet {fill:#fff;stroke:none;filter:drop-shadow(0 0 3px #ffffffb3);pointer-events:none}
+.activity-card-exit {position:absolute;inset:-1px;border:1px solid #86c5a3;border-radius:inherit;box-shadow:0 0 0 1px #86c5a329,0 0 14px #86c5a31a}
+.no-motion .role-node.active,.no-motion .edges .edge-working .edge-base,.graph-wrap.paused .role-node.active,.graph-wrap.paused .edge-working .edge-base {animation:none}
+.no-motion .activity-exit,.graph-wrap.paused .activity-exit {display:none}.no-motion .activity-queued {animation:none;opacity:1}
+.graph-wrap.paused .activity-queued {animation-play-state:paused}
+@media (prefers-reduced-motion:reduce) {.role-node.active,.edges .edge-working .edge-base {animation:none}.activity-exit {display:none}.activity-queued {animation:none;opacity:1}}
+
+/* Draw the green stroke through a route mask; the gray base never reveals green ahead of it. */
+.edges .edge-working .edge-base {stroke:#b3b3ba;stroke-opacity:.65;animation:none}
+.activity-mask-path {stroke-opacity:1;pointer-events:none}
+.activity-exit-route {pointer-events:none}
+.activity-exit-route .activity-exit-line {opacity:1}
+@keyframes activity-packet-depart {from {opacity:var(--exit-opacity,1)} to {opacity:0}}
+.activity-exit-route .activity-exit-packet {animation:activity-packet-depart 200ms linear both}
+.activity-card-exit {animation:activity-disappear 200ms cubic-bezier(.2,0,.2,1) both}
+.no-motion .activity-exit-route {display:none}
+@media (prefers-reduced-motion:reduce) {.activity-exit-route {display:none}}
+
+/* A task assignee is one aligned row, independent of provider SVG dimensions. */
+.team-list-table .task-assignee {display:inline-flex;align-items:center;gap:8px;vertical-align:middle;line-height:20px}
+.team-list-table .task-assignee>:is(svg,img) {width:18px;height:18px;flex:0 0 18px;display:block}
+.team-list-table .task-assignee>span {display:block;min-width:0}
+.no-motion .activity-route>g {mask:none}
+@media (prefers-reduced-motion:reduce) {.activity-route>g {mask:none}}
+
+/* Whole screen-sized circles; route reveal uses the stroke itself, never a bitmap mask. */
+.edges .edge-working .activity-line,.edges .activity-route .activity-line {stroke-dasharray:1 1;stroke-linecap:round}
+.activity-queued {animation-duration:var(--transfer-duration,3000ms)}
+.activity-packet,.activity-exit-packet {marker-start:none;marker-mid:none;marker-end:none;stroke:none;filter:drop-shadow(0 0 2px #ffffff90)}
+.task-table-head {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.task-title-actions {display:flex;align-items:center;gap:16px;flex-wrap:wrap;min-width:0}
+.task-title-actions h3 {margin:0}
+.task-table-head>[data-action=tasks-reset] {margin-left:auto}
+
+/* One continuous emitter starts at the real route event, including queued transfer. */
+.activity-queued {animation:none;opacity:1}
+
+/* Departure follows the same route pace. Card status changes independently. */
+.activity-card-exit {animation-duration:300ms}
+.edge-failed .activity-exit-line {stroke:#df8b98}
+.role-node.failed .activity-card-exit {border-color:#df8b98;box-shadow:0 0 0 1px #df8b9829,0 0 14px #df8b981a}
+
+@container composer (max-width:850px) {
+ .composer .composer-tools>button:is([data-action=mode],[data-action=permissions],[data-action=skills]) {display:inline-flex;align-items:center;justify-content:center;flex:0 0 32px;width:32px;min-width:32px;height:32px;min-height:32px;padding:0;font-size:0;gap:0;overflow:hidden}
+ .composer .composer-tools>button:is([data-action=mode],[data-action=permissions],[data-action=skills])>.icon {display:block;width:16px;height:16px;flex:0 0 16px;margin:0}
+}
+
+/* Explicit project team mode uses existing pills/forms, with a compact local progress message. */
+.project-team-chip {display:inline-flex;align-items:center;gap:6px;max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.team-default-setting {display:flex;align-items:center;gap:8px;line-height:20px;margin-top:8px}
+.team-default-setting input {width:16px;height:16px;flex:0 0 16px}
+.team-mode>svg {width:18px;height:18px;flex:0 0 18px}
+.role-entry-badge {position:absolute;right:8px;top:-10px;padding:3px 7px;border:1px solid #53675c;border-radius:12px;background:#232d27;color:#b9d8c6;font-size:12px;line-height:16px;pointer-events:none}
+@media (max-width:1100px) {.project-team-chip {max-width:180px;font-size:12px}}
+
+.role-policy-list>div {display:flex;align-items:center;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid #44444b}
+.role-policy-list span {color:#b4b5b8;font-size:12px}
+
+.role-config-tabs {display:flex;align-items:center;gap:4px;padding:3px;margin:0 0 16px;border:1px solid #505058;border-radius:20px;background:#242426}
+.role-config-tabs>button {flex:1;min-height:30px;padding:5px 12px;border:0;border-radius:16px;background:transparent;color:#b9b9c1;font-size:13px}
+.role-config-tabs>button[aria-selected=true] {background:#414147;color:#f1f1f3}
+.instruction-field textarea {width:100%;font-size:13px;line-height:1.55;white-space:pre-wrap}
+.instruction-field .instruction-hint {display:block;margin-top:5px;font-size:12px;color:#a8a8b2}
+.instruction-input[aria-invalid=true] {border-color:#df8b98}
+.instruction-field .field-error {display:block;color:#df8b98;font-size:12px;margin-top:4px}
+.instruction-field .field-error[hidden] {display:none}
+.instruction-common,.task-instruction-history {margin:12px 0;font-size:13px}
+.instruction-common summary,.task-instruction-history summary {cursor:pointer;padding:7px 0;color:#d4d4db}
+.instruction-common pre,.instruction-preview {max-height:230px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border:1px solid #515159;border-radius:8px;background:#232325;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;color:#d3d3da}
+.role-instruction-indicator {display:inline-flex;align-items:center;flex:0 0 14px;color:#b8c5c0}
+.role-instruction-indicator>.icon {width:14px;height:14px}
+
+.usage-table :is(th,td):nth-child(-n+5) {width:calc((100% - 288px)/5)}
+.usage-table :is(th,td):nth-child(6) {width:88px;text-align:center}
+.usage-table :is(th,td):last-child {width:200px}
+.usage-auto-cell .switch {vertical-align:middle}
+.reset-events {margin-top:14px;font-size:12px;color:#c4c4cc}
+.reset-events summary {cursor:pointer;font-size:13px}
+.picker-reasoning {display:block;flex-shrink:0}
+.picker-reasoning>.tiny {display:block;margin-bottom:8px}
+.picker-reasoning>.reasoning-segments {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:3px;border:1px solid #52525b;border-radius:16px;background:#232325}
+.reasoning-segments>button {min-width:0;min-height:30px;border-radius:13px;padding:5px 7px;font-size:12px;white-space:nowrap;color:#c7c7cf}
+.reasoning-segments>button[aria-pressed=true] {background:#49494f;color:#f5f5f6}
+.reasoning-segments>button:focus-visible {outline:2px solid #d7d7dc;outline-offset:1px}
+
+.reasoning-empty {grid-column:1/-1;padding:6px;color:#a8a8b2;font-size:12px}
+.provider-family {display:flex;flex-direction:column;gap:2px;min-width:0}
+.provider-family-web {margin-top:12px;padding-top:10px;border-top:1px solid #494950}
+.provider-group-title {display:block;margin:4px 8px;font-size:12px;line-height:18px;color:#a8a8b2;font-weight:500;letter-spacing:normal}
+.picker-provider-group {flex:0 0 auto;min-width:0}
+.picker-provider-group>.provider-group-title {margin:5px 12px 0}
+.picker-provider-group .picker-provider-rail {padding-top:4px;padding-bottom:7px}
+.picker-provider-group-web .picker-provider-rail {justify-content:flex-start}
+@media (max-width:800px) {.provider-family {flex-direction:row;align-items:center;gap:4px}.provider-family-web {margin:0 0 0 8px;padding:0 0 0 8px;border-top:0;border-left:1px solid #494950}.provider-group-title {flex:0 0 auto;white-space:nowrap}}
+/* Match the reference strip at desktop width; wrap whole labels when space is smaller. */
+.picker-reasoning>.reasoning-segments {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px}
+.reasoning-segments>button {flex:1 0 auto;min-width:max-content}
+.box:has(>.usage-table) {overflow-x:auto}
+.usage-table {min-width:760px}

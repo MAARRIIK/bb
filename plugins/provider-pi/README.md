@@ -11,16 +11,16 @@ What lives here:
   existing encrypted environment SDK. The plugin never handles credential writes
   on its backend or rewrites native Pi auth/model files.
 - `src/host.ts` — the `bb.host` artifact, two surfaces in one file: the
-  provider bridge (`src/bridge/`, a thin bridge over `pi --mode rpc` plus the
+  provider bridge (`packages/plugin-sdk/src/internal/pi/bridge/`, a thin bridge over `pi --mode rpc` plus the
   bb extension pi loads) and the host entry that answers `resolveNativeRoots`
   (`src/native-roots.ts`).
 - `src/delta-translation.ts` — pi's session events become bb's thread deltas.
-- `src/bridge/provider-maintenance.ts` — the install gate (`pi --version`
+- `packages/plugin-sdk/src/internal/pi/bridge/provider-maintenance.ts` — the install gate (`pi --version`
   ≥ 0.84.3) and the install/update actions: install through npm; update a
-  pi.dev managed install (`src/bridge/pi-managed-install.ts`) with
+  pi.dev managed install (`packages/plugin-sdk/src/internal/pi/bridge/pi-managed-install.ts`) with
   `pi update --self`, a Bun or npm global install through that package
   manager, and any other install with `pi update --self`.
-- `src/bridge/extension-ui.ts` — pi extension dialogs reach the user:
+- `packages/plugin-sdk/src/internal/pi/bridge/extension-ui.ts` — pi extension dialogs reach the user:
   `ctx.ui.select/confirm/input/editor` inside a pi extension arrive as pi RPC
   `extension_ui_request` lines, the bridge forwards each dialog as a
   `provider-pi/extension-ui` interaction request, and the plugin's pending
@@ -91,7 +91,7 @@ process, none of which forward extra stdio descriptors.
 
 ## Tests
 
-The bridge tests drive `src/bridge/fake-pi-rpc.mjs`, a scripted
+The bridge tests drive `packages/plugin-sdk/src/internal/pi/bridge/fake-pi-rpc.mjs`, a scripted
 `pi --mode rpc` that loads the real bb extension the way pi does and speaks
 pi's framing (LF-delimited JSON, raw U+2028 and U+2029). Its prompts script a
 turn: `/tool <name> <json>` runs an extension tool, `/hold` keeps the run open

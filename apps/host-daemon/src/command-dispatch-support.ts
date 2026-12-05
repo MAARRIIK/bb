@@ -193,6 +193,9 @@ export async function resolveRuntimeBridgeLaunch(
     capabilities,
     providerOptions,
     envPassthrough,
+    ...(bridgeLaunch.privateEnvNames === undefined
+      ? {}
+      : { privateEnvNames: [...bridgeLaunch.privateEnvNames] }),
   };
 }
 

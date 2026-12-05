@@ -228,6 +228,7 @@ export function buildPluginProviderRegistration(args: {
     visibility: declaration.experimental_visibility ?? "always",
     fallbackModels: projectFallbackModels(declaration),
     envPassthrough: declaration.env?.passthrough ?? [],
+    privateEnvNames: declaration.env?.experimental_private ?? [],
     nativeSkillRoots:
       declaration.experimental_nativeSkillRoots ?? EMPTY_PROVIDER_NATIVE_ROOTS,
     nativeCommandRoots:

@@ -1,0 +1,1052 @@
+{
+  "revision": "light-actions-and-compact-spacing",
+  "sessionId": "808e9bd0-85d4-4ca1-909b-6ab405bddc30",
+  "backend": "desktop",
+  "hostId": "host_rmfs8j8ztw",
+  "instanceId": "68ec6bcc-cefe-4298-bef9-5ebf868249a8",
+  "sessionClose": {
+    "state": "closed",
+    "confirmedBy": "bb browser-automation close"
+  },
+  "renderedAndVisuallyInspected": [
+    "dialog-v2/drawer-closed",
+    "dialog-v2/drawer-open",
+    "dialog-v2/running",
+    "dialog-v2/stopped",
+    "dialog-v2/error",
+    "dialog-v2/approval"
+  ],
+  "sendDetail": "../shared-controls/send-detail.png",
+  "reports": [
+    {
+      "blocks": [
+        {
+          "class": "conversation",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 705,
+            "height": 559,
+            "right": 1325.5,
+            "width": 731,
+            "x": 594.5,
+            "y": 146
+          }
+        },
+        {
+          "class": "composer-area",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 972,
+            "height": 127,
+            "right": 1338,
+            "width": 756,
+            "x": 582,
+            "y": 845
+          }
+        },
+        {
+          "class": "composer",
+          "font": "14px",
+          "padding": "14px",
+          "rect": {
+            "bottom": 946,
+            "height": 101,
+            "right": 1338,
+            "width": 756,
+            "x": 582,
+            "y": 845
+          }
+        },
+        {
+          "class": "placeholder",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 903,
+            "height": 43,
+            "right": 1323,
+            "width": 726,
+            "x": 597,
+            "y": 860
+          }
+        },
+        {
+          "class": "send",
+          "font": "12px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 932,
+            "height": 30,
+            "right": 1323,
+            "width": 62,
+            "x": 1261,
+            "y": 902
+          }
+        }
+      ],
+      "clippedText": [],
+      "conversationComposerGap": 140,
+      "document": {
+        "height": 1000,
+        "width": 1600
+      },
+      "eventAttributes": [],
+      "images": [],
+      "nav": [
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Новый диалог ⌘ N"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Поиск ⌘ K"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Команды 2"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Модели и аккаунты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Автоматизации"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Расход и лимиты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Диагностика"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Браузер"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Инструменты"
+        }
+      ],
+      "nonzeroScroll": 0,
+      "primary": [
+        {
+          "background": "rgb(241, 241, 242)",
+          "class": "send",
+          "color": "rgb(28, 29, 31)",
+          "font": "12px",
+          "rect": {
+            "bottom": 932,
+            "height": 30,
+            "right": 1323,
+            "width": 62,
+            "x": 1261,
+            "y": 902
+          },
+          "text": ""
+        }
+      ],
+      "scripts": 0,
+      "send": {
+        "chevron": "ArrowDown01Icon",
+        "count": 1,
+        "stop": false
+      },
+      "sidebar": {
+        "bottom": 991,
+        "height": 946,
+        "right": 329,
+        "width": 320,
+        "x": 9,
+        "y": 45
+      },
+      "slug": "dialog-v2/drawer-closed",
+      "viewport": {
+        "dpr": 1,
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "blocks": [
+        {
+          "class": "conversation",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 705,
+            "height": 559,
+            "right": 1103.5,
+            "width": 731,
+            "x": 372.5,
+            "y": 146
+          }
+        },
+        {
+          "class": "composer-area",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 972,
+            "height": 127,
+            "right": 1116,
+            "width": 756,
+            "x": 360,
+            "y": 845
+          }
+        },
+        {
+          "class": "composer",
+          "font": "14px",
+          "padding": "14px",
+          "rect": {
+            "bottom": 946,
+            "height": 101,
+            "right": 1116,
+            "width": 756,
+            "x": 360,
+            "y": 845
+          }
+        },
+        {
+          "class": "placeholder",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 903,
+            "height": 43,
+            "right": 1101,
+            "width": 726,
+            "x": 375,
+            "y": 860
+          }
+        },
+        {
+          "class": "send",
+          "font": "12px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 932,
+            "height": 30,
+            "right": 1101,
+            "width": 62,
+            "x": 1039,
+            "y": 902
+          }
+        }
+      ],
+      "clippedText": [],
+      "conversationComposerGap": 140,
+      "document": {
+        "height": 1000,
+        "width": 1600
+      },
+      "eventAttributes": [],
+      "images": [],
+      "nav": [
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Новый диалог ⌘ N"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Поиск ⌘ K"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Команды 2"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Модели и аккаунты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Автоматизации"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Расход и лимиты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Диагностика"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Браузер"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Инструменты"
+        }
+      ],
+      "nonzeroScroll": 0,
+      "primary": [
+        {
+          "background": "rgb(241, 241, 242)",
+          "class": "send",
+          "color": "rgb(28, 29, 31)",
+          "font": "12px",
+          "rect": {
+            "bottom": 932,
+            "height": 30,
+            "right": 1101,
+            "width": 62,
+            "x": 1039,
+            "y": 902
+          },
+          "text": ""
+        }
+      ],
+      "scripts": 0,
+      "send": {
+        "chevron": "ArrowDown01Icon",
+        "count": 1,
+        "stop": false
+      },
+      "sidebar": {
+        "bottom": 991,
+        "height": 946,
+        "right": 329,
+        "width": 320,
+        "x": 9,
+        "y": 45
+      },
+      "slug": "dialog-v2/drawer-open",
+      "viewport": {
+        "dpr": 1,
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "blocks": [
+        {
+          "class": "conversation",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 565,
+            "height": 419,
+            "right": 1325.5,
+            "width": 731,
+            "x": 594.5,
+            "y": 146
+          }
+        },
+        {
+          "class": "composer-area",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 972,
+            "height": 178,
+            "right": 1338,
+            "width": 756,
+            "x": 582,
+            "y": 794
+          }
+        },
+        {
+          "class": "composer",
+          "font": "14px",
+          "padding": "14px",
+          "rect": {
+            "bottom": 922,
+            "height": 101,
+            "right": 1338,
+            "width": 756,
+            "x": 582,
+            "y": 821
+          }
+        },
+        {
+          "class": "placeholder draft",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 879,
+            "height": 43,
+            "right": 1323,
+            "width": 726,
+            "x": 597,
+            "y": 836
+          }
+        },
+        {
+          "class": "send stop",
+          "font": "12px",
+          "padding": "0px 12px",
+          "rect": {
+            "bottom": 909,
+            "height": 32,
+            "right": 1323,
+            "width": 73.3359375,
+            "x": 1249.6640625,
+            "y": 877
+          }
+        }
+      ],
+      "clippedText": [],
+      "conversationComposerGap": 229,
+      "document": {
+        "height": 1000,
+        "width": 1600
+      },
+      "eventAttributes": [],
+      "images": [],
+      "nav": [
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Новый диалог ⌘ N"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Поиск ⌘ K"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Команды 2"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Модели и аккаунты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Автоматизации"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Расход и лимиты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Диагностика"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Браузер"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Инструменты"
+        }
+      ],
+      "nonzeroScroll": 0,
+      "primary": [],
+      "scripts": 0,
+      "send": {
+        "chevron": null,
+        "count": 0,
+        "stop": true
+      },
+      "sidebar": {
+        "bottom": 991,
+        "height": 946,
+        "right": 329,
+        "width": 320,
+        "x": 9,
+        "y": 45
+      },
+      "slug": "dialog-v2/running",
+      "viewport": {
+        "dpr": 1,
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "blocks": [
+        {
+          "class": "conversation",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 565,
+            "height": 419,
+            "right": 1325.5,
+            "width": 731,
+            "x": 594.5,
+            "y": 146
+          }
+        },
+        {
+          "class": "composer-area",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 972,
+            "height": 151,
+            "right": 1338,
+            "width": 756,
+            "x": 582,
+            "y": 821
+          }
+        },
+        {
+          "class": "composer",
+          "font": "14px",
+          "padding": "14px",
+          "rect": {
+            "bottom": 922,
+            "height": 101,
+            "right": 1338,
+            "width": 756,
+            "x": 582,
+            "y": 821
+          }
+        },
+        {
+          "class": "placeholder draft",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 879,
+            "height": 43,
+            "right": 1323,
+            "width": 726,
+            "x": 597,
+            "y": 836
+          }
+        },
+        {
+          "class": "send",
+          "font": "12px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 908,
+            "height": 30,
+            "right": 1323,
+            "width": 62,
+            "x": 1261,
+            "y": 878
+          }
+        }
+      ],
+      "clippedText": [],
+      "conversationComposerGap": 256,
+      "document": {
+        "height": 1000,
+        "width": 1600
+      },
+      "eventAttributes": [],
+      "images": [],
+      "nav": [
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Новый диалог ⌘ N"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Поиск ⌘ K"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Команды 2"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Модели и аккаунты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Автоматизации"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Расход и лимиты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Диагностика"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Браузер"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Инструменты"
+        }
+      ],
+      "nonzeroScroll": 0,
+      "primary": [
+        {
+          "background": "rgb(241, 241, 242)",
+          "class": "send",
+          "color": "rgb(28, 29, 31)",
+          "font": "12px",
+          "rect": {
+            "bottom": 908,
+            "height": 30,
+            "right": 1323,
+            "width": 62,
+            "x": 1261,
+            "y": 878
+          },
+          "text": ""
+        }
+      ],
+      "scripts": 0,
+      "send": {
+        "chevron": "ArrowDown01Icon",
+        "count": 1,
+        "stop": false
+      },
+      "sidebar": {
+        "bottom": 991,
+        "height": 946,
+        "right": 329,
+        "width": 320,
+        "x": 9,
+        "y": 45
+      },
+      "slug": "dialog-v2/stopped",
+      "viewport": {
+        "dpr": 1,
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "blocks": [
+        {
+          "class": "conversation",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 600,
+            "height": 454,
+            "right": 1325.5,
+            "width": 731,
+            "x": 594.5,
+            "y": 146
+          }
+        },
+        {
+          "class": "composer-area",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 972,
+            "height": 151,
+            "right": 1338,
+            "width": 756,
+            "x": 582,
+            "y": 821
+          }
+        },
+        {
+          "class": "composer",
+          "font": "14px",
+          "padding": "14px",
+          "rect": {
+            "bottom": 922,
+            "height": 101,
+            "right": 1338,
+            "width": 756,
+            "x": 582,
+            "y": 821
+          }
+        },
+        {
+          "class": "placeholder draft",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 879,
+            "height": 43,
+            "right": 1323,
+            "width": 726,
+            "x": 597,
+            "y": 836
+          }
+        },
+        {
+          "class": "send",
+          "font": "12px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 908,
+            "height": 30,
+            "right": 1323,
+            "width": 62,
+            "x": 1261,
+            "y": 878
+          }
+        }
+      ],
+      "clippedText": [],
+      "conversationComposerGap": 221,
+      "document": {
+        "height": 1000,
+        "width": 1600
+      },
+      "eventAttributes": [],
+      "images": [],
+      "nav": [
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Новый диалог ⌘ N"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Поиск ⌘ K"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Команды 2"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Модели и аккаунты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Автоматизации"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Расход и лимиты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Диагностика"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Браузер"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Инструменты"
+        }
+      ],
+      "nonzeroScroll": 0,
+      "primary": [
+        {
+          "background": "rgb(241, 241, 242)",
+          "class": "send",
+          "color": "rgb(28, 29, 31)",
+          "font": "12px",
+          "rect": {
+            "bottom": 908,
+            "height": 30,
+            "right": 1323,
+            "width": 62,
+            "x": 1261,
+            "y": 878
+          },
+          "text": ""
+        }
+      ],
+      "scripts": 0,
+      "send": {
+        "chevron": "ArrowDown01Icon",
+        "count": 1,
+        "stop": false
+      },
+      "sidebar": {
+        "bottom": 991,
+        "height": 946,
+        "right": 329,
+        "width": 320,
+        "x": 9,
+        "y": 45
+      },
+      "slug": "dialog-v2/error",
+      "viewport": {
+        "dpr": 1,
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "blocks": [
+        {
+          "class": "conversation",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 713,
+            "height": 567,
+            "right": 1325.5,
+            "width": 731,
+            "x": 594.5,
+            "y": 146
+          }
+        },
+        {
+          "class": "composer-area",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 972,
+            "height": 151,
+            "right": 1338,
+            "width": 756,
+            "x": 582,
+            "y": 821
+          }
+        },
+        {
+          "class": "composer",
+          "font": "14px",
+          "padding": "14px",
+          "rect": {
+            "bottom": 922,
+            "height": 101,
+            "right": 1338,
+            "width": 756,
+            "x": 582,
+            "y": 821
+          }
+        },
+        {
+          "class": "placeholder draft",
+          "font": "14px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 879,
+            "height": 43,
+            "right": 1323,
+            "width": 726,
+            "x": 597,
+            "y": 836
+          }
+        },
+        {
+          "class": "send",
+          "font": "12px",
+          "padding": "0px",
+          "rect": {
+            "bottom": 908,
+            "height": 30,
+            "right": 1323,
+            "width": 62,
+            "x": 1261,
+            "y": 878
+          }
+        }
+      ],
+      "clippedText": [],
+      "conversationComposerGap": 108,
+      "document": {
+        "height": 1000,
+        "width": 1600
+      },
+      "eventAttributes": [],
+      "images": [],
+      "nav": [
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Новый диалог ⌘ N"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Поиск ⌘ K"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Команды 2"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Модели и аккаунты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Автоматизации"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Расход и лимиты"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Диагностика"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Браузер"
+        },
+        {
+          "font": "13px",
+          "height": 34,
+          "text": "Инструменты"
+        }
+      ],
+      "nonzeroScroll": 0,
+      "primary": [
+        {
+          "background": "rgb(241, 241, 242)",
+          "class": "state-button primary-state",
+          "color": "rgb(28, 29, 31)",
+          "font": "12px",
+          "rect": {
+            "bottom": 611,
+            "height": 32,
+            "right": 696.9765625,
+            "width": 86.4765625,
+            "x": 610.5,
+            "y": 579
+          },
+          "text": "Разрешить"
+        },
+        {
+          "background": "rgb(241, 241, 242)",
+          "class": "send",
+          "color": "rgb(28, 29, 31)",
+          "font": "12px",
+          "rect": {
+            "bottom": 908,
+            "height": 30,
+            "right": 1323,
+            "width": 62,
+            "x": 1261,
+            "y": 878
+          },
+          "text": ""
+        }
+      ],
+      "scripts": 0,
+      "send": {
+        "chevron": "ArrowDown01Icon",
+        "count": 1,
+        "stop": false
+      },
+      "sidebar": {
+        "bottom": 991,
+        "height": 946,
+        "right": 329,
+        "width": 320,
+        "x": 9,
+        "y": 45
+      },
+      "slug": "dialog-v2/approval",
+      "viewport": {
+        "dpr": 1,
+        "height": 1000,
+        "width": 1600
+      }
+    }
+  ],
+  "comparisonFile": "../shared-controls/density-comparison.json",
+  "files": {
+    "dialog-v2/tweaks.css": {
+      "bytes": 45,
+      "sha256": "e87f41027e3fa15de4e2bee2d7d2be614db65adacca05b73fc362f0c9a740207"
+    },
+    "dialog-v2/drawer-open.html": {
+      "bytes": 49785,
+      "sha256": "4338fa06f9bb43d80701bdfff8fd225ddaf1be1fea6b7497d847a2a5e6e455eb"
+    },
+    "dialog-v2/approval.png": {
+      "bytes": 126080,
+      "sha256": "e18d692baa546b5f32e83e675b5dd2115668ca3a2ca8102f8fd063ff08a0203f"
+    },
+    "dialog-v2/stopped.png": {
+      "bytes": 109422,
+      "sha256": "a7e39e4606b7024b8e19db672e2585949e30b5ff905011c1fb22d2651129e7cd"
+    },
+    "dialog-v2/approval.html": {
+      "bytes": 45033,
+      "sha256": "af6470d6c4f08af2cea5e4d6486b922d36108b58d75f95be7c7b1490145a007f"
+    },
+    "dialog-v2/drawer-closed.html": {
+      "bytes": 45398,
+      "sha256": "e6bd0feead43667572ea455ca2601db7a683c71a9a1855cda2fb8e9d281b7a6f"
+    },
+    "dialog-v2/drawer-open.png": {
+      "bytes": 161671,
+      "sha256": "804b2c7c8ee94ee96553988ecb1978e72ed5963995d7bbaa65fbb27c2cfd08f6"
+    },
+    "dialog-v2/error.png": {
+      "bytes": 114626,
+      "sha256": "0de2055c630f3f97837d9c1765b7831979841d08de67f5724e551cb2d2f6b151"
+    },
+    "dialog-v2/stopped.html": {
+      "bytes": 44200,
+      "sha256": "5d9fd4d89252adc89f22f166d420ba3be0445c178d01ad7439a132574a6fb83d"
+    },
+    "dialog-v2/drawer-closed.png": {
+      "bytes": 126972,
+      "sha256": "4a80e30c9ccddeb4fb5830ea516808dc218d4b7d7c9c0c8e69f5c8953f6c0c26"
+    },
+    "dialog-v2/running.png": {
+      "bytes": 117557,
+      "sha256": "d62fde253aa8def06781ac4da9ab048a60c505d58966283c740e39dd3447213a"
+    },
+    "dialog-v2/running.html": {
+      "bytes": 45377,
+      "sha256": "9df64509e12541f0527516ea61c4e7e8c1f8e02e4456413ffcef317f4b724004"
+    },
+    "dialog-v2/error.html": {
+      "bytes": 45317,
+      "sha256": "4e162bce751ab15300e259effaf1c0bd30a931a38d39d44d52a2c73ee457502b"
+    },
+    "shared-controls/compact.css": {
+      "bytes": 6303,
+      "sha256": "16a9439e9024ed4f941c297ab4c0a2a8c305c345d11622940608e5aa7e9a6917"
+    }
+  }
+}

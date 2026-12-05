@@ -25,6 +25,7 @@ import { requireProviderTransitionSettled } from "./provider-transition-guard.js
 import { toThreadQueuedMessage } from "./thread-queued-messages.js";
 import {
   loadFailedTurn,
+  isTurnDispatchUncertain,
   retryChain,
   wasFailedTurnInputAccepted,
   type FailedTurnRecord,
@@ -99,31 +100,23 @@ export interface RetryFailedTurnArgs {
 
 const CONTINUE_ACCEPTED_TURN_TEXT = "Please continue.";
 
-/**
- * What the re-attempt sends, decided by the provider's own acceptance record.
- *
- * An input the provider never accepted must be re-sent verbatim: the request
- * died at the door, the provider has no record of it, and the retry asks the
- * original question for the first time the provider will hear it. An input
- * the provider DID accept is already in its conversation — the failed attempt
- * left the message (and possibly partial output) in the provider session,
- * which no provider rolls back — so re-sending it would ask the same question
- * twice in a row; a continuation nudge is the honest re-attempt there.
- *
- * Either way the blocks are `agent-only`: the user's message stays where it
- * was, on the attempt that failed, using the same projection rule that has
- * always hidden system continuations.
- */
 function retryInput(
   deps: Pick<TurnRetryDeps, "db">,
   args: { continuation: string; threadId: string; failed: FailedTurnRecord },
 ): { input: PromptInput[]; inputGroups?: PromptInput[][] } {
-  if (wasFailedTurnInputAccepted(deps.db, args)) {
+  const uncertain = isTurnDispatchUncertain(
+    deps.db,
+    args.threadId,
+    args.failed,
+  );
+  if (uncertain || wasFailedTurnInputAccepted(deps.db, args)) {
     return {
       input: [
         {
           type: "text",
-          text: args.continuation,
+          text: uncertain
+            ? `The previous request may already have started. Check its outcome before repeating any work. ${args.continuation}`
+            : args.continuation,
           mentions: [],
           visibility: "agent-only",
         },
@@ -261,6 +254,17 @@ export async function retryTurnAfterRestart(
   deps: TurnRetryDeps,
   args: RetryFailedTurnArgs & { continuation: string },
 ): Promise<RetryTurnResponse> {
+  const current = loadFailedTurn(deps.db, args.thread.id);
+  if (
+    current !== null &&
+    isTurnDispatchUncertain(deps.db, args.thread.id, current)
+  ) {
+    throw new ApiError(
+      409,
+      "run_dispatch_uncertain",
+      "The previous dispatch has no confirmed outcome; retry explicitly to create a new request.",
+    );
+  }
   if (args.thread.status === "idle") {
     const latest = loadFailedTurn(deps.db, args.thread.id);
     if (latest === null) {

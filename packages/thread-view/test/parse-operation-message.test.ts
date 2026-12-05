@@ -84,8 +84,8 @@ describe("parseOperationMessage operation titles", () => {
       scope: { kind: "thread" },
       entries: [
         {
-          name: "PLUGIN_TOKEN",
-          source: { plugin: "auth-proxy" },
+          name: "OPENROUTER_API_KEY",
+          source: { plugin: "provider-openrouter" },
           value: { masked: true },
           reason: "Authenticate provider traffic",
         },
@@ -108,7 +108,7 @@ describe("parseOperationMessage operation titles", () => {
       kind: "operation",
       title: "Provider environment resolved",
       detail:
-        "PLUGIN_TOKEN=•••••• (auth-proxy) — Authenticate provider traffic",
+        "OPENROUTER_API_KEY=•••••• (provider-openrouter) — Authenticate provider traffic",
     });
   });
 

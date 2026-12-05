@@ -5,7 +5,14 @@ import {
 } from "@get-bb/plugin-sdk/internal/host-policy";
 import type { PluginProviderDeclaration } from "@get-bb/plugin-sdk";
 import { buildPluginProviderRegistration } from "../../src/services/providers/plugin-provider-registration.js";
-import { loadFirstPartyProviderDeclarations } from "../helpers/provider-registry.js";
+import {
+  loadFirstPartyProviderDeclarations,
+  stubHostArtifact,
+} from "../helpers/provider-registry.js";
+import { captureFirstPartyProviderDeclarations } from "@bb/agent-runtime/test";
+import { createProviderRegistryService } from "../../src/services/providers/provider-registry.js";
+import { PluginHostArtifactRegistry } from "../../src/services/plugins/plugin-host-artifact-registry.js";
+import { resolveBridgeLaunchForProviderId } from "../../src/services/system/provider-bridge-launch.js";
 
 function declaration(
   overrides: Partial<PluginProviderDeclaration> = {},
@@ -35,6 +42,47 @@ function declaration(
 const NO_SETTINGS = () => ({});
 
 describe("buildPluginProviderRegistration", () => {
+  it("keeps standalone OpenRouter available with Pi disabled and carries its private policy to the daemon", async () => {
+    const providerRegistry = createProviderRegistryService({
+      readUserProviderPreferences: () => ({
+        disabledProviderIds: ["pi"],
+        providerOrder: [],
+        defaultProviderId: "pi",
+      }),
+    });
+    const pluginHostArtifacts = new PluginHostArtifactRegistry();
+    for (const pluginId of ["provider-pi", "provider-openrouter"]) {
+      for (const captured of await captureFirstPartyProviderDeclarations(
+        pluginId,
+      )) {
+        providerRegistry.register({
+          ...buildPluginProviderRegistration({
+            pluginId,
+            declaration: captured,
+            available: true,
+            iconHash: null,
+            readSettings: NO_SETTINGS,
+          }),
+          pluginId,
+          iconNames: new Set<string>(),
+        });
+      }
+      pluginHostArtifacts.set(pluginId, stubHostArtifact(pluginId));
+    }
+    const deps = { providerRegistry, pluginHostArtifacts };
+    expect(resolveBridgeLaunchForProviderId(deps, "pi")).toBeNull();
+    expect(resolveBridgeLaunchForProviderId(deps, "openrouter")).toMatchObject({
+      pluginId: "provider-openrouter",
+      privateEnvNames: ["OPENROUTER_API_KEY"],
+    });
+    expect(providerRegistry.get("openrouter")?.info).toMatchObject({
+      id: "openrouter",
+      displayName: "OpenRouter",
+      logoUrl: "/api/v1/system/providers/openrouter/logo",
+    });
+    expect(providerRegistry.get("pi")?.privateEnvNames).toEqual([]);
+  });
+
   it("maps a declaration onto the single ProviderInfo and server capabilities", () => {
     const normalized = declaration();
     const registration = buildPluginProviderRegistration({
@@ -358,6 +406,9 @@ describe("buildPluginProviderRegistration", () => {
       "claude-code": "flat",
       pi: "collapse",
       "acp-cursor": "collapse",
+      "acp-antigravity-acp": "collapse",
+      "acp-kimi-code": "collapse",
+      "acp-qwen-code": "collapse",
       "acp-opencode": "collapse",
       "acp-omp": "collapse",
       "acp-grok": "collapse",

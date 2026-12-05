@@ -255,6 +255,7 @@ export function restoreDiffViewedFilesTable(db: DbConnection): void {
 }
 
 export function dropQueuedTaskDependencies(db: DbConnection): void {
+  db.$client.exec("DROP TABLE IF EXISTS thread_run_dispatches");
   db.$client.exec(
     "DROP INDEX IF EXISTS events_thread_type_provider_session_sequence_idx",
   );

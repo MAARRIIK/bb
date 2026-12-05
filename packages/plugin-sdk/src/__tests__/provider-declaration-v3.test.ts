@@ -25,6 +25,30 @@ function declaration(
   };
 }
 
+it("validates private credential names without widening environment passthrough", () => {
+  const env = {
+    passthrough: ["BB_AGENT_PATH"],
+    experimental_private: ["OPENROUTER_API_KEY"],
+  };
+  expect(validatePluginProviderDeclaration(declaration({ env })).env).toEqual(
+    env,
+  );
+  expect(() =>
+    validatePluginProviderDeclaration(
+      declaration({
+        env: { ...env, experimental_private: ["not a variable"] },
+      }),
+    ),
+  ).toThrow("experimental_private");
+  expect(() =>
+    validatePluginProviderDeclaration(
+      declaration({
+        env: { ...env, experimental_private: ["API_KEY", "API_KEY"] },
+      }),
+    ),
+  ).toThrow("repeats");
+});
+
 describe("provider declaration target-state fields", () => {
   it("carries strings, option descriptors and extension kinds through validation", () => {
     const goalSchema = z.object({ objective: z.string() });

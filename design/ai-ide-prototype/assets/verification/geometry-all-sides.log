@@ -1,0 +1,17 @@
+Checked: /Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/design/ai-ide-prototype/graph-routing.js SHA-256: d6992df107f47f30955d2e3c1d0d91ecc66694851066a06ddd3ebacadf43bed3
+PASS four-sided projection, offsets, corners and resize
+directed geometries 1440 Q curves 4718 curve samples 193438
+PASS all four-side routes on six-card board through 3 anchor offset combinations
+PASS reciprocal horizontal links occupy separate heights
+PASS facing anchors in 24px corridor with equal and different offsets
+PASS pinned mixed left/top path and covered waypoint fallback
+PASS origin-adjacent card with left-facing anchor after 24px graph padding
+PASS 8 / 12 / 15px physical corridors, 1px-outboard anchors with equal or different heights
+Checked: /Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/design/ai-ide-prototype/graph-routing.js
+SHA-256: d6992df107f47f30955d2e3c1d0d91ecc66694851066a06ddd3ebacadf43bed3
+PASS directed port combinations: 120 {"input->input":30,"input->output":30,"output->input":30,"output->output":30}
+PASS tested quadratic curves: 328 sampled points: 13448 card intersections: 0
+PASS all straight SVG segments are orthogonal and avoid every card
+PASS 24px gap between facing cards
+PASS turned pinned waypoint lies on actual SVG
+PASS unreachable free pin retains visible automatic route

@@ -1,0 +1,98 @@
+{
+  "full": [
+    {
+      "label": "full-first-frame",
+      "at": 8.799999997019768,
+      "duration": 1200,
+      "tail": 0.0154999,
+      "length": 0.9845,
+      "exitSlots": 4,
+      "visible": 4,
+      "activePackets": 4,
+      "firstPoint": {
+        "x": 240.51461285174628,
+        "y": 464.4077355861664
+      },
+      "opacity": "1"
+    },
+    {
+      "before": {
+        "label": "before-rerender",
+        "at": 301.5,
+        "duration": 1200,
+        "tail": 0.251693,
+        "length": 0.748307,
+        "exitSlots": 4,
+        "visible": 3,
+        "activePackets": 4,
+        "firstPoint": {
+          "x": 182.17444082371776,
+          "y": 448.3968737125397
+        },
+        "opacity": "1"
+      },
+      "after": {
+        "label": "after-rerender",
+        "at": 311.5999999977648,
+        "duration": 1200,
+        "tail": 0.273055,
+        "length": 0.726945,
+        "exitSlots": 4,
+        "visible": 3,
+        "activePackets": 4,
+        "firstPoint": {
+          "x": 179.54773722465143,
+          "y": 448.3968737125397
+        },
+        "opacity": "1"
+      }
+    },
+    {
+      "label": "full-0.5",
+      "at": 600.3999999985099,
+      "duration": 1200,
+      "tail": 0.509167,
+      "length": 0.490833,
+      "exitSlots": 4,
+      "visible": 2,
+      "activePackets": 4,
+      "firstPoint": {
+        "x": 150.51463530209003,
+        "y": 448.3968737125397
+      },
+      "opacity": "0.841165"
+    },
+    {
+      "label": "full-0.75",
+      "at": 901.2999999970198,
+      "duration": 1200,
+      "tail": 0.759158,
+      "length": 0.240842,
+      "exitSlots": 4,
+      "visible": 1,
+      "activePackets": 4,
+      "firstPoint": {
+        "x": 150.51566069269757,
+        "y": 448.3968737125397
+      },
+      "opacity": "0.841215"
+    },
+    {
+      "label": "full-1.08",
+      "at": 1296.699999999255,
+      "duration": 1200,
+      "tail": null,
+      "length": null,
+      "exitSlots": 0,
+      "visible": 0,
+      "activePackets": 4,
+      "firstPoint": null,
+      "opacity": null
+    }
+  ],
+  "drag": {
+    "changed": true,
+    "matched": true,
+    "diameter": 5.399993896484375
+  }
+}

@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-03.1",
+  "version": "2026-12-06.1",
   "appearance": {
     "themeId": "plugin:tailgrids-ide:workspace",
     "faviconColor": "default"
@@ -646,6 +646,16 @@
         "retentionDays": 7,
         "maxNotificationBytes": 16384
       }
+    },
+    {
+      "id": "bb--skill-portfolio-audit",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "provider-openrouter",
+      "enabled": true,
+      "settings": {}
     }
   ],
   "generalSettings": {

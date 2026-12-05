@@ -1,0 +1,72 @@
+[
+  {
+    "width": 1512,
+    "heading": "Задачи команды",
+    "actionGroup": "Задачи команды＋ Задача",
+    "addGap": 16,
+    "resetRight": 1468,
+    "headRight": 1468,
+    "tableParent": "box",
+    "tableInsideHeader": false,
+    "head": {
+      "x": 364,
+      "y": 191.796875,
+      "w": 1104,
+      "h": 35
+    },
+    "firstRow": {
+      "x": 364,
+      "y": 277.296875,
+      "w": 1104,
+      "h": 62
+    },
+    "inline": "inline-flex",
+    "icon": {
+      "x": 655.53125,
+      "y": 299.296875,
+      "w": 18,
+      "h": 18
+    },
+    "label": {
+      "x": 681.53125,
+      "y": 298.296875,
+      "w": 71.53125,
+      "h": 20
+    }
+  },
+  {
+    "width": 1280,
+    "heading": "Задачи команды",
+    "actionGroup": "Задачи команды＋ Задача",
+    "addGap": 16,
+    "resetRight": 1236,
+    "headRight": 1236,
+    "tableParent": "box",
+    "tableInsideHeader": false,
+    "head": {
+      "x": 364,
+      "y": 191.796875,
+      "w": 872,
+      "h": 35
+    },
+    "firstRow": {
+      "x": 364,
+      "y": 277.296875,
+      "w": 872,
+      "h": 62
+    },
+    "inline": "inline-flex",
+    "icon": {
+      "x": 596.375,
+      "y": 299.296875,
+      "w": 18,
+      "h": 18
+    },
+    "label": {
+      "x": 622.375,
+      "y": 298.296875,
+      "w": 71.53125,
+      "h": 20
+    }
+  }
+]

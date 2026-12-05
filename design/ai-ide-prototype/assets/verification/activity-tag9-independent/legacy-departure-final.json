@@ -1,0 +1,119 @@
+{
+  "appSHA256": "0974cd8781fe1c085bf10fd32230cd3d2c64d4a37e2ae162a74f11614b9baa9c",
+  "themeSHA256": "4318c17ad2044c65f69a772cafd2d69cd9ed4ead96536e37d38eee1b57222a76",
+  "legacyAndExit": {
+    "dpr": 2,
+    "expected": [
+      0.58,
+      0.38
+    ],
+    "focus": true,
+    "height": 800,
+    "phases": [
+      {
+        "id": "qa_motion_fixture",
+        "phase": 0.5799999764966908,
+        "r": 1662
+      },
+      {
+        "id": "qa_q",
+        "phase": 0.3800000352549639,
+        "r": 1662
+      }
+    ],
+    "samples": [
+      {
+        "active": false,
+        "business": "done",
+        "dots": 3,
+        "length": 0.70515,
+        "points": 3,
+        "t": 51,
+        "tail": 0.0413958
+      },
+      {
+        "active": false,
+        "business": "done",
+        "dots": 3,
+        "length": 0.70515,
+        "points": 3,
+        "t": 416,
+        "tail": 0.256859
+      },
+      {
+        "active": false,
+        "business": "done",
+        "dots": 2,
+        "length": 0.491877,
+        "points": 3,
+        "t": 831,
+        "tail": 0.508123
+      },
+      {
+        "active": false,
+        "business": "done",
+        "dots": 1,
+        "length": 0.241215,
+        "points": 3,
+        "t": 1248,
+        "tail": 0.758785
+      },
+      {
+        "active": false,
+        "business": "done",
+        "dots": 0,
+        "length": 0.0907335,
+        "points": 3,
+        "t": 1496,
+        "tail": 0.909266
+      },
+      {
+        "active": false,
+        "business": "done",
+        "dots": 0,
+        "length": 0,
+        "points": 0,
+        "t": 1794,
+        "tail": null
+      }
+    ],
+    "speed": 1204.133455260744,
+    "tag": "http://localhost:8769/design/ai-ide-prototype/app.js?v=prototype-polish-20261205-9",
+    "width": 1280
+  },
+  "stableVelocity": {
+    "durationSeconds": 1.6619999408721924,
+    "observedSpeed": 153.73874687858464,
+    "samples": [
+      {
+        "ms": 0,
+        "x": 544.1859928764788,
+        "y": 397.3288576602936
+      },
+      {
+        "ms": 50,
+        "x": 536.499052571985,
+        "y": 397.3288576602936
+      },
+      {
+        "ms": 100,
+        "x": 528.8121241097497,
+        "y": 397.3288576602936
+      },
+      {
+        "ms": 149.99999999999997,
+        "x": 521.1251838052558,
+        "y": 397.3288576602936
+      },
+      {
+        "ms": 199.99999999999997,
+        "x": 513.4382435007619,
+        "y": 397.3288576602936
+      }
+    ],
+    "scale": 0.7760942578315735,
+    "units": 329.609130859375
+  },
+  "measurementNote": "Поле speed первого прогона захватывает пересчёт координат при возобновлении и не является оценкой скорости движения. Для оценки темпа используйте stableVelocity, которая измерена после стабилизации геометрии, по временам и координатам внутри requestAnimationFrame.",
+  "verdict": "Равенство фаз до и после миграции, новый темп и монотонный выход подтверждены."
+}

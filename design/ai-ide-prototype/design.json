@@ -1,0 +1,64 @@
+{
+  "version": 3,
+  "title": "AI IDE · Единый интерактивный прототип",
+  "kind": "prototype",
+  "description": "Готовые блоки dialog-v2, accounts-v2 и teams-v1 с общими локальными состояниями. Не вызывает модели, CLI, OAuth, сеть или scheduler.",
+  "artboards": [
+    {
+      "id": "home",
+      "title": "Новый диалог",
+      "file": "index.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "chat",
+      "title": "Диалог",
+      "file": "chat.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "models",
+      "title": "Модели и аккаунты",
+      "file": "models.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "teams",
+      "title": "Команды",
+      "file": "teams.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "team",
+      "title": "Конструктор команды",
+      "file": "team.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "automations",
+      "title": "Автоматизации",
+      "file": "automations.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "usage",
+      "title": "Расход и лимиты",
+      "file": "usage.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "diagnostics",
+      "title": "Диагностика",
+      "file": "diagnostics.html",
+      "width": 1600,
+      "height": 1000
+    }
+  ]
+}

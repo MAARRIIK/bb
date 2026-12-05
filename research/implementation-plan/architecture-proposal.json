@@ -1,0 +1,357 @@
+{
+  "schemaVersion": 1,
+  "status": "proposal",
+  "researchedAt": "2026-12-06",
+  "repository": "bb-ide-design",
+  "document": "research/implementation-plan/architecture-proposal.md",
+  "implementationPerformed": false,
+  "testsExecuted": [],
+  "externalProviderCallsPerformed": false,
+  "architecture": {
+    "server": [
+      "product policy",
+      "project default team",
+      "immutable request configuration and instruction snapshots",
+      "permissions resolution",
+      "persistent request/task/execution lineage",
+      "admission and routing",
+      "team runtime/persistence owner chosen by bounded spike, not by default workflow-plugin dependency"
+    ],
+    "daemon": [
+      "host-local profile resolution",
+      "provider runtime and session lifecycle",
+      "exact binding guards",
+      "raw usage and reset adapter RPC"
+    ],
+    "providerPlugins": [
+      "capability discovery",
+      "provider-specific translation",
+      "standalone OpenRouter and OpenCode boundaries"
+    ],
+    "uiSdkCli": [
+      "same application service and contract test table",
+      "event-driven status projection",
+      "task-keyed graph motion"
+    ],
+    "durability": "Compare core-owned team domain on existing thread lifecycle/queue, workflow adapter, and narrow shared primitive; cross-DB durable outbox/inbox only if adapter is selected and proves benefit"
+  },
+  "invariants": [
+    "One origin message and idempotency key yield one root TeamRequest; conflicting payload re-use is rejected",
+    "One source execution and edge outcome yield one routed child task",
+    "Provider event identity and execution attempt fence late callbacks and duplicate deliveries",
+    "Stop targets request descendants; unrelated chats and teams continue",
+    "Instruction snapshots hold text and revisions but never grant permissions",
+    "Explicit user retry creates a new TeamRequest; transport replay reuses idempotency key; provider retry creates execution attempt",
+    "A runtime session resumes only under its exact persisted host/provider/account binding",
+    "Unknown quota is not zero; reset outcomes are reread, never optimistically fabricated",
+    "Auto-reset is disabled by default and never purchases credits or rotates accounts",
+    "Draining is a UI exit-animation phase, not a backend execution state",
+    "User role instructions do not carry a false guarantee of higher AGENTS priority; transport hierarchy is documented and policy enforcement remains outside prompt text"
+  ],
+  "milestones": [
+    {
+      "id": "M0",
+      "title": "Verified prototype and traceable action inventory",
+      "dependsOn": [],
+      "gate": "Prototype is checked with requested changes and explicit unresolved scenarios; no invented extra approval flow"
+    },
+    {
+      "id": "M1",
+      "title": "Bounded architecture spike, ADR, contracts and migration skeleton",
+      "dependsOn": [
+        "M0"
+      ],
+      "gate": "Select persistence/runtime ownership from three candidates using crash evidence and existing lifecycle reuse"
+    },
+    {
+      "id": "M2a",
+      "title": "Minimal explicit current-account binding",
+      "dependsOn": [
+        "M1"
+      ],
+      "gate": "One selected host account is bound through start/queue/model list/resume/restart; mismatch is rejected; enabled pool and inherited proxy cannot change effective account or permit fallback"
+    },
+    {
+      "id": "M2b",
+      "title": "Multi-account registry and full conformance",
+      "dependsOn": [
+        "M2a"
+      ],
+      "parallelWith": [
+        "M3",
+        "M4",
+        "MW"
+      ],
+      "gate": "Three Codex homes and multiple hosts stay isolated through profile changes, restart, usage and reset"
+    },
+    {
+      "id": "M3",
+      "title": "Early chat to team vertical slice",
+      "dependsOn": [
+        "M1",
+        "M2a"
+      ],
+      "gate": "One role on one explicit account returns status/result to origin; instruction identity/restore/history/budget guards and scoped Stop pass; full M2b is not prerequisite"
+    },
+    {
+      "id": "M4",
+      "title": "Full graph lifecycle and recovery",
+      "dependsOn": [
+        "M3"
+      ],
+      "gate": "Fanout/join/rework, bounded cycles, concurrent stop/retry and restart do not duplicate work"
+    },
+    {
+      "id": "M5",
+      "title": "Complete UI and existing work panels",
+      "dependsOn": [
+        "M3"
+      ],
+      "capabilityGates": [
+        "M2b for multi-account UI",
+        "M4 for complete graph UI"
+      ],
+      "gate": "Action inventory and keyboard/focus/responsive/reduced-motion acceptance pass",
+      "workPackages": [
+        "F15 explicit-context helper through existing send/apply services",
+        "F22 existing opt-in Advisor lifecycle",
+        "F30 team memory links/scopes on existing store",
+        "F36 typed bounded search aggregation and stale-response cancellation"
+      ]
+    },
+    {
+      "id": "M6",
+      "title": "Automations, usage and reset",
+      "dependsOn": [
+        "M2b",
+        "M4"
+      ],
+      "earlyIndependentPart": "Single explicit binding quota reading may start after M2a",
+      "gate": "Schedule occurrences and consumption operations are idempotent, account bound and capability gated; manual/auto share a durable exhaustion decision with no repeat spending"
+    },
+    {
+      "id": "MW",
+      "title": "Integrate prepared WEB connections with manual login",
+      "dependsOn": [
+        "M1",
+        "M2a"
+      ],
+      "parallelWith": [
+        "M3",
+        "M4",
+        "M5",
+        "M6"
+      ],
+      "gate": "Prepared branch diff integrated; provider contracts, fake browser failures and manual-login UI tested; no password automation"
+    },
+    {
+      "id": "M7",
+      "title": "Integration stabilization and staged rollout",
+      "dependsOn": [
+        "M2b",
+        "M3",
+        "M4",
+        "M5",
+        "M6",
+        "MW"
+      ],
+      "gate": "Fake-provider faults, migrations, protocol compatibility, performance and single-agent regression verified; live manual coverage separately declared; isolated actual DMG/DEB fresh startup and populated-profile upgrade verify full profile/plugins/protocol/source provenance without live credentials"
+    }
+  ],
+  "existingReuse": [
+    "apps/server/src/services/threads/thread-send.ts",
+    "apps/server/src/services/threads/dispatch-attempt.ts",
+    "apps/server/src/services/threads/turn-retry.ts",
+    "apps/server/src/services/threads/restart-resume.ts",
+    "packages/db/src/schema.ts#queuedThreadMessages",
+    "packages/db/src/schema.ts#queuedTaskRuns",
+    "plugins/workflows/src/service.ts",
+    "plugins/workflows/src/data.ts",
+    "plugins/workflows/src/runtime.ts",
+    "plugins/agent-graph/server.ts",
+    "plugins/provider-usage/usage-source-contract.ts",
+    "plugins/provider-codex/src/bridge/bridge.codex-home.test.ts",
+    "apps/host-daemon/src/command-handlers/thread.ts",
+    "plugins/provider-openrouter/src/connection.ts",
+    "plugins/provider-acp/src/opencode-connection.ts",
+    "plugins/automations/src/service.ts"
+  ],
+  "testStrategy": [
+    "unit transitions and normalization",
+    "shared UI/SDK/CLI contract table",
+    "real migrated SQLite",
+    "fake bridge/provider integration",
+    "core transaction crash injection; cross-DB fault points only if workflow adapter selected",
+    "stop/retry event-order race matrix",
+    "three-home and multi-host account isolation",
+    "server/daemon/plugin restart reconciliation",
+    "UI keyboard/focus/responsive/reduced motion",
+    "baseline-relative streaming and graph performance",
+    "opt-in live manual suite kept separate",
+    "Codex instruction-only change/reconstruction and historical restore identity",
+    "aggregate instruction transport budget and native prompt precedence truthfulness",
+    "prepared WEB branch contract/fake browser/manual-login flows",
+    "enabled Account Pooler and inherited proxy exact-account conformance",
+    "manual/auto reset exhaustion epoch race and restart",
+    "packaged DMG/DEB fresh/upgrade source-server-daemon-plugin-profile provenance"
+  ],
+  "rollout": {
+    "flags": [
+      "accountBindings",
+      "projectTeamRouting",
+      "graphExecution",
+      "schedulerTeamTargets",
+      "resetRead",
+      "manualConsume",
+      "autoReset",
+      "webProviderConnections"
+    ],
+    "killSwitch": "Stop new admission and consumption, retain ledger and inspection/reconciliation",
+    "rollback": "Additive schema with tested readers; drain or explicitly stop active requests, never replay externally accepted work"
+  },
+  "researchGates": [
+    "Bounded comparison of core-owned domain, workflow adapter and narrow shared primitive with crash semantics",
+    "Cycle/join/orchestrator and pause semantics",
+    "Profile products and trusted account identity support",
+    "Installed reset adapter capability and actual account coverage",
+    "Closed prototype action inventory",
+    "Codex role transport/AGENTS precedence, native history isolation and aggregate instruction budget",
+    "Prepared WEB branch exact diff and manual-login integration evidence"
+  ],
+  "separateScope": {
+    "WEB": "Already user-authorized full-plan scope: integrate prepared bb-provider-connections branch and test manual-login flows; no repeated general permission question; password automation unsupported",
+    "OpenRouterOpenCodeR2": "Already merged into bb-ide-design baseline"
+  },
+  "revision": 3,
+  "incorporatedResearch": [
+    "research/implementation-plan/codex-role-instructions.md",
+    "research/implementation-plan/feature-inventory.json",
+    "research/implementation-plan/plan-review-r1.json"
+  ],
+  "architectureSpike": {
+    "scope": "One role plus one handoff on fake provider; bounded investigation before persistence choice, no new generic state engine",
+    "candidates": [
+      {
+        "id": "core-owned",
+        "path": "Core team domain -> existing thread lifecycle and queue",
+        "selectionCriterion": "Small extensions cover routing, guards, durability without a second store"
+      },
+      {
+        "id": "workflow-adapter",
+        "path": "Core acceptance -> existing workflow service",
+        "selectionCriterion": "Concrete worker/replay/structured-output reuse outweighs additional commit boundary, SDK preserves policies"
+      },
+      {
+        "id": "shared-primitive",
+        "path": "Extract narrow existing dispatch primitive used by core and workflows",
+        "selectionCriterion": "Observed duplicate logic justifies extraction, both callers use the same contract matrix"
+      }
+    ],
+    "evaluation": [
+      "minimum new stateful infrastructure",
+      "single authority for request/task/attempt",
+      "existing thread guards",
+      "exact binding and snapshot delivery",
+      "stop/retry fairness",
+      "SDK/CLI parity",
+      "defined restart reconciliation",
+      "bounded diff"
+    ],
+    "crashPoints": [
+      "after acceptance before enqueue",
+      "after claim before provider ACK",
+      "after ACK before native identity persistence",
+      "after terminal before handoff",
+      "after handoff before origin notification",
+      "stop racing each commit"
+    ],
+    "result": "Short ADR with observed evidence, selected option and rejected alternatives; no implementation of three engines"
+  },
+  "instructionDeliveryGuards": {
+    "requiredBefore": "M3",
+    "observedGaps": [
+      "Codex constructionSignature excludes instructions/instructionMode",
+      "native turn/start and steer do not apply new developer/base instructions",
+      "runtime restore may use currentConfig.instructions",
+      "plugin contribution truncates at 32768 UTF-16 while allowed team+role fields total 40000 before separators"
+    ],
+    "requiredChanges": [
+      "typed persisted snapshot identity through queue/start/retry/resume/fork",
+      "compare composed identity and rebuild idle session explicitly",
+      "restore exact historical snapshot with current required runtime policy tracked separately",
+      "isolate native history by role/request or execution",
+      "aggregate transport instruction budget with explicit rejection, no silent truncation",
+      "distinct authored and composed/transport hashes",
+      "keep task and prior role output as user input"
+    ],
+    "precedenceDecision": "Existing Codex append uses developerInstructions; do not promise native user-context AGENTS dominate it. Choose user-context role transport for no elevation, or explicitly document bounded developer transport and enforce mandatory restrictions outside prompts.",
+    "forbiddenMechanisms": [
+      "replace/baseInstructions for normal role configuration",
+      "model_instructions_file",
+      "rewriting AGENTS or global custom instructions"
+    ],
+    "testCases": [
+      "text-only idle session instruction update",
+      "active steer keeps current snapshot",
+      "crash restore/retry/fork keeps snapshot",
+      "UTF-16 aggregate budget boundaries",
+      "no AGENTS/config writes",
+      "unsupported native version/model option explicit error"
+    ]
+  },
+  "criticalPath": [
+    "M0",
+    "M1",
+    "M2a",
+    "M3",
+    "M4",
+    "M7"
+  ],
+  "earlyUsefulResult": "M3: ordinary project chat runs one team role on one explicit account and returns persisted status/result to origin with scoped Stop and instruction delivery guards",
+  "accountRouting": {
+    "modes": [
+      "nativeDirect",
+      "poolPinned",
+      "autoPool"
+    ],
+    "explicitBindingRule": "nativeDirect uses scoped pool bypass; poolPinned requires implemented pin with no fallback; autoPool is explicitly separate from exact account selection",
+    "guard": "Validate effective transport/provider endpoint and trusted account identity after plugin/env contributions; reject parent proxy or pool fallback mismatch",
+    "requiredBefore": "M2a",
+    "tests": [
+      "pool enabled",
+      "inherited hub/proxy environment",
+      "priority and exhaustion changes",
+      "model/usage/reset/inference identity equality",
+      "no cross-account fallback"
+    ]
+  },
+  "autoReset": {
+    "defaultEnabled": false,
+    "scope": "effective account + quota resource + coverage/window",
+    "trigger": "authoritative remainingQuota === 0, not rounded UI or arbitrary429",
+    "decisionIdentity": "durable exhaustion epoch reset only by observed recovery/new official window",
+    "sharedLedger": "manual and automatic consume share unique exhaustion decision and provider idempotencyKey",
+    "guards": [
+      "known positive availableCount",
+      "fresh capability/coverage/expiry",
+      "binding and routeMode unchanged",
+      "policy revision current before consume",
+      "unknown outcome retains fence until reconciliation"
+    ],
+    "tests": [
+      "duplicate zero event",
+      "restart",
+      "manual-auto race",
+      "new credit observation at same exhaustion",
+      "second real exhaustion after observed recovery"
+    ],
+    "never": [
+      "purchases",
+      "paid overage",
+      "account rotation",
+      "optimistic quota100"
+    ]
+  },
+  "coverageMatrix": "research/implementation-plan/delivery-plan.json"
+}
+

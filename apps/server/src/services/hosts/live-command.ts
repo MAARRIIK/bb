@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { claimThreadRunDispatch, settleThreadRunDispatch } from "@bb/db";
 import {
   type HostDaemonCommand,
   type HostDaemonCommandResult,
@@ -244,6 +245,26 @@ export async function runLiveHostCommand<
 ): Promise<HostDaemonCommandResult<TType>> {
   const execution =
     args.execution ?? createLiveHostCommandExecution(args.hostId);
+  const runCommand: HostDaemonCommand = args.command;
+  const run =
+    runCommand.type === "thread.start" || runCommand.type === "turn.submit"
+      ? {
+          threadId: runCommand.threadId,
+          requestId: runCommand.requestId,
+          executionId: execution.id,
+        }
+      : null;
+  if (
+    run !== null &&
+    !claimThreadRunDispatch(deps.db, { ...run, hostId: args.hostId })
+  ) {
+    throw new ApiError(
+      409,
+      "run_dispatch_already_claimed",
+      "This run was already dispatched; send a new request to continue.",
+    );
+  }
+  let dispatched = false;
   try {
     const call = callHostOnlineRpcForWork;
     const sourceCommand: HostDaemonCommand = args.command;
@@ -252,7 +273,12 @@ export async function runLiveHostCommand<
       command: args.command,
       hostId: args.hostId,
       timeoutMs: args.timeoutMs,
+      onDispatch: () => {
+        dispatched = true;
+      },
     });
+    if (run !== null)
+      settleThreadRunDispatch(deps.db, { ...run, state: "accepted" });
     noteTurnTraceCommandSettled({ command: sourceCommand, result });
     await applyLiveHostCommandReport(deps, {
       command: args.command,
@@ -268,6 +294,19 @@ export async function runLiveHostCommand<
   } catch (error) {
     const normalized =
       error instanceof Error ? error : new Error(String(error));
+    if (
+      run !== null &&
+      (!dispatched ||
+        (normalized instanceof ApiError &&
+          [
+            "stale_turn",
+            "competing_turn",
+            "rate_limited",
+            "auth_required",
+          ].includes(normalized.body.code)))
+    ) {
+      settleThreadRunDispatch(deps.db, { ...run, state: "not-started" });
+    }
     noteTurnTraceCommandFailed(args.command);
     if (
       args.preserveOnHostUnavailable === true &&

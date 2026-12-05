@@ -143,12 +143,13 @@ sources are not republished because a distribution license was not available
 in the installed source. This first launch requires network access. Plugin
 installation failure is recorded and never reported as a complete profile.
 
-64 personal and system skills are copied into `<data-dir>/skills` with their references,
+67 personal and system skills are copied into `<data-dir>/skills` with their references,
 scripts and assets. They are discoverable through the existing skill catalog;
 full skill instructions are read for the relevant task. No provider-global
 skill directory is populated by this profile. The complete reference
-catalog is recorded separately in `personal-profile/skill-catalog.json`: 201
-entries without Hermes and 58 Hermes entries, including native provider-owned
+catalog is recorded separately in `personal-profile/skill-catalog.json`: 205
+entries without Hermes and 58 Hermes entries (four release additions were not
+observed in the reference IDE), including native provider-owned
 skills. Native Codex plugin packages and Hermes skills require their own
 installation/account; their contents and credentials are not bundled. The
 full count is not a claim that those provider services are authenticated on a

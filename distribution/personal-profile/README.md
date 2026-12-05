@@ -1,6 +1,6 @@
 # Portable personal profile assets
 
-This folder holds 60 user-installed skills and 4 namespaced public Codex system skills (64 skill assets total), plus a safe inventory snapshot. The skills are copied with their supporting references, scripts, assets, and license/notice files; host-specific home prefixes were rewritten to `$HOME`. Dependency trees, VCS metadata, caches, and credential-like files are excluded.
+This folder holds 63 user-installed skills and 4 namespaced public Codex system skills (67 skill assets total), plus a safe inventory snapshot. The skills are copied with their supporting references, scripts, assets, and license/notice files; host-specific home prefixes were rewritten to `$HOME`. Dependency trees, VCS metadata, caches, and credential-like files are excluded.
 
 ## Moment-of-use loading
 
@@ -91,9 +91,10 @@ bundled. All skill bodies and MCP tools continue to load only when needed.
 ## Complete live IDE catalog
 
 `skill-catalog.json` records every skill visible in the reference IDE on
-2026-12-02: 201 entries excluding Hermes, plus 58 Hermes entries (259 total).
-This total is separate from the 64 copied profile asset folders. The 201
-entries comprise 64 profile assets, 35 bundled plugin skills, five skills from
+2026-12-02, plus four unobserved release additions: 205 entries excluding
+Hermes, plus 58 Hermes entries (263 total). This total is separate from the
+67 copied profile asset folders. The 205 entries comprise 67 profile assets,
+36 bundled plugin skills, five skills from
 pinned first-run plugins, two Codex-managed builtins, and 95 native Codex
 plugin skills. The installer copies this metadata catalog to
 `<dataDir>/personal-profile/skill-catalog.json`; it does not inject it into
@@ -132,3 +133,13 @@ text for new installations. The installer snapshot carries the same text;
 personal home paths are replaced with the portable IDE data directory path.
 Existing nonempty custom text and user edits remain preserved during upgrades.
 The Custom instructions field accepts up to 32,768 characters.
+
+## Selected audit and design skills
+
+Profile 2026-12-05.1 adds three adapted, on-demand skills: skill-portfolio-auditor
+(MIT), design-critic and design-feedback-collector (Apache-2.0). Their licenses,
+notices and pinned commit provenance are retained within each skill directory.
+The bb--skill-portfolio-audit builtin supplies the CLI/SDK catalog audit and
+its skill-portfolio-cli reference. It uses existing skill discovery; candidates
+are metadata heuristics with explicit coverage limits. No background service,
+model calls, additional provider or separate feedback database is introduced.

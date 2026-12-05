@@ -1003,6 +1003,7 @@ export class NotificationHub implements DbNotifier {
   requestHostOnlineRpc(args: {
     hostId: string;
     message: HostDaemonOnlineRpcRequestMessage;
+    onDispatch?: () => void;
     signal?: AbortSignal;
     timeoutMs: number;
   }): Promise<HostDaemonOnlineRpcResponseMessage> {
@@ -1044,6 +1045,7 @@ export class NotificationHub implements DbNotifier {
         signal?.addEventListener("abort", onAbort, { once: true });
         this.hostOnlineRpcWaiters.set(requestId, waiter);
         try {
+          args.onDispatch?.();
           session.socket.send(JSON.stringify(args.message));
         } catch (error) {
           this.deleteHostOnlineRpcWaiter(requestId, waiter);

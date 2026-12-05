@@ -1,0 +1,22 @@
+[
+  {
+    "page": "ui-ux-pro-max.html",
+    "search": true,
+    "filter": true,
+    "modal": true,
+    "escape": true,
+    "logs": true,
+    "mobileOverflow": false,
+    "mobileNav": true
+  },
+  {
+    "page": "design-with-21st.html",
+    "search": true,
+    "filter": true,
+    "modal": true,
+    "escape": true,
+    "logs": true,
+    "mobileOverflow": false,
+    "mobileNav": true
+  }
+]

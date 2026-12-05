@@ -1,0 +1,1762 @@
+{
+  "schemaVersion": 1,
+  "status": "draft-pending-prototype-freeze-and-final-review",
+  "updatedOn": "2026-12-06",
+  "goalTask": "AIDE-1",
+  "planningStages": [
+    "AIDE-2",
+    "AIDE-3",
+    "AIDE-4",
+    "AIDE-5",
+    "AIDE-6",
+    "AIDE-7"
+  ],
+  "sourceIntegrationTask": "AIDE-8",
+  "milestones": [
+    {
+      "id": "M0",
+      "title": "Verified prototype and traceable action inventory",
+      "dependsOn": [],
+      "gate": "Prototype is checked with requested changes and explicit unresolved scenarios; no invented extra approval flow",
+      "status": "in_progress",
+      "features": [],
+      "taskKey": "AIDE-2"
+    },
+    {
+      "id": "M1",
+      "title": "Bounded architecture spike, ADR, contracts and migration skeleton",
+      "dependsOn": [
+        "M0"
+      ],
+      "gate": "Select persistence/runtime ownership from three candidates using crash evidence and existing lifecycle reuse",
+      "status": "planned",
+      "features": [
+        "F23",
+        "F24",
+        "F25",
+        "F26",
+        "F27",
+        "F28",
+        "F37",
+        "F40"
+      ],
+      "taskKey": "AIDE-10"
+    },
+    {
+      "id": "M2a",
+      "title": "Minimal explicit current-account binding",
+      "dependsOn": [
+        "M1"
+      ],
+      "gate": "One selected host account is bound through start/queue/model list/resume/restart; mismatch is rejected; enabled pool and inherited proxy cannot change effective account or permit fallback",
+      "status": "planned",
+      "features": [
+        "F02",
+        "F05",
+        "F16",
+        "F17",
+        "F18",
+        "F19",
+        "F20",
+        "F31",
+        "F40"
+      ],
+      "taskKey": "AIDE-11"
+    },
+    {
+      "id": "M2b",
+      "title": "Multi-account registry and full conformance",
+      "dependsOn": [
+        "M2a"
+      ],
+      "parallelWith": [
+        "M3",
+        "M4",
+        "MW"
+      ],
+      "gate": "Three Codex homes and multiple hosts stay isolated through profile changes, restart, usage and reset",
+      "status": "planned",
+      "features": [
+        "F16",
+        "F19",
+        "F20",
+        "F31",
+        "F40"
+      ],
+      "taskKey": "AIDE-12"
+    },
+    {
+      "id": "M3",
+      "title": "Early chat to team vertical slice",
+      "dependsOn": [
+        "M1",
+        "M2a"
+      ],
+      "gate": "One role on one explicit account returns status/result to origin; instruction identity/restore/history/budget guards and scoped Stop pass; full M2b is not prerequisite",
+      "status": "planned",
+      "features": [
+        "F01",
+        "F03",
+        "F04",
+        "F06",
+        "F07",
+        "F08",
+        "F09",
+        "F10",
+        "F25",
+        "F26",
+        "F28",
+        "F39",
+        "F40"
+      ],
+      "taskKey": "AIDE-13"
+    },
+    {
+      "id": "M4",
+      "title": "Full graph lifecycle and recovery",
+      "dependsOn": [
+        "M3"
+      ],
+      "gate": "Fanout/join/rework, bounded cycles, concurrent stop/retry and restart do not duplicate work",
+      "status": "planned",
+      "features": [
+        "F08",
+        "F09",
+        "F22",
+        "F23",
+        "F24",
+        "F26",
+        "F27",
+        "F28",
+        "F29",
+        "F30",
+        "F39",
+        "F40"
+      ],
+      "taskKey": "AIDE-14"
+    },
+    {
+      "id": "M5",
+      "title": "Complete UI and existing work panels",
+      "dependsOn": [
+        "M3"
+      ],
+      "capabilityGates": [
+        "M2b for multi-account UI",
+        "M4 for complete graph UI"
+      ],
+      "gate": "Action inventory and keyboard/focus/responsive/reduced-motion acceptance pass",
+      "workPackages": [
+        "F15 explicit-context helper through existing send/apply services",
+        "F22 existing opt-in Advisor lifecycle",
+        "F30 team memory links/scopes on existing store",
+        "F36 typed bounded search aggregation and stale-response cancellation"
+      ],
+      "status": "planned",
+      "features": [
+        "F01",
+        "F02",
+        "F03",
+        "F04",
+        "F05",
+        "F06",
+        "F07",
+        "F08",
+        "F10",
+        "F11",
+        "F12",
+        "F13",
+        "F14",
+        "F15",
+        "F16",
+        "F17",
+        "F18",
+        "F19",
+        "F20",
+        "F21",
+        "F22",
+        "F23",
+        "F24",
+        "F25",
+        "F28",
+        "F29",
+        "F30",
+        "F35",
+        "F36",
+        "F38",
+        "F39",
+        "F40"
+      ],
+      "taskKey": "AIDE-15"
+    },
+    {
+      "id": "M6",
+      "title": "Automations, usage and reset",
+      "dependsOn": [
+        "M2b",
+        "M4"
+      ],
+      "earlyIndependentPart": "Single explicit binding quota reading may start after M2a",
+      "gate": "Schedule occurrences and consumption operations are idempotent, account bound and capability gated; manual/auto share a durable exhaustion decision with no repeat spending",
+      "status": "planned",
+      "features": [
+        "F07",
+        "F31",
+        "F32",
+        "F33",
+        "F34",
+        "F40",
+        "F41"
+      ],
+      "taskKey": "AIDE-16"
+    },
+    {
+      "id": "MW",
+      "title": "Integrate prepared WEB connections with manual login",
+      "dependsOn": [
+        "M1",
+        "M2a"
+      ],
+      "parallelWith": [
+        "M3",
+        "M4",
+        "M5",
+        "M6"
+      ],
+      "gate": "Prepared branch diff integrated; provider contracts, fake browser failures and manual-login UI tested; no password automation",
+      "status": "planned",
+      "features": [
+        "F21",
+        "F40"
+      ],
+      "taskKey": "AIDE-17"
+    },
+    {
+      "id": "M7",
+      "title": "Integration stabilization and staged rollout",
+      "dependsOn": [
+        "M2b",
+        "M3",
+        "M4",
+        "M5",
+        "M6",
+        "MW"
+      ],
+      "gate": "Fake-provider faults, migrations, protocol compatibility, performance and single-agent regression verified; live manual coverage separately declared; isolated actual DMG/DEB fresh startup and populated-profile upgrade verify full profile/plugins/protocol/source provenance without live credentials",
+      "status": "planned",
+      "features": [
+        "F09",
+        "F17",
+        "F18",
+        "F21",
+        "F35",
+        "F37",
+        "F38",
+        "F39",
+        "F40"
+      ],
+      "taskKey": "AIDE-18"
+    }
+  ],
+  "features": [
+    {
+      "id": "F01",
+      "feature": "Проекты и источники",
+      "milestones": [
+        "M3",
+        "M5"
+      ],
+      "existingService": "Core project CRUD/source routes; sdk.projects; bb project.",
+      "implementationWork": "Подключить новую навигацию к ID проектов, источникам и delete policy; seed names не ID. Sidebar collapse/width — preferences, не свойства проекта.",
+      "remainingGap": "Подключить новую навигацию к ID проектов, источникам и delete policy; seed names не ID. Sidebar collapse/width — preferences, не свойства проекта.",
+      "acceptanceTests": [
+        "Два проекта с одинаковым именем не смешивают диалоги.",
+        "Создание через UI/SDK/CLI даёт один контракт.",
+        "Отмена удаления сохраняет источник; удаление активного проекта даёт согласованный переход."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 422
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 442
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 508
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/project.ts",
+          "line": 512
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F02",
+      "feature": "Машина, ветка, окружение и копия",
+      "milestones": [
+        "M2a",
+        "M5"
+      ],
+      "existingService": "Project branches/source routes; thread provisioning/environment policies существуют.",
+      "implementationWork": "Новая форма должна выражать реальный environment provider и provisioning state; подпись «Этот компьютер» не отменяет target host.",
+      "remainingGap": "Новая форма должна выражать реальный environment provider и provisioning state; подпись «Этот компьютер» не отменяет target host.",
+      "acceptanceTests": [
+        "Ветка/host из snapshot сохраняются при отложенной отправке.",
+        "Недоступный host не теряет текст и не создаёт вторую копию при повторе.",
+        "Совместимость окружения проверяется до запуска."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 922
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/services/threads/thread-provisioning.ts",
+          "line": 309
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/thread/spawn.ts",
+          "line": 324
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F03",
+      "feature": "Диалоги, история и статусы",
+      "milestones": [
+        "M3",
+        "M5"
+      ],
+      "existingService": "Core list/create/update/delete; timeline/events/pagination; sdk.threads; bb thread.",
+      "implementationWork": "Новый transcript должен использовать реальные sequence/status/interaction; не учебные таймеры. Сохранить read/unread, archive/fork, если продукт их оставляет.",
+      "remainingGap": "Новый transcript должен использовать реальные sequence/status/interaction; не учебные таймеры. Сохранить read/unread, archive/fork, если продукт их оставляет.",
+      "acceptanceTests": [
+        "История > одного окна догружается без дублей/потери позиции.",
+        "Перезагрузка во время running восстанавливает серверный статус.",
+        "Два открытых диалога получают только собственные события."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/base.ts",
+          "line": 310
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/base.ts",
+          "line": 398
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/data.ts",
+          "line": 237
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 740
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F04",
+      "feature": "Composer и отправка",
+      "milestones": [
+        "M3",
+        "M5"
+      ],
+      "existingService": "Core acceptThreadSendRequest; sdk.threads.send; bb thread tell; submission lock.",
+      "implementationWork": "Реальный composer и SDK handle должны стать общей точкой send, включая shortcuts; локальная защита double click не заменяет request dedupe.",
+      "remainingGap": "Реальный composer и SDK handle должны стать общей точкой send, включая shortcuts; локальная защита double click не заменяет request dedupe.",
+      "acceptanceTests": [
+        "Двойной Enter/клик при задержке создаёт один запрос.",
+        "Ошибка/переключение проекта сохраняют текст, переносы, selection и вложения.",
+        "Copy копирует текст, не HTML."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/actions.ts",
+          "line": 237
+        },
+        {
+          "path": "bb-ide-design/apps/app/src/views/thread-detail/useDraftSubmission.ts",
+          "line": 30
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/thread/actions.ts",
+          "line": 547
+        },
+        {
+          "path": "bb-ide-design/packages/plugin-sdk/src/internal/composer-handle.ts",
+          "line": 227
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F05",
+      "feature": "Plan, reasoning и Fast mode",
+      "milestones": [
+        "M2a",
+        "M5"
+      ],
+      "existingService": "Provider capabilities/execution options; reasoning policy; thread session-option patch.",
+      "implementationWork": "Уровни рассуждений/service tier/Plan берутся из provider/model capabilities. Сегменты до6 там, где объявлены; unsupported не отправляется и не заменяет выбранный маршрут.",
+      "remainingGap": "Segmented reasoning показывает не более 6 реально поддерживаемых model-specific IDs, без универсального списка. Маппить UI labels на IDs только из capabilities конкретной модели; Fast=service tier лишь где поддержан. Plan не должен быть общей строкой для всех adapters.",
+      "acceptanceTests": [
+        "Сегменты отражают только текущую model capability, до 6; 0/1/6 уровней и смена модели/аккаунта проверены.",
+        "Неподдерживаемые level/tier нельзя отправить ни UI, ни CLI/SDK.",
+        "Смена модели инвалидирует неподдерживаемые настройки явно.",
+        "Начавшийся запрос хранит исходные execution options."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/services/threads/thread-reasoning-policy.ts",
+          "line": 4
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/services/threads/thread-session-options.ts",
+          "line": 143
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/providers.ts",
+          "line": 42
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-openrouter/server.ts",
+          "line": 27
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F06",
+      "feature": "Вложения и skills в запросе",
+      "milestones": [
+        "M3",
+        "M5"
+      ],
+      "existingService": "Project attachment upload/copy/content; skills list/content и provider commands; plugin composer extension.",
+      "implementationWork": "Имена файлов макета заменить attachment refs и host ownership; использовать реальный skill identity, path и scope. Каталог макета не подтверждает установку.",
+      "remainingGap": "Имена файлов макета заменить attachment refs и host ownership; использовать реальный skill identity, path и scope. Каталог макета не подтверждает установку.",
+      "acceptanceTests": [
+        "Большое/неподдерживаемое вложение даёт явную ошибку, черновик сохраняется.",
+        "Удалённый skill не подставляется по совпавшему имени.",
+        "Вложение доставлено нужному host и не дублируется при retry."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 933
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 969
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 815
+        },
+        {
+          "path": "bb-ide-design/plugins/skills/server.ts",
+          "line": 30
+        },
+        {
+          "path": "bb-ide-design/plugins/skills/server.ts",
+          "line": 47
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F07",
+      "feature": "Очередь, черновик, отложенная отправка",
+      "milestones": [
+        "M3",
+        "M5",
+        "M6"
+      ],
+      "existingService": "Durable queuedThreadMessages; create/update/reorder/group/sendNow; sendAt; cross-thread queue; SDK queue methods.",
+      "implementationWork": "Queue/scheduled уже имеют backend; единый outbox со свободными drafts из макета потребует явной модели drafts и owner/snapshot policy. Не запускать past due автоматически по UI-таймеру.",
+      "remainingGap": "Queue/scheduled уже имеют backend; единый outbox со свободными drafts из макета потребует явной модели drafts и owner/snapshot policy. Не запускать past due автоматически по UI-таймеру.",
+      "acceptanceTests": [
+        "После рестарта sendAt/порядок/модель сохранены; due message dispatched один раз.",
+        "Editing claimed row даёт conflict вместо потери.",
+        "Удаление/Stop не отправляют отменённый элемент."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/actions.ts",
+          "line": 273
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/actions.ts",
+          "line": 288
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/actions.ts",
+          "line": 339
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/queue.ts",
+          "line": 22
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 1170
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F08",
+      "feature": "Stop и отмена текущего запроса",
+      "milestones": [
+        "M3",
+        "M4",
+        "M5"
+      ],
+      "existingService": "stopThreadForCurrentState, lifecycle, sdk.threads.stop, bb thread stop.",
+      "implementationWork": "Для команд нужен request-scoped cascade по owned children; thread stop сам по себе не доказывает такую связь. UI не должен объявлять stopped до подтверждения.",
+      "remainingGap": "Для команд нужен request-scoped cascade по owned children; thread stop сам по себе не доказывает такую связь. UI не должен объявлять stopped до подтверждения.",
+      "acceptanceTests": [
+        "Stop during startup/stream/tool/approval безопасно завершает свою работу.",
+        "Поздний callback не возвращает stopped в running.",
+        "Независимые запросы остаются активны; повторный Stop идемпотентен."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/actions.ts",
+          "line": 481
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/services/threads/thread-lifecycle.ts",
+          "line": 965
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 750
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/thread/actions.ts",
+          "line": 659
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F09",
+      "feature": "Ошибки, ручной и автоматический Retry",
+      "milestones": [
+        "M3",
+        "M4",
+        "M7"
+      ],
+      "existingService": "Core retryFailedTurn; provider-retry policy/diagnostic RPC; sdk.threads.retry; CLI retry.",
+      "implementationWork": "Свести transport/provider/auth/quota/validation failures в честные состояния; retries команды отличаются от повторения одного provider turn.",
+      "remainingGap": "Свести transport/provider/auth/quota/validation failures в честные состояния; retries команды отличаются от повторения одного provider turn.",
+      "acceptanceTests": [
+        "Auth/quota/network ошибки различимы, unknown retryAt не выдумывается.",
+        "Ручной повтор и auto retry не создают две попытки одного failed request.",
+        "Stop/редактирование контекста отменяют невалидный auto retry."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/actions.ts",
+          "line": 266
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-retry/server.ts",
+          "line": 81
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-retry/server.ts",
+          "line": 257
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/thread/actions.ts",
+          "line": 626
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F10",
+      "feature": "Approvals и вопросы пользователю",
+      "milestones": [
+        "M3",
+        "M5"
+      ],
+      "existingService": "Interactions routes and sdk.threads.interactions.",
+      "implementationWork": "Учебные local approval не переносить как разрешения runtime; сохранять request identity, provider-specific question schema и cancellation.",
+      "remainingGap": "Учебные local approval не переносить как разрешения runtime; сохранять request identity, provider-specific question schema и cancellation.",
+      "acceptanceTests": [
+        "Дублирующий/устаревший ответ не разрешает следующий запрос.",
+        "Перезагрузка сохраняет pending interaction.",
+        "Decline/Stop возвращаются в тот же диалог и не расширяют permissions."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/interactions.ts",
+          "line": 39
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/interactions.ts",
+          "line": 71
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 1137
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F11",
+      "feature": "Files и редактор",
+      "milestones": [
+        "M5"
+      ],
+      "existingService": "Core host-scoped file operations, sdk.files, bb file; file-manager and monaco plugins.",
+      "implementationWork": "Сохранить host/root permissions и conflict policy; новый панельный host не должен создавать отдельный filesystem backend.",
+      "remainingGap": "Сохранить host/root permissions и conflict policy; новый панельный host не должен создавать отдельный filesystem backend.",
+      "acceptanceTests": [
+        "Path traversal/symlink outside root запрещены тем же backend.",
+        "Изменённый извне файл не перезаписывается молча.",
+        "Ошибки read-only/disconnected host показаны без потери edits."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/files.ts",
+          "line": 202
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/files.ts",
+          "line": 221
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/files.ts",
+          "line": 304
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/files.ts",
+          "line": 89
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/file.ts",
+          "line": 73
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F12",
+      "feature": "Diff и Git",
+      "milestones": [
+        "M5"
+      ],
+      "existingService": "Git plugin keyed reads status/patches/files/diff/fileSide and bb git.",
+      "implementationWork": "Новый Diff host должен переиспользовать plugin registration/target и invalidation, а не seed diff. Не потерять base/revision/View state.",
+      "remainingGap": "Новый Diff host должен переиспользовать plugin registration/target и invalidation, а не seed diff. Не потерять base/revision/View state.",
+      "acceptanceTests": [
+        "Правка внешним процессом обновляет тот же environment diff.",
+        "Binary/large/untracked/renamed файлы отображаются корректно.",
+        "Смена диалога не показывает diff другой копии."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/plugins/git/server.ts",
+          "line": 230
+        },
+        {
+          "path": "bb-ide-design/plugins/git/server.ts",
+          "line": 254
+        },
+        {
+          "path": "bb-ide-design/plugins/git/server.ts",
+          "line": 259
+        },
+        {
+          "path": "bb-ide-design/plugins/git/server.ts",
+          "line": 392
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F13",
+      "feature": "Терминал",
+      "milestones": [
+        "M5"
+      ],
+      "existingService": "Terminal routes/session service/ws; sdk.terminals; bb terminal.",
+      "implementationWork": "Заменить mock command map реальным terminal session panel, target host/cwd, reconnect and exit handling.",
+      "remainingGap": "Заменить mock command map реальным terminal session panel, target host/cwd, reconnect and exit handling.",
+      "acceptanceTests": [
+        "UTF-8/paste/control chars/resize работают.",
+        "Reconnect не создаёт второй процесс и сохраняет ограниченный output.",
+        "Close/host loss отражают process status, не только скрывают панель."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/terminals.ts",
+          "line": 16
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/terminals.ts",
+          "line": 21
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/terminals.ts",
+          "line": 56
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/terminals.ts",
+          "line": 64
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/terminal.ts",
+          "line": 124
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F14",
+      "feature": "Браузер и preview",
+      "milestones": [
+        "M5"
+      ],
+      "existingService": "experimental_desktopBrowsers routes/SDK; browser-automation open/run/screenshot/stop RPC+CLI and cleanup.",
+      "implementationWork": "preview:// макета — только подпись. Связать реальный browser provider, leases/manual takeover/cleanup; не смешать с WEB model connection.",
+      "remainingGap": "preview:// макета — только подпись. Связать реальный browser provider, leases/manual takeover/cleanup; не смешать с WEB model connection.",
+      "acceptanceTests": [
+        "Оба entrypoint используют одну selected session.",
+        "Закрытие/timeout/restart очищают lease; unreachable desktop виден как pending cleanup.",
+        "Невалидный URL и disconnected desktop дают recoverable error."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/desktop-browsers.ts",
+          "line": 54
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/desktop-browsers.ts",
+          "line": 68
+        },
+        {
+          "path": "bb-ide-design/plugins/browser-automation/server.ts",
+          "line": 505
+        },
+        {
+          "path": "bb-ide-design/plugins/browser-automation/server.ts",
+          "line": 637
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/desktop-browsers.ts",
+          "line": 40
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F15",
+      "feature": "Помощник IDE",
+      "milestones": [
+        "M5"
+      ],
+      "existingService": "В макете helper локальный; системные AI services и advisor существуют, но не подтверждают этот helper workflow.",
+      "implementationWork": "Explicit-context helper через существующую отправку диалога с выбранными пользователем моделью/аккаунтом; source context preview, proposal before apply, без скрытых inference/действий.",
+      "remainingGap": "Выбрать явный продуктовый контракт helper, источник контекста, доступные actions и budget. Не выдавать advisor за универсальный помощник.",
+      "acceptanceTests": [
+        "Proposal содержит проверяемые изменения и не применяется простым просмотром.",
+        "Отказ/ошибка сохраняют пользовательский запрос.",
+        "Помощник не активирует providers/payments/permissions без принятого действия."
+      ],
+      "sourceRefs": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 7
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/system.ts",
+          "line": 169
+        },
+        {
+          "path": "bb-ide-design/plugins/advisor/README.md",
+          "line": 3
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F16",
+      "feature": "Каталог провайдеров и health",
+      "milestones": [
+        "M2a",
+        "M2b",
+        "M5"
+      ],
+      "existingService": "providers catalog/models SDK, provider CLI and declaration capabilities; Codex/Claude/ACP bridges.",
+      "implementationWork": "Шесть демо-провайдеров заменить runtime catalog; поддержка протокола не означает авторизацию или квоту; installation state отделить от connection state.",
+      "remainingGap": "Шесть демо-провайдеров заменить runtime catalog; поддержка протокола не означает авторизацию или квоту; installation state отделить от connection state.",
+      "acceptanceTests": [
+        "Unknown/disabled provider не выбирается по fallback бренда.",
+        "Health без credentials не вызывает платный prompt.",
+        "Каталог учитывает выбранную execution machine."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/providers.ts",
+          "line": 35
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/provider.ts",
+          "line": 51
+        },
+        {
+          "path": "bb-ide-design/packages/plugin-sdk/src/backend-contract.ts",
+          "line": 1481
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F17",
+      "feature": "OpenRouter R2",
+      "milestones": [
+        "M2a",
+        "M5",
+        "M7"
+      ],
+      "existingService": "Интегрирован provider-openrouter: registration, private env, shared connection flow, host artifact.",
+      "implementationWork": "Не планировать интеграцию R2 заново. Требуется новый UI поверх существующего flow; maintenance usage=false отражать честно. Static source ≠ live prompt verification.",
+      "remainingGap": "Не планировать интеграцию R2 заново. Требуется новый UI поверх существующего flow; maintenance usage=false отражать честно. Static source ≠ live prompt verification.",
+      "acceptanceTests": [
+        "Ключ не попадает в export/state/logs/UI error.",
+        "connect/cancel/status через новый экран вызывают существующий контракт.",
+        "Unsupported usage/tier показаны явно."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/plugins/provider-openrouter/server.ts",
+          "line": 5
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-openrouter/server.ts",
+          "line": 12
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-openrouter/src/connection.ts",
+          "line": 26
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-openrouter/src/connection.ts",
+          "line": 53
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-openrouter/src/host.ts",
+          "line": 3
+        }
+      ],
+      "implementationStatus": "source-integrated-ui-and-live-conformance-pending"
+    },
+    {
+      "id": "F18",
+      "feature": "OpenCode R2",
+      "milestones": [
+        "M2a",
+        "M5",
+        "M7"
+      ],
+      "existingService": "Интегрирован ACP OpenCode connection, custom command/env и командный sign-in; RPC.",
+      "implementationWork": "Сохранить уже оплаченный маршрут и custom command/env; не переименовать ACP connection в API token input. Static source ≠ installed/authenticated CLI.",
+      "remainingGap": "Сохранить уже оплаченный маршрут и custom command/env; не переименовать ACP connection в API token input. Static source ≠ installed/authenticated CLI.",
+      "acceptanceTests": [
+        "Custom command не заменяется bare opencode.",
+        "Cancel/status не запускают agent prompt.",
+        "Модель/reasoning берутся из текущего каталога adapter."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/plugins/provider-acp/server.ts",
+          "line": 2
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-acp/src/opencode-connection.ts",
+          "line": 21
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-acp/src/opencode-connection.ts",
+          "line": 44
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-acp/src/opencode-connection.ts",
+          "line": 81
+        }
+      ],
+      "implementationStatus": "source-integrated-ui-and-live-conformance-pending"
+    },
+    {
+      "id": "F19",
+      "feature": "Профили и аккаунты всех провайдеров",
+      "milestones": [
+        "M2a",
+        "M2b",
+        "M5"
+      ],
+      "existingService": "account-pool RPC add/list/remove/enable/priority/login/usage и CLI для Codex/Claude; provider connections по конкретным adapters.",
+      "implementationWork": "Account binding включает routeMode+effective identity после env/plugin contributions; explicit nativeDirect bypass либо implemented poolPinned без fallback; три isolated Codex homes в M2b.",
+      "remainingGap": "Нет подтверждения единой arbitrary profiles модели на все шесть providers и undo-delete/default semantics макета. Нужен non-secret accountRef+capabilities с adapter-specific auth lifecycle; не менять pooled routing неявно.",
+      "acceptanceTests": [
+        "Два профиля одного provider не смешивают credentials/usage.",
+        "Default влияет только на будущие диалоги, running хранит исходный accountRef.",
+        "Удалённый/expired профиль не переключается молча; undo не восстанавливает уже отозванный секрет фиктивно."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/plugins/account-pool/src/rpc.ts",
+          "line": 31
+        },
+        {
+          "path": "bb-ide-design/plugins/account-pool/src/rpc.ts",
+          "line": 80
+        },
+        {
+          "path": "bb-ide-design/plugins/account-pool/src/server.ts",
+          "line": 280
+        },
+        {
+          "path": "bb-ide-design/plugins/account-pool/src/cli.ts",
+          "line": 278
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F20",
+      "feature": "Модели, избранное и picker",
+      "milestones": [
+        "M2a",
+        "M2b",
+        "M5"
+      ],
+      "existingService": "SDK providers.models/executionOptions, thread update/session policy и persisted provider model catalogs.",
+      "implementationWork": "Связать picker с provider/account/host keyed catalog, freshness/errors и supported parameters. Favorites/visibility — UI preferences, не authorization.",
+      "remainingGap": "Связать picker с provider/account/host keyed catalog, freshness/errors и supported parameters. Favorites/visibility — UI preferences, не authorization.",
+      "acceptanceTests": [
+        "Stale model catalog и disappeared model дают явный recovery.",
+        "Смена аккаунта не переносит неподтверждённые model entitlement.",
+        "Search и keyboard select сохраняют focus; пустая выдача не подставляет первую модель."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/providers.ts",
+          "line": 42
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/base.ts",
+          "line": 452
+        },
+        {
+          "path": "bb-ide-design/packages/db/src/schema.ts",
+          "line": 1348
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/provider.ts",
+          "line": 125
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F21",
+      "feature": "WEB-подключения",
+      "milestones": [
+        "MW",
+        "M5",
+        "M7"
+      ],
+      "existingService": "По подтверждённому контексту координатора prepared branch bb-provider-connections с manual login уже reviewed, но не integrated в bb-ide-design. Это обязательная авторизованная часть плана, а не новый вопрос о необходимости WEB.",
+      "implementationWork": "Интеграция уже разрешённой prepared WEB branch с отдельной вкладкой и manual flow; account/host/session guards; password autofill остаётся отключённым.",
+      "remainingGap": "Интегрировать подготовленную ветку с проверкой конфликтов/контрактов и regression coverage. automaticPassword=false; автоматический ввод паролей blocked. Не выдавать reviewed branch за уже подключённый production route.",
+      "acceptanceTests": [
+        "После интеграции WEB connection manual login/cancel/status/logout работают через reviewed contract.",
+        "Никакого автоматического ввода/хранения паролей; automaticPassword остаётся false.",
+        "Session/account/host isolation, user takeover, denied capability и regression CLI/API adapters проверены."
+      ],
+      "sourceRefs": [],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F22",
+      "feature": "Advisor",
+      "milestones": [
+        "M4",
+        "M5"
+      ],
+      "existingService": "Advisor имеет durable reviews/usage ledger, CLI и RPC; completed-turn scheduling.",
+      "implementationWork": "Переиспользовать существующий opt-in Advisor lifecycle; OFF не запускает проверку, ON использует разрешённый маршрут, результат отдельный; idempotent reconnect/cancel.",
+      "remainingGap": "Связать новый toggle с существующей policy (off by default/explicit activation), review lifecycle и unavailable. Не добавлять duplicate reviewer runtime.",
+      "acceptanceTests": [
+        "Unavailable/skip не отображаются как approval.",
+        "Отмена primary завершает/фиксирует review по реальной policy.",
+        "Новый экран показывает persisted findings и reviewer usage без догадок о нуле."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/plugins/advisor/server.ts",
+          "line": 281
+        },
+        {
+          "path": "bb-ide-design/plugins/advisor/README.md",
+          "line": 128
+        },
+        {
+          "path": "bb-ide-design/plugins/advisor/README.md",
+          "line": 157
+        },
+        {
+          "path": "bb-ide-design/plugins/advisor/README.md",
+          "line": 347
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F23",
+      "feature": "CRUD команд и роли",
+      "milestones": [
+        "M1",
+        "M4",
+        "M5"
+      ],
+      "existingService": "Prototype makeTeam/teamForm/roleForm. agent-team plugin — read-only current/history observed native agents, не хранилище reusable teams.",
+      "implementationWork": "Новый persisted Team/Role domain и CRUD API+SDK+CLI, revisions/validation/ownership. Нужна separate config vs active request snapshots.",
+      "remainingGap": "Новый persisted Team/Role domain и CRUD API+SDK+CLI, revisions/validation/ownership. Нужна separate config vs active request snapshots.",
+      "acceptanceTests": [
+        "Новая роль без модели не стартует; два providers могут иметь одноимённые роли с разными IDs.",
+        "Copy создаёт новые stable IDs и не копирует live tasks/credentials.",
+        "Удаление команды с активным запросом имеет явную policy."
+      ],
+      "sourceRefs": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 182
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 191
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-team/server.ts",
+          "line": 117
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-team/server.ts",
+          "line": 140
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F24",
+      "feature": "Конструктор графа",
+      "milestones": [
+        "M1",
+        "M4",
+        "M5"
+      ],
+      "existingService": "Prototype graph routing. Agent Graph строит наблюдаемый graph из timelines и не исполняет произвольный team graph.",
+      "implementationWork": "Новый graph schema/validation/versioning; отделить presentation layout от execution edges. Проверять role endpoints, self edges, conditions и bounded loops на сервере.",
+      "remainingGap": "Новый graph schema/validation/versioning; отделить presentation layout от execution edges. Проверять role endpoints, self edges, conditions и bounded loops на сервере.",
+      "acceptanceTests": [
+        "Reload сохраняет anchors/layout/conditions; manual zoom держится до Auto.",
+        "Success/failure ведут по разным edges без дублирования.",
+        "Цикл ограничен явным retry budget, визуальная линия не запускает работу сама."
+      ],
+      "sourceRefs": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 208
+        },
+        {
+          "path": "design/ai-ide-prototype/graph-routing.js",
+          "line": 1
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-graph/server.ts",
+          "line": 60
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-graph/server.ts",
+          "line": 131
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F25",
+      "feature": "Назначение команды проекту и Chat→Team",
+      "milestones": [
+        "M1",
+        "M3",
+        "M5"
+      ],
+      "existingService": "Prototype projectTeams/sendTeamPrompt contract; core thread spawn/send/cascade — reusable primitives.",
+      "implementationWork": "Новый request dispatcher: sourceChatId/sourceMessageId/requestId, idempotency, executor snapshot, entry-role validation, child ownership, result correlation. Project default не должен менять accepted requests.",
+      "remainingGap": "Новый request dispatcher: sourceChatId/sourceMessageId/requestId, idempotency, executor snapshot, entry-role validation, child ownership, result correlation. Project default не должен менять accepted requests.",
+      "acceptanceTests": [
+        "Два диалога одной команды параллельны и получают собственные результаты.",
+        "Double send/reload/render не создают второй team request и не переотправляют историю.",
+        "Удалённая/неполная команда сохраняет текст и показывает исправимый validation error."
+      ],
+      "sourceRefs": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 51
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 63
+        },
+        {
+          "path": "design/ai-ide-prototype/CHAT-TO-TEAM.md",
+          "line": 1
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 741
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 688
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F26",
+      "feature": "Очередь задач и реальный executor",
+      "milestones": [
+        "M1",
+        "M3",
+        "M4"
+      ],
+      "existingService": "Prototype setInterval/stepChatRequest, simulation. Core queue/threads и workflows дают primitives; team execution backend не подтверждён.",
+      "implementationWork": "Спроектировать durable TeamRequest/TaskRun/Attempt/Transition, dispatch claims, concurrency/backpressure, provider adapters, cancellation и restart reconciliation. Не приравнивать simulation tick к provider ack.",
+      "remainingGap": "Спроектировать durable TeamRequest/TaskRun/Attempt/Transition, dispatch claims, concurrency/backpressure, provider adapters, cancellation и restart reconciliation. Не приравнивать simulation tick к provider ack.",
+      "acceptanceTests": [
+        "Одна claim запускает одну provider attempt при двух workers.",
+        "Перезапуск между enqueue/start/complete восстанавливает статус без повторного side effect.",
+        "Per-task Stop не останавливает независимые задачи, team pause не теряет snapshots."
+      ],
+      "sourceRefs": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 56
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 62
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 211
+        },
+        {
+          "path": "bb-ide-design/plugins/workflows/src/server.ts",
+          "line": 114
+        },
+        {
+          "path": "bb-ide-design/plugins/workflows/src/server.ts",
+          "line": 136
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F27",
+      "feature": "Успех, ошибка, возврат, retry маршрута",
+      "milestones": [
+        "M1",
+        "M4"
+      ],
+      "existingService": "Prototype routeTask uses routeKey/task.execution/outcome, dedupe and successTrail. Workflow runtime можно оценить как опору, не как готовый UI graph engine.",
+      "implementationWork": "Нужны persisted transition uniqueness/outbox, attempt lineage, result envelope и явный bound retry/cycle budget. Provider retry и business rework — разные причины попытки.",
+      "remainingGap": "Нужны persisted transition uniqueness/outbox, attempt lineage, result envelope и явный bound retry/cycle budget. Provider retry и business rework — разные причины попытки.",
+      "acceptanceTests": [
+        "Повторный completion event не создаёт второе downstream задание.",
+        "Failure route передаёт ошибку/артефакты и сохраняет origin/attempt.",
+        "Success cycle/self-loop/исчерпание бюджета завершаются диагностируемо."
+      ],
+      "sourceRefs": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 207
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 208
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 210
+        },
+        {
+          "path": "bb-ide-design/plugins/workflows/src/server.ts",
+          "line": 54
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F28",
+      "feature": "Инструкции команды/роли и snapshots",
+      "milestones": [
+        "M1",
+        "M3",
+        "M4",
+        "M5"
+      ],
+      "existingService": "Prototype instructions.js умеет normalize/update/capture; в текущей параллельной правке app.js уже содержит teamRules, role tabs/preview и сохранение инструкций. ROLE-INSTRUCTIONS.md:3 отстаёт от кода. Core собирает runtime instructions/plugins/workspace context. Prototype UI owner продолжает изменения: UI in-progress до freeze, а не verified final.",
+      "implementationWork": "Immutable request/execution snapshots и aggregate budget; typed delivery/restore/retry, isolated native role history, explicit text-only apply boundary; developer append без base override и ложной AGENTS hierarchy.",
+      "remainingGap": "Production role/team instruction fields, immutable instructionRequest/executionInstructions, persisted history и runtime compiler с явными source layers. Прототип UI/локальная миграция уже добавлены, но не подтверждают backend или передачу реальной модели; актуальные browser checks ещё не запускались этой инвентаризацией.",
+      "acceptanceTests": [
+        "CRLF нормализуется, multiline/лимиты/revision/Cancel проверены.",
+        "Правка после acceptance не меняет следующий шаг старой цепочки; explicit retry создаёт новый requestId.",
+        "Текст инструкции не расширяет permissions/provider/tools/budget; missing layer показан честно."
+      ],
+      "sourceRefs": [
+        {
+          "path": "design/ai-ide-prototype/instructions.js",
+          "line": 88
+        },
+        {
+          "path": "design/ai-ide-prototype/instructions.js",
+          "line": 89
+        },
+        {
+          "path": "design/ai-ide-prototype/ROLE-INSTRUCTIONS.md",
+          "line": 3
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 191
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/services/threads/thread-runtime-config.ts",
+          "line": 241
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F29",
+      "feature": "Наблюдение агентов и graph activity",
+      "milestones": [
+        "M4",
+        "M5"
+      ],
+      "existingService": "Agent Team читает native lifecycle events; Agent Graph строит nodes/status из timelines; core events realtime.",
+      "implementationWork": "Объединить новый team run projection с observed native agent graph без отождествления config-role и live agent. Flow animation key = exact route/task attempt.",
+      "remainingGap": "Объединить новый team run projection с observed native agent graph без отождествления config-role и live agent. Flow animation key = exact route/task attempt.",
+      "acceptanceTests": [
+        "Нет provider ack — queued/waiting, не working.",
+        "Out-of-order/duplicate events не откатывают terminal state.",
+        "Reduced motion оставляет status; unknown route подсвечивает карточку без выдуманной линии."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/plugins/agent-team/server.ts",
+          "line": 28
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-team/server.ts",
+          "line": 117
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-graph/server.ts",
+          "line": 131
+        },
+        {
+          "path": "design/ai-ide-prototype/MOTION.md",
+          "line": 27
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F30",
+      "feature": "Память",
+      "milestones": [
+        "M4",
+        "M5"
+      ],
+      "existingService": "Memory plugin persistent global/project store, versions/history, FTS, instruction catalog; CLI/RPC.",
+      "implementationWork": "Существующий Memory store с явной team/project association и sharing/access policy; ADR фиксирует link/filter semantics, без копии store и автоматического memory→rules.",
+      "remainingGap": "Team memory макета не существует как proven scope; решить: link/project filter vs отдельный scope, не переносить memory в rules автоматически. Использовать текущий memory store.",
+      "acceptanceTests": [
+        "Проектная память не утечёт в чужой проект; global scope требует явного выбора.",
+        "Conflict revision не стирает чужую правку.",
+        "Team migration не копирует память в инструкции/секреты; forgotten entry не инъецируется дальше."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/plugins/memory/server.ts",
+          "line": 767
+        },
+        {
+          "path": "bb-ide-design/plugins/memory/server.ts",
+          "line": 807
+        },
+        {
+          "path": "bb-ide-design/plugins/memory/server.ts",
+          "line": 811
+        },
+        {
+          "path": "bb-ide-design/plugins/memory/server.ts",
+          "line": 1042
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F31",
+      "feature": "Расход, лимиты, refresh",
+      "milestones": [
+        "M2a",
+        "M2b",
+        "M6"
+      ],
+      "existingService": "provider-usage discovery/normalization/RPC; source plugins implement real reads; sdk system.usageLimits — прежняя aggregated surface.",
+      "implementationWork": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. Не суммировать общие resource windows как независимые остатки.",
+      "remainingGap": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. Не суммировать общие resource windows как независимые остатки.",
+      "acceptanceTests": [
+        "Недоступный source сохраняет last observation/freshness и error отдельно.",
+        "Refresh одной строки не читает другие аккаунты.",
+        "Timezone/exact reset, overage>100 и null denominators отображаются корректно."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/plugins/provider-usage/server.ts",
+          "line": 35
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/server.ts",
+          "line": 213
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/server.ts",
+          "line": 395
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/README.md",
+          "line": 43
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/system.ts",
+          "line": 442
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F32",
+      "feature": "Плановое восстановление окон",
+      "milestones": [
+        "M6"
+      ],
+      "existingService": "Usage resetsAt fields/formatting; provider-retry reads availability/retryAt. Это чтение и ожидание, не искусственное пополнение quota.",
+      "implementationWork": "Не ставить quota=100 по clock UI; перечитать provider data, обработать rolling windows/time skew/stale auth и retry cancellation.",
+      "remainingGap": "Не ставить quota=100 по clock UI; перечитать provider data, обработать rolling windows/time skew/stale auth и retry cancellation.",
+      "acceptanceTests": [
+        "Истёкшее resetsAt без свежих данных остаётся unknown/stale.",
+        "Time skew/rolling window не создают busy retry loop.",
+        "Retry по reset только в разрешённом max wait и для исходной failed request."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/plugins/provider-usage/usage-schema.ts",
+          "line": 14
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/usage-format.ts",
+          "line": 9
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-retry/server.ts",
+          "line": 196
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F33",
+      "feature": "Ручные banked limit resets",
+      "milestones": [
+        "M6"
+      ],
+      "existingService": "По уже выполненному root официальному исследованию подтверждён version-gated Codex App Server read rateLimitResetCredits и consume RPC. В baseline production reset adapter не реализован; локальный макет меняет quota/count. Account-specific наличие capability/count/срока остаётся неизвестным до свежего чтения.",
+      "implementationWork": "Подтверждённый version-gated Codex RPC с durable consume operation/idempotencyKey и fresh read; unsupported/unknown capability не подменяется нулём или доступным reset.",
+      "remainingGap": "Реализовать capability/read/consume service и конкретный version-gated Codex adapter с stable accountRef, idempotencyKey, серверной validation и authoritative reread. Unknown account capability/count — runtime state; это не unknown официального Codex RPC. Claude UI-only/прочие неизвестные adapters не превращать в универсальную reset кнопку; no optimistic quota=100.",
+      "acceptanceTests": [
+        "Version gate различает unsupported installed version и supported RPC при unknown/failed account observation.",
+        "Unknown count показан —, не 0; disabled/expired/full/noCredit не расходуют reset.",
+        "Cancel/double submit/network timeout сохраняют один logical idempotency key.",
+        "После reset/alreadyRedeemed/nothingToReset/noCredit всегда reread; quota не меняется оптимистично."
+      ],
+      "sourceRefs": [
+        {
+          "path": "design/ai-ide-prototype/README.md",
+          "line": 40
+        },
+        {
+          "path": "design/ai-ide-prototype/data.js",
+          "line": 31
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/usage-schema.ts",
+          "line": 14
+        },
+        {
+          "path": "research/manual-limit-resets.md",
+          "line": 19
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F34",
+      "feature": "Автоматизации",
+      "milestones": [
+        "M6"
+      ],
+      "existingService": "Automations уже durable plugin DB/RPC/CLI, real background sweep, recovery; agent/script execution.",
+      "implementationWork": "Переиспользовать scheduler; team target из макета — новый execution mode/adapter после Team runtime, а не замена scheduler. Сохранить safety/host permissions и explicit script mode.",
+      "remainingGap": "Переиспользовать scheduler; team target из макета — новый execution mode/adapter после Team runtime, а не замена scheduler. Сохранить safety/host permissions и explicit script mode.",
+      "acceptanceTests": [
+        "После restart due job запускается один раз, run history сохраняется.",
+        "DST/timezone/invalid cron/disabled checked.",
+        "Удалённый team/model/host даёт failed validation, без silent fallback или потери automation."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/plugins/automations/src/rpc.ts",
+          "line": 20
+        },
+        {
+          "path": "bb-ide-design/plugins/automations/src/server.ts",
+          "line": 17
+        },
+        {
+          "path": "bb-ide-design/plugins/automations/src/server.ts",
+          "line": 38
+        },
+        {
+          "path": "bb-ide-design/plugins/automations/src/cli.ts",
+          "line": 1084
+        },
+        {
+          "path": "bb-ide-design/plugins/automations/src/sweep.ts",
+          "line": 208
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F35",
+      "feature": "Настройки и предпочтения",
+      "milestones": [
+        "M5",
+        "M7"
+      ],
+      "existingService": "Typed ui preferences routes/DB sync; general/keyboard settings SDK+CLI; plugin settings.",
+      "implementationWork": "Разделить server settings, account secrets, per-user/per-machine UI prefs, per-thread execution policy. Прототип export/reset только local state; production export schema/redaction/reset scope нужны отдельно.",
+      "remainingGap": "Разделить server settings, account secrets, per-user/per-machine UI prefs, per-thread execution policy. Прототип export/reset только local state; production export schema/redaction/reset scope нужны отдельно.",
+      "acceptanceTests": [
+        "Из двух окон changes синхронизируются без last-write data loss.",
+        "Reset UI preferences не удаляет проекты/credentials/history.",
+        "Экспорт исключает секреты и принимает только известную schema version при import."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/ui-preferences.ts",
+          "line": 37
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/ui-preferences.ts",
+          "line": 41
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/system.ts",
+          "line": 159
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/settings.ts",
+          "line": 591
+        },
+        {
+          "path": "bb-ide-design/apps/app/src/lib/ui-preferences/ui-preferences-sync.ts",
+          "line": 113
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F36",
+      "feature": "Поиск и command palette",
+      "milestones": [
+        "M5"
+      ],
+      "existingService": "Core thread search index/routes/SDK; prompt history; app command palette preferences.",
+      "implementationWork": "Typed bounded aggregation существующих project/thread/file/command sources; project/host scope, paging, abort/stale guards, единые open/command API.",
+      "remainingGap": "Новый global search соединяет typed sources и bounded paging; UI поиск по seed text не доказательство full text/host search. Сохранить project scope и командный registry.",
+      "acceptanceTests": [
+        "Query scope не раскрывает чужой проект/архив вне фильтра.",
+        "Stale async response не заменяет более новый search.",
+        "Keyboard navigation, пустая выдача и открытие результата сохраняют контекст."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/base.ts",
+          "line": 354
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 739
+        },
+        {
+          "path": "bb-ide-design/packages/db/src/schema.ts",
+          "line": 848
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/prompt-history.ts",
+          "line": 26
+        },
+        {
+          "path": "bb-ide-design/apps/app/src/lib/command-palette/palette-preferences.ts",
+          "line": 1
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F37",
+      "feature": "Persistence, migration и rollback boundary",
+      "milestones": [
+        "M1",
+        "M7"
+      ],
+      "existingService": "Core SQLite schemas/migrations; plugin stores; ui preferences sync. Prototype localStorage v3 и migrate — другой store.",
+      "implementationWork": "Production domain migrations через Drizzle+plugin storage; не импортировать seed/localStorage в реальный профиль автоматически. При opt-in prototype import требуется non-secret DTO validation, ID remap, transaction, dry-run и duplicate guard.",
+      "remainingGap": "Production domain migrations через Drizzle+plugin storage; не импортировать seed/localStorage в реальный профиль автоматически. При opt-in prototype import требуется non-secret DTO validation, ID remap, transaction, dry-run и duplicate guard.",
+      "acceptanceTests": [
+        "Upgrade existing DB сохраняет history/settings/queue и idempotent migrations.",
+        "Malformed/newer prototype schema отклоняется без частичного write.",
+        "Restart не продолжает simulation как реальную работу; active run reconciled по runtime evidence."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/packages/db/src/schema.ts",
+          "line": 170
+        },
+        {
+          "path": "bb-ide-design/packages/db/src/schema.ts",
+          "line": 622
+        },
+        {
+          "path": "bb-ide-design/packages/db/src/schema.ts",
+          "line": 1134
+        },
+        {
+          "path": "bb-ide-design/packages/db/src/migrate.ts",
+          "line": 1412
+        },
+        {
+          "path": "design/ai-ide-prototype/data.js",
+          "line": 43
+        },
+        {
+          "path": "design/ai-ide-prototype/data.js",
+          "line": 44
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F38",
+      "feature": "Accessibility, responsive layout, motion",
+      "milestones": [
+        "M5",
+        "M7"
+      ],
+      "existingService": "Prototype controls and MOTION contract; production responsive overlay tests/persistent drawer policy уже есть.",
+      "implementationWork": "Перенести внешний вид на sanctioned theme/typography и общий persistent responsive drawer. New graph drag нуждается в keyboard alternatives; browser metrics старого макета не доказательство production a11y.",
+      "remainingGap": "Перенести внешний вид на sanctioned theme/typography и общий persistent responsive drawer. New graph drag нуждается в keyboard alternatives; browser metrics старого макета не доказательство production a11y.",
+      "acceptanceTests": [
+        "Keyboard-only happy/error flows без focus loss/trap.",
+        "Screen reader labels/status/validation live regions проверены.",
+        "Small viewport/zoom/reduced motion/iOS Safari сохраняют interactive controls; app root не inert/aria-hidden."
+      ],
+      "sourceRefs": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 31
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 35
+        },
+        {
+          "path": "design/ai-ide-prototype/MOTION.md",
+          "line": 3
+        },
+        {
+          "path": "bb-ide-design/apps/app/src/components/ui/responsive-overlay.test.tsx",
+          "line": 109
+        },
+        {
+          "path": "bb-ide-design/AGENTS.md",
+          "line": 47
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F39",
+      "feature": "Диагностика, история и export",
+      "milestones": [
+        "M3",
+        "M4",
+        "M5",
+        "M7"
+      ],
+      "existingService": "Provider states/version SDK, retry diagnostic RPC, agent trace/team history/automation logs существуют.",
+      "implementationWork": "Новый aggregated diagnostic DTO с provenance/observedAt/error; удаление секретов до serialization/truncation. Export UI списка не заменяет source evidence.",
+      "remainingGap": "Новый aggregated diagnostic DTO с provenance/observedAt/error; удаление секретов до serialization/truncation. Export UI списка не заменяет source evidence.",
+      "acceptanceTests": [
+        "Offline source сообщает last observation и freshness; refresh без чтения не меняет observedAt.",
+        "Export не содержит credentials/environment secrets/full private prompt по умолчанию.",
+        "Request→task→attempt→providerRunID позволяет найти причину failed/stuck без guessing."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/system.ts",
+          "line": 428
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/system.ts",
+          "line": 461
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-retry/server.ts",
+          "line": 81
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-team/server.ts",
+          "line": 64
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F40",
+      "feature": "SDK/CLI parity и plugin composition",
+      "milestones": [
+        "M1",
+        "M2a",
+        "M2b",
+        "M3",
+        "M4",
+        "M5",
+        "M6",
+        "MW",
+        "M7"
+      ],
+      "existingService": "Repo требует общий action path для UI/SDK/CLI, experimental public exports/API audit; plugin slot/composer contracts существуют.",
+      "implementationWork": "Согласовать additive team/account/reset contracts прежде UI wiring; core controls используют тот же command/service. Не обойти plugins новым монолитным app.js port.",
+      "remainingGap": "Согласовать additive team/account/reset contracts прежде UI wiring; core controls используют тот же command/service. Не обойти plugins новым монолитным app.js port.",
+      "acceptanceTests": [
+        "Таблица контрактных сценариев прогоняется по UI/SDK/CLI surfaces с одинаковыми errors/state.",
+        "Unsupported plugin capability fallback объясним и без hidden API.",
+        "Public experimental exports имеют API audit/docs and compatibility checks."
+      ],
+      "sourceRefs": [
+        {
+          "path": "bb-ide-design/AGENTS.md",
+          "line": 28
+        },
+        {
+          "path": "bb-ide-design/AGENTS.md",
+          "line": 30
+        },
+        {
+          "path": "bb-ide-design/AGENTS.md",
+          "line": 32
+        },
+        {
+          "path": "bb-ide-design/packages/plugin-sdk/src/app-contract.ts",
+          "line": 4481
+        },
+        {
+          "path": "bb-ide-design/packages/plugin-sdk/src/backend-contract.ts",
+          "line": 2214
+        }
+      ],
+      "implementationStatus": "planned"
+    },
+    {
+      "id": "F41",
+      "feature": "Автосброс banked limit resets по аккаунту",
+      "milestones": [
+        "M6"
+      ],
+      "existingService": "Переиспользуются provider usage observations, accountRef, durable storage и подтверждённый root version-gated Codex reset RPC. Production manual/auto reset adapter/service ещё не реализован; provider-retry — ожидание/повтор, не расход reset credits.",
+      "implementationWork": "Per-account OFF default, enable в standby при quota100; только authoritative quota===0. Общий manual/auto ledger, durable exhaustion epoch, one decision/key; unknown outcome удерживает fence.",
+      "remainingGap": "Новый общий per-account reset service для manual и auto: persisted opt-in OFF, capability+fresh known availableCredit>0+fresh authoritative remainingQuota=0, expiry/scope/version/account validation, durable decision/operation identity, atomic claim/lock, one idempotencyKey на logical consume, reread и audit. Auto не подменять UI clock/quota recovery. Disable/Stop/new account binding отменяют ещё не начатые операции; начатая операция reconciled без дубликата. Ограничить повтор в одном exhausted epoch после transient/repeated события.",
+      "acceptanceTests": [
+        "Новый/мигрированный аккаунт OFF; включение аккаунта A не включает B и не меняет global/provider defaults.",
+        "Автооперация возможна только при поддержанном version/capability, известном свежем credit>0 и quota remaining ровно 0; unknown/stale/error/expired/full/credit0 дают no consume с диагностируемой причиной.",
+        "Параллельные auto event, manual click и два workers выигрывают одну per-account claim; повтор используют тот же idempotencyKey и не расходуют два credits.",
+        "Restart/crash/timeout до/после consume восстанавливают одну operation identity, reconcile read и не создают новую попытку с новым key вслепую.",
+        "Повторные quota0 snapshots одного exhaustion epoch не запускают бесконечные списания; success/alreadyRedeemed/nothingToReset/noCredit обновляют authoritative state и reason.",
+        "Переключение/удаление профиля, logout, disable opt-in и исчезнувшая capability не направляют списание в другой аккаунт; UI не обещает 100% до read."
+      ],
+      "sourceRefs": [
+        {
+          "path": "design/ai-ide-prototype/README.md",
+          "line": 40
+        },
+        {
+          "path": "design/ai-ide-prototype/data.js",
+          "line": 31
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/usage-schema.ts",
+          "line": 14
+        },
+        {
+          "path": "research/manual-limit-resets.md",
+          "line": 19
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/server.ts",
+          "line": 213
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-retry/server.ts",
+          "line": 196
+        }
+      ],
+      "implementationStatus": "planned"
+    }
+  ],
+  "executionPerformed": false,
+  "liveCallsPerformed": false,
+  "implementationTask": "AIDE-9",
+  "planningTask": "AIDE-1"
+}
+

@@ -1,0 +1,991 @@
+[
+  {
+    "id": "codex_cli",
+    "provider": "Codex",
+    "route": "official_app_server",
+    "verdict": "поддерживается",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "O7",
+        "title": "OpenAI: Codex App Server — Authentication / Rate limits",
+        "url": "https://learn.chatgpt.com/docs/app-server",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Публичный app-server: managed browser/device login, account/read и rateLimits RPC.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Требуется entitlement выбранного аккаунта; живой запуск не выполнялся."
+  },
+  {
+    "id": "openai_direct",
+    "provider": "OpenAI",
+    "route": "own_oauth_http",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "O1",
+        "title": "OpenAI: ChatGPT plan usage — Introduction",
+        "url": "https://developers.openai.com/siwc/token-sharing-open-source",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "O2",
+        "title": "OpenAI: Registration and sign-in",
+        "url": "https://developers.openai.com/siwc/token-sharing-open-source/sign-in",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "O3",
+        "title": "OpenAI: Token reference",
+        "url": "https://developers.openai.com/siwc/token-sharing-open-source/token-reference",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "O4",
+        "title": "OpenAI: Accounts and sessions",
+        "url": "https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "O5",
+        "title": "OpenAI: Models and inference",
+        "url": "https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "O6",
+        "title": "OpenAI: Preview limitations",
+        "url": "https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Публичный SIWC local/OSS: dynamic registration, authorization code+PKCE, loopback, granted scopes, Responses API.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Не доступно автоматически всем: eligibility/consent/scopes; paid/hosted приложения направлены на interest form. Нет живой проверки."
+  },
+  {
+    "id": "claude_cli",
+    "provider": "Claude",
+    "route": "official_cli_wrapper",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "C1",
+        "title": "Anthropic: Legal — credential use / offering Code in products",
+        "url": "https://code.claude.com/docs/en/legal-and-compliance",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "C5",
+        "title": "Anthropic: Authentication",
+        "url": "https://code.claude.com/docs/en/authentication",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Опубликованы условия поставки/запуска неизменённого Claude Code в продукте.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Commercial Terms, все штатные auth methods, собственные credentials каждого пользователя, запрет перепродажи/посредничества usage."
+  },
+  {
+    "id": "claude_sdk",
+    "provider": "Claude",
+    "route": "official_agent_sdk_process",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "C1",
+        "title": "Anthropic: Legal — credential use / offering Code in products",
+        "url": "https://code.claude.com/docs/en/legal-and-compliance",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "C5",
+        "title": "Anthropic: Authentication",
+        "url": "https://code.claude.com/docs/en/authentication",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Для продуктов с Agent SDK указан API key либо supported cloud.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Не считать SDK разрешением на Claude.ai login в собственной IDE или на сбор подписочных токенов."
+  },
+  {
+    "id": "claude_direct",
+    "provider": "Claude",
+    "route": "own_subscription_oauth_http",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "C1",
+        "title": "Anthropic: Legal — credential use / offering Code in products",
+        "url": "https://code.claude.com/docs/en/legal-and-compliance",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Authentication and credential use прямо запрещает сторонним приложениям собственный Claude.ai login.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Запрещённый direct маршрут; без отдельного соглашения не реализовывать."
+  },
+  {
+    "id": "claude_free_chat",
+    "provider": "Claude",
+    "route": "consumer_free",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "C3",
+        "title": "Anthropic: Pricing",
+        "url": "https://claude.com/pricing",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Free consumer chat и инструменты внутри продукта опубликованы.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Не API entitlement и не coding harness нашей IDE; квоты изменяемы."
+  },
+  {
+    "id": "claude_free_code",
+    "provider": "Claude",
+    "route": "free_code_and_ide_agent",
+    "verdict": "не доступно в free",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "C2",
+        "title": "Anthropic: Advanced setup — Authenticate",
+        "url": "https://code.claude.com/docs/en/setup#authenticate",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Authenticate явно исключает Free из Claude Code access.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Нужны paid subscription, Console либо cloud credentials; не проверялся аккаунт."
+  },
+  {
+    "id": "claude_api",
+    "provider": "Claude",
+    "route": "api_key",
+    "verdict": "поддерживается",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "C4",
+        "title": "Anthropic: API pricing — Free tiers or trials",
+        "url": "https://platform.claude.com/docs/en/about-claude/pricing.md",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "C7",
+        "title": "Anthropic: Claude / Console independent accounts",
+        "url": "https://support.claude.com/en/articles/8987223-can-i-have-a-claude-account-and-a-console-account",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Console/API — отдельный продукт с публичной тарификацией.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Требуется API баланс/грант; Free chat quota неприменима."
+  },
+  {
+    "id": "claude_free_api",
+    "provider": "Claude",
+    "route": "api_free_tier_signup",
+    "verdict": "не доступно в free",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "C4",
+        "title": "Anthropic: API pricing — Free tiers or trials",
+        "url": "https://platform.claude.com/docs/en/about-claude/pricing.md",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Canonical pricing Markdown 2026-12-05 исключает free tier, self-serve trial, автоматические signup credits.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Поиск отдавал старые противоположные фрагменты. Использована прочитанная canonical страница; минимум покупки $5."
+  },
+  {
+    "id": "claude_api_grant",
+    "provider": "Claude",
+    "route": "special_program",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "C6",
+        "title": "Anthropic: AI for Science",
+        "url": "https://support.claude.com/en/articles/11199177-anthropic-s-ai-for-science-program",
+        "accessed_at": "2026-12-05",
+        "document_date": "2026-03-16 (дата статьи в извлечённой странице)"
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "AI for Science предоставляет API credits по отбору.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Не универсальная льгота Free; конкретный грант не проверялся."
+  },
+  {
+    "id": "kimi_free_consumer",
+    "provider": "Kimi",
+    "route": "consumer_free",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "K12",
+        "title": "Kimi Work: free consumer access",
+        "url": "https://www.kimi.ai/resources/kimi-work-introduction",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Официально описано consumer Work использование без paid plan.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Универсальная точная web Free квота не подтверждена; это не Code membership."
+  },
+  {
+    "id": "kimi_free_code",
+    "provider": "Kimi",
+    "route": "free_code",
+    "verdict": "не доступно в free",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "K1",
+        "title": "Kimi: Membership Benefits",
+        "url": "https://www.kimi.com/code/docs/en/kimi-code/membership.html",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "K9",
+        "title": "Kimi: Credit update and usage rules",
+        "url": "https://www.kimi.ai/help/membership/update-rules",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Code связан с membership, новые Plus+; Go без Code quota.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Legacy/региональные права различаются; web OAuth login не доказывает Code entitlement."
+  },
+  {
+    "id": "kimi_cli",
+    "provider": "Kimi",
+    "route": "official_cli_acp",
+    "verdict": "поддерживается",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "K4",
+        "title": "Kimi: CLI in IDEs",
+        "url": "https://www.kimi.com/code/docs/en/kimi-code-cli/guides/ides.html",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "K11",
+        "title": "Kimi: ACP reference",
+        "url": "https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp.html",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Официальный kimi acp использует собственное auth state.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Нет живого запуска; разрешение ACP не означает право читать его токены."
+  },
+  {
+    "id": "kimi_sdk",
+    "provider": "Kimi",
+    "route": "official_sdk",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "KS5",
+        "title": "MoonshotAI/kimi-code: packages/node-sdk/src/auth.ts",
+        "url": "https://github.com/MoonshotAI/kimi-code/blob/c2dcfe7280189f02561ee1f488958d3681ec792c/packages/node-sdk/src/auth.ts",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "KS1",
+        "title": "MoonshotAI/kimi-code: packages/oauth/src/oauth.ts",
+        "url": "https://github.com/MoonshotAI/kimi-code/blob/c2dcfe7280189f02561ee1f488958d3681ec792c/packages/oauth/src/oauth.ts",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "K2",
+        "title": "Kimi: Code Community Guidelines — Scope of Use",
+        "url": "https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Опубликованы официальный SDK auth facade, device flow, usage/profile методы.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Исходники SDK не заменяют сервисное разрешение произвольному OAuth клиенту или commercial service."
+  },
+  {
+    "id": "kimi_direct",
+    "provider": "Kimi",
+    "route": "own_oauth_http",
+    "verdict": "не подтверждено",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "KS1",
+        "title": "MoonshotAI/kimi-code: packages/oauth/src/oauth.ts",
+        "url": "https://github.com/MoonshotAI/kimi-code/blob/c2dcfe7280189f02561ee1f488958d3681ec792c/packages/oauth/src/oauth.ts",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "KS6",
+        "title": "MoonshotAI/kimi-code: packages/oauth/src/constants.ts",
+        "url": "https://github.com/MoonshotAI/kimi-code/blob/c2dcfe7280189f02561ee1f488958d3681ec792c/packages/oauth/src/constants.ts",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "KS7",
+        "title": "MoonshotAI/kimi-code: packages/oauth/src/region.ts",
+        "url": "https://github.com/MoonshotAI/kimi-code/blob/c2dcfe7280189f02561ee1f488958d3681ec792c/packages/oauth/src/region.ts",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "В официальном клиенте device_authorization/token и refresh; региональные hosts.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Не найдены public own-client registration, scope/audience contract и разрешение нашего direct OAuth. Client identity не копировать."
+  },
+  {
+    "id": "kimi_code_key",
+    "provider": "Kimi",
+    "route": "coding_api_key",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "K2",
+        "title": "Kimi: Code Community Guidelines — Scope of Use",
+        "url": "https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "K3",
+        "title": "Kimi: OpenCode integration",
+        "url": "https://www.kimi.com/code/docs/en/third-party-tools/opencode.html",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Официальный third-party interactive coding route с Code API key.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Membership, interactive use; не enterprise service/resale/noninteractive batch. Не Free."
+  },
+  {
+    "id": "kimi_trial_cn",
+    "provider": "Kimi",
+    "route": "open_platform_trial_cn",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "K5",
+        "title": "Kimi: API Free Trial (English)",
+        "url": "https://www.kimi.com/en/help/kimi-api/api-free-trial",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "K6",
+        "title": "Kimi: API Free Trial (Chinese)",
+        "url": "https://www.kimi.com/help/kimi-api/api-free-trial",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "RMB 15, 3 месяца, новый mainland mobile account; Chinese страница добавляет real-name verification и исключает K3.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Не переносить на international account или Code; живой eligibility не проверен."
+  },
+  {
+    "id": "kimi_trial_global",
+    "provider": "Kimi",
+    "route": "open_platform_trial_global",
+    "verdict": "не подтверждено",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "K7",
+        "title": "Kimi: API troubleshooting / regional separation",
+        "url": "https://www.kimi.ai/help/kimi-api/api-troubleshooting",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "K5",
+        "title": "Kimi: API Free Trial (English)",
+        "url": "https://www.kimi.com/en/help/kimi-api/api-free-trial",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Региональные Open Platform keys/balances независимы.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Mainland voucher не доказывает международный trial."
+  },
+  {
+    "id": "kimi_api",
+    "provider": "Kimi",
+    "route": "open_platform_api_key",
+    "verdict": "поддерживается",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "K7",
+        "title": "Kimi: API troubleshooting / regional separation",
+        "url": "https://www.kimi.ai/help/kimi-api/api-troubleshooting",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "K8",
+        "title": "Kimi: Check Balance API",
+        "url": "https://platform.kimi.ai/docs/api/balance",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Публичный API и отдельный balance endpoint.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Свой регион/ключ/баланс; не Code quota."
+  },
+  {
+    "id": "qwen_cli",
+    "provider": "Qwen",
+    "route": "official_cli_acp",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "Q1",
+        "title": "Qwen Code: Terms / end of legacy free OAuth",
+        "url": "https://qwenlm.github.io/qwen-code-docs/en/users/support/tos-privacy/",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "Q2",
+        "title": "Qwen Code: Authentication",
+        "url": "https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Plus/Pro subscription OAuth; legacy free allowance прекращён 2026-04-15.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Не путать нынешний subscription с историческими 1000 free requests/day."
+  },
+  {
+    "id": "qwen_direct",
+    "provider": "Qwen",
+    "route": "own_oauth_http",
+    "verdict": "не подтверждено",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "QS1",
+        "title": "QwenLM/qwen-code: packages/harness/core/src/qwen/subscription/oauth-client.ts",
+        "url": "https://github.com/QwenLM/qwen-code/blob/55e28d3055fe292d7875a10a21e2d1caaf5d6fbc/packages/harness/core/src/qwen/subscription/oauth-client.ts",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "Q2",
+        "title": "Qwen Code: Authentication",
+        "url": "https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Subscription client source: device, scopes model:invoke profile:read, refresh/revoke/userinfo.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Не найден public own-client registration/audience и разрешение direct subscription inference нашей IDE."
+  },
+  {
+    "id": "gemini_cli",
+    "provider": "Gemini",
+    "route": "official_cli",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "G1",
+        "title": "Gemini CLI: Authentication",
+        "url": "https://geminicli.com/docs/get-started/authentication/",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "G2",
+        "title": "Gemini CLI: Quotas and pricing",
+        "url": "https://geminicli.com/docs/resources/quota-and-pricing/",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Официальные Google login и Code Assist free/paid CLI квоты.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Не entitlement публичного Gemini API; лимиты аккаунта/региона не проверены."
+  },
+  {
+    "id": "gemini_direct",
+    "provider": "Gemini",
+    "route": "own_api_oauth",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "G3",
+        "title": "Gemini API: OAuth quickstart",
+        "url": "https://aistudio.google.com/docs/oauth",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "G4",
+        "title": "Google: Desktop OAuth / PKCE / refresh / revoke",
+        "url": "https://developers.google.com/identity/protocols/oauth2/native-app",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Gemini API guide с собственным Desktop client/Cloud project; native OAuth PKCE, refresh/revoke.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Consent/verification/API enablement и API quotas; не перенос Google AI/Antigravity subscription."
+  },
+  {
+    "id": "antigravity_harness",
+    "provider": "Antigravity",
+    "route": "official_cli_acp_sdk_runtime",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "A1",
+        "title": "Antigravity: Additional Terms §6",
+        "url": "https://antigravity.google/terms/",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "A2",
+        "title": "Antigravity: Other editors ACP",
+        "url": "https://antigravity.google/docs/ide/extensions/acp",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "A6",
+        "title": "Antigravity: authentication",
+        "url": "https://antigravity.google/docs/install/",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Текущие terms §6 разрешают unmodified harness через supported interfaces.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Нельзя raw model proxy; третьесторонние ACP модели ограничены supported editor list."
+  },
+  {
+    "id": "antigravity_direct",
+    "provider": "Antigravity",
+    "route": "own_subscription_oauth_http",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "A1",
+        "title": "Antigravity: Additional Terms §6",
+        "url": "https://antigravity.google/terms/",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "A7",
+        "title": "Antigravity: FAQ",
+        "url": "https://antigravity.google/docs/faq/",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "§6 запрещает credentials/entitlements вне официального runtime.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Direct token adapter не реализовывать; MCP OAuth не inference OAuth."
+  },
+  {
+    "id": "codex_usage",
+    "provider": "Codex",
+    "route": "managed_app_server_quota",
+    "verdict": "поддерживается",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "O7",
+        "title": "OpenAI: Codex App Server — Authentication / Rate limits",
+        "url": "https://learn.chatgpt.com/docs/app-server",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "account/read; account/rateLimits/read/updated: account/plan, usedPercent, windowDurationMins, resetsAt.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Это RPC managed route; не считать автоматически контрактом нового SIWC HTTP adapter.",
+    "our_reader": "см. finding/limitations"
+  },
+  {
+    "id": "siwc_usage",
+    "provider": "OpenAI",
+    "route": "direct_oauth_quota",
+    "verdict": "не подтверждено",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "O4",
+        "title": "OpenAI: Accounts and sessions",
+        "url": "https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Опубликованы Settings Usage и управление app limits.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Отдельный public quota-percent HTTP endpoint не найден; токены не остаток плана.",
+    "our_reader": "см. finding/limitations"
+  },
+  {
+    "id": "kimi_usage",
+    "provider": "Kimi",
+    "route": "cli_acp_quota",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "K10",
+        "title": "Kimi: Slash Commands — /usage",
+        "url": "https://www.kimi.com/code/docs/en/kimi-code-cli/reference/slash-commands.html",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "K11",
+        "title": "Kimi: ACP reference",
+        "url": "https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp.html",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "KS2",
+        "title": "MoonshotAI/kimi-code: packages/oauth/src/managed-usage.ts",
+        "url": "https://github.com/MoonshotAI/kimi-code/blob/c2dcfe7280189f02561ee1f488958d3681ec792c/packages/oauth/src/managed-usage.ts",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "KS3",
+        "title": "MoonshotAI/kimi-code: packages/oauth/src/managed-userinfo.ts",
+        "url": "https://github.com/MoonshotAI/kimi-code/blob/c2dcfe7280189f02561ee1f488958d3681ec792c/packages/oauth/src/managed-userinfo.ts",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "KS5",
+        "title": "MoonshotAI/kimi-code: packages/node-sdk/src/auth.ts",
+        "url": "https://github.com/MoonshotAI/kimi-code/blob/c2dcfe7280189f02561ee1f488958d3681ec792c/packages/node-sdk/src/auth.ts",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "CLI /usage; source /usages поля used_ratio/reset_time и /me identity; SDK facade getManagedUsage/getManagedUserInfo.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Наш reader supported:false/readAccount:null. Публичный JSON/ACP quota interface и third-party permissions endpoint не подтверждены. Не извлекать credentials.",
+    "our_reader": "supported:false; readAccount:null"
+  },
+  {
+    "id": "kimi_balance",
+    "provider": "Kimi",
+    "route": "api_key_balance",
+    "verdict": "поддерживается",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "K8",
+        "title": "Kimi: Check Balance API",
+        "url": "https://platform.kimi.ai/docs/api/balance",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "GET api.moonshot.ai/v1/users/me/balance, available_balance/voucher_balance/cash_balance USD.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Баланс Open Platform, не подписочные окна Code; не выдаёт account identity.",
+    "our_reader": "см. finding/limitations"
+  },
+  {
+    "id": "qwen_usage",
+    "provider": "Qwen",
+    "route": "cli_acp_quota",
+    "verdict": "не подтверждено",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "QS2",
+        "title": "QwenLM/qwen-code: packages/core/src/utils/subscription-quota.ts",
+        "url": "https://github.com/QwenLM/qwen-code/blob/55e28d3055fe292d7875a10a21e2d1caaf5d6fbc/packages/core/src/utils/subscription-quota.ts",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "QS3",
+        "title": "QwenLM/qwen-code: packages/harness/cli/src/acp/acpSessionQuota.ts",
+        "url": "https://github.com/QwenLM/qwen-code/blob/55e28d3055fe292d7875a10a21e2d1caaf5d6fbc/packages/harness/cli/src/acp/acpSessionQuota.ts",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "QS1",
+        "title": "QwenLM/qwen-code: packages/harness/core/src/qwen/subscription/oauth-client.ts",
+        "url": "https://github.com/QwenLM/qwen-code/blob/55e28d3055fe292d7875a10a21e2d1caaf5d6fbc/packages/harness/core/src/qwen/subscription/oauth-client.ts",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Есть insufficient_quota member_type/reset_at и generic ACP _meta.quota helper; userinfo identity.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Наш reader supported:false. Полные remaining/usedPercent/windows не доказаны; sparse error не полноценная quota API.",
+    "our_reader": "supported:false; readAccount:null"
+  },
+  {
+    "id": "gemini_usage",
+    "provider": "Gemini",
+    "route": "cli_quota",
+    "verdict": "есть ограничения",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "GS2",
+        "title": "google-gemini/gemini-cli: packages/cli/src/ui/commands/statsCommand.ts",
+        "url": "https://github.com/google-gemini/gemini-cli/blob/8ba1fdb293b6647f5f66a0a2fe91cb590d16b6f6/packages/cli/src/ui/commands/statsCommand.ts",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "G2",
+        "title": "Gemini CLI: Quotas and pricing",
+        "url": "https://geminicli.com/docs/resources/quota-and-pricing/",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Official /stats source refreshUserQuota и pooledRemaining/pooledLimit/pooledResetTime, cached account/tier.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "В нашей IDE shipped reader не найден. Public stable JSON/ACP quota contract не установлен; не читать private token.",
+    "our_reader": "shipped subscription reader не найден"
+  },
+  {
+    "id": "antigravity_usage",
+    "provider": "Antigravity",
+    "route": "cli_acp_quota",
+    "verdict": "не подтверждено",
+    "research_date": "2026-12-05",
+    "source": [
+      {
+        "id": "A3",
+        "title": "Antigravity: /usage",
+        "url": "https://antigravity.google/docs/cli/commands/usage/",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      },
+      {
+        "id": "A4",
+        "title": "Google developer forum: quota integration answer",
+        "url": "https://discuss.ai.google.dev/t/is-read-only-usage-quota-checking-allowed-for-third-party-apps-cli-usage-vs-oauth-token/203779/2",
+        "accessed_at": "2026-12-05",
+        "document_date": "2026-11-23"
+      },
+      {
+        "id": "A5",
+        "title": "Google developer forum: unanswered clarification after terms revision",
+        "url": "https://discuss.ai.google.dev/t/third-party-acp-chat-integration-and-quota-reporting-under-revised-section-6/208377",
+        "accessed_at": "2026-12-05",
+        "document_date": "2026-12-02"
+      },
+      {
+        "id": "A1",
+        "title": "Antigravity: Additional Terms §6",
+        "url": "https://antigravity.google/terms/",
+        "accessed_at": "2026-12-05",
+        "document_date": null
+      }
+    ],
+    "checked": {
+      "method": "Публичные первичные документы и/или официальные исходники; чтение локального репозитория",
+      "finding": "Official /usage TUI. Forum 2026-11-23 сообщает отсутствие public quota API/ACP; вопрос 2026-12-02 о JSON после новых terms без ответа.",
+      "live_account": false,
+      "inference_run": false
+    },
+    "limitations": "Наш reader supported:false/readAccount:null. Старое ограничение wrappers не подменяет текущие terms; команда из вопроса не доказанный API.",
+    "our_reader": "supported:false; readAccount:null"
+  }
+]
+

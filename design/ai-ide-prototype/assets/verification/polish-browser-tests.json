@@ -1,0 +1,467 @@
+[
+  {
+    "name": "Согласованные разделы видны по умолчанию",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Навигация без кнопок-заглушек",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Добавление отдельного аккаунта: codex",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Добавление отдельного аккаунта: claude",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Добавление отдельного аккаунта: antigravity",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Добавление отдельного аккаунта: qwen",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Добавление отдельного аккаунта: kimi",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Добавление отдельного аккаунта: ollama",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Переименование аккаунта",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Несколько команд: создание",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Добавление роли другого провайдера",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Связи между ролями",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Масштабирование конструктора",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Создание задачи",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Перенос задачи на роль",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Роли запускаются после явного выбора моделей",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Пошаговое выполнение, пауза и общая остановка",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Обмен и память команды",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Дублирование команды",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Компактное меню модели вместо модального окна",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Skills: поиск, просмотр и вставка в запрос",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Отправка и немедленная остановка диалога",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Повторная отправка после остановки",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Правая панель: терминал и файлы",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Помощник и карточка изменения настройки",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Автоматизация: создание и ручной переход к команде",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Поиск по диалогам и командам",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Оформление: выключение анимации",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Нет ошибок JavaScript",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Сохранение команд после перезагрузки",
+    "status": "passed",
+    "suite": "interactions"
+  },
+  {
+    "name": "Явная настройка моделей и чистый сценарий",
+    "status": "passed",
+    "suite": "workflow"
+  },
+  {
+    "name": "Связь мышью 1→3 success",
+    "status": "passed",
+    "suite": "workflow"
+  },
+  {
+    "name": "Связь мышью 3→2 failure",
+    "status": "passed",
+    "suite": "workflow"
+  },
+  {
+    "name": "Связь мышью 2→1 success",
+    "status": "passed",
+    "suite": "workflow"
+  },
+  {
+    "name": "Начальная задача разработки",
+    "status": "passed",
+    "suite": "workflow"
+  },
+  {
+    "name": "Разработка передаёт задачу на тестирование",
+    "status": "passed",
+    "suite": "workflow"
+  },
+  {
+    "name": "Падение теста отправляет задачу исследователю",
+    "status": "passed",
+    "suite": "workflow"
+  },
+  {
+    "name": "Исследователь возвращает задачу в разработку",
+    "status": "passed",
+    "suite": "workflow"
+  },
+  {
+    "name": "Исправление допускает повторные тесты через прежнюю связь",
+    "status": "passed",
+    "suite": "workflow"
+  },
+  {
+    "name": "Перезагрузка не дублирует маршрут",
+    "status": "passed",
+    "suite": "workflow"
+  },
+  {
+    "name": "Повторные тесты завершаются, история ошибки сохраняется",
+    "status": "passed",
+    "suite": "workflow"
+  },
+  {
+    "name": "Проектный плюс создаёт пустой диалог в нужном проекте",
+    "status": "passed",
+    "suite": "details"
+  },
+  {
+    "name": "Аккаунт открывается в центре с обычными подписями",
+    "status": "passed",
+    "suite": "details"
+  },
+  {
+    "name": "Custom select: клавиатура и Escape сохраняют форму",
+    "status": "passed",
+    "suite": "details"
+  },
+  {
+    "name": "6 провайдеров, корректные switch и регистр",
+    "status": "passed",
+    "suite": "details"
+  },
+  {
+    "name": "Сетка команд использует доступную ширину",
+    "status": "passed",
+    "suite": "details"
+  },
+  {
+    "name": "Клик мышью в середину карточки открывает конструктор",
+    "status": "passed",
+    "suite": "details"
+  },
+  {
+    "name": "Новые роли без модели, запуск заблокирован до настройки",
+    "status": "passed",
+    "suite": "details"
+  },
+  {
+    "name": "Концы связей закреплены на сохранённых участках края",
+    "status": "passed",
+    "suite": "details"
+  },
+  {
+    "name": "Перенос начала существующей связи сохраняет ID и позиции ролей",
+    "status": "passed",
+    "suite": "details"
+  },
+  {
+    "name": "Escape отменяет перенос конца связи",
+    "status": "passed",
+    "suite": "details"
+  },
+  {
+    "name": "Автообзор всех ролей 1512×982",
+    "status": "passed",
+    "suite": "details"
+  },
+  {
+    "name": "Автообзор всех ролей 1280×800",
+    "status": "passed",
+    "suite": "details"
+  },
+  {
+    "name": "Composer: 825/700/600/480 без переноса отправки",
+    "status": "passed",
+    "suite": "details"
+  },
+  {
+    "name": "Встречная боковая стрелка 1→2 на 0.3",
+    "status": "passed",
+    "from": 1,
+    "to": 2,
+    "offset": 0.3,
+    "hover": true,
+    "edge": {
+      "from": "role_28a5e365",
+      "fromAnchor": {
+        "offset": 0.299999961105037,
+        "side": "right"
+      },
+      "fromPort": "output",
+      "id": "edge_0c738a4d",
+      "to": "role_d0efb639",
+      "toAnchor": {
+        "offset": 0.29999996110503724,
+        "side": "left"
+      },
+      "toPort": "input",
+      "when": "success"
+    },
+    "suite": "perimeter"
+  },
+  {
+    "name": "Встречная боковая стрелка 2→1 на 0.7",
+    "status": "passed",
+    "from": 2,
+    "to": 1,
+    "offset": 0.7,
+    "hover": true,
+    "edge": {
+      "from": "role_d0efb639",
+      "fromAnchor": {
+        "offset": 0.700000038894963,
+        "side": "left"
+      },
+      "fromPort": "output",
+      "id": "edge_2e8bfd57",
+      "to": "role_28a5e365",
+      "toAnchor": {
+        "offset": 0.700000038894963,
+        "side": "right"
+      },
+      "toPort": "input",
+      "when": "success"
+    },
+    "suite": "perimeter"
+  },
+  {
+    "name": "Постоянных точек нет, hover — сегмент",
+    "status": "passed",
+    "suite": "perimeter"
+  },
+  {
+    "name": "Условия успеха и ошибки доступны одновременно",
+    "status": "passed",
+    "suite": "perimeter"
+  },
+  {
+    "name": "Перенос конца на произвольную часть верхнего края",
+    "status": "passed",
+    "suite": "perimeter"
+  },
+  {
+    "name": "Край захватывается снаружи на уменьшенном масштабе",
+    "status": "passed",
+    "suite": "perimeter"
+  },
+  {
+    "name": "Стрелки обходят карточки после переноса концов",
+    "status": "passed",
+    "suite": "perimeter"
+  },
+  {
+    "name": "Геометрия без наложений 1512×982",
+    "status": "passed",
+    "suite": "perimeter"
+  },
+  {
+    "name": "Геометрия без наложений 1280×800",
+    "status": "passed",
+    "suite": "perimeter"
+  },
+  {
+    "name": "Якоря и условия сохраняются после перезагрузки",
+    "status": "passed",
+    "suite": "perimeter"
+  },
+  {
+    "name": "Форма блокирует создание связи через фон",
+    "status": "passed",
+    "suite": "perimeter"
+  },
+  {
+    "name": "Работа без явного маршрута: только зелёная карточка и пояснение",
+    "status": "passed",
+    "suite": "activity"
+  },
+  {
+    "name": "В очереди нет движущихся точек",
+    "status": "passed",
+    "suite": "activity"
+  },
+  {
+    "name": "Два исполнителя: по четыре белые точки с разными фазами",
+    "status": "passed",
+    "suite": "activity"
+  },
+  {
+    "name": "Направление каждой активной линии совпадает с sourceRoleId → task.role",
+    "status": "passed",
+    "suite": "activity"
+  },
+  {
+    "name": "Кружок действительно движется вперёд по линии",
+    "status": "passed",
+    "suite": "activity"
+  },
+  {
+    "name": "Движение карточки и масштаб сохраняют поток на линии",
+    "status": "passed",
+    "suite": "activity"
+  },
+  {
+    "name": "Reduced motion: статичная зелёная подсветка без видимых точек",
+    "status": "passed",
+    "suite": "activity"
+  },
+  {
+    "name": "Ошибка одной задачи красит её карточку и линию, другой поток продолжается",
+    "status": "passed",
+    "suite": "activity"
+  },
+  {
+    "name": "Остановка отдельной задачи не превращается в повторный запуск",
+    "status": "passed",
+    "suite": "activity"
+  },
+  {
+    "name": "Сброс задач сохраняет модели и связи и позволяет повторить поток",
+    "status": "passed",
+    "suite": "activity"
+  },
+  {
+    "name": "Доступных сбросов: demo1 отдельно от неизвестного",
+    "status": "passed",
+    "suite": "credits"
+  },
+  {
+    "name": "Подтверждение в центре называет точный профиль; отмена без расходования",
+    "status": "passed",
+    "suite": "credits"
+  },
+  {
+    "name": "Подтверждение сбрасывает только выбранный профиль и тратит один сброс",
+    "status": "passed",
+    "suite": "credits"
+  },
+  {
+    "name": "Повторное нажатие не создаёт отрицательный остаток",
+    "status": "passed",
+    "suite": "credits"
+  },
+  {
+    "name": "Результат сброса сохраняется после перезагрузки",
+    "status": "passed",
+    "suite": "credits"
+  },
+  {
+    "name": "Белые primary/copy/settings: плавный оттенок без круга и сжатия",
+    "status": "passed",
+    "suite": "surfaces"
+  },
+  {
+    "name": "Аккаунты: только пунктир и hover без постоянного выделения",
+    "status": "passed",
+    "suite": "surfaces"
+  },
+  {
+    "name": "Switch действительно движется и сохраняет DOM",
+    "status": "passed",
+    "suite": "surfaces"
+  },
+  {
+    "name": "Новая задача открывается в центре, роли имеют логотипы",
+    "status": "passed",
+    "suite": "surfaces"
+  },
+  {
+    "name": "Переходы разделов сохранены, reduced motion отключает их",
+    "status": "passed",
+    "suite": "surfaces"
+  }
+]

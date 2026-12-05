@@ -1,0 +1,50 @@
+[
+  {
+    "name": "skill-portfolio-auditor",
+    "url": "https://github.com/sergekostenchuk/skill-portfolio-auditor",
+    "license": "MIT",
+    "take": "Аудит пересечений, неоднозначных триггеров и устаревших вариантов в нашей библиотеке навыков.",
+    "limit": "Выдаёт кандидатов по эвристикам; не доказывает, что навыки взаимозаменяемы. Другие CLI в основном discovery_only.",
+    "priority": "Сейчас"
+  },
+  {
+    "name": "ui-pattern-source-orchestrator",
+    "url": "https://github.com/sergekostenchuk/ui-pattern-source-orchestrator",
+    "license": "Apache-2.0",
+    "take": "Реестр UI-источников, подбор по типу экрана и стеку, различение готового кода и вдохновения.",
+    "limit": "Проверка URL подтверждает доступность страницы, а не качество интерфейса. Использовать дополнением к design-with-21st.",
+    "priority": "Сейчас"
+  },
+  {
+    "name": "ui-ux-agent-skill-system",
+    "url": "https://github.com/sergekostenchuk/ui-ux-agent-skill-system",
+    "license": "Apache-2.0",
+    "take": "Выборочно: design-critic-skill и design-feedback-collector для критики макетов и учёта правок.",
+    "limit": "Полный набор содержит UI/UX Pro Max и много оркестраторов; целиком дублирует наши навыки и может утяжелить процесс.",
+    "priority": "Выборочно"
+  },
+  {
+    "name": "codex-limit-bar",
+    "url": "https://github.com/sergekostenchuk/codex-limit-bar",
+    "license": "MIT",
+    "take": "Парсер rate_limits из локальных JSONL, время обновления и сброса, отображение последнего известного снимка.",
+    "limit": "Приложение на Swift для macOS. Для общей IDE полезен подход к данным, не прямое встраивание приложения. Это снимок из сессии, не постоянное измерение.",
+    "priority": "После макетов"
+  },
+  {
+    "name": "task-plan-v2-dashboard",
+    "url": "https://github.com/sergekostenchuk/task-plan-v2-dashboard",
+    "license": "MIT",
+    "take": "Связать задачу с зависимостями, командой проверки, результатом и ревью в панели нашей команды.",
+    "limit": "Документационный пакет с исходниками расширения; не готовый BB-плагин. Использовать существующие Taskboard и ECC как основу.",
+    "priority": "После макетов"
+  },
+  {
+    "name": "LLM-WIKI-RAG",
+    "url": "https://github.com/sergekostenchuk/LLM-WIKI-RAG",
+    "license": "Apache-2.0",
+    "take": "Локальная база знаний проекта с источниками, инкрементальным обновлением по хешам и поиском фрагментов.",
+    "limit": "Есть своя модель хранения. Интегрировать с существующей памятью, не заводить параллельную несогласованную базу.",
+    "priority": "Позже"
+  }
+]

@@ -23,6 +23,23 @@ runs `npx -y <package>` or `uvx <package>` on the thread's host, so the host
 needs Node.js or uv. The list is cached for six hours; when the registry cannot
 be reached the saved copy is shown with the reason.
 
+## OpenCode setup
+
+Settings → Plugins → ACP providers → OpenCode opens the native sign-in flow
+on a selected connected machine. It uses the existing `acp-opencode` provider,
+icon and workspace model catalog; no duplicate agent is registered. Install
+OpenCode from its official CLI instructions first. The terminal runs
+`opencode auth login`; credentials remain in OpenCode's own storage.
+
+CLI: `bb acp opencode status` reports whether the launch matches the native
+profile. `bb acp opencode login --machine <host-id>` opens or reuses its running
+sign-in terminal. SDK: `opencode.setup` with `{}` and `opencode.login` with
+`{hostId}` on this plugin. Login returns `{terminalId}`, not credentials. The
+shortcut rejects custom commands, args, environment or cwd. Use that custom
+agent's own login procedure instead. Starting a terminal does not confirm
+authentication, subscriptions or quota. Refresh the workspace's model catalog
+after completing sign-in.
+
 ## Subscription account sign-in
 
 Open Subscriptions in the sidebar, or Settings → Plugins → ACP providers →

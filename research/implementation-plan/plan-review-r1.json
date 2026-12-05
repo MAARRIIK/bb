@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "kind": "implementation_plan_review",
+  "status": "candidate",
+  "reviewedAt": "2026-12-06",
+  "reviewScope": "Read-only review of PLAN draft, inventory 41 features, architecture rev2 and Codex instructions research; planning readiness only, not implementation acceptance",
+  "findings": [
+    {
+      "id": "PR01",
+      "severity": "P1",
+      "title": "Explicit account binding пока не исключает скрытый Account Pooler route",
+      "file": "research/implementation-plan/architecture-proposal.md",
+      "line": 129,
+      "detail": "План связывает реальный аккаунт с canonical home и exact session tuple, но не определяет взаимодействие с уже существующим Account Pooler. При включённом пуле contributeEnv перенаправляет Codex на hub независимо от выбранного CODEX_HOME; hub может выбрать следующий подходящий аккаунт. Поэтому все home/session guards могут пройти, а inference выполнится под другим аккаунтом; model/usage/reset также могут описывать не тот источник. F19 уже требует не менять pooled routing неявно, но M2a/M2b этого gate не имеют.",
+      "evidence": [
+        {
+          "file": "bb-ide-design/plugins/account-pool/src/server.ts",
+          "line": 321,
+          "detail": "contributeFor учитывает thread bypass и canServe, а не exact execution account binding."
+        },
+        {
+          "file": "bb-ide-design/plugins/account-pool/src/server.ts",
+          "line": 410,
+          "detail": "Codex получает CODEX_OPENAI_BASE_URL и CODEX_POOL_AUTH_TOKEN для hub."
+        },
+        {
+          "file": "bb-ide-design/plugins/account-pool/src/hub.ts",
+          "line": 917,
+          "detail": "Выбор eligible/pinnable/candidates, затем bound/inherited/active/next допускает смену аккаунта."
+        }
+      ],
+      "fix": "До M2a закрепить route mode в AccountBinding/execution snapshot: direct home, explicit pinned pool account или отдельный явно выбранный legacy pooled route. Для direct binding contribution пула должна быть обойдена через общий серверный policy path; для pinned pool выбирать только указанный account, без ротации/fallback. Внести этот контекст в model catalog/usage/reset и resume/retry. Gate: pool enabled/disabled, parent proxy, exhausted/disabled selected account, stale env и restart не меняют route/account и не расходуют другой аккаунт."
+    },
+    {
+      "id": "PR02",
+      "severity": "P1",
+      "title": "Auto-reset допускает расход до нулевой квоты и повторный consume одного exhaustion",
+      "file": "research/implementation-plan/architecture-proposal.md",
+      "line": 143,
+      "detail": "В архитектуре появляется произвольный threshold и max consumes/window/cooldown, но отсутствует обязательное remainingQuota=0 и уникальность exhaustion epoch. Это расходится с F41: fresh credit>0 и fresh authoritative remainingQuota ровно 0. Сериализация account/window и идемпотентность одной ResetOperation не предотвращают последовательное создание новых операций с новыми UUID после повторных quota0 events; cooldown/max ограничивают частоту, но не связывают decision с уже обработанным exhaustion.",
+      "evidence": [
+        {
+          "file": "research/implementation-plan/feature-inventory.md",
+          "line": 60,
+          "detail": "F41 прямо требует remainingQuota=0, отсутствие повторных списаний в одном exhaustion epoch, отмену ещё не начатых операций при disable/Stop/new binding."
+        },
+        {
+          "file": "research/implementation-plan/architecture-proposal.md",
+          "line": 53,
+          "detail": "ResetOperation не содержит exhaustion/decision identity."
+        },
+        {
+          "file": "research/implementation-plan/architecture-proposal.md",
+          "line": 141,
+          "detail": "Сериализация per account/window защищает одновременные операции, но не последовательные новые logical operations."
+        }
+      ],
+      "fix": "Синхронизировать MD/JSON с F41: eligibility только fresh authoritative remainingQuota=0, fresh known credit>0 и актуальный opt-in revision. Ввести durable exhaustion/decision identity с unique/CAS claim; новую UUID разрешать только для нового доказанного exhaustion либо отдельного явного manual action. До actual consume повторно проверить enabled policy/binding generation; уже начатую операцию reconcile. Добавить тест repeated quota0 после success/noCredit/timeout/restart и после cooldown: второй grant не расходуется."
+    },
+    {
+      "id": "PR03",
+      "severity": "P1",
+      "title": "Часть функционального scope не доведена до реализации и gates",
+      "file": "research/implementation-plan/architecture-proposal.md",
+      "line": 181,
+      "detail": "M5 перечисляет рабочие панели и формы, но ни этот этап, ни другие milestones не назначают реализацию F15 IDE helper, F22 Advisor, F30 Memory и F36 global search. Для F15 не выбран context/actions/budget contract; для F30 не решена team-memory scope semantics; F36 требует объединения typed sources/paging. Инвентаризация уже установила эти пробелы, поэтому generic «полный интерфейс/action inventory» оставляет новые application contracts без этапа и проверяемого результата. Единственное архитектурное упоминание team.memory запрещает копировать её в rules, но не реализует функцию памяти.",
+      "evidence": [
+        {
+          "file": "research/implementation-plan/feature-inventory.md",
+          "line": 34,
+          "detail": "F15 prototype-only: отдельный контракт helper ещё нужен."
+        },
+        {
+          "file": "research/implementation-plan/feature-inventory.md",
+          "line": 41,
+          "detail": "F22: существующий Advisor должен быть подключён с сохранением opt-in/lifecycle."
+        },
+        {
+          "file": "research/implementation-plan/feature-inventory.md",
+          "line": 49,
+          "detail": "F30: выбрать team scope/link/project filter на существующем Memory store."
+        },
+        {
+          "file": "research/implementation-plan/feature-inventory.md",
+          "line": 55,
+          "detail": "F36: typed global search, bounded paging, project scope и stale response protection."
+        }
+      ],
+      "fix": "До готовности полного плана добавить Feature ID→milestone→общий service/API→gap decision→acceptance gate для всех 41 features, с явными работами по этим четырём. Можно расширить M5: helper отдельный context/proposal/apply contract; memory — решение scope и existing store API; Advisor — reuse текущего opt-in reviewer path; search — existing index/registry aggregation. Все новые actions включить в SDK/CLI table, scope/revision/errors проверить по уже указанным acceptance cases. Не требуется второй helper/reviewer/memory runtime."
+    },
+    {
+      "id": "PR04",
+      "severity": "P2",
+      "title": "M7 не проверяет реально собранный и обновлённый desktop artifact",
+      "file": "research/implementation-plan/architecture-proposal.md",
+      "line": 195,
+      "detail": "Release gate заканчивается source/fake integration, migration rehearsal и cohort flags. Не определены clean packaged startup, upgrade установленного профиля и сопоставление source SHA/server/daemon/plugin/profile versions в фактических DMG/DEB. В этом репозитории уже был подтверждён случай нового frontend со старым backend и отсутствующими bundled plugins; новая account/team схема и MW особенно зависят от того, какой daemon/plugin реально установлен. Наличие общей TypeScript сборки и миграционного fixture это не покрывает.",
+      "evidence": [
+        {
+          "file": "bb-ide-design/docs/plans/ai-desktop-packaging-verification.md",
+          "line": 9,
+          "detail": "Ранее development IDE использовала frozen old backend с newer frontend; clean package не содержал тот же функционал."
+        },
+        {
+          "file": "bb-ide-design/AGENTS.md",
+          "line": 9,
+          "detail": "Если меняются общие инструкции, обязательны синхронизация personal profile и версия/domain constant/inventory snapshot."
+        },
+        {
+          "file": "bb-ide-design/docs/debugging-and-qa.md",
+          "line": 7,
+          "detail": "desktop:worktree даёт изолированное packaged startup с отказом при занятых портах, чтобы старый процесс не отвечал за новый build."
+        }
+      ],
+      "fix": "Добавить в M7 stage-build gate без публикации: проверить фактический DMG/DEB на fresh owned data и populated old-profile upgrade, plugin registry/assets и полный актуальный personal profile, server-daemon handshake/protocol, fake-provider chat/team/WEB surfaces и source/build provenance. Проверить restart/rollback с сохранённой ledger. Отдельно указать неподтверждённые платформы и live auth; не требовать реальных credentials/inference ради packaging smoke."
+    }
+  ],
+  "notVerified": [
+    "Prototype runtime, changed by another owner, not inspected/tested for acceptance",
+    "Live authentication, provider API/inference, account identities and entitlements, quota/reset consumption",
+    "Installed host/native bridge versions, production/private settings and credentials",
+    "Tests, builds, installs, commits, migrations and packaged applications were not run",
+    "No external documentation was re-verified; reset claims used supplied local research as context"
+  ],
+  "workspaceWritesPerformed": false,
+  "candidateFiles": [
+    "/tmp/ai-ide-plan-review.json",
+    "/tmp/ai-ide-plan-review.md"
+  ],
+  "handoff": "Root must scan candidates before transferring to workspace. No P0 findings. Resolve P1 findings before claiming the full plan is ready."
+}
+

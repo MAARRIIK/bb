@@ -31,6 +31,9 @@ export function resolveBridgeLaunchForProviderId(
     source,
     providerOptions: { ...registration.bridgeOptions },
     envPassthrough: [...registration.envPassthrough],
+    ...(registration.privateEnvNames?.length
+      ? { privateEnvNames: [...registration.privateEnvNames] }
+      : {}),
     capabilities: {
       providerInstallation: registration.info.maintenance.installation,
       supportsServiceTier,

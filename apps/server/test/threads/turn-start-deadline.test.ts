@@ -173,7 +173,7 @@ function isTurnSubmitFor(threadId: string, text: string) {
 }
 
 describe("turn start deadline", () => {
-  it("fails a run whose requested turn never started, and Retry sends it again", async () => {
+  it("fails an acknowledged run whose turn never started, and Retry sends a continuation", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     await withTestHarness(async (harness) => {
       const fixture = seedIdleThread(harness, 1);
@@ -198,7 +198,7 @@ describe("turn start deadline", () => {
       });
       await waitForQueuedCommand(
         harness,
-        isTurnSubmitFor(fixture.thread.id, "never starts"),
+        isTurnSubmitFor(fixture.thread.id, "Please continue."),
       );
     });
   });

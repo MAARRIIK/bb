@@ -14,6 +14,7 @@ const locatorSchema = z.tuple([z.string().min(1), z.string().min(1)]);
 const metadataSchema = z.object({
   accountKey: z.string().min(1).nullable().catch(null),
   plan: usagePlanSchema.nullable().catch(null),
+  observedAt: z.number().int().nonnegative().optional(),
 });
 const windowMetadataSchema = z.object({
   kind: usageWindowKindSchema.catch("custom"),
@@ -67,7 +68,11 @@ export function registerUsageSource(bb: BbPluginApi) {
       !refresh &&
       previous?.usage.status === "ok" &&
       previous.observedAt !== null &&
-      Date.now() - previous.observedAt < 60_000
+      Date.now() - previous.observedAt < 60_000 &&
+      previous.usage.windows.every(
+        (window) =>
+          window.resetsAt === null || Date.parse(window.resetsAt) > Date.now(),
+      )
     )
       return previous;
     const promise = (async () => {
@@ -80,10 +85,17 @@ export function registerUsageSource(bb: BbPluginApi) {
         const usage = result[providerId];
         if (!usage) throw new Error("Provider returned no usage information.");
         const metadata = metadataSchema.parse(usage);
+        if (
+          metadata.observedAt !== undefined &&
+          metadata.observedAt > Date.now()
+        )
+          throw new Error("Usage observation is in the future.");
         const value = usageMeasurementSchema.parse({
           accountKey: metadata.accountKey,
           observedAt:
-            usage.status === "ok" ? Date.now() : (previous?.observedAt ?? null),
+            usage.status === "ok"
+              ? (metadata.observedAt ?? Date.now())
+              : (previous?.observedAt ?? null),
           usage: {
             accountEmail: null,
             planLabel: null,

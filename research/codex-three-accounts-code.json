@@ -1,0 +1,261 @@
+{
+  "scope": "Read-only source architecture inventory; only these research documents written. No credential paths read, no keychain/login/account status/inference/network/install/tests invoked. Existing tests inspected, not run.",
+  "base": "34ab8944271302264a56c6bed95031ea65ba9e99",
+  "checkout": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers",
+  "codex_and_pool_diff_from_base": "git diff --stat HEAD -- plugins/provider-codex plugins/account-pool returned empty",
+  "verdict": {
+    "three_saved_accounts_one_pc": "Conditional yes: existing Account Pooler already models independent OAuth accounts and can route requests among3+ accounts. Source shipped profile disables pool by default; live enrollment/permission/quota not inspected.",
+    "three_fixed_native_accounts_parallel": "Native subprocess/env architecture supports separate CODEX_HOME concurrently; existing fake tests demonstrate plumbing. User-facing accountId→isolated home/keyring binding and same-project per-thread selector do not exist. Real CLI/keyring/account rights not verified.",
+    "three_tasks_automatically_three_accounts": "Not current pool policy: priority/active account + affinity means tasks can share one account; it is failover, not guaranteed balancing."
+  },
+  "evidence": [
+    {
+      "id": "native_home",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/provider-codex/src/codex-home.ts",
+      "from": 3,
+      "to": 7,
+      "finding": "CODEX_HOME override, иначе <OS home>/.codex; accountId mapping отсутствует.",
+      "snippet": "export function resolveCodexHome(\n  homeDir: string,\n  env: Readonly<Record<string, string | undefined>>,\n): string {\n  return path.resolve(env.CODEX_HOME?.trim() || path.join(homeDir, \".codex\"));"
+    },
+    {
+      "id": "native_settings",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/provider-codex/server.ts",
+      "from": 17,
+      "to": 43,
+      "finding": "Один provider codex; settings memory/subagents, без account/connection/home selector.",
+      "snippet": "  bb.settings.define({\n    memoryEnabled: {\n      type: \"boolean\",\n      label: \"Codex memory\",\n      description:\n        \"Allow Codex to recall existing memories and generate new memories from bb threads.\",\n      default: true,\n    },\n    subagentsDisabled: {\n      type: \"boolean\",\n      label: \"Disable provider subagents\",\n      description:\n        \"Prevent Codex from starting native subagents so agents use bb for delegation.\",\n      default: false,\n    },\n    maxConcurrentSubagents: {\n      type: \"number\",\n      label: \"Maximum concurrent subagents\",\n      description:\n        \"Maximum native Codex subagents per session, excluding the primary agent. Applies on the next turn; disabling provider subagents takes precedence.\",\n      experimental_schema: maxConcurrentSubagentsSchema,\n      default: DEFAULT_MAX_CONCURRENT_SUBAGENTS,\n    },\n  });\n\n  bb.providers.register({\n    id: \"codex\","
+    },
+    {
+      "id": "env_precedence",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/packages/provider-bridge-protocol/src/bridge-kit/bridge-runtime-env.ts",
+      "from": 13,
+      "to": 26,
+      "finding": "Inherited process env + explicit session env overrides; process.env глобально не мутируется.",
+      "snippet": "export function buildProviderCliEnv(\n  envVars: Readonly<Record<string, string>> | undefined,\n): NodeJS.ProcessEnv {\n  const inherited = withoutBridgeRuntimeEnv(process.env);\n  const overrides = buildShellEnvOverrides(envVars);\n  if (process.platform === \"win32\") {\n    const overridden = new Set(\n      Object.keys(overrides).map((name) => name.toUpperCase()),\n    );\n    for (const name of Object.keys(inherited)) {\n      if (overridden.has(name.toUpperCase())) delete inherited[name];\n    }\n  }\n  return { ...inherited, ...overrides };"
+    },
+    {
+      "id": "server_env",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/apps/server/src/services/hosts/host-environment.ts",
+      "from": 27,
+      "to": 50,
+      "finding": "Global → project environment, затем provider env wins по имени.",
+      "snippet": "  const [global, project] = await Promise.all([\n    resolveUserMachineEnvironment(deps.db, deps.config.dataDir),\n    context.projectId === null\n      ? []\n      : resolveUserMachineEnvironment(\n          deps.db,\n          deps.config.dataDir,\n          context.projectId,\n        ),\n  ]);\n  const user = mergeHostAndProviderEnvironment(global, project);\n  if (!builtIn.length && user.some((entry) => entry.name === \"GH_TOKEN\"))\n    builtIn.push(...githubGitConfiguration());\n  return mergeHostAndProviderEnvironment(builtIn, user);\n}\n\nexport function mergeHostAndProviderEnvironment(\n  host: readonly HostDaemonContributedEnvEntry[],\n  provider: readonly HostDaemonContributedEnvEntry[],\n): HostDaemonContributedEnvEntry[] {\n  const providerNames = new Set(provider.map((entry) => entry.name));\n  return [\n    ...host.filter((entry) => !providerNames.has(entry.name)),\n    ...provider,"
+    },
+    {
+      "id": "thread_env",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/apps/server/src/services/threads/thread-runtime-config.ts",
+      "from": 201,
+      "to": 214,
+      "finding": "Вклад provider получает threadId/projectId/hostId и соединяется с host environment.",
+      "snippet": "  const contributedEnv = mergeHostAndProviderEnvironment(\n    await resolveHostEnvironment(deps, {\n      hostId: host.id,\n      projectId: project.id,\n    }),\n    await resolvePluginProviderEnv({\n      providerId: args.thread.providerId,\n      context: {\n        threadId: args.thread.id,\n        projectId: project.id,\n        hostId: host.id,\n      },\n    }),\n  );"
+    },
+    {
+      "id": "child_per_session",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/provider-codex/src/bridge/bridge.ts",
+      "from": 1383,
+      "to": 1477,
+      "finding": "Каждая BB thread session создаёт отдельное connection/app-server с session envVars.",
+      "snippet": "async function constructThreadSession(\n  args: ConstructThreadSessionArgs,\n): Promise<ConstructedCodexSession> {\n  const existing = sessionsByBbThreadId.get(args.threadId);\n  const decoded = decodeCodexOptions(args.options);\n  sessionSerialCounter += 1;\n  const serial = sessionSerialCounter;\n  const translator = createCodexEventTranslator({\n    additionalWorkspaceWriteRoots: decoded.additionalWorkspaceWriteRoots,\n  });\n  translator.configureInjectedTools(\n    (args.dynamicTools ?? []).map((tool) => ({\n      name: tool.name,\n      ...(tool.presentation === undefined\n        ? {}\n        : { presentation: tool.presentation }),\n    })),\n  );\n  const launchEnv = buildProviderCliEnv(decoded.sessionOptions.envVars);\n  const poolSelected = Boolean(\n    launchEnv[CODEX_POOL_BASE_URL_ENV] && launchEnv[CODEX_POOL_AUTH_TOKEN_ENV],\n  );\n  const envHash = environmentHash(decoded.sessionOptions.envVars);\n  const session: CodexBridgeSession = {\n    bbThreadId: args.threadId,\n    codexThreadId:\n      args.request.kind === \"resume\" ? args.request.providerThreadId : null,\n    serial,\n    connection: null,\n    translator,\n    construction: {\n      cwd: args.cwd,\n      instructionMode: args.instructionMode,\n      dynamicTools: args.dynamicTools,\n    },\n    constructionSignature: constructionSignature(\n      args.cwd,\n      decoded.sessionOptions,\n      envHash,\n    ),\n    environmentHash: envHash,\n    hasSubmittedTurn: args.request.kind !== \"start\",\n    turnPermissionSettings: toCodexPermissionSettings({\n      additionalWorkspaceWriteRoots: decoded.additionalWorkspaceWriteRoots,\n      gitWritableRoots: [],\n      options: decoded.sessionOptions,\n    }),\n    openCodexTurnIds: new Set(),\n    nativeOpenTurnsByThreadId: new Map(),\n    pendingChildRequests: new Map(),\n    responseOpenedTurns: new Map(),\n    unopenedCompactionDispatches: [],\n    turnSettledWaiters: new Map(),\n    awaitingReplayedUsage: args.request.kind !== \"start\",\n    identityAnnounced: false,\n    pendingPreIdentityDeltas: [],\n    turnRateLimits: null,\n    quotaRecoveryAttempted: false,\n    quotaRecoveryAllowed: !poolSelected,\n    rebuildBeforeNextTurnReason: null,\n    daybreakEnabled: null,\n    modelCatalog: null,\n    publishedSessionOptions: existing?.publishedSessionOptions ?? null,\n    closing: false,\n    previousChildExit: null,\n    releasePromise: null,\n    goalStatus: existing?.goalStatus ?? null,\n    stopsRequested: 0,\n    stopping: false,\n    metadataAbortController: new AbortController(),\n  };\n  sessionsByBbThreadId.set(args.threadId, session);\n  if (existing) {\n    const previousChildExit = releaseSession(existing);\n    session.previousChildExit = previousChildExit;\n    await previousChildExit;\n    if (session.previousChildExit === previousChildExit) {\n      session.previousChildExit = null;\n    }\n    if (session.closing) {\n      throw new CodexSessionReleasedError(\n        new Error(\n          \"codex session was released while waiting for the previous app-server to exit\",\n        ),\n      );\n    }\n  }\n  if (args.request.kind === \"resume\") {\n    announceSessionIdentity(session, args.request.providerThreadId);\n  }\n  sendThreadDeltas(session, [{ kind: \"session.reset\" }]);\n\n  let notifications = Promise.resolve();\n  const connection = spawnChildConnection({\n    envVars: decoded.sessionOptions.envVars,"
+    },
+    {
+      "id": "spawn",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/provider-codex/src/bridge/app-server-connection.ts",
+      "from": 123,
+      "to": 132,
+      "finding": "Child spawn получает собственные command/args/cwd/env.",
+      "snippet": "export function createCodexAppServerConnection(\n  options: CreateCodexAppServerConnectionOptions,\n): CodexAppServerConnection {\n  const child: ChildProcess = experimental_spawnPortableProcess({\n    command: options.command,\n    args: options.args,\n    cwd: options.cwd,\n    env: options.env,\n    stdio: [\"pipe\", \"pipe\", \"pipe\"],\n  });"
+    },
+    {
+      "id": "native_homes_fixture",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/provider-codex/src/bridge/bridge.codex-home.test.ts",
+      "from": 67,
+      "to": 103,
+      "finding": "Existing fake tests: concurrent personal/work/inherited CODEX_HOME, resume/fork/model list.",
+      "snippet": "it(\"launches concurrent sessions on their own project CODEX_HOME\", async () => {\n  await startThread(1, \"thr_home_personal\", { CODEX_HOME: PERSONAL_HOME });\n  await startThread(2, \"thr_home_work\", { CODEX_HOME: WORK_HOME });\n  await startThread(3, \"thr_home_default\", { PATH: \"/usr/bin:/bin\" });\n\n  expect(await launchedHomes()).toEqual([\n    PERSONAL_HOME,\n    WORK_HOME,\n    INHERITED_HOME,\n  ]);\n}, 30_000);\n\nit.each([\"resume\", \"fork\"] as const)(\n  \"launches a %s on the project CODEX_HOME\",\n  async (kind) => {\n    harness.sendRequest(1, `thread/${kind}`, {\n      threadId: \"thr_home_restore\",\n      ...(kind === \"resume\" ? { providerThreadId: \"provider-home\" } : {}),\n      ...(kind === \"fork\" ? { sourceProviderThreadId: \"provider-home\" } : {}),\n      cwd: workDir,\n      instructionMode: \"append\",\n      options: sessionOptions({ CODEX_HOME: WORK_HOME }),\n    });\n    expect((await harness.waitForResponse(1)).error).toBeUndefined();\n\n    expect(await launchedHomes()).toEqual([WORK_HOME]);\n  },\n  30_000,\n);\n\nit(\"lists models from the requested CODEX_HOME\", async () => {\n  harness.sendRequest(1, \"model/list\", { envVars: { CODEX_HOME: WORK_HOME } });\n  expect((await harness.waitForResponse(1)).error).toBeUndefined();\n  harness.sendRequest(2, \"model/list\", { envVars: {} });\n  expect((await harness.waitForResponse(2)).error).toBeUndefined();\n\n  expect(await launchedHomes()).toEqual([WORK_HOME, INHERITED_HOME]);"
+    },
+    {
+      "id": "home_change_fixture",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/provider-codex/src/bridge/bridge.codex-home.test.ts",
+      "from": 106,
+      "to": 134,
+      "finding": "Existing fake test: смена home перестраивает native session.",
+      "snippet": "it(\"rebuilds the session on the new home when a turn changes CODEX_HOME\", async () => {\n  const threadId = \"thr_home_change\";\n  const providerThreadId = await startThread(1, threadId, {\n    CODEX_HOME: PERSONAL_HOME,\n  });\n  const turns = [\n    { id: 2, home: PERSONAL_HOME },\n    { id: 3, home: WORK_HOME },\n  ];\n  for (const turn of turns) {\n    harness.sendRequest(turn.id, \"turn/start\", {\n      threadId,\n      providerThreadId,\n      clientRequestId: `creq_hxmechng${turn.id}x`,\n      input: [{ type: \"text\", text: \"say hello\", mentions: [] }],\n      options: sessionOptions({ CODEX_HOME: turn.home }),\n    });\n    expect((await harness.waitForResponse(turn.id)).error).toBeUndefined();\n  }\n\n  expect(await launchedHomes()).toEqual([PERSONAL_HOME, WORK_HOME]);\n  expect(\n    harness.messages.filter((message) => message.method === \"session/replaced\"),\n  ).toEqual([\n    expect.objectContaining({\n      params: expect.objectContaining({ threadId, providerThreadId }),\n    }),\n  ]);\n}, 30_000);"
+    },
+    {
+      "id": "signature",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/provider-codex/src/bridge/bridge.ts",
+      "from": 588,
+      "to": 609,
+      "finding": "Construction signature содержит hash env; account identity не сравнивается.",
+      "snippet": "function environmentHash(\n  envVars: Readonly<Record<string, string>> | undefined,\n): string {\n  const entries = Object.entries(envVars ?? {}).sort(([left], [right]) =>\n    left.localeCompare(right),\n  );\n  return createHash(\"sha256\").update(JSON.stringify(entries)).digest(\"hex\");\n}\n\nfunction constructionSignature(\n  cwd: string,\n  sessionOptions: CodexSessionOptions,\n  envHash: string,\n): string {\n  return JSON.stringify({\n    cwd,\n    reasoningLevel: sessionOptions.reasoningLevel ?? null,\n    memoryEnabled: sessionOptions.memoryEnabled ?? null,\n    providerSubagentsEnabled: sessionOptions.providerSubagentsEnabled ?? null,\n    maxConcurrentSubagents: sessionOptions.maxConcurrentSubagents ?? null,\n    envHash,\n  });"
+    },
+    {
+      "id": "rebuild",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/provider-codex/src/bridge/bridge.ts",
+      "from": 1895,
+      "to": 1936,
+      "finding": "Выход child/смена signature вызывает session rebuild.",
+      "snippet": "async function requireLiveSessionForTurn(\n  params: TurnStartParamsShape,\n): Promise<LiveSessionForTurn> {\n  let session = sessionsByBbThreadId.get(params.threadId);\n  if (!session || session.closing) {\n    throw new Error(`No active codex session for thread \"${params.threadId}\"`);\n  }\n\n  const decoded = decodeCodexOptions(params.options);\n  const turnEnvVars = decoded.sessionOptions.envVars ?? {};\n  const signature = constructionSignature(\n    session.construction.cwd,\n    decoded.sessionOptions,\n    Object.keys(turnEnvVars).length === 0\n      ? session.environmentHash\n      : environmentHash(turnEnvVars),\n  );\n  if (session.connection === null || session.connection.exited) {\n    session = await rebuildThreadSession(\n      session,\n      params.options,\n      session.hasSubmittedTurn\n        ? \"codex app-server exited; the session was restored from its rollout.\"\n        : \"codex app-server exited before its first input; the empty session was recreated.\",\n    );\n  } else if (session.rebuildBeforeNextTurnReason !== null) {\n    session = await rebuildThreadSession(\n      session,\n      params.options,\n      session.rebuildBeforeNextTurnReason,\n    );\n  } else if (signature !== session.constructionSignature) {\n    session = await rebuildThreadSession(\n      session,\n      params.options,\n      \"Execution settings changed; the codex session was rebuilt to apply them.\",\n    );\n  }\n  if (session.connection === null) {\n    throw new Error(`No active codex session for thread \"${params.threadId}\"`);\n  }\n  return { session, connection: session.connection };"
+    },
+    {
+      "id": "release_before_replace",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/provider-codex/src/bridge/bridge.ts",
+      "from": 1454,
+      "to": 1468,
+      "finding": "Ожидание остановки previous app-server перед заменой.",
+      "snippet": "  sessionsByBbThreadId.set(args.threadId, session);\n  if (existing) {\n    const previousChildExit = releaseSession(existing);\n    session.previousChildExit = previousChildExit;\n    await previousChildExit;\n    if (session.previousChildExit === previousChildExit) {\n      session.previousChildExit = null;\n    }\n    if (session.closing) {\n      throw new CodexSessionReleasedError(\n        new Error(\n          \"codex session was released while waiting for the previous app-server to exit\",\n        ),\n      );\n    }"
+    },
+    {
+      "id": "writer_retry",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/provider-codex/src/bridge/bridge.ts",
+      "from": 1326,
+      "to": 1357,
+      "finding": "Ограниченный retry для active rollout writer; это не auth guard.",
+      "snippet": "async function requestThreadConstructionWithWriterRetry(\n  connection: CodexAppServerConnection,\n  method: string,\n  params: BbThreadStartParams | BbThreadResumeParams | BbThreadForkParams,\n): Promise<z.infer<typeof codexThreadIdentityResultSchema>> {\n  const sendOnce = (): Promise<\n    z.infer<typeof codexThreadIdentityResultSchema>\n  > =>\n    connection.request({\n      method,\n      params,\n      resultSchema: codexThreadIdentityResultSchema,\n      timeoutMs: CHILD_REQUEST_TIMEOUT_MS,\n    });\n  for (const [\n    retryIndex,\n    retryDelayMs,\n  ] of CODEX_ACTIVE_WRITER_RETRY_DELAYS_MS.entries()) {\n    try {\n      return await sendOnce();\n    } catch (error) {\n      const message = error instanceof Error ? error.message : String(error);\n      if (!CODEX_ACTIVE_WRITER_ERROR_PATTERN.test(message)) {\n        throw error;\n      }\n      process.stderr.write(\n        `codex ${method} found an active rollout writer; retrying in ${retryDelayMs}ms (${retryIndex + 1}/${CODEX_ACTIVE_WRITER_RETRY_DELAYS_MS.length}).\\n`,\n      );\n      await delay(retryDelayMs);\n    }\n  }\n  return await sendOnce();"
+    },
+    {
+      "id": "provider_migration",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/provider-codex/src/bridge/provider-migration.ts",
+      "from": 4,
+      "to": 89,
+      "finding": "Resume проверяет openai vs bb-account-pool modelProvider и fork history; account UUID не guard.",
+      "snippet": "const managedProvider = z.enum([\"openai\", \"bb-account-pool\"]);\nconst mismatchSchema = z.object({\n  type: z.literal(\"modelProviderMismatch\"),\n  modelProvider: managedProvider,\n  currentModelProvider: managedProvider,\n});\n\nconst missingPoolSchema = z.object({\n  type: z.literal(\"modelProviderNotConfigured\"),\n  modelProvider: z.literal(\"bb-account-pool\"),\n});\n\ntype ThreadIdentity = {\n  modelProvider?: string;\n  thread: { modelProvider?: string };\n};\n\nfunction sessionProvider(result: ThreadIdentity) {\n  return result.modelProvider ?? result.thread.modelProvider;\n}\n\nexport async function resumeWithProviderMigration<P, R extends ThreadIdentity>({\n  method,\n  params,\n  request,\n  currentProvider,\n  poolSelected,\n}: {\n  method: string;\n  params: P;\n  request: (method: string, params: P) => Promise<R>;\n  currentProvider: () => Promise<string>;\n  poolSelected: boolean;\n}): Promise<R> {\n  if (method !== \"thread/resume\") return request(method, params);\n\n  const fork = async (target: \"openai\" | \"bb-account-pool\") => {\n    const result = await request(\"thread/fork\", {\n      ...params,\n      modelProvider: target,\n      deferGoalContinuation: true,\n    });\n    if (sessionProvider(result) !== target) {\n      throw new Error(\n        `Codex could not switch the resumed session to ${target}`,\n      );\n    }\n    return result;\n  };\n\n  let resumed: R;\n  try {\n    resumed = await request(method, params);\n  } catch (error) {\n    if (!(error instanceof CodexAppServerRpcError)) throw error;\n    const mismatch = mismatchSchema.safeParse(error.data);\n    if (\n      mismatch.success &&\n      mismatch.data.modelProvider !== mismatch.data.currentModelProvider\n    ) {\n      return fork(mismatch.data.currentModelProvider);\n    }\n    if (\n      missingPoolSchema.safeParse(error.data).success &&\n      (await currentProvider()) === \"openai\"\n    ) {\n      return fork(\"openai\");\n    }\n    throw error;\n  }\n\n  const source = sessionProvider(resumed);\n  if (poolSelected) {\n    if (source === \"openai\") return fork(\"bb-account-pool\");\n    if (source !== \"bb-account-pool\") {\n      throw new Error(\n        `Codex returned an unsupported session provider for Airouter Pool: ${source ?? \"unknown\"}`,\n      );\n    }\n  } else if (\n    source === \"bb-account-pool\" &&\n    (await currentProvider()) === \"openai\"\n  ) {\n    return fork(\"openai\");\n  }\n  return resumed;"
+    },
+    {
+      "id": "file_auth_helper",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/provider-codex/src/ai/codex-auth.ts",
+      "from": 12,
+      "to": 53,
+      "finding": "BB helper для usage/AI читает <resolved CODEX_HOME>/auth.json; own keyring namespace отсутствует.",
+      "snippet": "const CODEX_AUTH_FILE_NAME = \"auth.json\";\nconst CHATGPT_AUTH_CLAIM_PATH = \"https://api.openai.com/auth\";\nconst CHATGPT_PROFILE_CLAIM_PATH = \"https://api.openai.com/profile\";\n\nexport interface CodexChatGptAuthCredentials {\n  type: \"chatgpt\";\n  accessToken: string;\n  accountId: string;\n  accountEmail: string | null;\n  planType: string | null;\n  expired: boolean;\n  isFedrampAccount: boolean;\n}\n\nexport interface CodexOpenAiApiKeyCredentials {\n  type: \"apiKey\";\n  apiKey: string;\n}\n\nexport type CodexAuthCredentials =\n  | CodexChatGptAuthCredentials\n  | CodexOpenAiApiKeyCredentials;\n\nexport type CodexAuthUnusableReason =\n  | \"not_object\"\n  | \"api_key\"\n  | \"access_token\"\n  | \"account_id\";\n\nexport type CodexAuthFile =\n  | { state: \"missing\"; authPath: string }\n  | { state: \"unreadable\"; authPath: string; error: Error }\n  | { state: \"malformed\"; authPath: string; error: Error }\n  | { state: \"unusable\"; authPath: string; reason: CodexAuthUnusableReason }\n  | { state: \"ok\"; authPath: string; credentials: CodexAuthCredentials };\n\ntype ClassifiedAuthJson =\n  | { state: \"unusable\"; reason: CodexAuthUnusableReason }\n  | { state: \"ok\"; credentials: CodexAuthCredentials };\n\nfunction codexAuthPath(env: NodeJS.ProcessEnv): string {\n  return path.join(resolveCodexHome(os.homedir(), env), CODEX_AUTH_FILE_NAME);"
+    },
+    {
+      "id": "pool_default",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/apps/server/src/assets/personal-profile.json",
+      "from": 117,
+      "to": 122,
+      "finding": "Source shipped profile account-pool enabled:false; live состояние неизвестно.",
+      "snippet": "  \"plugins\": [\n    {\n      \"id\": \"account-pool\",\n      \"enabled\": false,\n      \"settings\": {}\n    },"
+    },
+    {
+      "id": "pool_login",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/account-pool/src/operations.ts",
+      "from": 142,
+      "to": 198,
+      "finding": "Отдельный Codex OAuth record с codexAccountId и secret; add/relogin.",
+      "snippet": "  async addCodexOAuth(\n    authenticated: CodexDeviceAccount,\n    target: LoginTarget,\n  ): Promise<AccountSummary> {\n    const account = await this.saveLogin(\n      {\n        provider: \"codex\",\n        label: authenticated.label,\n        email: authenticated.email,\n        accountUuid: null,\n        codexAccountId: authenticated.accountId,\n        subscriptionType: null,\n        rateLimitTier: null,\n        secret: {\n          kind: \"oauth\",\n          accessToken: authenticated.accessToken,\n          refreshToken: authenticated.refreshToken,\n          idToken: authenticated.idToken,\n          expiresAt: authenticated.expiresAt,\n        },\n      },\n      target,\n    );\n    const summary = (await this.list()).find((item) => item.id === account.id);\n    if (summary === undefined) {\n      throw new Error(\"Saved Codex account could not be read back.\");\n    }\n    return summary;\n  }\n\n  private async saveLogin(\n    login: OAuthLogin,\n    target: LoginTarget,\n  ): Promise<Account> {\n    if (target.kind === \"relogin\") {\n      return this.relogin(login, target.accountId);\n    }\n    const account = await this.accounts.add(\n      {\n        provider: login.provider,\n        kind: \"oauth\",\n        label: target.label ?? login.label,\n        email: login.email,\n        accountUuid: login.accountUuid,\n        ...(login.codexAccountId === null\n          ? {}\n          : { codexAccountId: login.codexAccountId }),\n        subscriptionType: login.subscriptionType,\n        rateLimitTier: login.rateLimitTier,\n        enabled: true,\n        priority: target.priority,\n      },\n      login.secret,\n    );\n    this.onAccountsChanged();\n    await this.onAccountEnabled(account.id);\n    return account;"
+    },
+    {
+      "id": "pool_relogin",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/account-pool/src/operations.ts",
+      "from": 48,
+      "to": 65,
+      "finding": "Identity mismatch guard при relogin: account/workspace/email.",
+      "snippet": "function identityMismatch(account: Account, login: OAuthLogin): string | null {\n  const addInstead =\n    \"or add the login as a new account with `bb pool account add --login`.\";\n  if (\n    account.provider === \"codex\" &&\n    account.codexAccountId !== login.codexAccountId\n  ) {\n    return `This login is for a different ChatGPT workspace than ${account.label}. Sign in to that workspace, ${addInstead}`;\n  }\n  const sameAccount =\n    account.accountUuid !== null && login.accountUuid !== null\n      ? account.accountUuid === login.accountUuid\n      : account.email === null ||\n        login.email === null ||\n        account.email.toLowerCase() === login.email.toLowerCase();\n  if (sameAccount) return null;\n  const expected = account.email ?? account.label;\n  return `This login is for ${login.email ?? \"a different account\"}, not ${expected}. Sign in as ${expected}, ${addInstead}`;"
+    },
+    {
+      "id": "pool_many",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/account-pool/src/store.ts",
+      "from": 121,
+      "to": 143,
+      "finding": "Новый UUID + append в accounts array, cap3 нет.",
+      "snippet": "  async add(\n    input: Omit<Account, \"id\" | \"createdAt\" | \"lastUsedAt\" | \"lastUsedHostId\">,\n    secret: AccountSecret,\n  ): Promise<Account> {\n    return this.serialized(async () => {\n      const account = accountSchema.parse({\n        ...input,\n        id: randomUUID(),\n        createdAt: Date.now(),\n        lastUsedAt: null,\n        lastUsedHostId: null,\n      });\n      await this.writeSecret(account.id, secret);\n      try {\n        const accounts = await this.list();\n        accounts.push(account);\n        await this.kv.set(ACCOUNTS_KEY, accounts);\n      } catch (error) {\n        await fs.rm(this.accountSecretPath(account.id), { force: true });\n        throw error;\n      }\n      return account;\n    });"
+    },
+    {
+      "id": "pool_secret",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/account-pool/src/store.ts",
+      "from": 267,
+      "to": 321,
+      "finding": "Per-account account-UUID.json, write0600, не native auth.json и не OS keyring.",
+      "snippet": "  async readSecret(id: string): Promise<AccountSecret> {\n    const parsed = JSON.parse(\n      await fs.readFile(this.accountSecretPath(id), \"utf8\"),\n    );\n    return accountSecretSchema.parse(parsed);\n  }\n\n  async writeSecret(id: string, secret: AccountSecret): Promise<void> {\n    await this.initialize();\n    const value = `${JSON.stringify(accountSecretSchema.parse(secret))}\\n`;\n    const destination = this.accountSecretPath(id);\n    const temporary = `${destination}.${randomUUID()}.tmp`;\n    await fs.writeFile(temporary, value, { encoding: \"utf8\", mode: 0o600 });\n    await fs.rename(temporary, destination);\n    await fs.chmod(destination, 0o600);\n  }\n\n  async rejectedRefresh(\n    id: string,\n    refreshToken: string,\n  ): Promise<RefreshRejection | null> {\n    const value = await this.kv.get(this.rejectedRefreshKey(id));\n    if (value === undefined) return null;\n    const rejected = rejectedRefreshSchema.parse(value);\n    return {\n      message: rejected.message,\n      sameToken: rejected.fingerprint === refreshTokenFingerprint(refreshToken),\n    };\n  }\n\n  async recordRejectedRefresh(\n    id: string,\n    refreshToken: string,\n    message: string,\n  ): Promise<void> {\n    await this.serialized(async () => {\n      if (!(await this.list()).some((account) => account.id === id)) return;\n      await this.kv.set(this.rejectedRefreshKey(id), {\n        fingerprint: refreshTokenFingerprint(refreshToken),\n        message,\n      });\n    });\n  }\n\n  async clearRejectedRefresh(id: string): Promise<void> {\n    await this.kv.delete(this.rejectedRefreshKey(id));\n  }\n\n  private rejectedRefreshKey(id: string): string {\n    return `${REJECTED_REFRESH_PREFIX}${z.string().uuid().parse(id)}`;\n  }\n\n  private accountSecretPath(id: string): string {\n    z.string().uuid().parse(id);\n    return path.join(this.secretsDir, `account-${id}.json`);"
+    },
+    {
+      "id": "pool_path",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/account-pool/src/server.ts",
+      "from": 124,
+      "to": 141,
+      "finding": "Секреты в storage.experimental_directory()/accounts; constructor AccountStore.",
+      "snippet": "    const secretDir = path.join(\n      bb.storage.experimental_directory(),\n      \"accounts\",\n    );\n    await moveAccountSecretFiles(\n      path.join(\n        bb.server.experimental_dataDir,\n        \"plugins\",\n        bb.pluginId,\n        \"secrets\",\n        \"accounts\",\n      ),\n      secretDir,\n    );\n    const accounts = new AccountStore(bb.storage.kv, secretDir);\n    await accounts.initialize();\n    const now = options.now ?? Date.now;\n    const hubTokens = new HubTokenStore(secretDir, now);"
+    },
+    {
+      "id": "pool_env",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/account-pool/src/server.ts",
+      "from": 410,
+      "to": 427,
+      "finding": "Provider codex получает hub URL + machine token, health Proxied.",
+      "snippet": "    bb.providers.experimental_contributeEnv(\n      \"codex\",\n      contributeFor(\"codex\", async (token) => [\n        {\n          name: \"CODEX_OPENAI_BASE_URL\",\n          value: { serverPath: `${HUB_BASE_PATH}/v1` },\n          reason: \"Routed through the Account Pooler hub\",\n        },\n        {\n          name: \"CODEX_POOL_AUTH_TOKEN\",\n          value: token,\n          reason: \"Account Pooler hub token for this machine\",\n        },\n      ]),\n    );\n    bb.providers.experimental_contributeEnvHealth(\"codex\", () =>\n      proxiedHealth(\"codex\"),\n    );"
+    },
+    {
+      "id": "pool_launch",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/provider-codex/src/bridge/bridge.ts",
+      "from": 375,
+      "to": 408,
+      "finding": "bb-account-pool Responses custom provider; env header token; requires_openai_auth=true.",
+      "snippet": "export function resolveAppServerLaunch(env: NodeJS.ProcessEnv): {\n  command: string;\n  args: string[];\n} {\n  const command = env[CODEX_APP_SERVER_COMMAND_ENV];\n  const rawArgs = env[CODEX_APP_SERVER_ARGS_ENV];\n  const args = command\n    ? rawArgs\n      ? z.array(z.string()).parse(JSON.parse(rawArgs))\n      : []\n    : [\"app-server\"];\n  const poolBaseUrl = env[CODEX_POOL_BASE_URL_ENV];\n  const poolToken = env[CODEX_POOL_AUTH_TOKEN_ENV];\n  if (!poolBaseUrl || !poolToken) return { command: command ?? \"codex\", args };\n  return {\n    command: command ?? \"codex\",\n    args: [\n      ...args,\n      \"-c\",\n      'model_provider=\"bb-account-pool\"',\n      \"-c\",\n      'model_providers.bb-account-pool.name=\"OpenAI\"',\n      \"-c\",\n      `model_providers.bb-account-pool.base_url=${JSON.stringify(poolBaseUrl)}`,\n      \"-c\",\n      'model_providers.bb-account-pool.wire_api=\"responses\"',\n      \"-c\",\n      \"model_providers.bb-account-pool.requires_openai_auth=true\",\n      \"-c\",\n      \"model_providers.bb-account-pool.supports_websockets=false\",\n      \"-c\",\n      'model_providers.bb-account-pool.env_http_headers.x-bb-account-pool-token=\"CODEX_POOL_AUTH_TOKEN\"',\n    ],\n  };"
+    },
+    {
+      "id": "pool_upstream",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/account-pool/src/codex-adapter.ts",
+      "from": 393,
+      "to": 406,
+      "finding": "На upstream выбираются Bearer account accessToken + chatgpt-account-id.",
+      "snippet": "    requestHeaders(inbound, account, secret) {\n      if (secret.kind !== \"oauth\" || account.codexAccountId === undefined) {\n        throw new Error(\n          \"Codex accounts require OAuth credentials and a ChatGPT account id.\",\n        );\n      }\n      const headers = filterRequestHeaders(\n        inbound,\n        ALLOWED_REQUEST_HEADERS,\n        ALLOWED_REQUEST_HEADER_PREFIXES,\n      );\n      headers.set(\"authorization\", `Bearer ${secret.accessToken}`);\n      headers.set(\"chatgpt-account-id\", account.codexAccountId);\n      return headers;"
+    },
+    {
+      "id": "pool_affinity",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/account-pool/src/hub.ts",
+      "from": 458,
+      "to": 471,
+      "finding": "Affinity scoped provider/host/session.",
+      "snippet": "    const accounts = (await this.options.accounts.list()).filter(\n      (account) => account.provider === adapter.provider,\n    );\n    const candidateIds = new Set(accounts.map((account) => account.id));\n    const parsed = adapter.parseRequest(body, request.headers);\n    const family = parsed.family;\n    const affinityKey =\n      parsed.affinityId === null\n        ? null\n        : JSON.stringify([adapter.provider, hostId, parsed.affinityId]);\n    const parentAffinityKey =\n      affinityKey === null || parsed.parentAffinityId === null\n        ? null\n        : JSON.stringify([adapter.provider, hostId, parsed.parentAffinityId]);"
+    },
+    {
+      "id": "pool_priority",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/account-pool/src/hub.ts",
+      "from": 888,
+      "to": 985,
+      "finding": "Priority+quota+active+session pin; не round robin, нет отдельного explicit account selection endpoint.",
+      "snippet": "    signal: AbortSignal,\n  ): Promise<SelectedAccount | null> {\n    const accounts = (await this.options.accounts.list()).sort(\n      (left, right) => left.priority - right.priority,\n    );\n    signal.throwIfAborted();\n    const now = this.options.now();\n    const threshold = this.options.getSettings().switchThreshold;\n    const available = accounts\n      .filter((account) => account.provider === provider && account.enabled)\n      .map((account) => ({\n        account,\n        quota: this.options.quotas.get(account.id),\n      }))\n      .filter(\n        ({ quota }) => quota.error === null && !isUsageRestricted(quota, now),\n      )\n      .filter(\n        ({ quota }) =>\n          !isQuotaExhausted(quota, null, now) || hasExtraUsage(quota),\n      );\n    const usable = available.filter(\n      ({ quota }) =>\n        !isQuotaExhausted(quota, family, now) || hasExtraUsage(quota),\n    );\n    const isUnattempted = ({ account }: (typeof usable)[number]) =>\n      candidateIds.has(account.id) && !attempted.has(account.id);\n    const included = usable.filter(\n      ({ quota }) => !isPastThreshold(quota, family, threshold, now),\n    );\n    const accepted = usable.filter(\n      ({ quota }) => !isQuotaExhausted(quota, family, now),\n    );\n    const eligible =\n      [included, accepted].find((tier) =>\n        tier.some(\n          (candidate) =>\n            isUnattempted(candidate) &&\n            (candidate.quota.heldUntil === null ||\n              candidate.quota.heldUntil <= now),\n        ),\n      ) ?? usable;\n    const pinnable = eligible === usable ? usable : accepted;\n    const unattempted = eligible.filter(isUnattempted);\n    const candidates = unattempted.filter(\n      ({ quota }) => quota.heldUntil === null || quota.heldUntil <= now,\n    );\n    let binding =\n      affinityKey === null ? undefined : this.affinityBindings.get(affinityKey);\n    const boundAccountId =\n      binding !== undefined && now - binding.lastUsedAt < AFFINITY_IDLE_TTL_MS\n        ? binding.accountId\n        : null;\n    const bound =\n      boundAccountId !== null\n        ? pinnable.find(({ account }) => account.id === boundAccountId)\n        : undefined;\n    let inherited: (typeof candidates)[number] | undefined;\n    if (bound === undefined && parentAffinityKey !== null) {\n      const parent = this.affinityBindings.get(parentAffinityKey);\n      if (\n        parent !== undefined &&\n        now - parent.lastUsedAt < AFFINITY_IDLE_TTL_MS\n      ) {\n        inherited = pinnable.find(\n          (candidate) =>\n            candidate.account.id === parent.accountId &&\n            isUnattempted(candidate),\n        );\n      }\n    }\n    let active = this.activeAccounts.get(provider);\n    const activeAccount = eligible.find(\n      ({ account }) => account.id === active?.accountId,\n    );\n    const anchorId = previousAccountId ?? boundAccountId ?? active?.accountId;\n    const anchorIndex = accounts.findIndex(\n      (account) => account.id === anchorId,\n    );\n    const ordered = [\n      ...accounts.slice(anchorIndex + 1),\n      ...accounts.slice(0, anchorIndex + 1),\n    ];\n    const next = ordered\n      .map((account) =>\n        candidates.find((candidate) => candidate.account.id === account.id),\n      )\n      .find((candidate) => candidate !== undefined);\n    const selected =\n      bound !== undefined && isUnattempted(bound)\n        ? bound\n        : (inherited ??\n          (boundAccountId === null &&\n          previousAccountId === null &&\n          activeAccount !== undefined &&\n          unattempted.includes(activeAccount)\n            ? activeAccount\n            : next) ??"
+    },
+    {
+      "id": "pool_refresh",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/account-pool/src/hub.ts",
+      "from": 1060,
+      "to": 1118,
+      "finding": "Refresh flights keyed account.id, не глобальная одна credentials запись.",
+      "snippet": "      const existing = this.refreshes.get(account.id);\n      if (existing !== undefined) {\n        if (existing.kind !== \"refresh\") {\n          await existing.result;\n          continue;\n        }\n        let secret: AccountSecret;\n        try {\n          secret = await existing.result;\n        } catch (error) {\n          const current = this.refreshes.get(account.id);\n          if (current !== undefined && current !== existing) continue;\n          throw error;\n        }\n        const current = this.refreshes.get(account.id);\n        if (current !== undefined && current !== existing) continue;\n        const backoff = this.refreshBackoffs.get(account.id);\n        if (\n          secret.kind === \"oauth\" &&\n          backoff?.accessToken === secret.accessToken &&\n          backoff.kind !== \"proactive\"\n        )\n          continue;\n        if (\n          use.kind === \"normal\" ||\n          secret.kind !== \"oauth\" ||\n          secret.accessToken !== use.accessToken ||\n          (existing.use.kind === \"rejected\" &&\n            existing.use.accessToken === use.accessToken)\n        ) {\n          return secret;\n        }\n        continue;\n      }\n      const flight: Extract<SecretFlight, { kind: \"refresh\" }> = {\n        kind: \"refresh\",\n        use,\n        result: this.options.accounts\n          .readSecret(account.id)\n          .then(async (secret) => {\n            let backoff = this.refreshBackoffs.get(account.id);\n            if (\n              secret.kind !== \"oauth\" ||\n              backoff?.accessToken !== secret.accessToken\n            ) {\n              this.refreshBackoffs.delete(account.id);\n              backoff = undefined;\n            }\n            const explicitlyRejected =\n              secret.kind === \"oauth\" &&\n              use.kind === \"rejected\" &&\n              secret.accessToken === use.accessToken;\n            const forceRefresh =\n              recover || explicitlyRejected || backoff?.kind === \"rejected\";\n            if (forceRefresh && secret.kind === \"oauth\") {\n              flight.use = {\n                kind: \"rejected\",\n                accessToken: secret.accessToken,\n              };"
+    },
+    {
+      "id": "pool_ttl",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/account-pool/src/hub.ts",
+      "from": 58,
+      "to": 58,
+      "finding": "Actual affinity idle TTL65min; overview prose30min устарела.",
+      "snippet": "const AFFINITY_IDLE_TTL_MS = 65 * 60 * 1_000;"
+    },
+    {
+      "id": "pool_surface",
+      "path": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_7ajygdhekk/bb-extra-providers/plugins/account-pool/src/rpc.ts",
+      "from": 64,
+      "to": 112,
+      "finding": "Routing enable и per-thread bypass; account pin/set для user отсутствует.",
+      "snippet": "  \"routing.set\": {\n    input: routingSetInputSchema,\n    output: z\n      .object({ provider: z.enum([\"claude\", \"codex\"]), enabled: z.boolean() })\n      .strict(),\n  },\n  \"config.get\": {\n    input: z.null(),\n    output: accountPoolConfigSchema,\n  },\n  \"config.set\": {\n    input: accountPoolConfigSetInputSchema,\n    output: accountPoolConfigSchema,\n  },\n  \"login.start\": {\n    input: loginTargetSchema,\n    output: loginStartSchema,\n  },\n  \"login.complete\": {\n    input: loginCompleteInputSchema,\n    output: accountSchema,\n  },\n  \"codexLogin.start\": {\n    input: loginTargetSchema,\n    output: codexLoginStartSchema,\n  },\n  \"codexLogin.poll\": {\n    input: codexLoginPollInputSchema,\n    output: codexLoginPollSchema,\n  },\n  \"codexLogin.cancel\": {\n    input: codexLoginPollInputSchema,\n    output: codexLoginCancelSchema,\n  },\n  \"status.get\": {\n    input: z.null(),\n    output: statusSchema,\n  },\n  \"status.routedThreads\": {\n    input: z.null(),\n    output: routedThreadStatusListSchema,\n  },\n  \"token.rotate\": {\n    input: tokenRotateInputSchema,\n    output: hubTokenSummarySchema,\n  },\n  \"bypass.set\": {\n    input: bypassInputSchema,\n    output: bypassInputSchema,"
+    }
+  ],
+  "missing_work": [
+    "For pool failover alone: do not rewrite adapters or secret hub; already present. Requires explicit later user consent to configure actual accounts, enable plugin/routing and verify current official terms and actual auth/quota.",
+    "For fixed per-thread account choice: add connection/account identity model, UI+CLI+SDK selector with hostId and isolated CODEX_HOME mapping; do not mutate global CODEX_HOME for individual sessions.",
+    "Make native credential backend explicit and verify per-home keyring namespace or opt into documented per-home file storage. BB currently has no keyring namespace implementation.",
+    "Persist connection identity with native thread, validate resume/fork/restart against owning account/home; environment hash and modelProvider migration do not verify account identity. Define explicit migration when changing account/home; never silently resume another profile.",
+    "Scope models/health/usage/AI helper/login terminal to same selected connection; current codex models scope is host and local auth helper reads resolved auth.json. If adding per-thread profiles, all these surfaces need corresponding connection-aware inputs/cache keys.",
+    "If desired: explicit pool account pin / parallel balancing policy, user-visible account per task, no auto change of paid route. Reuse existing AccountStore/Hub."
+  ],
+  "synthetic_test_plan": [
+    "3temp homes A/B/C + fake app-server, three concurrent thread/start +turn; env and sentinel credential isolation; verify no process.env mutation. No real auth files.",
+    "End-to-end server project/connection env assembly→daemon→child for same host; wrong host/account denied; model list/status/usage use matchingprofile.",
+    "Resume/fork/restart retain account/home; same native thread ID in anotherhome cannot silently take over; explicit migration/denial; existing writer-lock regression.",
+    "Keyring adapter mock uses namespaces A/B/C; logout/refresh A cannot alter B/C; no key/token/secret in diagnostics or child tools/log/argv.",
+    "Pool3 synthetic OAuth accounts with stub token/Responses endpoints: add/relogin identity checks, independent refresh flights,401/429 failover, persisted pins/restarts; concurrent sessions show priority semantics, not falsely3-way balancing.",
+    "Rerun existing bridge.codex-home/session-signature/writer-lock/provider-migration and account-pool account-login/codex-adapter/store/server tests on isolated native ABI. Not run in this research task."
+  ]
+}

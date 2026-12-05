@@ -1027,6 +1027,28 @@ The Settings → Machines installer assigns each standalone daemon a stable loca
 API port, persisted in the machine data directory; its command accepts
 `--host-daemon-port <port>` when an explicit port is needed.
 
+### OpenRouter API provider
+
+OpenRouter is a standalone provider (`openrouter`) with its own icon and
+Settings → Plugins → OpenRouter page. It uses the shared Pi runtime installed
+on the execution machine. Its API key is a standard plugin secret stored in a
+protected 0600 server file, bound to one machine and contributed only to the
+OpenRouter bridge. It is never saved as a general machine environment variable.
+The engine delivers it to the native provider through its private channel,
+keeping it out of tool process environments and command arguments.
+
+Use `bb openrouter status`, `bb openrouter connect --machine <id> --api-key-stdin`
+and `bb openrouter disconnect`, or the core plugin settings SDK. Saving does
+not validate credentials or make an API request. Model refresh reads the native
+catalog, restricted to OpenRouter; a model in the list does not prove access,
+quota or free usage. This connection has its own runtime profile and requires
+its saved key; native Pi credentials and shell keys cannot substitute. See the
+[OpenRouter skill](../plugins/provider-openrouter/skills/openrouter-provider/SKILL.md).
+
+The existing OpenCode ACP provider has a dedicated setup section under ACP
+providers. `bb acp opencode login --machine <id>` starts its native sign-in,
+without storing credentials in BB or registering another agent.
+
 ### Pi API connections
 
 The Pi provider plugin's settings page adds an API connections panel in English

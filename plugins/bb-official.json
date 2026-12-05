@@ -312,5 +312,13 @@
   "taskboard": {
     "category": "utilities",
     "screenshots": []
+  },
+  "skill-portfolio-audit": {
+    "category": "memory-and-context",
+    "screenshots": []
+  },
+  "provider-openrouter": {
+    "category": "agents-and-providers",
+    "screenshots": []
   }
 }

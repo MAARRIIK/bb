@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "title": "AI IDE · Команды",
+  "kind": "mockup",
+  "description": "Адаптация готовых teams/team блоков к принятому shell. Статичные демонстрационные состояния.",
+  "artboards": [
+    {
+      "id": "index",
+      "title": "01 · Библиотека команд",
+      "file": "index.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "team",
+      "title": "02 · Готовый конструктор",
+      "file": "team.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "create",
+      "title": "03 · Создание команды",
+      "file": "create.html",
+      "width": 1600,
+      "height": 1000
+    }
+  ],
+  "tweaks": [
+    {
+      "id": "accent",
+      "label": "Акцент",
+      "type": "color",
+      "var": "--accent",
+      "default": "#D1A36D"
+    }
+  ]
+}

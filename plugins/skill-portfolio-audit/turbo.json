@@ -1,0 +1,23 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/vitest*.ts"],
+      "outputs": []
+    },
+    "test:catalog": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types", "prepare:bundled"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/distribution/personal-profile/skills/**",
+        "$TURBO_ROOT$/apps/server/src/services/skills/**",
+        "$TURBO_ROOT$/vitest*.ts"
+      ],
+      "outputs": []
+    },
+    "typecheck": {
+      "dependsOn": ["@get-bb/plugin-sdk#build:types"]
+    }
+  }
+}

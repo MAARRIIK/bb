@@ -5,7 +5,9 @@ import {
 } from "@get-bb/plugin-sdk/host";
 import { resolvePiNativeRoots } from "./native-roots.js";
 
-export { experimental_providerBridge } from "./bridge/bridge.js";
+import { experimental_createPiProviderBridge } from "@get-bb/plugin-sdk/provider-bridge/pi";
+
+export const experimental_providerBridge = experimental_createPiProviderBridge();
 
 export default experimental_defineHostEntry({
   contract: experimental_nativeRootsHostContract,

@@ -1525,14 +1525,21 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
         bullets: [
           "Translate an agent CLI or SDK into bb's timeline, tool calls, approvals, and usage",
           "Run any Agent Client Protocol agent through the bundled ACP bridge, with no bridge code",
+          "Reuse the Pi runtime with experimental_createPiProviderBridge from @get-bb/plugin-sdk/provider-bridge/pi; pass a native provider ID to constrain catalog, health and execution to one route",
           "Show native skills, commands, and plugins; validate selections with the shared skills index",
           "Test it against bb's conformance suite and recorded sessions, without a running bb",
         ],
         reference: [
+          "PluginProviderDeclaration.env.experimental_private restricts named credentials to contributions from the provider's owning plugin. BB drops shell/machine/project/other-plugin values for these names before dispatch and masks diagnostics. The policy follows model discovery, maintenance and all thread lifecycle paths; a daemon supporting protocol 286 is required.",
           "Use @get-bb/plugin-sdk/process for hostToolchain executable and environment discovery, or spawnHostProcess, forkHostProcess and execHostFile (all experimental_ exports). Core uses these same launch paths; ENOENT or exit 127 starts a background discovery refresh without replaying side effects, and launches never wait for discovery. Explicit cwd and env are preserved, Windows shims are quoted, and workers recover a replaced Node runtime only when its native-module ABI matches. Node launches that carry --use-env-proxy keep it only when the child's HTTP(S)_PROXY values are http(s) URLs, and then bypass the proxy for loopback.",
         ],
         apiSymbols: [
           "experimental_defineProviderBridge",
+          "experimental_createPiProviderBridge",
+          "experimental_piExtensionUiPayloadDataSchema",
+          "experimental_piExtensionUiRendererId",
+          "experimental_piExtensionUiKind",
+          "PiExtensionUiPayloadData",
           "experimental_useThreadExtensionState",
           "experimental_scanSkillFiles",
           "experimental_selectedSkillMentions",

@@ -1,0 +1,41 @@
+{
+  "package": "@hugeicons/core-free-icons",
+  "version": "4.3.5",
+  "productionRegistry": [
+    "packages/shared-ui/src/components/ui/icon.tsx",
+    "packages/shared-ui/src/components/ui/icon-extended.tsx"
+  ],
+  "logo": "plugins/tailgrids-ide/brain.tsx",
+  "icons": [
+    "AiBrain01Icon",
+    "AlertCircleIcon",
+    "ArrowDown01Icon",
+    "ArrowLeft01Icon",
+    "ArrowMoveDownLeftIcon",
+    "ArrowReloadHorizontalIcon",
+    "ArrowRight01Icon",
+    "BubbleChatAddIcon",
+    "BubbleChatIcon",
+    "Bug01Icon",
+    "Cancel01Icon",
+    "ChartColumnIcon",
+    "FileEmpty02Icon",
+    "Folder01Icon",
+    "GitBranchIcon",
+    "LinkSquare02Icon",
+    "Loading03Icon",
+    "MoreHorizontalIcon",
+    "PlusSignIcon",
+    "Search01Icon",
+    "SecurityCheckIcon",
+    "Settings01Icon",
+    "SidebarLeftIcon",
+    "SidebarRightIcon",
+    "SlidersHorizontalIcon",
+    "SmartPhone01Icon",
+    "SourceCodeIcon",
+    "SquareIcon",
+    "Tick02Icon",
+    "tailgrids-ide/brain.tsx"
+  ]
+}

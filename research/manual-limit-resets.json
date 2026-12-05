@@ -1,0 +1,188 @@
+{
+  "verifiedDate": "2026-12-05",
+  "purpose": "Public-source capability research for AI IDE prototype; no account or live quota inspection",
+  "statusSemantics": {
+    "confirmed": "Supported by cited official source; not proof of this account eligibility or balance",
+    "unknown": "Not confirmed in reviewed official sources; absence of evidence is not evidence of impossibility",
+    "unsupported": "Official source explicitly excludes the named surface/action only"
+  },
+  "uiContract": {
+    "columnLabel": "Доступных сбросов",
+    "unknownDisplay": "—",
+    "unknownHint": "Нет подтверждённых данных о доступных сбросах",
+    "zeroOnlyAfterSuccessfulRead": true,
+    "paidResetIncluded": false,
+    "scheduledRefreshIncluded": false,
+    "enableResetOnlyWithConfirmedAdapterAndKnownPositiveBalance": true,
+    "prototypeActionsMustBeMarkedSimulation": true
+  },
+  "providers": [
+    {
+      "provider": "codex",
+      "manualResetCapability": "confirmed",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "countCapability": "confirmed",
+      "readCapability": "confirmed",
+      "actionCapability": "confirmed",
+      "transport": "official local Codex App Server JSON-RPC; not a guessed cloud REST API",
+      "readMethod": "account/rateLimits/read",
+      "countPath": "rateLimitResetCredits.availableCount",
+      "consumeMethod": "account/rateLimitResetCredit/consume",
+      "consumeParams": {
+        "idempotencyKey": "required UUID per logical attempt; same value on retry",
+        "creditId": "optional opaque ID returned by read"
+      },
+      "outcomes": [
+        "reset",
+        "alreadyRedeemed",
+        "nothingToReset",
+        "noCredit"
+      ],
+      "rereadAfterConsume": true,
+      "nullMeaning": "unknown/unavailable, never zero",
+      "detailCountAuthoritative": false,
+      "uiFallback": "official desktop/web Usage settings; CLI /usage → Redeem reset",
+      "scope": "Free promotional banked grants only; plan/offer controls coverage, eligibility and expiry. Paid instant resets and automatic/global resets are separate.",
+      "sourceIds": [
+        "openai-reset-help",
+        "openai-app-server",
+        "openai-paid-reset"
+      ]
+    },
+    {
+      "provider": "claude-code",
+      "manualResetCapability": "confirmed",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "countCapability": "confirmed_for_selected_promotions_only",
+      "readCapability": "unknown",
+      "actionCapability": "unknown",
+      "terminalOrIdeButton": "unsupported",
+      "uiFallback": "https://claude.ai/settings/usage",
+      "scope": "Occasional eligible-account grants: 5-hour, weekly, or model-specific Fable reset; shared Claude account usage also affects Code. Public subscription reset read/action API not confirmed.",
+      "promotionNote": "Fable launch offer is conditional, not a plan entitlement: some eligible Max/Ultra and premium seats received 1–3 resets expiring 2027-03-08 23:59 PT; Pro/standard Team one-reset window expired 2026-11-16 23:59 PT. Account balance unknown.",
+      "sourceIds": [
+        "claude-reset-help",
+        "claude-promotion"
+      ]
+    },
+    {
+      "provider": "antigravity",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "countCapability": "unknown",
+      "readCapability": "unknown",
+      "actionCapability": "unknown",
+      "scope": "Official docs confirm scheduled quota refresh and paid/promotional overage credits, not user-redeemable banked quota-reset grants. /usage and /quota refresh observations/configuration, not allowance.",
+      "sourceIds": [
+        "antigravity-plans",
+        "antigravity-usage"
+      ]
+    },
+    {
+      "provider": "qwen-code",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "countCapability": "unknown",
+      "readCapability": "unknown",
+      "actionCapability": "unknown",
+      "scope": "Qwen Account subscription, QwenCloud Token Plan, Alibaba ModelStudio Coding/Token Plans and standard API billing are separate routes. Subscription quota.reset_at describes scheduled recovery only. No official manual banked-reset grant/count/action located.",
+      "sourceIds": [
+        "qwen-auth",
+        "qwen-subscription"
+      ]
+    },
+    {
+      "provider": "kimi-code",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "countCapability": "unknown",
+      "readCapability": "unknown",
+      "actionCapability": "unknown",
+      "scope": "Official sources document automatic rolling/legacy-weekly/monthly recovery, Extra Usage and campaign bonus credits. No official banked manual-reset count/action located. Reports of provider-wide compensation do not establish a redeemable grant or permanent feature.",
+      "sourceIds": [
+        "kimi-membership",
+        "kimi-error",
+        "kimi-overview"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "id": "openai-reset-help",
+      "url": "https://help.openai.com/en/articles/20001498-how-resets-work-in-codex",
+      "title": "How resets work in Codex",
+      "accessedDate": "2026-12-05"
+    },
+    {
+      "id": "openai-app-server",
+      "url": "https://developers.openai.com/codex/app-server",
+      "title": "Codex App Server — Authentication endpoints, sections 6 and 8",
+      "accessedDate": "2026-12-05"
+    },
+    {
+      "id": "openai-paid-reset",
+      "url": "https://help.openai.com/en/articles/20001507-paid-weekly-work-and-codex-rate-limit-resets",
+      "title": "Paid weekly Work and Codex rate limit resets",
+      "accessedDate": "2026-12-05"
+    },
+    {
+      "id": "claude-reset-help",
+      "url": "https://support.claude.com/en/articles/17007452-what-is-a-limit-reset",
+      "title": "What is a limit reset?",
+      "accessedDate": "2026-12-05"
+    },
+    {
+      "id": "claude-promotion",
+      "url": "https://support.claude.com/en/articles/17506494-claude-fable-5-2-launch-offers",
+      "title": "Claude Fable 5.2 launch offers",
+      "accessedDate": "2026-12-05"
+    },
+    {
+      "id": "antigravity-plans",
+      "url": "https://antigravity.google/docs/plans",
+      "title": "Antigravity plans",
+      "accessedDate": "2026-12-05"
+    },
+    {
+      "id": "antigravity-usage",
+      "url": "https://antigravity.google/docs/cli/commands/usage",
+      "title": "Model quotas (/usage)",
+      "accessedDate": "2026-12-05"
+    },
+    {
+      "id": "qwen-auth",
+      "url": "https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/",
+      "title": "Qwen Code authentication",
+      "accessedDate": "2026-12-05"
+    },
+    {
+      "id": "qwen-subscription",
+      "url": "https://github.com/QwenLM/qwen-code/blob/main/docs/design/qwen-subscription.md",
+      "title": "Qwen Code subscription design",
+      "accessedDate": "2026-12-05"
+    },
+    {
+      "id": "kimi-membership",
+      "url": "https://www.kimi.com/code/docs/en/kimi-code/membership.html",
+      "title": "Kimi Code membership benefits",
+      "accessedDate": "2026-12-05"
+    },
+    {
+      "id": "kimi-error",
+      "url": "https://www.kimi.com/code/docs/en/kimi-code/error-reference.html",
+      "title": "Kimi Code error reference",
+      "accessedDate": "2026-12-05"
+    },
+    {
+      "id": "kimi-overview",
+      "url": "https://www.kimi.com/en/help/membership/membership-overview",
+      "title": "Kimi membership subscription benefits",
+      "accessedDate": "2026-12-05"
+    }
+  ]
+}

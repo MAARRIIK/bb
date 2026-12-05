@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "title": "AI IDE · Модели и аккаунты v2",
+  "kind": "mockup",
+  "description": "Статичные макеты по референсу пользователя: provider rail, сводка, аккаунты и меню моделей. Все данные демонстрационные.",
+  "artboards": [
+    {
+      "id": "antigravity",
+      "title": "01 · Antigravity",
+      "file": "antigravity.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "codex",
+      "title": "02 · Codex",
+      "file": "codex.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "connect",
+      "title": "03 · Подключение Codex",
+      "file": "connect.html",
+      "width": 1600,
+      "height": 1000
+    }
+  ],
+  "tweaks": [
+    {
+      "id": "accent",
+      "label": "Акцент",
+      "type": "color",
+      "var": "--accent",
+      "default": "#D1A36D"
+    }
+  ]
+}

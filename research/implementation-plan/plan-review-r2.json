@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "kind": "implementation_plan_review_followup",
+  "status": "candidate",
+  "reviewedAt": "2026-12-06",
+  "reviewScope": "Narrow re-review of fixes PR01-PR04 in frozen architecture revision 3 and delivery plan; required WEB scope; no new runtime audit",
+  "baselineReview": "/tmp/ai-ide-plan-review.json",
+  "findings": [],
+  "reviewedFindings": [
+    {
+      "id": "PR01",
+      "status": "resolved_in_plan",
+      "evidence": [
+        {
+          "file": "research/implementation-plan/architecture-proposal.md",
+          "line": 131
+        },
+        {
+          "file": "research/implementation-plan/architecture-proposal.md",
+          "line": 169
+        }
+      ],
+      "reason": "Route modes nativeDirect/poolPinned/autoPool are explicit. Scoped pool bypass, implemented-only pin/no fallback, effective endpoint/account checks after env contributions, inherited proxy, model/usage/reset/inference identity and M2a conformance are required; JSON accountRouting and M2a gate agree."
+    },
+    {
+      "id": "PR02",
+      "status": "resolved_in_plan",
+      "evidence": [
+        {
+          "file": "research/implementation-plan/architecture-proposal.md",
+          "line": 145
+        },
+        {
+          "file": "research/implementation-plan/architecture-proposal.md",
+          "line": 147
+        }
+      ],
+      "reason": "Only authoritative remainingQuota===0 triggers auto consume. Durable epoch only advances on observed recovery/new official window; manual/auto share unique decision/provider key; unknown retains fence; binding/policy CAS is checked immediately before effect. Architecture JSON autoReset/M6 and delivery F41 preserve these rules."
+    },
+    {
+      "id": "PR03",
+      "status": "resolved_in_plan",
+      "evidence": [
+        {
+          "file": "research/implementation-plan/architecture-proposal.md",
+          "line": 187
+        },
+        {
+          "file": "research/implementation-plan/architecture-proposal.md",
+          "line": 194
+        },
+        {
+          "file": "research/implementation-plan/delivery-plan.json",
+          "line": 1
+        }
+      ],
+      "reason": "F15/F22/F30/F36 have explicit M5 work packages and acceptance, using existing send/review/memory/search primitives. Delivery maps all 41 inventory features to valid milestones, service evidence, implementation work, gaps and acceptance. Stage dependencies and gates match architecture JSON."
+    },
+    {
+      "id": "PR04",
+      "status": "resolved_in_plan",
+      "evidence": [
+        {
+          "file": "research/implementation-plan/architecture-proposal.md",
+          "line": 210
+        }
+      ],
+      "reason": "M7 requires actual isolated DMG/DEB fresh startup and populated old-profile upgrade, full nonsecret profile/plugins/assets/protocol compatibility and SHA→build→runtime provenance, fake-provider smoke/restart/migration/ledger rollback checks. JSON M7 gate contains the same mandatory artifact verification."
+    }
+  ],
+  "documentConsistencyChecks": [
+    {
+      "name": "Architecture revision is 3",
+      "passed": true
+    },
+    {
+      "name": "Coverage is exactly inventory F01-F41 with unique IDs",
+      "passed": true
+    },
+    {
+      "name": "Architecture and delivery have the same 10 milestones",
+      "passed": true
+    },
+    {
+      "name": "Milestone gates/dependencies/work packages match JSON sources",
+      "passed": true
+    },
+    {
+      "name": "Feature rows are nonempty and reference valid milestone/service/work/acceptance",
+      "passed": true
+    },
+    {
+      "name": "Feature to milestone links are bidirectionally consistent",
+      "passed": true
+    },
+    {
+      "name": "Milestone dependency graph is acyclic",
+      "passed": true
+    },
+    {
+      "name": "M0 and overall plan remain unfinished",
+      "passed": true
+    },
+    {
+      "name": "Required manual WEB integration remains a release dependency",
+      "passed": true
+    }
+  ],
+  "allDocumentChecksPassed": true,
+  "planReadiness": "Not declared: M0 prototype freeze and final action reconciliation remain in progress. This review closes the four document findings only; no implementation acceptance.",
+  "notVerified": [
+    "Prototype runtime and final prototype freeze/action inventory",
+    "Production/runtime behavior or source changes beyond prior targeted evidence",
+    "Live auth/inference/API/reset consumption, real account capabilities/identities/quotas",
+    "Tests/builds/migrations/installers/upgrades were not executed; their gates are plan requirements",
+    "No scans or workspace writes performed by this reviewer; root scan required before copying candidates"
+  ],
+  "sourceDigests": {
+    "research/implementation-plan/architecture-proposal.md": "284fe7a9a9c2ccfb69aef0f2e986ee771e418843b1b8f9087556af74a960c390",
+    "research/implementation-plan/architecture-proposal.json": "c7959604fc17976070fdc71c89f18b2893af6c9cb44b671e0a0d4aa1c1faa05a",
+    "research/implementation-plan/delivery-plan.json": "09e8a8ebae3250dd11706bb7e74ddab779f5afe9e227999b93831d07a7ac5b29"
+  },
+  "workspaceWritesPerformed": false
+}
+

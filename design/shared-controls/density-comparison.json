@@ -1,0 +1,83 @@
+[
+  {
+    "name": "Высота composer",
+    "before": 117,
+    "after": 101,
+    "reductionPercent": 13.68,
+    "unit": "px",
+    "better": "lower",
+    "context": "Browser DOM before/after at 1600×1000; spacing revision, fonts unchanged"
+  },
+  {
+    "name": "Ширина composer",
+    "before": 890,
+    "after": 756,
+    "reductionPercent": 15.06,
+    "unit": "px",
+    "better": "lower",
+    "context": "Browser DOM before/after at 1600×1000; spacing revision, fonts unchanged"
+  },
+  {
+    "name": "Высота сводки аккаунта",
+    "before": 103,
+    "after": 88,
+    "reductionPercent": 14.56,
+    "unit": "px",
+    "better": "lower",
+    "context": "Browser DOM before/after at 1600×1000; spacing revision, fonts unchanged"
+  },
+  {
+    "name": "Высота строки аккаунта",
+    "before": 70,
+    "after": 60,
+    "reductionPercent": 14.29,
+    "unit": "px",
+    "better": "lower",
+    "context": "Browser DOM before/after at 1600×1000; spacing revision, fonts unchanged"
+  },
+  {
+    "name": "Высота строки модели",
+    "before": 58,
+    "after": 49,
+    "reductionPercent": 15.52,
+    "unit": "px",
+    "better": "lower",
+    "context": "Browser DOM before/after at 1600×1000; spacing revision, fonts unchanged"
+  },
+  {
+    "name": "Высота заголовка провайдера",
+    "before": 80,
+    "after": 68,
+    "reductionPercent": 15.0,
+    "unit": "px",
+    "better": "lower",
+    "context": "Browser DOM before/after at 1600×1000; spacing revision, fonts unchanged"
+  },
+  {
+    "name": "Ширина карточки команды",
+    "before": 531,
+    "after": 451.5,
+    "reductionPercent": 14.97,
+    "unit": "px",
+    "better": "lower",
+    "context": "Browser DOM before/after at 1600×1000; spacing revision, fonts unchanged"
+  },
+  {
+    "name": "Высота карточки команды",
+    "before": 329,
+    "after": 296,
+    "reductionPercent": 10.03,
+    "unit": "px",
+    "better": "lower",
+    "context": "Browser DOM before/after at 1600×1000; spacing revision, fonts unchanged"
+  },
+  {
+    "name": "Высота новой команды",
+    "before": 290,
+    "after": 247,
+    "reductionPercent": 14.83,
+    "unit": "px",
+    "better": "lower",
+    "context": "Browser DOM before/after at 1600×1000; spacing revision, fonts unchanged"
+  }
+]

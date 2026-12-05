@@ -1,5 +1,32 @@
 # APIs To Audit
 
+## Shared Pi runtime bridge
+
+`PluginProviderDeclaration.env.experimental_private` names environment keys
+that only the owning plugin may contribute. Runtime filters shell, global,
+project and other-plugin entries by the existing source provenance before
+flattening the environment; it masks these names before emitting diagnostics.
+`privateEnvNames` is carried with the existing owner plugin ID in bridge launch
+messages. Protocol 286 requires the updated daemon; launches without the
+optional list preserve previous behavior. Audit ownership across catalog,
+maintenance, thread start/resume/fork and later turns before stabilization.
+
+`@get-bb/plugin-sdk/provider-bridge/pi` exports
+`experimental_createPiProviderBridge(routeProvider?: string | null)`.
+Core Pi calls it without a route; the standalone OpenRouter provider calls it
+with `openrouter`. A route filters catalog and health, requires an explicit
+native model ID, prefixes execution models with the native provider, and uses
+the owning plugin's bridge data directory. One factory owns one bridge process.
+It also exports the shared extension dialog payload schema, renderer ID, kind,
+and `PiExtensionUiPayloadData` type for UI clients. Runtime values retain their
+`experimental_` prefixes.
+
+Docs: Plugin Guide, Provider bridges. Before stabilization, audit process
+ownership, route validation, secret delivery through the private bridge channel,
+extension dialog rendering, session restore and model catalog refresh for both
+core callers. This reuses the same engine for Pi and OpenRouter; it does not
+register another Pi provider or expose API keys through the SDK UI.
+
 Every public plugin API member ships with an `experimental_` prefix and an
 entry here (see [AGENTS.md](../AGENTS.md), "CLI And Plugin API"). Each entry
 summarizes the API, names where its behavior is documented, and lists what

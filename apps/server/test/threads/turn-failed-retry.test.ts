@@ -13,6 +13,7 @@ import {
   threads,
   getLatestThreadSequence,
   getThread,
+  getThreadRunDispatch,
   listQueuedThreadMessages,
   setThreadExecutionOverride,
 } from "@bb/db";
@@ -50,6 +51,10 @@ import {
 import { textInput } from "../helpers/prompt-input.js";
 import { withTestHarness, type TestAppHarness } from "../helpers/test-app.js";
 import { listEvents } from "@bb/db/testing";
+import {
+  reportQueuedCommandError,
+  waitForQueuedCommand,
+} from "../helpers/commands.js";
 
 const WORKSPACE_PATH = "/tmp/turn-failed-project";
 
@@ -263,6 +268,25 @@ function failThread(harness: TestAppHarness, threadId: string): void {
   moveThreadStatus(harness.deps, { move: "run.failed", threadId });
 }
 
+async function rejectPendingInput(
+  harness: TestAppHarness,
+  threadId: string,
+): Promise<void> {
+  const { requestId } = lastTurnRequest(harness, threadId);
+  if (getThreadRunDispatch(harness.db, { threadId, requestId }) === null)
+    return;
+  const queued = await waitForQueuedCommand(
+    harness,
+    ({ command }) =>
+      (command.type === "thread.start" || command.type === "turn.submit") &&
+      command.requestId === requestId,
+  );
+  await reportQueuedCommandError(harness, queued, {
+    errorCode: "rate_limited",
+    errorMessage: "Input was rejected before starting",
+  });
+}
+
 function turnRequests(harness: TestAppHarness, threadId: string) {
   return listEvents(harness.db, { threadId }).filter(
     (event) => event.type === "client/turn/requested",
@@ -341,6 +365,8 @@ async function failAndRetry(
       threadId: args.threadId,
       requestId,
     });
+  } else {
+    await rejectPendingInput(harness, args.threadId);
   }
   seedRateLimitFailure(harness, {
     environmentId: args.environmentId,
@@ -967,6 +993,7 @@ describe("retrying a failed turn", () => {
       });
       await sweepPastResume(harness);
 
+      await rejectPendingInput(harness, thread.id);
       failThread(harness, thread.id);
       const failedAgain = buildTurnFailedEvent(harness.db, thread.id);
       expect(failedAgain?.attemptNumber).toBe(2);
@@ -1191,6 +1218,7 @@ describe("retrying a failed turn", () => {
     await withTestHarness(async (harness) => {
       const { thread } = seedFailableThread(harness, "host-repeat");
       for (let attempt = 2; attempt <= 6; attempt += 1) {
+        await rejectPendingInput(harness, thread.id);
         failThread(harness, thread.id);
         await retryFailedTurn(harness.deps, {
           thread: requireThread(harness, thread.id),
@@ -1237,6 +1265,7 @@ describe("retrying a failed turn", () => {
         thread: requireThread(harness, thread.id),
         request: { turnRequestId: null, sendAt: null, reason: "Retry" },
       });
+      await rejectPendingInput(harness, thread.id);
       harness.db
         .update(environments)
         .set({ status: "error" })

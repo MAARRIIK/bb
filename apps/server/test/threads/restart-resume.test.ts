@@ -26,6 +26,8 @@ import { toThreadQueuedMessage } from "../../src/services/threads/thread-queued-
 import {
   internalAuthHeaders,
   registerTestHostRpcCapture,
+  reportQueuedCommandSuccess,
+  waitForQueuedCommand,
 } from "../helpers/commands.js";
 import { createUserQuestionPayload } from "../helpers/pending-interactions.js";
 import { textInput } from "../helpers/prompt-input.js";
@@ -864,6 +866,16 @@ describe("resuming threads after a restart", () => {
           retryAttempt: attempt,
         });
         expect(threadStatus(harness, thread.id)).toBe("active");
+        const resumedRequestId = lastTurnRequest(harness, thread.id).requestId;
+        const resumed = await waitForQueuedCommand(
+          harness,
+          ({ command }) =>
+            command.type === "turn.submit" &&
+            command.requestId === resumedRequestId,
+        );
+        await reportQueuedCommandSuccess(harness, resumed, {
+          trace: { spans: [] },
+        });
       }
 
       await restartDaemon(harness, fixture);

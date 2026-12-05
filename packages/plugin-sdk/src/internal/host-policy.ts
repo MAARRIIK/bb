@@ -905,33 +905,34 @@ const PROVIDER_ENV_NAME_PATTERN = /^[A-Z_][A-Z0-9_]*$/u;
 function validateProviderEnvPassthrough(
   providerId: string,
   value: unknown,
+  field = "passthrough",
 ): readonly string[] {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(
       `provider "${providerId}" env must be { passthrough: [...] }`,
     );
   }
-  const passthrough = Reflect.get(value, "passthrough");
+  const passthrough = Reflect.get(value, field);
   if (!Array.isArray(passthrough)) {
     throw new Error(
-      `provider "${providerId}" env.passthrough must be an array of variable names`,
+      `provider "${providerId}" env.${field} must be an array of variable names`,
     );
   }
   if (passthrough.length > PROVIDER_ENV_PASSTHROUGH_MAX) {
     throw new Error(
-      `provider "${providerId}" env.passthrough names more than ${PROVIDER_ENV_PASSTHROUGH_MAX} variables`,
+      `provider "${providerId}" env.${field} names more than ${PROVIDER_ENV_PASSTHROUGH_MAX} variables`,
     );
   }
   const seen = new Set<string>();
   for (const name of passthrough) {
     if (typeof name !== "string" || !PROVIDER_ENV_NAME_PATTERN.test(name)) {
       throw new Error(
-        `provider "${providerId}" env.passthrough entries must match ${PROVIDER_ENV_NAME_PATTERN}`,
+        `provider "${providerId}" env.${field} entries must match ${PROVIDER_ENV_NAME_PATTERN}`,
       );
     }
     if (seen.has(name)) {
       throw new Error(
-        `provider "${providerId}" env.passthrough repeats ${JSON.stringify(name)}`,
+        `provider "${providerId}" env.${field} repeats ${JSON.stringify(name)}`,
       );
     }
     seen.add(name);
@@ -1587,6 +1588,14 @@ export function validatePluginProviderDeclaration(
     declaration.env === undefined
       ? undefined
       : validateProviderEnvPassthrough(id, declaration.env);
+  const privateEnvNames =
+    declaration.env?.experimental_private === undefined
+      ? undefined
+      : validateProviderEnvPassthrough(
+          id,
+          declaration.env,
+          "experimental_private",
+        );
   const nativeSkillRoots =
     declaration.experimental_nativeSkillRoots === undefined
       ? undefined
@@ -1652,7 +1661,14 @@ export function validatePluginProviderDeclaration(
     }),
     ...(envPassthrough === undefined
       ? {}
-      : { env: Object.freeze({ passthrough: envPassthrough }) }),
+      : {
+          env: Object.freeze({
+            passthrough: envPassthrough,
+            ...(privateEnvNames === undefined
+              ? {}
+              : { experimental_private: privateEnvNames }),
+          }),
+        }),
     ...(nativeSkillRoots === undefined
       ? {}
       : { experimental_nativeSkillRoots: nativeSkillRoots }),

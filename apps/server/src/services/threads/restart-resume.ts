@@ -20,6 +20,7 @@ import { queueChildThreadTurnNotificationBestEffort } from "./child-thread-notif
 import { isParentNotifiableChildThread } from "./thread-parent.js";
 import {
   loadFailedTurn,
+  isTurnDispatchUncertain,
   retryChain,
   type FailedTurnRecord,
 } from "./turn-failed.js";
@@ -240,7 +241,7 @@ export function planRestartResumes(
       continue;
     }
     const turn = loadFailedTurn(deps.db, id);
-    if (turn === null) {
+    if (turn === null || isTurnDispatchUncertain(deps.db, id, turn)) {
       continue;
     }
     const jobs = nameStoppedBackgroundJobs(deps.db, {

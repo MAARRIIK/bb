@@ -1,0 +1,57 @@
+[
+  {
+    "name": "Continuous queued→working visible emitter1→2→3→4",
+    "status": "passed",
+    "message": "visible1 at8ms,2 at339ms,3 at640ms; working3 at655ms,4 at976ms,steady4"
+  },
+  {
+    "name": "Working retains normalized phase",
+    "status": "passed",
+    "message": "phase.54245→.54808, no reset"
+  },
+  {
+    "name": "Whole screen-sized circles, no masks/markers",
+    "status": "passed",
+    "message": "508×905 DPR2, fit43%, diameter5.400CSSpx"
+  },
+  {
+    "name": "Early terminal preserves current head and departs at flow pace",
+    "status": "passed",
+    "message": "head keeps moving; initial visible interval.288 holds untilhead1; exit lasts1200ms, other stream4"
+  },
+  {
+    "name": "Rerender preserves exit tail",
+    "status": "passed",
+    "message": "tail.2517→.2731, no reverse/reset"
+  },
+  {
+    "name": "Full route erases forward without new emissions",
+    "status": "passed",
+    "message": "tail .0155→.5092→.7592→end; visible4→3→2→1→0, no new emits"
+  },
+  {
+    "name": "Departing geometry follows real drag and zoom",
+    "status": "passed",
+    "message": "real pointer drag changes edge d; exit line/motion path match d, screen diameter5.4px"
+  },
+  {
+    "name": "Legacy paused phase and resume retain pace",
+    "status": "passed",
+    "message": "old tag8 without duration migrated ratio1.32142857±6e-8; resume unchanged duration"
+  },
+  {
+    "name": "Task header/table alignment 1512",
+    "status": "passed",
+    "message": "h3+Add left gap16; Reset far right; table sibling, icon+label inline"
+  },
+  {
+    "name": "Task header/table alignment 1280",
+    "status": "passed",
+    "message": "h3+Add left gap16; Reset far right; table sibling, icon+label inline"
+  },
+  {
+    "name": "Measured RAF timing",
+    "status": "passed",
+    "message": "1512×982:212frames/3.503s,p9516.7ms,max16.8ms,0>25; no observed FPS lag, not a claim about all devices"
+  }
+]

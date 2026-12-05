@@ -1,0 +1,496 @@
+{
+  "date": "2026-12-05",
+  "source": "Browser Automation IDE desktop session a4088a26-67e4-4202-a84b-a2a798ee24bc",
+  "origin": "http://localhost:8767",
+  "records": [
+    {
+      "badImages": 0,
+      "composerBottom": 794.6953125,
+      "defaultPanels": 0,
+      "documentWidth": 1600,
+      "emptySvg": 0,
+      "footerTop": 964,
+      "graphScale": null,
+      "mainWidth": 1262,
+      "page": "index",
+      "pageScroll": 1262,
+      "pageWidth": 1262,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": 905,
+      "defaultPanels": 0,
+      "documentWidth": 1600,
+      "emptySvg": 0,
+      "footerTop": 964,
+      "graphScale": null,
+      "mainWidth": 1262,
+      "page": "chat",
+      "pageScroll": 1262,
+      "pageWidth": 1262,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1600,
+      "emptySvg": 0,
+      "footerTop": 964,
+      "graphScale": null,
+      "mainWidth": 1262,
+      "page": "models",
+      "pageScroll": 1262,
+      "pageWidth": 1262,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1600,
+      "emptySvg": 0,
+      "footerTop": 964,
+      "graphScale": null,
+      "mainWidth": 1262,
+      "page": "teams",
+      "pageScroll": 1262,
+      "pageWidth": 1262,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1600,
+      "emptySvg": 0,
+      "footerTop": 964,
+      "graphScale": "matrix(1, 0, 0, 1, 0, 0)",
+      "mainWidth": 1262,
+      "page": "team",
+      "pageScroll": 1262,
+      "pageWidth": 1262,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1600,
+      "emptySvg": 0,
+      "footerTop": 964,
+      "graphScale": null,
+      "mainWidth": 1262,
+      "page": "automations",
+      "pageScroll": 1262,
+      "pageWidth": 1262,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1600,
+      "emptySvg": 0,
+      "footerTop": 964,
+      "graphScale": null,
+      "mainWidth": 1262,
+      "page": "usage",
+      "pageScroll": 1262,
+      "pageWidth": 1262,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1600,
+      "emptySvg": 0,
+      "footerTop": 964,
+      "graphScale": null,
+      "mainWidth": 1262,
+      "page": "diagnostics",
+      "pageScroll": 1262,
+      "pageWidth": 1262,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "documentWidth": 1600,
+      "page": "settings",
+      "pageScroll": 1262,
+      "pageWidth": 1262,
+      "smallFonts": [],
+      "viewport": {
+        "height": 1000,
+        "width": 1600
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": 529.5859375,
+      "defaultPanels": 0,
+      "documentWidth": 1280,
+      "emptySvg": 0,
+      "footerTop": 764,
+      "graphScale": null,
+      "mainWidth": 942,
+      "page": "index",
+      "pageScroll": 942,
+      "pageWidth": 942,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": 705,
+      "defaultPanels": 0,
+      "documentWidth": 1280,
+      "emptySvg": 0,
+      "footerTop": 764,
+      "graphScale": null,
+      "mainWidth": 942,
+      "page": "chat",
+      "pageScroll": 942,
+      "pageWidth": 942,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1280,
+      "emptySvg": 0,
+      "footerTop": 764,
+      "graphScale": null,
+      "mainWidth": 942,
+      "page": "models",
+      "pageScroll": 942,
+      "pageWidth": 942,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1280,
+      "emptySvg": 0,
+      "footerTop": 764,
+      "graphScale": null,
+      "mainWidth": 942,
+      "page": "teams",
+      "pageScroll": 942,
+      "pageWidth": 942,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1280,
+      "emptySvg": 0,
+      "footerTop": 764,
+      "graphScale": "matrix(1, 0, 0, 1, 0, 0)",
+      "mainWidth": 942,
+      "page": "team",
+      "pageScroll": 942,
+      "pageWidth": 942,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1280,
+      "emptySvg": 0,
+      "footerTop": 764,
+      "graphScale": null,
+      "mainWidth": 942,
+      "page": "automations",
+      "pageScroll": 942,
+      "pageWidth": 942,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1280,
+      "emptySvg": 0,
+      "footerTop": 764,
+      "graphScale": null,
+      "mainWidth": 942,
+      "page": "usage",
+      "pageScroll": 942,
+      "pageWidth": 942,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1280,
+      "emptySvg": 0,
+      "footerTop": 764,
+      "graphScale": null,
+      "mainWidth": 942,
+      "page": "diagnostics",
+      "pageScroll": 942,
+      "pageWidth": 942,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "documentWidth": 1280,
+      "page": "settings",
+      "pageScroll": 942,
+      "pageWidth": 942,
+      "smallFonts": [],
+      "viewport": {
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": 581.9765625,
+      "defaultPanels": 0,
+      "documentWidth": 1024,
+      "emptySvg": 0,
+      "footerTop": 732,
+      "graphScale": null,
+      "mainWidth": 686,
+      "page": "index",
+      "pageScroll": 686,
+      "pageWidth": 686,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 768,
+        "width": 1024
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": 673,
+      "defaultPanels": 0,
+      "documentWidth": 1024,
+      "emptySvg": 0,
+      "footerTop": 732,
+      "graphScale": null,
+      "mainWidth": 686,
+      "page": "chat",
+      "pageScroll": 686,
+      "pageWidth": 686,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 768,
+        "width": 1024
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1024,
+      "emptySvg": 0,
+      "footerTop": 732,
+      "graphScale": null,
+      "mainWidth": 686,
+      "page": "models",
+      "pageScroll": 686,
+      "pageWidth": 686,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 768,
+        "width": 1024
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1024,
+      "emptySvg": 0,
+      "footerTop": 732,
+      "graphScale": null,
+      "mainWidth": 686,
+      "page": "teams",
+      "pageScroll": 686,
+      "pageWidth": 686,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 768,
+        "width": 1024
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1024,
+      "emptySvg": 0,
+      "footerTop": 732,
+      "graphScale": "matrix(1, 0, 0, 1, 0, 0)",
+      "mainWidth": 686,
+      "page": "team",
+      "pageScroll": 686,
+      "pageWidth": 686,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 768,
+        "width": 1024
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1024,
+      "emptySvg": 0,
+      "footerTop": 732,
+      "graphScale": null,
+      "mainWidth": 686,
+      "page": "automations",
+      "pageScroll": 686,
+      "pageWidth": 686,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 768,
+        "width": 1024
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1024,
+      "emptySvg": 0,
+      "footerTop": 732,
+      "graphScale": null,
+      "mainWidth": 686,
+      "page": "usage",
+      "pageScroll": 686,
+      "pageWidth": 686,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 768,
+        "width": 1024
+      }
+    },
+    {
+      "badImages": 0,
+      "composerBottom": null,
+      "defaultPanels": 0,
+      "documentWidth": 1024,
+      "emptySvg": 0,
+      "footerTop": 732,
+      "graphScale": null,
+      "mainWidth": 686,
+      "page": "diagnostics",
+      "pageScroll": 686,
+      "pageWidth": 686,
+      "sidebarWidth": 320,
+      "smallFonts": [],
+      "viewport": {
+        "height": 768,
+        "width": 1024
+      }
+    },
+    {
+      "documentWidth": 1024,
+      "page": "settings",
+      "pageScroll": 686,
+      "pageWidth": 686,
+      "smallFonts": [],
+      "viewport": {
+        "height": 768,
+        "width": 1024
+      }
+    }
+  ]
+}

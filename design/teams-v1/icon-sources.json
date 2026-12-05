@@ -1,0 +1,88 @@
+{
+  "inherited": {
+    "package": "@hugeicons/core-free-icons",
+    "version": "4.3.5",
+    "productionRegistry": [
+      "packages/shared-ui/src/components/ui/icon.tsx",
+      "packages/shared-ui/src/components/ui/icon-extended.tsx"
+    ],
+    "logo": "plugins/tailgrids-ide/brain.tsx",
+    "icons": [
+      "AlertCircleIcon",
+      "ArrowDown01Icon",
+      "ArrowLeft01Icon",
+      "ArrowReloadHorizontalIcon",
+      "ArrowRight01Icon",
+      "BubbleChatAddIcon",
+      "BubbleChatIcon",
+      "Bug01Icon",
+      "Cancel01Icon",
+      "ChartColumnIcon",
+      "CheckmarkCircle02Icon",
+      "Folder01Icon",
+      "Login01Icon",
+      "MoreHorizontalIcon",
+      "PlusSignIcon",
+      "Search01Icon",
+      "Settings01Icon",
+      "SidebarLeftIcon",
+      "SidebarRightIcon",
+      "SlidersHorizontalIcon",
+      "SmartPhone01Icon",
+      "UnavailableIcon",
+      "tailgrids-ide/brain.tsx"
+    ]
+  },
+  "providerAssets": {
+    "repository": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_k4wj6xeki3/bb-tailgrids",
+    "files": [
+      {
+        "local": "assets/codex.svg",
+        "source": "plugins/provider-acp/icons/registry-codex-acp.svg"
+      },
+      {
+        "local": "assets/claude-code.svg",
+        "source": "plugins/provider-claude-code/icons/claude-code.svg"
+      },
+      {
+        "local": "assets/gemini.svg",
+        "source": "plugins/provider-acp/icons/registry-gemini.svg"
+      },
+      {
+        "local": "assets/kimi.svg",
+        "source": "plugins/provider-acp/icons/registry-kimi-code.svg"
+      },
+      {
+        "local": "assets/qwen.svg",
+        "source": "plugins/provider-acp/icons/registry-qwen-code.svg"
+      },
+      {
+        "local": "assets/antigravity.svg",
+        "source": "plugins/provider-acp/icons/registry-antigravity-acp.svg"
+      }
+    ],
+    "ollama": "Neutral Layers01Icon from inherited Hugeicons; not an Ollama trademark logo",
+    "stars": "Unicode symbols, no additional icon package"
+  },
+  "teams-v1": {
+    "shellSource": "../accounts-v2/antigravity.html",
+    "extraSvgSource": [
+      "../accounts-v2/connect.html",
+      "../dialog-v2/drawer-closed.html"
+    ],
+    "Copy01Icon": {
+      "source": "bb-ide-design/plugins/file-manager/components/ui/hugeicons.ts",
+      "package": "@hugeicons/core-free-icons",
+      "version": "4.2.3",
+      "license": "MIT",
+      "paths": "unchanged"
+    },
+    "providerAssets": [
+      "../accounts-v2/assets/codex.svg",
+      "../accounts-v2/assets/claude-code.svg",
+      "../accounts-v2/assets/antigravity.svg",
+      "../accounts-v2/assets/qwen.svg",
+      "../accounts-v2/assets/kimi.svg"
+    ]
+  }
+}

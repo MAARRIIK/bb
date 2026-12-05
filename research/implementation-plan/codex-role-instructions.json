@@ -1,0 +1,309 @@
+{
+  "schemaVersion": 1,
+  "checkedOn": "2026-12-06",
+  "status": "research_only",
+  "repository": {
+    "path": "bb-ide-design",
+    "head": "34ab8944271302264a56c6bed95031ea65ba9e99",
+    "basis": "working checkout inspected, not a clean-tree assertion"
+  },
+  "scope": {
+    "runtimeModified": false,
+    "testsRun": false,
+    "loginPerformed": false,
+    "inferencePerformed": false,
+    "packagesInstalled": false,
+    "liveHostSettingsRead": false
+  },
+  "recommendation": {
+    "nativeInstructionMode": "append",
+    "roleConfigurationTransport": "explicitly attributed developerInstructions only after priority review; user-context alternative if promotion is forbidden",
+    "taskTransport": "UserInput",
+    "forbiddenDefaults": [
+      "baseInstructions replacement",
+      "model_instructions_file rewrite",
+      "AGENTS rewrite",
+      "global custom-instructions rewrite",
+      "implicit model/provider change"
+    ],
+    "snapshots": [
+      "instructionRequest all role IDs",
+      "executionInstructions per role/attempt"
+    ],
+    "runtimeGap": "Instruction-only changes neither alter construction signature nor apply directly in native turn/start; current runtime restore config does not refresh instructions after runTurn."
+  },
+  "evidence": [
+    {
+      "id": "E01",
+      "path": "apps/server/src/services/threads/thread-runtime-config.ts",
+      "line": 233,
+      "endLine": 293,
+      "claim": "Server composes folder/tool/plugin/dynamic/data-dir/workspace instructions and returns append mode."
+    },
+    {
+      "id": "E02",
+      "path": "plugins/custom-instructions/server.ts",
+      "line": 77,
+      "endLine": 84,
+      "claim": "Global custom instructions are a current settings-backed plugin contribution; they are not per-role snapshots."
+    },
+    {
+      "id": "E03",
+      "path": "apps/server/src/services/threads/workspace-agent-instructions.ts",
+      "line": 6,
+      "endLine": 41,
+      "claim": "BB sources are dataDir/AGENTS.md and workspace .bb/AGENTS.md; read text is trimmed."
+    },
+    {
+      "id": "E04",
+      "path": "apps/host-daemon/src/command-handlers/workspace-agent-context.ts",
+      "line": 185,
+      "endLine": 225,
+      "claim": "Host reads contained workspace .bb/AGENTS.md; this is separate from native Codex repo AGENTS discovery."
+    },
+    {
+      "id": "E05",
+      "path": "plugins/provider-codex/src/session-params.ts",
+      "line": 137,
+      "endLine": 157,
+      "claim": "append maps options.instructions to developerInstructions; replace maps it to baseInstructions; outgoing combined text is trimmed."
+    },
+    {
+      "id": "E06",
+      "path": "plugins/provider-codex/src/bridge/bridge.ts",
+      "line": 1513,
+      "endLine": 1568,
+      "claim": "The same construction instruction overrides are used for native thread/start, resume and fork."
+    },
+    {
+      "id": "E07",
+      "path": "plugins/provider-codex/src/bridge/bridge.ts",
+      "line": 597,
+      "endLine": 609,
+      "claim": "Construction signature excludes instructions, instructionMode and model; includes cwd, reasoning, memory, subagent flags and environment hash."
+    },
+    {
+      "id": "E08",
+      "path": "plugins/provider-codex/src/bridge/bridge.ts",
+      "line": 1895,
+      "endLine": 1936,
+      "claim": "Next-turn reconstruction happens after child exit, explicit rebuild reason or signature change; instruction-only edits do not change this signature."
+    },
+    {
+      "id": "E09",
+      "path": "plugins/provider-codex/src/bridge/bridge.ts",
+      "line": 2286,
+      "endLine": 2314,
+      "claim": "Native turn/start sends input, model, service tier, permissions and cyber program; no direct developer/base instructions field."
+    },
+    {
+      "id": "E10",
+      "path": "plugins/provider-codex/src/bridge/bridge.ts",
+      "line": 2348,
+      "endLine": 2408,
+      "claim": "Active turn steering uses the current session; permission changes can interrupt/start, but text-only instructions are not applied by turn/steer."
+    },
+    {
+      "id": "E11",
+      "path": "packages/agent-runtime/src/runtime.ts",
+      "line": 1191,
+      "endLine": 1221,
+      "claim": "Bridge restoration chooses explicit instructions or currentConfig.instructions and retains instructionMode."
+    },
+    {
+      "id": "E12",
+      "path": "packages/agent-runtime/src/runtime.ts",
+      "line": 2810,
+      "endLine": 2815,
+      "claim": "runTurn updates options/environment config, not currentConfig.instructions; background restore can use earlier instruction text."
+    },
+    {
+      "id": "E13",
+      "path": "apps/server/src/services/threads/thread-commands.ts",
+      "line": 314,
+      "endLine": 355,
+      "claim": "Initial thread construction resolves current server runtime context and sends instructions separately from user input."
+    },
+    {
+      "id": "E14",
+      "path": "apps/server/src/services/threads/thread-commands.ts",
+      "line": 386,
+      "endLine": 401,
+      "claim": "Prepared turn submit carries instructions and append mode in resumeContext."
+    },
+    {
+      "id": "E15",
+      "path": "apps/server/src/services/threads/thread-commands.ts",
+      "line": 416,
+      "endLine": 429,
+      "claim": "Subsequent turn preparation resolves current runtime context again."
+    },
+    {
+      "id": "E16",
+      "path": "apps/server/src/services/threads/turn-retry.ts",
+      "line": 103,
+      "endLine": 164,
+      "claim": "Retry selects continuation vs original input and replays the failed execution tuple; dedicated role instruction snapshot is absent here."
+    },
+    {
+      "id": "E17",
+      "path": "apps/server/src/services/threads/turn-retry.ts",
+      "line": 335,
+      "endLine": 364,
+      "claim": "Retry uses queue-if-active and links attempt to the original request rather than steering an active turn."
+    },
+    {
+      "id": "E18",
+      "path": "packages/domain/src/thread-events.ts",
+      "line": 64,
+      "endLine": 91,
+      "claim": "Turn request schema records input, request payload and execution options; no dedicated role instruction snapshot identity."
+    },
+    {
+      "id": "E19",
+      "path": "apps/server/src/services/threads/thread-runtime-config.ts",
+      "line": 251,
+      "endLine": 261,
+      "claim": "Each plugin instruction contribution is silently head-truncated to the shared cap."
+    },
+    {
+      "id": "E20",
+      "path": "packages/plugin-sdk/src/internal/host-policy.ts",
+      "line": 177,
+      "claim": "Plugin dynamic instruction cap is 32768 UTF-16 characters."
+    },
+    {
+      "id": "E21",
+      "path": "plugins/provider-codex/src/session-params.ts",
+      "line": 512,
+      "endLine": 545,
+      "claim": "Sandbox and approvals are mapped from execution permission options, independently of instruction prose."
+    },
+    {
+      "id": "E22",
+      "path": "plugins/provider-codex/src/session-params.ts",
+      "line": 580,
+      "endLine": 618,
+      "claim": "Task PromptInput text becomes native UserInput text; attachments/skill mentions retain their existing conversion."
+    },
+    {
+      "id": "E23",
+      "path": "plugins/provider-codex/src/bridge/provider-migration.ts",
+      "line": 38,
+      "endLine": 89,
+      "claim": "Provider-mismatch recovery can fork using the same params; migration preserves instruction overrides only if caller supplied the intended snapshot."
+    },
+    {
+      "id": "E24",
+      "path": "AGENTS.md",
+      "line": 20,
+      "endLine": 32,
+      "claim": "Server owns instruction policy; wire meaning changes require protocol compatibility decision; user features require CLI/SDK paths."
+    },
+    {
+      "id": "E25",
+      "path": "AGENTS.md",
+      "line": 9,
+      "claim": "Changing shared IDE instructions also requires personal-profile parity/version updates; adding per-role config should not rewrite shared instructions."
+    },
+    {
+      "id": "E26",
+      "path": "apps/server/src/assets/personal-profile.json",
+      "line": 315,
+      "endLine": 318,
+      "claim": "Bundled profile contains custom-instructions settings; this is not evidence of live host settings."
+    },
+    {
+      "id": "E27",
+      "path": "plugins/provider-codex/src/generated/codex-app-server/schema/v2/ThreadStartParams.ts",
+      "line": 10,
+      "endLine": 14,
+      "claim": "Vendored native start schema has baseInstructions and developerInstructions; existence is not proof of installed-binary behavior."
+    },
+    {
+      "id": "E28",
+      "path": "plugins/provider-codex/src/models.ts",
+      "line": 45,
+      "endLine": 98,
+      "claim": "Adapter maps catalog reasoning options and rejects unsupported ultracode mapping, but this code does not establish a model-by-model prompt override allowlist."
+    }
+  ],
+  "officialSources": [
+    {
+      "id": "D01",
+      "url": "https://openai.com/index/unrolling-the-codex-agent-loop/",
+      "checkedOn": "2026-12-06",
+      "claim": "OpenAI describes model-specific built-in base instructions and developer/user message roles, including native AGENTS context."
+    },
+    {
+      "id": "D02",
+      "url": "https://developers.openai.com/codex/config-reference/",
+      "resolvedUrl": "https://learn.chatgpt.com/docs/config-file/config-reference",
+      "checkedOn": "2026-12-06",
+      "claim": "developer_instructions adds session developer context; model_instructions_file replaces built-in model instructions. This is not a role-template transport recommendation."
+    },
+    {
+      "id": "D03",
+      "url": "https://developers.openai.com/codex/guides/agents-md/",
+      "resolvedUrl": "https://learn.chatgpt.com/docs/agent-configuration/agents-md",
+      "checkedOn": "2026-12-06",
+      "claim": "Native Codex discovers global and root-to-cwd AGENTS/override files with a separate project-document budget."
+    },
+    {
+      "id": "D04",
+      "url": "https://developers.openai.com/codex/app-server/",
+      "resolvedUrl": "https://learn.chatgpt.com/docs/app-server",
+      "checkedOn": "2026-12-06",
+      "claim": "App Server documents turn overrides and collaborationMode developer instructions; null selects built-in mode instructions and does not clear them."
+    }
+  ],
+  "implementationPlan": [
+    {
+      "id": "P01",
+      "area": "server/domain/db",
+      "change": "Typed immutable instructionRequest and per-role executionInstructions; versioned references in accepted/queued/retry/dispatch records; no config lookup by role name at restore."
+    },
+    {
+      "id": "P02",
+      "area": "server instruction composer",
+      "change": "Preserve existing BB/global/workspace contributions and append a separately identified user-authored role configuration from the stored snapshot; keep task and prior-agent output in user input."
+    },
+    {
+      "id": "P03",
+      "area": "codex bridge session boundary",
+      "change": "Bind composed instruction identity to session construction/rebuild; text-only changes must apply only at an idle explicit boundary. Never hot-replace a running role snapshot through steer."
+    },
+    {
+      "id": "P04",
+      "area": "runtime restore/retry",
+      "change": "Persist and replay the same role snapshot and transport hash during technical retry/restart; new explicit run creates a new logical request. Recheck current permissions and external mandatory policy."
+    },
+    {
+      "id": "P05",
+      "area": "templates/UI",
+      "change": "Editable empty-by-default team.rules, role.systemPrompt and role.rules, revision and source preview; optional template insertion is explicit and versioned, never inferred from role name/kind."
+    },
+    {
+      "id": "P06",
+      "area": "limits/provenance",
+      "change": "Do not use one ordinary plugin contribution for the possible 40000-character role bundle. Validate aggregate transport budget before dispatch; fail visibly rather than silently truncate. Distinguish authored snapshot hash, composed transport hash and unknown final model prompt."
+    }
+  ],
+  "unknowns": [
+    "Installed execution-host Codex version and actual active model capabilities were not queried.",
+    "Vendored schema support does not prove each installed CLI/model accepts each optional instruction override.",
+    "Native resolved AGENTS contents and final model-specific base prompt are not fully observable from the inspected BB assembly; do not claim a complete final-prompt preview.",
+    "A strict semantic precedence of native AGENTS over developerInstructions cannot be guaranteed by concatenation order or an explanatory header; product policy/label needs explicit review.",
+    "Whether roles should retain independent native histories per chain or use fresh native sessions per execution remains a product choice; role/session isolation is mandatory either way.",
+    "Existing persisted request.params is flexible, but no typed role instruction identity/retry contract exists in the inspected paths; do not assume arbitrary payload history alone solves replay."
+  ],
+  "verificationLater": [
+    "immutable copies and all-role revisions",
+    "instruction-only next-turn application",
+    "steer leaves active snapshot intact",
+    "restart/retry/fork snapshot lineage",
+    "no policy/AGENTS/config writes",
+    "aggregate budget fails visibly",
+    "actual native start distinct from request acceptance"
+  ]
+}

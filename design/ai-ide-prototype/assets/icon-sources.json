@@ -1,0 +1,201 @@
+{
+  "semantic": {
+    "brain": "tailgrids-ide/brain.tsx",
+    "assistant": "AiBrain01Icon",
+    "plus": "PlusSignIcon",
+    "new": "BubbleChatAddIcon",
+    "search": "Search01Icon",
+    "team": "UserGroupIcon",
+    "folder": "Folder01Icon",
+    "clock": "Clock01Icon",
+    "chart": "ChartColumnIcon",
+    "pulse": "Activity01Icon",
+    "browser": "InternetIcon",
+    "terminal": "SourceCodeIcon",
+    "settings": "Settings01Icon",
+    "layers": "Layers01Icon",
+    "message": "BubbleChatIcon",
+    "shield": "SecurityCheckIcon",
+    "branch": "GitBranchIcon",
+    "copy": "Copy01Icon",
+    "monitor": "ComputerIcon",
+    "right": "SidebarRightIcon",
+    "left": "ArrowLeft01Icon",
+    "arrow": "ArrowRight01Icon",
+    "check": "Tick02Icon",
+    "mic": "Mic01Icon",
+    "link": "LinkSquare02Icon",
+    "pause": "PauseIcon",
+    "play": "PlayIcon",
+    "stop": "SquareIcon",
+    "eye": "ViewIcon",
+    "close": "Cancel01Icon",
+    "expand": "FullScreenIcon",
+    "collapse": "Minimize01Icon",
+    "send": "ArrowMoveDownLeftIcon",
+    "chevron": "ArrowDown01Icon",
+    "skills": "Layers01Icon",
+    "sliders": "SlidersHorizontalIcon",
+    "alert": "AlertCircleIcon",
+    "file": "FileEmpty02Icon",
+    "reload": "ArrowReloadHorizontalIcon",
+    "login": "Login01Icon",
+    "loading": "Loading03Icon",
+    "sidebar": "SidebarLeftIcon"
+  },
+  "svgSources": {
+    "ArrowLeft01Icon": "design/dialog-v2/drawer-open.html",
+    "ArrowRight01Icon": "design/dialog-v2/drawer-open.html",
+    "SidebarLeftIcon": "design/dialog-v2/drawer-open.html",
+    "SidebarRightIcon": "design/dialog-v2/drawer-open.html",
+    "tailgrids-ide/brain.tsx": "design/dialog-v2/drawer-open.html",
+    "BubbleChatAddIcon": "design/dialog-v2/drawer-open.html",
+    "Search01Icon": "design/dialog-v2/drawer-open.html",
+    "UserGroupIcon": "design/dialog-v2/drawer-open.html",
+    "Layers01Icon": "design/dialog-v2/drawer-open.html",
+    "Clock01Icon": "design/dialog-v2/drawer-open.html",
+    "ChartColumnIcon": "design/dialog-v2/drawer-open.html",
+    "Activity01Icon": "design/dialog-v2/drawer-open.html",
+    "InternetIcon": "design/dialog-v2/drawer-open.html",
+    "SlidersHorizontalIcon": "design/dialog-v2/drawer-open.html",
+    "ArrowDown01Icon": "design/dialog-v2/drawer-open.html",
+    "PlusSignIcon": "design/dialog-v2/drawer-open.html",
+    "Folder01Icon": "design/dialog-v2/drawer-open.html",
+    "BubbleChatIcon": "design/dialog-v2/drawer-open.html",
+    "Settings01Icon": "design/dialog-v2/drawer-open.html",
+    "AiBrain01Icon": "design/dialog-v2/drawer-open.html",
+    "Tick02Icon": "design/dialog-v2/drawer-open.html",
+    "FileEmpty02Icon": "design/dialog-v2/drawer-open.html",
+    "LinkSquare02Icon": "design/dialog-v2/drawer-open.html",
+    "ArrowMoveDownLeftIcon": "design/dialog-v2/drawer-open.html",
+    "GitBranchIcon": "design/dialog-v2/drawer-open.html",
+    "SecurityCheckIcon": "design/dialog-v2/drawer-open.html",
+    "Cancel01Icon": "design/dialog-v2/drawer-open.html",
+    "SourceCodeIcon": "design/dialog-v2/drawer-open.html",
+    "SquareIcon": "design/dialog-v2/stopped.html",
+    "Loading03Icon": "design/dialog-v2/running.html",
+    "AlertCircleIcon": "design/dialog-v2/error.html",
+    "ArrowReloadHorizontalIcon": "design/dialog-v2/error.html",
+    "Login01Icon": "design/accounts-v2/connect.html",
+    "Copy01Icon": "design/teams-v1/index.html",
+    "PlayIcon": "@hugeicons/core-free-icons 4.2.3/dist/cjs/PlayIcon.js",
+    "PauseIcon": "@hugeicons/core-free-icons 4.2.3/dist/cjs/PauseIcon.js",
+    "Mic01Icon": "@hugeicons/core-free-icons 4.2.3/dist/cjs/Mic01Icon.js",
+    "ComputerIcon": "@hugeicons/core-free-icons 4.2.3/dist/cjs/ComputerIcon.js",
+    "Maximize01Icon": "@hugeicons/core-free-icons 4.2.3/dist/cjs/Maximize01Icon.js",
+    "Minimize01Icon": "@hugeicons/core-free-icons 4.2.3/dist/cjs/Minimize01Icon.js",
+    "ViewIcon": "@hugeicons/core-free-icons 4.2.3/dist/cjs/ViewIcon.js",
+    "FullScreenIcon": "@hugeicons/core-free-icons 4.2.3/dist/cjs/FullScreenIcon.js"
+  },
+  "providerSources": {
+    "repository": "/Users/kirillmarisov/.ai-ide/plugins/environment-personal-workspace/host-data/workspaces/thr_k4wj6xeki3/bb-tailgrids",
+    "files": [
+      {
+        "local": "assets/providers/codex.svg",
+        "source": "plugins/provider-acp/icons/registry-codex-acp.svg",
+        "copiedFrom": "assets/codex.svg"
+      },
+      {
+        "local": "assets/providers/claude-code.svg",
+        "source": "plugins/provider-claude-code/icons/claude-code.svg",
+        "copiedFrom": "assets/claude-code.svg"
+      },
+      {
+        "local": "assets/providers/gemini.svg",
+        "source": "plugins/provider-acp/icons/registry-gemini.svg",
+        "copiedFrom": "assets/gemini.svg"
+      },
+      {
+        "local": "assets/providers/kimi.svg",
+        "source": "plugins/provider-acp/icons/registry-kimi-code.svg",
+        "copiedFrom": "assets/kimi.svg"
+      },
+      {
+        "local": "assets/providers/qwen.svg",
+        "source": "plugins/provider-acp/icons/registry-qwen-code.svg",
+        "copiedFrom": "assets/qwen.svg"
+      },
+      {
+        "local": "assets/providers/antigravity.svg",
+        "source": "plugins/provider-acp/icons/registry-antigravity-acp.svg",
+        "copiedFrom": "assets/antigravity.svg"
+      }
+    ],
+    "ollama": "Neutral Layers01Icon from inherited Hugeicons; not an Ollama trademark logo",
+    "stars": "Unicode symbols, no additional icon package"
+  },
+  "sourceIconVersions": {
+    "artboards": "4.3.5",
+    "additionalControls": "4.2.3"
+  },
+  "activeProviderSources": [
+    {
+      "provider": "claude",
+      "local": "assets/providers/claude-color.svg",
+      "source": "https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/claude-color.svg",
+      "rawSource": "https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-svg/icons/claude-color.svg",
+      "license": "MIT LobeHub; assets/providers/LICENSE-LOBE-ICONS.txt",
+      "sha256": "a3101f3047a119aa11825ad9369510f0c472428c8c52d420e31bc62db44a8364",
+      "rendering": "Exact SVG nodes, inline to retain currentColor on dark surface; class and aria-hidden only added to root element"
+    },
+    {
+      "provider": "qwen",
+      "local": "assets/providers/qwen-color.svg",
+      "source": "https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/qwen-color.svg",
+      "rawSource": "https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-svg/icons/qwen-color.svg",
+      "license": "MIT LobeHub; assets/providers/LICENSE-LOBE-ICONS.txt",
+      "sha256": "a158a0e3ed5b541e4f91384ece02c3acf0a0d81b7b11a46d77bafb248b09e32c",
+      "rendering": "Exact SVG nodes, inline to retain currentColor on dark surface; class and aria-hidden only added to root element"
+    },
+    {
+      "provider": "kimi",
+      "local": "assets/providers/kimi-color.svg",
+      "source": "https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/kimi-color.svg",
+      "rawSource": "https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-svg/icons/kimi-color.svg",
+      "license": "MIT LobeHub; assets/providers/LICENSE-LOBE-ICONS.txt",
+      "sha256": "0bdb95375d7c6e90a1850e91cd36770da2bc98fa33ec2d783f4a8fed027da85f",
+      "rendering": "Exact SVG nodes, inline to retain currentColor on dark surface; class and aria-hidden only added to root element"
+    },
+    {
+      "provider": "codex",
+      "local": "assets/providers/codex-native.svg",
+      "source": "bb-provider-connections/plugins/provider-codex/icons/codex.svg",
+      "sha256": "688b78b75ffe1a5c268164ff888d18a343880cf367c136e9b5d67b485be2cf02",
+      "license": "MIT repository; LICENSE-IDE-ASSETS.txt",
+      "rendering": "Native monochrome currentColor SVG inline; no invert/grayscale filter"
+    },
+    {
+      "provider": "antigravity",
+      "local": "assets/providers/antigravity-native.png",
+      "source": "bb-provider-connections/apps/app/src/assets/workspace-open-target-icons/antigravity.png",
+      "sha256": "74c042a2e6ec396e5ecab04050e3b9f5a8c89b0015c87b4a6141954a6f3225c4",
+      "license": "MIT repository; LICENSE-IDE-ASSETS.txt",
+      "rendering": "Unmodified native color PNG, no filter"
+    },
+    {
+      "provider": "ollama",
+      "local": "assets/providers/ollama.svg",
+      "source": "https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/ollama.svg",
+      "rawSource": "https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-svg/icons/ollama.svg",
+      "license": "MIT LobeHub; assets/providers/LICENSE-LOBE-ICONS.txt",
+      "sha256": "3a268218fb2e6e81fa31df70f70b51331625047794db81db21d35359428fae7a",
+      "rendering": "Exact monochrome Ollama brand SVG, inline currentColor; no filters; only root class and aria-hidden added"
+    }
+  ],
+  "activeProviderIds": [
+    "codex",
+    "claude",
+    "antigravity",
+    "qwen",
+    "kimi",
+    "ollama"
+  ],
+  "ollama": "Exact LobeHub Ollama SVG, real llama trademark artwork; neutral Layers is only unknown-provider fallback",
+  "inactiveProviderAssets": "Earlier monochrome copies remain for provenance only; Gemini is not exposed by providerMark or current catalog",
+  "fullscreenSource": {
+    "packagePath": "/Users/kirillmarisov/.ai-ide/plugins/cache/git/github.com/suiramdev/bb-plugin-gitlab/0938f296bc5b6cece9be6ae0c64f26e17aed8f58/node_modules/@hugeicons/core-free-icons",
+    "source": "/Users/kirillmarisov/.ai-ide/plugins/cache/git/github.com/suiramdev/bb-plugin-gitlab/0938f296bc5b6cece9be6ae0c64f26e17aed8f58/node_modules/@hugeicons/core-free-icons/dist/cjs/FullScreenIcon.js",
+    "version": "4.2.3",
+    "reason": "Four open screen corners; exact native array, replaces gesture-like Maximize01Icon"
+  }
+}

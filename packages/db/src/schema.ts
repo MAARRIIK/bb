@@ -753,6 +753,24 @@ export const threadTurnRequests = sqliteTable(
   ],
 );
 
+export const threadRunDispatches = sqliteTable(
+  "thread_run_dispatches",
+  {
+    requestId: text("request_id").primaryKey(),
+    threadId: text("thread_id")
+      .notNull()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    executionId: text("execution_id").notNull(),
+    hostId: text("host_id").notNull(),
+    state: text("state", {
+      enum: ["uncertain", "accepted", "not-started"],
+    }).notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [index("thread_run_dispatches_thread_idx").on(table.threadId)],
+);
+
 export const threadRunStates = sqliteTable(
   "thread_run_states",
   {

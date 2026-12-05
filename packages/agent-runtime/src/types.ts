@@ -117,6 +117,7 @@ export interface AgentRuntimeBridgeLaunch {
   };
   providerOptions: JsonObject;
   envPassthrough: readonly string[];
+  privateEnvNames?: readonly string[];
 }
 
 export interface EnsureProviderArgs {

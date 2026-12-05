@@ -1,0 +1,912 @@
+[
+  {
+    "actions": [
+      {
+        "buttons": [
+          {
+            "bottom": 386.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1383.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1281.59375,
+            "y": 358.1953125
+          },
+          {
+            "bottom": 386.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1458,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1389.609375,
+            "y": 358.1953125
+          }
+        ],
+        "cellRight": 1468,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1458,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 452.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1383.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1281.59375,
+            "y": 424.1953125
+          },
+          {
+            "bottom": 452.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1458,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1389.609375,
+            "y": 424.1953125
+          }
+        ],
+        "cellRight": 1468,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1458,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 518.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1383.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1281.59375,
+            "y": 490.1953125
+          },
+          {
+            "bottom": 518.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1458,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1389.609375,
+            "y": 490.1953125
+          }
+        ],
+        "cellRight": 1468,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1458,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 584.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1383.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1281.59375,
+            "y": 556.1953125
+          },
+          {
+            "bottom": 584.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1458,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1389.609375,
+            "y": 556.1953125
+          }
+        ],
+        "cellRight": 1468,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1458,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 650.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1383.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1281.59375,
+            "y": 622.1953125
+          },
+          {
+            "bottom": 650.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1458,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1389.609375,
+            "y": 622.1953125
+          }
+        ],
+        "cellRight": 1468,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1458,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 716.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1383.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1281.59375,
+            "y": 688.1953125
+          },
+          {
+            "bottom": 716.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1458,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1389.609375,
+            "y": 688.1953125
+          }
+        ],
+        "cellRight": 1468,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1458,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 782.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1383.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1281.59375,
+            "y": 754.1953125
+          },
+          {
+            "bottom": 782.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1458,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1389.609375,
+            "y": 754.1953125
+          }
+        ],
+        "cellRight": 1468,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1458,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 848.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1383.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1281.59375,
+            "y": 820.1953125
+          },
+          {
+            "bottom": 848.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1458,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1389.609375,
+            "y": 820.1953125
+          }
+        ],
+        "cellRight": 1468,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1458,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 914.4453125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1383.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1281.59375,
+            "y": 886.4453125
+          },
+          {
+            "bottom": 914.4453125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1458,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1389.609375,
+            "y": 886.4453125
+          }
+        ],
+        "cellRight": 1468,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1458,
+        "sameRow": true,
+        "scroll": 180
+      }
+    ],
+    "captionVisible": false,
+    "counts": [
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "1"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      }
+    ],
+    "dataCenters": [
+      635.1953125,
+      815.9921875,
+      996.7890625,
+      1177.59375
+    ],
+    "documentWidth": 1512,
+    "headers": [
+      {
+        "align": "left",
+        "center": 454.3984375,
+        "padding": "10px",
+        "width": 180.796875
+      },
+      {
+        "align": "center",
+        "center": 635.1953125,
+        "padding": "10px",
+        "width": 180.796875
+      },
+      {
+        "align": "center",
+        "center": 815.9921875,
+        "padding": "10px",
+        "width": 180.796875
+      },
+      {
+        "align": "center",
+        "center": 996.7890625,
+        "padding": "10px",
+        "width": 180.796875
+      },
+      {
+        "align": "center",
+        "center": 1177.59375,
+        "padding": "10px",
+        "width": 180.8125
+      },
+      {
+        "align": "left",
+        "center": 1368,
+        "padding": "10px",
+        "width": 200
+      }
+    ],
+    "intervals": [
+      180.796875,
+      180.796875,
+      180.8046875
+    ],
+    "pageScroll": 1174,
+    "pageWidth": 1174,
+    "rowHeights": [
+      66,
+      66,
+      66,
+      66,
+      66,
+      66,
+      66,
+      66,
+      66
+    ],
+    "rows": 9,
+    "size": {
+      "height": 982,
+      "width": 1512
+    },
+    "tableWidth": 1104,
+    "textOverflow": []
+  },
+  {
+    "actions": [
+      {
+        "buttons": [
+          {
+            "bottom": 403.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1151.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1049.59375,
+            "y": 375.1953125
+          },
+          {
+            "bottom": 403.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1226,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1157.609375,
+            "y": 375.1953125
+          }
+        ],
+        "cellRight": 1236,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1226,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 469.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1151.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1049.59375,
+            "y": 441.1953125
+          },
+          {
+            "bottom": 469.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1226,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1157.609375,
+            "y": 441.1953125
+          }
+        ],
+        "cellRight": 1236,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1226,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 535.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1151.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1049.59375,
+            "y": 507.1953125
+          },
+          {
+            "bottom": 535.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1226,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1157.609375,
+            "y": 507.1953125
+          }
+        ],
+        "cellRight": 1236,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1226,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 601.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1151.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1049.59375,
+            "y": 573.1953125
+          },
+          {
+            "bottom": 601.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1226,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1157.609375,
+            "y": 573.1953125
+          }
+        ],
+        "cellRight": 1236,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1226,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 667.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1151.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1049.59375,
+            "y": 639.1953125
+          },
+          {
+            "bottom": 667.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1226,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1157.609375,
+            "y": 639.1953125
+          }
+        ],
+        "cellRight": 1236,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1226,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 733.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1151.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1049.59375,
+            "y": 705.1953125
+          },
+          {
+            "bottom": 733.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1226,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1157.609375,
+            "y": 705.1953125
+          }
+        ],
+        "cellRight": 1236,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1226,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 799.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1151.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1049.59375,
+            "y": 771.1953125
+          },
+          {
+            "bottom": 799.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1226,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1157.609375,
+            "y": 771.1953125
+          }
+        ],
+        "cellRight": 1236,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1226,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 865.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1151.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1049.59375,
+            "y": 837.1953125
+          },
+          {
+            "bottom": 865.1953125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1226,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1157.609375,
+            "y": 837.1953125
+          }
+        ],
+        "cellRight": 1236,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1226,
+        "sameRow": true,
+        "scroll": 180
+      },
+      {
+        "buttons": [
+          {
+            "bottom": 931.4453125,
+            "font": "12px",
+            "height": 28,
+            "label": "Сброс лимита",
+            "right": 1151.609375,
+            "width": 102.015625,
+            "wrap": "nowrap",
+            "x": 1049.59375,
+            "y": 903.4453125
+          },
+          {
+            "bottom": 931.4453125,
+            "font": "12px",
+            "height": 28,
+            "label": "Открыть",
+            "right": 1226,
+            "width": 68.390625,
+            "wrap": "nowrap",
+            "x": 1157.609375,
+            "y": 903.4453125
+          }
+        ],
+        "cellRight": 1236,
+        "cellWidth": 200,
+        "client": 180,
+        "gap": 6,
+        "right": 1226,
+        "sameRow": true,
+        "scroll": 180
+      }
+    ],
+    "captionVisible": false,
+    "counts": [
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "1"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      },
+      {
+        "background": "rgba(0, 0, 0, 0)",
+        "font": "15px",
+        "height": "20px",
+        "padding": "0px",
+        "radius": "0px",
+        "tag": "SPAN",
+        "text": "Неизвестно"
+      }
+    ],
+    "dataCenters": [
+      565.59765625,
+      699.99609375,
+      834.39453125,
+      968.796875
+    ],
+    "documentWidth": 1280,
+    "headers": [
+      {
+        "align": "left",
+        "center": 431.19921875,
+        "padding": "10px",
+        "width": 134.3984375
+      },
+      {
+        "align": "center",
+        "center": 565.59765625,
+        "padding": "10px",
+        "width": 134.3984375
+      },
+      {
+        "align": "center",
+        "center": 699.99609375,
+        "padding": "10px",
+        "width": 134.3984375
+      },
+      {
+        "align": "center",
+        "center": 834.39453125,
+        "padding": "10px",
+        "width": 134.3984375
+      },
+      {
+        "align": "center",
+        "center": 968.796875,
+        "padding": "10px",
+        "width": 134.40625
+      },
+      {
+        "align": "left",
+        "center": 1136,
+        "padding": "10px",
+        "width": 200
+      }
+    ],
+    "intervals": [
+      134.3984375,
+      134.3984375,
+      134.40234375
+    ],
+    "pageScroll": 942,
+    "pageWidth": 942,
+    "rowHeights": [
+      66,
+      66,
+      66,
+      66,
+      66,
+      66,
+      66,
+      66,
+      66
+    ],
+    "rows": 9,
+    "size": {
+      "height": 800,
+      "width": 1280
+    },
+    "tableWidth": 872,
+    "textOverflow": []
+  }
+]

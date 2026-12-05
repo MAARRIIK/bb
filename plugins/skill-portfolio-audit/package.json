@@ -1,0 +1,41 @@
+{
+  "name": "bb-plugin-bb--skill-portfolio-audit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic read-only skill catalog audit",
+  "engines": {
+    "bb": ">=0.47",
+    "bbPluginSdk": ">=0.6.181"
+  },
+  "bb": {
+    "name": "Skill portfolio audit",
+    "description": "Inventory catalog skills and explain possible trigger overlaps",
+    "branding": {
+      "icon": "ListChecks"
+    },
+    "server": "./server.ts",
+    "skills": [
+      "skills"
+    ]
+  },
+  "scripts": {
+    "test": "vitest run --config vitest.config.ts",
+    "test:catalog": "vitest run --config vitest.catalog.config.ts",
+    "typecheck": "tsrs --noEmit",
+    "lint": "oxlint --ignore-pattern node_modules --ignore-pattern dist .",
+    "prepare:bundled": "bb-plugin-build prepare-bundled"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@bb/plugin-build": "workspace:*",
+    "@get-bb/plugin-sdk": "workspace:*",
+    "@types/node": "^22.20.5",
+    "tsrs": "0.18.0-ts7.1.0-dev.20260929",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vitest": "^4.1.12"
+  },
+  "license": "MIT"
+}

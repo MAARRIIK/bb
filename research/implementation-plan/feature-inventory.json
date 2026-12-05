@@ -1,0 +1,1641 @@
+{
+  "schemaVersion": 1,
+  "kind": "feature-inventory",
+  "language": "ru",
+  "baselineCheckout": "bb-ide-design",
+  "baselineHead": "34ab8944271302264a56c6bed95031ea65ba9e99",
+  "createdOn": "2026-12-06",
+  "scope": "Readonly source inventory for full implementation planning after prototype freeze. Prototype UI currently in progress. Existing reusable primitives are not complete end-to-end new UI features.",
+  "statusDefinitions": {
+    "backend-ready": "Найден существующий backend/API/SDK/CLI primitive для повторного использования. Это НЕ готовая end-to-end функция нового макета; новая UI интеграция и проверки ещё нужны.",
+    "partial": "Есть пригодные примитивы/часть поверхности, но целевой сценарий требует новых контрактов или интеграции.",
+    "prototype-only": "UI/локальный сценарий или внешний подтверждённый RPC описаны, но целевой production adapter/domain/runtime не реализован или не подключён.",
+    "unknown": "Реальный поддержанный контракт в baseline не подтверждён; решение/исследование нужны до promise в UI."
+  },
+  "securityGate": {
+    "exactSecurityScanToolAvailable": false,
+    "action": "Only /tmp candidate artifacts written; coordinator must scan before copying into research/implementation-plan/."
+  },
+  "limitations": [
+    "Read source only; tests, builds, CLI auth, provider/API calls, installs and commits not run.",
+    "No credentials or real user profile read.",
+    "Static code existence is not proof of installation, current provider entitlement, authentication, quota or end-to-end correctness.",
+    "Prototype app.js changed concurrently during inventory; final references/digests reflect the observed end-of-inventory source. ROLE-INSTRUCTIONS.md introductory implementation status is stale versus current roleForm/teamForm code.",
+    "Official/version-gated Codex reset RPC confirmation and WEB reviewed/prepared branch status are supplied by coordinator; no external API/auth/runtime verification was performed by this inventory agent."
+  ],
+  "features": [
+    {
+      "id": "F01",
+      "domain": "workspace",
+      "feature": "Проекты и источники",
+      "status": "backend-ready",
+      "uiScenario": "Создать/переименовать/удалить проект; свернуть проекты; плюс создаёт диалог в выбранном проекте.",
+      "existingBackend": "Core project CRUD/source routes; sdk.projects; bb project.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 422,
+          "code": "get(routes.list, (context, query) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 442,
+          "code": "post(routes.create, async (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 508,
+          "code": "patch(routes.update, async (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/project.ts",
+          "line": 512,
+          "code": ".command(\"create\")"
+        }
+      ],
+      "gap": "Подключить новую навигацию к ID проектов, источникам и delete policy; seed names не ID. Sidebar collapse/width — preferences, не свойства проекта.",
+      "acceptanceTests": [
+        "Два проекта с одинаковым именем не смешивают диалоги.",
+        "Создание через UI/SDK/CLI даёт один контракт.",
+        "Отмена удаления сохраняет источник; удаление активного проекта даёт согласованный переход."
+      ]
+    },
+    {
+      "id": "F02",
+      "domain": "workspace",
+      "feature": "Машина, ветка, окружение и копия",
+      "status": "partial",
+      "uiScenario": "В новом диалоге выбрать компьютер, main/ветку, отдельную копию или рабочую папку.",
+      "existingBackend": "Project branches/source routes; thread provisioning/environment policies существуют.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 922,
+          "code": "get(routes.branches, async (context, query) =>"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/services/threads/thread-provisioning.ts",
+          "line": 309,
+          "code": "export function requestThreadProvision("
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/thread/spawn.ts",
+          "line": 324,
+          "code": ".command(\"spawn\")"
+        }
+      ],
+      "gap": "Новая форма должна выражать реальный environment provider и provisioning state; подпись «Этот компьютер» не отменяет target host.",
+      "acceptanceTests": [
+        "Ветка/host из snapshot сохраняются при отложенной отправке.",
+        "Недоступный host не теряет текст и не создаёт вторую копию при повторе.",
+        "Совместимость окружения проверяется до запуска."
+      ]
+    },
+    {
+      "id": "F03",
+      "domain": "conversation",
+      "feature": "Диалоги, история и статусы",
+      "status": "backend-ready",
+      "uiScenario": "Новый/существующий диалог, running/empty/error/stopped; читать длинную переписку и результат.",
+      "existingBackend": "Core list/create/update/delete; timeline/events/pagination; sdk.threads; bb thread.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/base.ts",
+          "line": 310,
+          "code": "get(routes.list, (context, query) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/base.ts",
+          "line": 398,
+          "code": "post(routes.create, async (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/data.ts",
+          "line": 237,
+          "code": "get(routes.timeline, (context, query) => {"
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 740,
+          "code": "send(args: ThreadSendArgs): Promise<ThreadSendResult>;"
+        }
+      ],
+      "gap": "Новый transcript должен использовать реальные sequence/status/interaction; не учебные таймеры. Сохранить read/unread, archive/fork, если продукт их оставляет.",
+      "acceptanceTests": [
+        "История > одного окна догружается без дублей/потери позиции.",
+        "Перезагрузка во время running восстанавливает серверный статус.",
+        "Два открытых диалога получают только собственные события."
+      ]
+    },
+    {
+      "id": "F04",
+      "domain": "conversation",
+      "feature": "Composer и отправка",
+      "status": "backend-ready",
+      "uiScenario": "Enter отправляет, Shift+Enter добавляет строку; Send; копировать сообщение; не терять черновик.",
+      "existingBackend": "Core acceptThreadSendRequest; sdk.threads.send; bb thread tell; submission lock.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/actions.ts",
+          "line": 237,
+          "code": "post(routes.send, async (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/app/src/views/thread-detail/useDraftSubmission.ts",
+          "line": 30,
+          "code": "async function submitDraftForKey("
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/thread/actions.ts",
+          "line": 547,
+          "code": ".command(\"tell <id> [message]\")"
+        },
+        {
+          "path": "bb-ide-design/packages/plugin-sdk/src/internal/composer-handle.ts",
+          "line": 227,
+          "code": "export function createComposerHandleBinding("
+        }
+      ],
+      "gap": "Реальный composer и SDK handle должны стать общей точкой send, включая shortcuts; локальная защита double click не заменяет request dedupe.",
+      "acceptanceTests": [
+        "Двойной Enter/клик при задержке создаёт один запрос.",
+        "Ошибка/переключение проекта сохраняют текст, переносы, selection и вложения.",
+        "Copy копирует текст, не HTML."
+      ]
+    },
+    {
+      "id": "F05",
+      "domain": "conversation",
+      "feature": "Plan, reasoning и Fast mode",
+      "status": "partial",
+      "uiScenario": "Выполнение/Планирование; segmented reasoning до 6 уровней только из capabilities выбранной модели; Fast при поддержке.",
+      "existingBackend": "Provider capabilities/execution options; reasoning policy; thread session-option patch.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/services/threads/thread-reasoning-policy.ts",
+          "line": 4,
+          "code": "export function getSupportedReasoningLevelsForProvider("
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/services/threads/thread-session-options.ts",
+          "line": 143,
+          "code": "export function applyThreadSessionOptionPatch("
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/providers.ts",
+          "line": 42,
+          "code": "models(args?: ProviderModelsArgs): Promise<ProviderModelsResult>;"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-openrouter/server.ts",
+          "line": 27,
+          "code": "capabilities: {"
+        }
+      ],
+      "gap": "Segmented reasoning показывает не более 6 реально поддерживаемых model-specific IDs, без универсального списка. Маппить UI labels на IDs только из capabilities конкретной модели; Fast=service tier лишь где поддержан. Plan не должен быть общей строкой для всех adapters.",
+      "acceptanceTests": [
+        "Сегменты отражают только текущую model capability, до 6; 0/1/6 уровней и смена модели/аккаунта проверены.",
+        "Неподдерживаемые level/tier нельзя отправить ни UI, ни CLI/SDK.",
+        "Смена модели инвалидирует неподдерживаемые настройки явно.",
+        "Начавшийся запрос хранит исходные execution options."
+      ]
+    },
+    {
+      "id": "F06",
+      "domain": "conversation",
+      "feature": "Вложения и skills в запросе",
+      "status": "backend-ready",
+      "uiScenario": "Добавить файл, увидеть имя/детали; найти skill, прочесть и вставить в запрос.",
+      "existingBackend": "Project attachment upload/copy/content; skills list/content и provider commands; plugin composer extension.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 933,
+          "code": "post(routes.uploadAttachment, async (context) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 969,
+          "code": "post(routes.copyAttachments, async (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/projects.ts",
+          "line": 815,
+          "code": "get(routes.skills, async (context, query) => {"
+        },
+        {
+          "path": "bb-ide-design/plugins/skills/server.ts",
+          "line": 30,
+          "code": "const { skills } = await bb.sdk.skills.list(scopeOf(workspace));"
+        },
+        {
+          "path": "bb-ide-design/plugins/skills/server.ts",
+          "line": 47,
+          "code": "bb.rpc.register(rpcContract, {"
+        }
+      ],
+      "gap": "Имена файлов макета заменить attachment refs и host ownership; использовать реальный skill identity, path и scope. Каталог макета не подтверждает установку.",
+      "acceptanceTests": [
+        "Большое/неподдерживаемое вложение даёт явную ошибку, черновик сохраняется.",
+        "Удалённый skill не подставляется по совпавшему имени.",
+        "Вложение доставлено нужному host и не дублируется при retry."
+      ]
+    },
+    {
+      "id": "F07",
+      "domain": "conversation",
+      "feature": "Очередь, черновик, отложенная отправка",
+      "status": "partial",
+      "uiScenario": "Send menu: queue, другая модель задания, draft, scheduled; редактировать/удалить/запустить сейчас.",
+      "existingBackend": "Durable queuedThreadMessages; create/update/reorder/group/sendNow; sendAt; cross-thread queue; SDK queue methods.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/actions.ts",
+          "line": 273,
+          "code": "post(routes.createQueuedMessage, async (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/actions.ts",
+          "line": 288,
+          "code": "post(routes.sendQueuedMessage, async (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/actions.ts",
+          "line": 339,
+          "code": "payload.sendAt !== undefined &&"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/queue.ts",
+          "line": 22,
+          "code": "export function registerQueueRoutes(app: Hono, deps: AppDeps): void {"
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 1170,
+          "code": "async create(input) {"
+        }
+      ],
+      "gap": "Queue/scheduled уже имеют backend; единый outbox со свободными drafts из макета потребует явной модели drafts и owner/snapshot policy. Не запускать past due автоматически по UI-таймеру.",
+      "acceptanceTests": [
+        "После рестарта sendAt/порядок/модель сохранены; due message dispatched один раз.",
+        "Editing claimed row даёт conflict вместо потери.",
+        "Удаление/Stop не отправляют отменённый элемент."
+      ]
+    },
+    {
+      "id": "F08",
+      "domain": "conversation",
+      "feature": "Stop и отмена текущего запроса",
+      "status": "backend-ready",
+      "uiScenario": "Stop немедленно отражает stopping, затем подтверждённый stopped; другие диалоги продолжают.",
+      "existingBackend": "stopThreadForCurrentState, lifecycle, sdk.threads.stop, bb thread stop.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/actions.ts",
+          "line": 481,
+          "code": "post(routes.stop, async (context) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/services/threads/thread-lifecycle.ts",
+          "line": 965,
+          "code": "export async function stopThreadForCurrentState("
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 750,
+          "code": "stop(args: ThreadActionArgs): Promise<ThreadStopResult>;"
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/thread/actions.ts",
+          "line": 659,
+          "code": ".command(\"stop [id]\")"
+        }
+      ],
+      "gap": "Для команд нужен request-scoped cascade по owned children; thread stop сам по себе не доказывает такую связь. UI не должен объявлять stopped до подтверждения.",
+      "acceptanceTests": [
+        "Stop during startup/stream/tool/approval безопасно завершает свою работу.",
+        "Поздний callback не возвращает stopped в running.",
+        "Независимые запросы остаются активны; повторный Stop идемпотентен."
+      ]
+    },
+    {
+      "id": "F09",
+      "domain": "conversation",
+      "feature": "Ошибки, ручной и автоматический Retry",
+      "status": "backend-ready",
+      "uiScenario": "Читаемая ошибка с повтором; pending retry с причиной и временем; отменить ожидание.",
+      "existingBackend": "Core retryFailedTurn; provider-retry policy/diagnostic RPC; sdk.threads.retry; CLI retry.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/actions.ts",
+          "line": 266,
+          "code": "post(routes.retry, async (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-retry/server.ts",
+          "line": 81,
+          "code": "bb.rpc.register("
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-retry/server.ts",
+          "line": 257,
+          "code": "await bb.sdk.threads.retry({"
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/thread/actions.ts",
+          "line": 626,
+          "code": ".command(\"retry [id]\")"
+        }
+      ],
+      "gap": "Свести transport/provider/auth/quota/validation failures в честные состояния; retries команды отличаются от повторения одного provider turn.",
+      "acceptanceTests": [
+        "Auth/quota/network ошибки различимы, unknown retryAt не выдумывается.",
+        "Ручной повтор и auto retry не создают две попытки одного failed request.",
+        "Stop/редактирование контекста отменяют невалидный auto retry."
+      ]
+    },
+    {
+      "id": "F10",
+      "domain": "conversation",
+      "feature": "Approvals и вопросы пользователю",
+      "status": "backend-ready",
+      "uiScenario": "Разрешить/Отклонить, предоставить текстовый ответ; ждать реального решения.",
+      "existingBackend": "Interactions routes and sdk.threads.interactions.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/interactions.ts",
+          "line": 39,
+          "code": "get(routes.interactions, (context) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/interactions.ts",
+          "line": 71,
+          "code": "post(routes.respondToInteraction, async (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 1137,
+          "code": "async list(input) {"
+        }
+      ],
+      "gap": "Учебные local approval не переносить как разрешения runtime; сохранять request identity, provider-specific question schema и cancellation.",
+      "acceptanceTests": [
+        "Дублирующий/устаревший ответ не разрешает следующий запрос.",
+        "Перезагрузка сохраняет pending interaction.",
+        "Decline/Stop возвращаются в тот же диалог и не расширяют permissions."
+      ]
+    },
+    {
+      "id": "F11",
+      "domain": "tools",
+      "feature": "Files и редактор",
+      "status": "backend-ready",
+      "uiScenario": "Открыть Files справа, дерево/поиск/preview/edit, вставить ссылку или вложить файл.",
+      "existingBackend": "Core host-scoped file operations, sdk.files, bb file; file-manager and monaco plugins.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/files.ts",
+          "line": 202,
+          "code": "post(fileRoutes.read, (context, payload) =>"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/files.ts",
+          "line": 221,
+          "code": "post(fileRoutes.write, (context, payload) =>"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/files.ts",
+          "line": 304,
+          "code": "post(fileRoutes.move, (context, payload) =>"
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/files.ts",
+          "line": 89,
+          "code": "export interface FilesArea {"
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/file.ts",
+          "line": 73,
+          "code": ".command(\"file\")"
+        }
+      ],
+      "gap": "Сохранить host/root permissions и conflict policy; новый панельный host не должен создавать отдельный filesystem backend.",
+      "acceptanceTests": [
+        "Path traversal/symlink outside root запрещены тем же backend.",
+        "Изменённый извне файл не перезаписывается молча.",
+        "Ошибки read-only/disconnected host показаны без потери edits."
+      ]
+    },
+    {
+      "id": "F12",
+      "domain": "tools",
+      "feature": "Diff и Git",
+      "status": "backend-ready",
+      "uiScenario": "Открыть Изменения, список файлов, diff, file sides/branch; вернуться в чат.",
+      "existingBackend": "Git plugin keyed reads status/patches/files/diff/fileSide and bb git.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/plugins/git/server.ts",
+          "line": 230,
+          "code": "bb.rpc.register("
+        },
+        {
+          "path": "bb-ide-design/plugins/git/server.ts",
+          "line": 254,
+          "code": "diff: ({ environmentId, target, maxDiffBytes, maxFileListBytes }) =>"
+        },
+        {
+          "path": "bb-ide-design/plugins/git/server.ts",
+          "line": 259,
+          "code": "files: ({ environmentId, target, ignoreWhitespace }) => {"
+        },
+        {
+          "path": "bb-ide-design/plugins/git/server.ts",
+          "line": 392,
+          "code": "bb.cli.register(createGitCli(reads, viewed));"
+        }
+      ],
+      "gap": "Новый Diff host должен переиспользовать plugin registration/target и invalidation, а не seed diff. Не потерять base/revision/View state.",
+      "acceptanceTests": [
+        "Правка внешним процессом обновляет тот же environment diff.",
+        "Binary/large/untracked/renamed файлы отображаются корректно.",
+        "Смена диалога не показывает diff другой копии."
+      ]
+    },
+    {
+      "id": "F13",
+      "domain": "tools",
+      "feature": "Терминал",
+      "status": "backend-ready",
+      "uiScenario": "Открыть Terminal справа, ввод/вывод/resize, несколько sessions, закрыть или перезапустить.",
+      "existingBackend": "Terminal routes/session service/ws; sdk.terminals; bb terminal.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/terminals.ts",
+          "line": 16,
+          "code": "get(routes.list, (context, query) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/terminals.ts",
+          "line": 21,
+          "code": "post(routes.create, async (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/terminals.ts",
+          "line": 56,
+          "code": "post(routes.input, (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/terminals.ts",
+          "line": 64,
+          "code": "post(routes.resize, (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/terminal.ts",
+          "line": 124,
+          "code": ".command(\"terminal\")"
+        }
+      ],
+      "gap": "Заменить mock command map реальным terminal session panel, target host/cwd, reconnect and exit handling.",
+      "acceptanceTests": [
+        "UTF-8/paste/control chars/resize работают.",
+        "Reconnect не создаёт второй процесс и сохраняет ограниченный output.",
+        "Close/host loss отражают process status, не только скрывают панель."
+      ]
+    },
+    {
+      "id": "F14",
+      "domain": "tools",
+      "feature": "Браузер и preview",
+      "status": "backend-ready",
+      "uiScenario": "Sidebar Browser и toolbar открывают одну панель; адрес/вкладки/preview; явное управление сессией.",
+      "existingBackend": "experimental_desktopBrowsers routes/SDK; browser-automation open/run/screenshot/stop RPC+CLI and cleanup.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/desktop-browsers.ts",
+          "line": 54,
+          "code": "post(routes.listInstances, async (c, input) =>"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/desktop-browsers.ts",
+          "line": 68,
+          "code": "post(routes.acquireControl, async (c, input) =>"
+        },
+        {
+          "path": "bb-ide-design/plugins/browser-automation/server.ts",
+          "line": 505,
+          "code": "bb.rpc.register(rpcContract, {"
+        },
+        {
+          "path": "bb-ide-design/plugins/browser-automation/server.ts",
+          "line": 637,
+          "code": "bb.cli.register(createBrowserAutomationCli({ execute: executeCli }));"
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/desktop-browsers.ts",
+          "line": 40,
+          "code": "export interface ExperimentalDesktopBrowsersArea {"
+        }
+      ],
+      "gap": "preview:// макета — только подпись. Связать реальный browser provider, leases/manual takeover/cleanup; не смешать с WEB model connection.",
+      "acceptanceTests": [
+        "Оба entrypoint используют одну selected session.",
+        "Закрытие/timeout/restart очищают lease; unreachable desktop виден как pending cleanup.",
+        "Невалидный URL и disconnected desktop дают recoverable error."
+      ]
+    },
+    {
+      "id": "F15",
+      "domain": "tools",
+      "feature": "Помощник IDE",
+      "status": "prototype-only",
+      "uiScenario": "Правый helper объясняет настройку и предлагает изменения.",
+      "existingBackend": "В макете helper локальный; системные AI services и advisor существуют, но не подтверждают этот helper workflow.",
+      "evidence": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 7,
+          "code": "const u={page:document.body.dataset.initialView||\"home\",provider:\"codex\",team:state.teams[0]?.id,tab:\"builder\",filter:\"all\",chat:document.body.dataset.initialView===\"chat\"?state.chats[0]?.id:null,panel:null,zoom:null,link:null,linkPort:null,linkAncho"
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/system.ts",
+          "line": 169,
+          "code": "export interface SystemArea {"
+        },
+        {
+          "path": "bb-ide-design/plugins/advisor/README.md",
+          "line": 3,
+          "code": "> A persistent, independent reviewer for bb coding threads."
+        }
+      ],
+      "gap": "Выбрать явный продуктовый контракт helper, источник контекста, доступные actions и budget. Не выдавать advisor за универсальный помощник.",
+      "acceptanceTests": [
+        "Proposal содержит проверяемые изменения и не применяется простым просмотром.",
+        "Отказ/ошибка сохраняют пользовательский запрос.",
+        "Помощник не активирует providers/payments/permissions без принятого действия."
+      ]
+    },
+    {
+      "id": "F16",
+      "domain": "providers",
+      "feature": "Каталог провайдеров и health",
+      "status": "backend-ready",
+      "uiScenario": "Видеть доступные/отключённые/нужен вход/ошибка установки; открыть настройки провайдера.",
+      "existingBackend": "providers catalog/models SDK, provider CLI and declaration capabilities; Codex/Claude/ACP bridges.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/providers.ts",
+          "line": 35,
+          "code": "export interface ProvidersArea {"
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/provider.ts",
+          "line": 51,
+          "code": ".command(\"provider\")"
+        },
+        {
+          "path": "bb-ide-design/packages/plugin-sdk/src/backend-contract.ts",
+          "line": 1481,
+          "code": "* This plugin's own settings values (`bb.settings.define`), read at call"
+        }
+      ],
+      "gap": "Шесть демо-провайдеров заменить runtime catalog; поддержка протокола не означает авторизацию или квоту; installation state отделить от connection state.",
+      "acceptanceTests": [
+        "Unknown/disabled provider не выбирается по fallback бренда.",
+        "Health без credentials не вызывает платный prompt.",
+        "Каталог учитывает выбранную execution machine."
+      ]
+    },
+    {
+      "id": "F17",
+      "domain": "providers",
+      "feature": "OpenRouter R2",
+      "status": "backend-ready",
+      "uiScenario": "Настройка OpenRouter, безопасный статус соединения, выбор модели и отправка.",
+      "existingBackend": "Интегрирован provider-openrouter: registration, private env, shared connection flow, host artifact.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/plugins/provider-openrouter/server.ts",
+          "line": 5,
+          "code": "bb.cli.register("
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-openrouter/server.ts",
+          "line": 12,
+          "code": "const provider = bb.providers.register({"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-openrouter/src/connection.ts",
+          "line": 26,
+          "code": "export function registerOpenRouter(bb: BbPluginApi) {"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-openrouter/src/connection.ts",
+          "line": 53,
+          "code": "bb.rpc.register(openRouterContract, { \"openrouter.status\": status });"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-openrouter/src/host.ts",
+          "line": 3,
+          "code": "export const experimental_providerBridge ="
+        }
+      ],
+      "gap": "Не планировать интеграцию R2 заново. Требуется новый UI поверх существующего flow; maintenance usage=false отражать честно. Static source ≠ live prompt verification.",
+      "acceptanceTests": [
+        "Ключ не попадает в export/state/logs/UI error.",
+        "connect/cancel/status через новый экран вызывают существующий контракт.",
+        "Unsupported usage/tier показаны явно."
+      ]
+    },
+    {
+      "id": "F18",
+      "domain": "providers",
+      "feature": "OpenCode R2",
+      "status": "backend-ready",
+      "uiScenario": "Подключение OpenCode через ACP и выбор его поставщика/модели.",
+      "existingBackend": "Интегрирован ACP OpenCode connection, custom command/env и командный sign-in; RPC.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/plugins/provider-acp/server.ts",
+          "line": 2,
+          "code": "import { registerOpenCodeConnection } from \"./src/opencode-connection.js\";"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-acp/src/opencode-connection.ts",
+          "line": 21,
+          "code": "export function registerOpenCodeConnection("
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-acp/src/opencode-connection.ts",
+          "line": 44,
+          "code": "\"Sign in using the custom OpenCode command and environment.\","
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-acp/src/opencode-connection.ts",
+          "line": 81,
+          "code": "bb.rpc.register(openCodeConnectionContract, {"
+        }
+      ],
+      "gap": "Сохранить уже оплаченный маршрут и custom command/env; не переименовать ACP connection в API token input. Static source ≠ installed/authenticated CLI.",
+      "acceptanceTests": [
+        "Custom command не заменяется bare opencode.",
+        "Cancel/status не запускают agent prompt.",
+        "Модель/reasoning берутся из текущего каталога adapter."
+      ]
+    },
+    {
+      "id": "F19",
+      "domain": "providers",
+      "feature": "Профили и аккаунты всех провайдеров",
+      "status": "partial",
+      "uiScenario": "Добавить/войти/переименовать/удалить с отменой/назначить default; выбрать профиль отдельно для диалога.",
+      "existingBackend": "account-pool RPC add/list/remove/enable/priority/login/usage и CLI для Codex/Claude; provider connections по конкретным adapters.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/plugins/account-pool/src/rpc.ts",
+          "line": 31,
+          "code": "export const accountPoolRpcContract = defineRpcContract({"
+        },
+        {
+          "path": "bb-ide-design/plugins/account-pool/src/rpc.ts",
+          "line": 80,
+          "code": "output: loginStartSchema,"
+        },
+        {
+          "path": "bb-ide-design/plugins/account-pool/src/server.ts",
+          "line": 280,
+          "code": "bb.rpc.register("
+        },
+        {
+          "path": "bb-ide-design/plugins/account-pool/src/cli.ts",
+          "line": 278,
+          "code": "bb.cli.register("
+        }
+      ],
+      "gap": "Нет подтверждения единой arbitrary profiles модели на все шесть providers и undo-delete/default semantics макета. Нужен non-secret accountRef+capabilities с adapter-specific auth lifecycle; не менять pooled routing неявно.",
+      "acceptanceTests": [
+        "Два профиля одного provider не смешивают credentials/usage.",
+        "Default влияет только на будущие диалоги, running хранит исходный accountRef.",
+        "Удалённый/expired профиль не переключается молча; undo не восстанавливает уже отозванный секрет фиктивно."
+      ]
+    },
+    {
+      "id": "F20",
+      "domain": "providers",
+      "feature": "Модели, избранное и picker",
+      "status": "partial",
+      "uiScenario": "Поиск/детали/favorites/visibility; provider→account→model→reasoning; закрепить за диалогом.",
+      "existingBackend": "SDK providers.models/executionOptions, thread update/session policy и persisted provider model catalogs.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/providers.ts",
+          "line": 42,
+          "code": "models(args?: ProviderModelsArgs): Promise<ProviderModelsResult>;"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/base.ts",
+          "line": 452,
+          "code": "patch(routes.update, async (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/packages/db/src/schema.ts",
+          "line": 1348,
+          "code": "export const providerModelCatalogs = sqliteTable("
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/provider.ts",
+          "line": 125,
+          "code": "addProviderRoutingOptions(provider.command(\"models [providerId]\"))"
+        }
+      ],
+      "gap": "Связать picker с provider/account/host keyed catalog, freshness/errors и supported parameters. Favorites/visibility — UI preferences, не authorization.",
+      "acceptanceTests": [
+        "Stale model catalog и disappeared model дают явный recovery.",
+        "Смена аккаунта не переносит неподтверждённые model entitlement.",
+        "Search и keyboard select сохраняют focus; пустая выдача не подставляет первую модель."
+      ]
+    },
+    {
+      "id": "F21",
+      "domain": "providers",
+      "feature": "WEB-подключения",
+      "status": "partial",
+      "uiScenario": "Обязательная в согласованном плане интеграция подготовленного WEB маршрута с ручным входом, отдельно от CLI/API.",
+      "existingBackend": "По подтверждённому контексту координатора prepared branch bb-provider-connections с manual login уже reviewed, но не integrated в bb-ide-design. Это обязательная авторизованная часть плана, а не новый вопрос о необходимости WEB.",
+      "evidence": [],
+      "gap": "Интегрировать подготовленную ветку с проверкой конфликтов/контрактов и regression coverage. automaticPassword=false; автоматический ввод паролей blocked. Не выдавать reviewed branch за уже подключённый production route.",
+      "acceptanceTests": [
+        "После интеграции WEB connection manual login/cancel/status/logout работают через reviewed contract.",
+        "Никакого автоматического ввода/хранения паролей; automaticPassword остаётся false.",
+        "Session/account/host isolation, user takeover, denied capability и regression CLI/API adapters проверены."
+      ]
+    },
+    {
+      "id": "F22",
+      "domain": "review",
+      "feature": "Advisor",
+      "status": "backend-ready",
+      "uiScenario": "Включить по диалогу, выбрать reviewer machine/provider/model, Review now, найти замечания и историю.",
+      "existingBackend": "Advisor имеет durable reviews/usage ledger, CLI и RPC; completed-turn scheduling.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/plugins/advisor/server.ts",
+          "line": 281,
+          "code": "export const rpcContract = defineRpcContract({"
+        },
+        {
+          "path": "bb-ide-design/plugins/advisor/README.md",
+          "line": 128,
+          "code": "### Enable Advisor for one thread"
+        },
+        {
+          "path": "bb-ide-design/plugins/advisor/README.md",
+          "line": 157,
+          "code": "The same controls are available from the CLI. Omit the thread id when running"
+        },
+        {
+          "path": "bb-ide-design/plugins/advisor/README.md",
+          "line": 347,
+          "code": "Reviews are persisted in the plugin's SQLite database, keyed by primary thread"
+        }
+      ],
+      "gap": "Связать новый toggle с существующей policy (off by default/explicit activation), review lifecycle и unavailable. Не добавлять duplicate reviewer runtime.",
+      "acceptanceTests": [
+        "Unavailable/skip не отображаются как approval.",
+        "Отмена primary завершает/фиксирует review по реальной policy.",
+        "Новый экран показывает persisted findings и reviewer usage без догадок о нуле."
+      ]
+    },
+    {
+      "id": "F23",
+      "domain": "teams",
+      "feature": "CRUD команд и роли",
+      "status": "prototype-only",
+      "uiScenario": "Несколько команд проекта; шаблон/копия/удаление; role kind/provider/account/model/reasoning; обязательный явный model.",
+      "existingBackend": "Prototype makeTeam/teamForm/roleForm. agent-team plugin — read-only current/history observed native agents, не хранилище reusable teams.",
+      "evidence": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 182,
+          "code": "function teamForm(id){const t=state.teams.find(t=>t.id===id);showDialog(t?\"Настройки команды\":\"Новая команда\",'<form data-form=\"team\" data-id=\"'+(t?.id||\"\")+'\">'+field(\"Название\",\"name\",t?.name||\"\")+selectField(\"Проект\",\"project\",state.projects,t?.pr"
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 191,
+          "code": "function roleForm(id){const t=getTeam(),r=t.roles.find(x=>x.id===id),pid=r?.provider||\"codex\",instructions=normalizeRoleInstructions(r?.instructions);showDialog(r?\"Настройки роли\":\"Добавить роль\",'<form data-form=\"role\" data-team-id=\"'+e(t.id)+'\" dat"
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-team/server.ts",
+          "line": 117,
+          "code": "bb.rpc.register("
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-team/server.ts",
+          "line": 140,
+          "code": "bb.cli.register("
+        }
+      ],
+      "gap": "Новый persisted Team/Role domain и CRUD API+SDK+CLI, revisions/validation/ownership. Нужна separate config vs active request snapshots.",
+      "acceptanceTests": [
+        "Новая роль без модели не стартует; два providers могут иметь одноимённые роли с разными IDs.",
+        "Copy создаёт новые stable IDs и не копирует live tasks/credentials.",
+        "Удаление команды с активным запросом имеет явную policy."
+      ]
+    },
+    {
+      "id": "F24",
+      "domain": "teams",
+      "feature": "Конструктор графа",
+      "status": "prototype-only",
+      "uiScenario": "Drag/pan/zoom/auto fit; edge anchor/route bend; success и failure; встречный возврат на доработку.",
+      "existingBackend": "Prototype graph routing. Agent Graph строит наблюдаемый graph из timelines и не исполняет произвольный team graph.",
+      "evidence": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 208,
+          "code": "function routeTask(team,task,outcome){if(![\"success\",\"failure\"].includes(outcome))return;if(!task.result)task.result=(outcome===\"failure\"?\"Учебный сбой: \":\"Учебный результат: \")+task.title;ensureTaskExecution(task);if(task.routedOutcomes.includes(out"
+        },
+        {
+          "path": "design/ai-ide-prototype/graph-routing.js",
+          "line": 1,
+          "code": "// Local prototype geometry only: no DOM, network, scheduler, or user HTML."
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-graph/server.ts",
+          "line": 60,
+          "code": "export const rpcContract = defineRpcContract({"
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-graph/server.ts",
+          "line": 131,
+          "code": "function rowStatus(row: Row, threadRunning: boolean): NodeStatus {"
+        }
+      ],
+      "gap": "Новый graph schema/validation/versioning; отделить presentation layout от execution edges. Проверять role endpoints, self edges, conditions и bounded loops на сервере.",
+      "acceptanceTests": [
+        "Reload сохраняет anchors/layout/conditions; manual zoom держится до Auto.",
+        "Success/failure ведут по разным edges без дублирования.",
+        "Цикл ограничен явным retry budget, визуальная линия не запускает работу сама."
+      ]
+    },
+    {
+      "id": "F25",
+      "domain": "teams",
+      "feature": "Назначение команды проекту и Chat→Team",
+      "status": "prototype-only",
+      "uiScenario": "Выбрать исполнителя проекта; Enter обычного диалога запускает цепочку и возвращает результат в исходный transcript.",
+      "existingBackend": "Prototype projectTeams/sendTeamPrompt contract; core thread spawn/send/cascade — reusable primitives.",
+      "evidence": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 51,
+          "code": "function projectTeamForm(project=composerProject()){if(!state.projects.includes(project))return;const context=teamContext(project),items=[{id:\"\",name:\"Один агент\"},...state.teams.filter(team=>team.project===project).map(team=>({id:team.id,name:team.n"
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 63,
+          "code": "function sendTeamPrompt(text,snapshot,forceNew,context){const reason=teamDispatchError(context.team);if(reason){notify(reason);return false;}if(snapshot?.teamId&&snapshot.project!==context.team.project){notify(\"Команда сохранённой записи перенесена в"
+        },
+        {
+          "path": "design/ai-ide-prototype/CHAT-TO-TEAM.md",
+          "line": 1,
+          "code": "# Команда как исполнитель диалогов проекта"
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 741,
+          "code": "spawn(args: ThreadSpawnArgs): Promise<ThreadSpawnResult>;"
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 688,
+          "code": "experimental_listCascade("
+        }
+      ],
+      "gap": "Новый request dispatcher: sourceChatId/sourceMessageId/requestId, idempotency, executor snapshot, entry-role validation, child ownership, result correlation. Project default не должен менять accepted requests.",
+      "acceptanceTests": [
+        "Два диалога одной команды параллельны и получают собственные результаты.",
+        "Double send/reload/render не создают второй team request и не переотправляют историю.",
+        "Удалённая/неполная команда сохраняет текст и показывает исправимый validation error."
+      ]
+    },
+    {
+      "id": "F26",
+      "domain": "teams",
+      "feature": "Очередь задач и реальный executor",
+      "status": "prototype-only",
+      "uiScenario": "Задачи queued→working→review→done/failed/stopped; ручной/автоматический старт; pause/resume; per-task Stop.",
+      "existingBackend": "Prototype setInterval/stepChatRequest, simulation. Core queue/threads и workflows дают primitives; team execution backend не подтверждён.",
+      "evidence": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 56,
+          "code": "function syncTeamRequests(){const needed=state.teamRequests.some(request=>!requestTerminal(request)&&request.status!==\"paused\");if(needed&&!teamRequestTimer)teamRequestTimer=setInterval(()=>{const touched=[];for(const request of [...state.teamRequest"
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 62,
+          "code": "function stepChatRequest(request){if(!request||requestTerminal(request)||request.status===\"paused\")return;const team=state.teams.find(team=>team.id===request.teamId);if(!team){finishTeamRequest(request,\"failed\",\"Команда удалена.\");return;}if(team.sta"
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 211,
+          "code": "function stopTask(team,task){if(!task||!isTaskActive(task))return false;setTaskStatus(task,\"stopped\");if(task.requestId)refreshTeamRequests();log(team,\"Задача остановлена: \"+task.title);if(team.tasks.every(task=>[\"done\",\"failed\",\"stopped\"].includes(t"
+        },
+        {
+          "path": "bb-ide-design/plugins/workflows/src/server.ts",
+          "line": 114,
+          "code": "bb.rpc.register(workflowUiRpcContract, {"
+        },
+        {
+          "path": "bb-ide-design/plugins/workflows/src/server.ts",
+          "line": 136,
+          "code": "bb.agents.registerTool({"
+        }
+      ],
+      "gap": "Спроектировать durable TeamRequest/TaskRun/Attempt/Transition, dispatch claims, concurrency/backpressure, provider adapters, cancellation и restart reconciliation. Не приравнивать simulation tick к provider ack.",
+      "acceptanceTests": [
+        "Одна claim запускает одну provider attempt при двух workers.",
+        "Перезапуск между enqueue/start/complete восстанавливает статус без повторного side effect.",
+        "Per-task Stop не останавливает независимые задачи, team pause не теряет snapshots."
+      ]
+    },
+    {
+      "id": "F27",
+      "domain": "teams",
+      "feature": "Успех, ошибка, возврат, retry маршрута",
+      "status": "prototype-only",
+      "uiScenario": "Передать результат следующей роли по условию; ошибка направляет reviewer→worker с новой попыткой.",
+      "existingBackend": "Prototype routeTask uses routeKey/task.execution/outcome, dedupe and successTrail. Workflow runtime можно оценить как опору, не как готовый UI graph engine.",
+      "evidence": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 207,
+          "code": "function ensureTaskExecution(task){if(typeof task.execution!==\"string\"||!task.execution)task.execution=uid(\"exec\");task.attempt=Number.isSafeInteger(task.attempt)&&task.attempt>=0?task.attempt:0;task.routedOutcomes=Array.isArray(task.routedOutcomes)?"
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 208,
+          "code": "function routeTask(team,task,outcome){if(![\"success\",\"failure\"].includes(outcome))return;if(!task.result)task.result=(outcome===\"failure\"?\"Учебный сбой: \":\"Учебный результат: \")+task.title;ensureTaskExecution(task);if(task.routedOutcomes.includes(out"
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 210,
+          "code": "function failTask(team,task){const role=team?.roles.find(role=>role.id===task?.role);if(!task||!role||!isTaskActive(task))return false;if(!validateTeamModels(team))return false;ensureTaskExecution(task);setTaskStatus(task,\"failed\");log(team,\"Симулиро"
+        },
+        {
+          "path": "bb-ide-design/plugins/workflows/src/server.ts",
+          "line": 54,
+          "code": "resumeRunId: z"
+        }
+      ],
+      "gap": "Нужны persisted transition uniqueness/outbox, attempt lineage, result envelope и явный bound retry/cycle budget. Provider retry и business rework — разные причины попытки.",
+      "acceptanceTests": [
+        "Повторный completion event не создаёт второе downstream задание.",
+        "Failure route передаёт ошибку/артефакты и сохраняет origin/attempt.",
+        "Success cycle/self-loop/исчерпание бюджета завершаются диагностируемо."
+      ]
+    },
+    {
+      "id": "F28",
+      "domain": "teams",
+      "feature": "Инструкции команды/роли и snapshots",
+      "status": "partial",
+      "uiScenario": "Role settings tabs; team rules; role systemPrompt/rules; preview layers/revision; immutable accepted request.",
+      "existingBackend": "Prototype instructions.js умеет normalize/update/capture; в текущей параллельной правке app.js уже содержит teamRules, role tabs/preview и сохранение инструкций. ROLE-INSTRUCTIONS.md:3 отстаёт от кода. Core собирает runtime instructions/plugins/workspace context. Prototype UI owner продолжает изменения: UI in-progress до freeze, а не verified final.",
+      "evidence": [
+        {
+          "path": "design/ai-ide-prototype/instructions.js",
+          "line": 88,
+          "code": "export function captureInstructionRequest(team, { requestId, requestedAt, task } = {}) {"
+        },
+        {
+          "path": "design/ai-ide-prototype/instructions.js",
+          "line": 89,
+          "code": "record(team, \"team\");"
+        },
+        {
+          "path": "design/ai-ide-prototype/ROLE-INSTRUCTIONS.md",
+          "line": 3,
+          "code": "Проект контракта для интерактивного макета. Настройка и UI ещё не реализованы."
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 191,
+          "code": "function roleForm(id){const t=getTeam(),r=t.roles.find(x=>x.id===id),pid=r?.provider||\"codex\",instructions=normalizeRoleInstructions(r?.instructions);showDialog(r?\"Настройки роли\":\"Добавить роль\",'<form data-form=\"role\" data-team-id=\"'+e(t.id)+'\" dat"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/services/threads/thread-runtime-config.ts",
+          "line": 241,
+          "code": "if (!contribution.instructions) continue;"
+        }
+      ],
+      "gap": "Production role/team instruction fields, immutable instructionRequest/executionInstructions, persisted history и runtime compiler с явными source layers. Прототип UI/локальная миграция уже добавлены, но не подтверждают backend или передачу реальной модели; актуальные browser checks ещё не запускались этой инвентаризацией.",
+      "acceptanceTests": [
+        "CRLF нормализуется, multiline/лимиты/revision/Cancel проверены.",
+        "Правка после acceptance не меняет следующий шаг старой цепочки; explicit retry создаёт новый requestId.",
+        "Текст инструкции не расширяет permissions/provider/tools/budget; missing layer показан честно."
+      ]
+    },
+    {
+      "id": "F29",
+      "domain": "teams",
+      "feature": "Наблюдение агентов и graph activity",
+      "status": "partial",
+      "uiScenario": "Карточки/потоки/журнал показывают только подтверждённые события; queued отличается от working.",
+      "existingBackend": "Agent Team читает native lifecycle events; Agent Graph строит nodes/status из timelines; core events realtime.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/plugins/agent-team/server.ts",
+          "line": 28,
+          "code": "await bb.sdk.threads.events.list({"
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-team/server.ts",
+          "line": 117,
+          "code": "bb.rpc.register("
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-graph/server.ts",
+          "line": 131,
+          "code": "function rowStatus(row: Row, threadRunning: boolean): NodeStatus {"
+        },
+        {
+          "path": "design/ai-ide-prototype/MOTION.md",
+          "line": 27,
+          "code": "Активность графа определяется состоянием каждой задачи: working/review подсвечивают карточку зелёным, актуальная ошибка — красным. Для линии требуется сохранённый routeEdgeId с точным совпадением отправителя и исполнителя. При отсутствии этих данных "
+        }
+      ],
+      "gap": "Объединить новый team run projection с observed native agent graph без отождествления config-role и live agent. Flow animation key = exact route/task attempt.",
+      "acceptanceTests": [
+        "Нет provider ack — queued/waiting, не working.",
+        "Out-of-order/duplicate events не откатывают terminal state.",
+        "Reduced motion оставляет status; unknown route подсвечивает карточку без выдуманной линии."
+      ]
+    },
+    {
+      "id": "F30",
+      "domain": "knowledge",
+      "feature": "Память",
+      "status": "partial",
+      "uiScenario": "Память команды/проекта, посмотреть/создать/изменить/забыть с историей.",
+      "existingBackend": "Memory plugin persistent global/project store, versions/history, FTS, instruction catalog; CLI/RPC.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/plugins/memory/server.ts",
+          "line": 767,
+          "code": "bb.rpc.register(memoryRpcContract, {"
+        },
+        {
+          "path": "bb-ide-design/plugins/memory/server.ts",
+          "line": 807,
+          "code": "bb.agents.contributeInstructions(({ projectId }) =>"
+        },
+        {
+          "path": "bb-ide-design/plugins/memory/server.ts",
+          "line": 811,
+          "code": "bb.cli.register("
+        },
+        {
+          "path": "bb-ide-design/plugins/memory/server.ts",
+          "line": 1042,
+          "code": "summary: \"Update a memory with version checking\","
+        }
+      ],
+      "gap": "Team memory макета не существует как proven scope; решить: link/project filter vs отдельный scope, не переносить memory в rules автоматически. Использовать текущий memory store.",
+      "acceptanceTests": [
+        "Проектная память не утечёт в чужой проект; global scope требует явного выбора.",
+        "Conflict revision не стирает чужую правку.",
+        "Team migration не копирует память в инструкции/секреты; forgotten entry не инъецируется дальше."
+      ]
+    },
+    {
+      "id": "F31",
+      "domain": "usage",
+      "feature": "Расход, лимиты, refresh",
+      "status": "backend-ready",
+      "uiScenario": "Usage table по provider/account/host/window, freshness, known/unknown/error; refresh и детали reset time.",
+      "existingBackend": "provider-usage discovery/normalization/RPC; source plugins implement real reads; sdk system.usageLimits — прежняя aggregated surface.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/plugins/provider-usage/server.ts",
+          "line": 35,
+          "code": "export const providerUsageRpcContract = defineRpcContract({"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/server.ts",
+          "line": 213,
+          "code": "const readUsage = async (request: UsageRequest): Promise<UsageSnapshot> => {"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/server.ts",
+          "line": 395,
+          "code": "bb.rpc.register(providerUsageRpcContract, { getUsage: readUsage });"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/README.md",
+          "line": 43,
+          "code": "schema. SDK consumers call `sdk.plugins.callRpc` with the same plugin ID, method"
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/system.ts",
+          "line": 442,
+          "code": "async usageLimits(input = {}) {"
+        }
+      ],
+      "gap": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. Не суммировать общие resource windows как независимые остатки.",
+      "acceptanceTests": [
+        "Недоступный source сохраняет last observation/freshness и error отдельно.",
+        "Refresh одной строки не читает другие аккаунты.",
+        "Timezone/exact reset, overage>100 и null denominators отображаются корректно."
+      ]
+    },
+    {
+      "id": "F32",
+      "domain": "usage",
+      "feature": "Плановое восстановление окон",
+      "status": "partial",
+      "uiScenario": "Показать время штатного reset окна; обновить источник после дедлайна; quota-driven retry по policy. Это не расход banked resets.",
+      "existingBackend": "Usage resetsAt fields/formatting; provider-retry reads availability/retryAt. Это чтение и ожидание, не искусственное пополнение quota.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/plugins/provider-usage/usage-schema.ts",
+          "line": 14,
+          "code": "resetsAt: z.nullable(nonemptyStringSchema),"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/usage-format.ts",
+          "line": 9,
+          "code": "export function formatUsageReset(resetsAt: string | null): string | null {"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-retry/server.ts",
+          "line": 196,
+          "code": "if (availability.kind === \"blocked\") resetAt = availability.retryAt;"
+        }
+      ],
+      "gap": "Не ставить quota=100 по clock UI; перечитать provider data, обработать rolling windows/time skew/stale auth и retry cancellation.",
+      "acceptanceTests": [
+        "Истёкшее resetsAt без свежих данных остаётся unknown/stale.",
+        "Time skew/rolling window не создают busy retry loop.",
+        "Retry по reset только в разрешённом max wait и для исходной failed request."
+      ]
+    },
+    {
+      "id": "F33",
+      "domain": "usage",
+      "feature": "Ручные banked limit resets",
+      "status": "prototype-only",
+      "uiScenario": "Available resets count, expiresAt, provider/account-specific confirmation; consume; reread.",
+      "existingBackend": "По уже выполненному root официальному исследованию подтверждён version-gated Codex App Server read rateLimitResetCredits и consume RPC. В baseline production reset adapter не реализован; локальный макет меняет quota/count. Account-specific наличие capability/count/срока остаётся неизвестным до свежего чтения.",
+      "evidence": [
+        {
+          "path": "design/ai-ide-prototype/README.md",
+          "line": 40,
+          "code": "В данных одного готового профиля Codex задан один иллюстративный сброс. Это не чтение живого аккаунта и не вызов consume API. Исследование реальных возможностей находится в research/manual-limit-resets.md в корне workspace."
+        },
+        {
+          "path": "design/ai-ide-prototype/data.js",
+          "line": 31,
+          "code": "{id:uid(\"acc\"),name:\"Основной\",status:\"ready\",availableResets:p.id===\"codex\"?1:null,resetCreditsIllustrative:p.id===\"codex\",quota:p.id===\"ollama\"?null:81,reset:\"через 3 д 12 ч\",route:\"Напрямую\",checked:Date.now(),default:true},"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/usage-schema.ts",
+          "line": 14,
+          "code": "resetsAt: z.nullable(nonemptyStringSchema),"
+        },
+        {
+          "path": "research/manual-limit-resets.md",
+          "line": 19,
+          "code": "Для `consume` обязателен непустой `idempotencyKey`: новый UUID на логическую попытку, тот же UUID при её повторе. `creditId` опционален. Ответы: `reset`, `alreadyRedeemed`, `nothingToReset`, `noCredit`. После ответа перечитать `account/rateLimits/rea"
+        }
+      ],
+      "gap": "Реализовать capability/read/consume service и конкретный version-gated Codex adapter с stable accountRef, idempotencyKey, серверной validation и authoritative reread. Unknown account capability/count — runtime state; это не unknown официального Codex RPC. Claude UI-only/прочие неизвестные adapters не превращать в универсальную reset кнопку; no optimistic quota=100.",
+      "acceptanceTests": [
+        "Version gate различает unsupported installed version и supported RPC при unknown/failed account observation.",
+        "Unknown count показан —, не 0; disabled/expired/full/noCredit не расходуют reset.",
+        "Cancel/double submit/network timeout сохраняют один logical idempotency key.",
+        "После reset/alreadyRedeemed/nothingToReset/noCredit всегда reread; quota не меняется оптимистично."
+      ]
+    },
+    {
+      "id": "F34",
+      "domain": "automation",
+      "feature": "Автоматизации",
+      "status": "partial",
+      "uiScenario": "CRUD, enabled, cron/timezone или one-shot, Run now, runs/history, ошибки/пауза.",
+      "existingBackend": "Automations уже durable plugin DB/RPC/CLI, real background sweep, recovery; agent/script execution.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/plugins/automations/src/rpc.ts",
+          "line": 20,
+          "code": "export const automationRpcContract = defineRpcContract({"
+        },
+        {
+          "path": "bb-ide-design/plugins/automations/src/server.ts",
+          "line": 17,
+          "code": "const db = bb.storage.database();"
+        },
+        {
+          "path": "bb-ide-design/plugins/automations/src/server.ts",
+          "line": 38,
+          "code": "bb.background.service(\"automation-sweep\", {"
+        },
+        {
+          "path": "bb-ide-design/plugins/automations/src/cli.ts",
+          "line": 1084,
+          "code": "export function registerAutomationCli(args: {"
+        },
+        {
+          "path": "bb-ide-design/plugins/automations/src/sweep.ts",
+          "line": 208,
+          "code": "export async function sweepDueAutomations("
+        }
+      ],
+      "gap": "Переиспользовать scheduler; team target из макета — новый execution mode/adapter после Team runtime, а не замена scheduler. Сохранить safety/host permissions и explicit script mode.",
+      "acceptanceTests": [
+        "После restart due job запускается один раз, run history сохраняется.",
+        "DST/timezone/invalid cron/disabled checked.",
+        "Удалённый team/model/host даёт failed validation, без silent fallback или потери automation."
+      ]
+    },
+    {
+      "id": "F35",
+      "domain": "system",
+      "feature": "Настройки и предпочтения",
+      "status": "partial",
+      "uiScenario": "Sidebar collapse/resize, motion toggle, permission/fallback/advisor, export/reset.",
+      "existingBackend": "Typed ui preferences routes/DB sync; general/keyboard settings SDK+CLI; plugin settings.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/ui-preferences.ts",
+          "line": 37,
+          "code": "get(routes.uiPreferences, (context) =>"
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/ui-preferences.ts",
+          "line": 41,
+          "code": "put(routes.updateUiPreference, (context, payload) => {"
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/system.ts",
+          "line": 159,
+          "code": "export interface SystemUiPreferencesArea {"
+        },
+        {
+          "path": "bb-ide-design/apps/cli/src/commands/settings.ts",
+          "line": 591,
+          "code": ".command(\"ui\")"
+        },
+        {
+          "path": "bb-ide-design/apps/app/src/lib/ui-preferences/ui-preferences-sync.ts",
+          "line": 113,
+          "code": "export function startUiPreferencesSync("
+        }
+      ],
+      "gap": "Разделить server settings, account secrets, per-user/per-machine UI prefs, per-thread execution policy. Прототип export/reset только local state; production export schema/redaction/reset scope нужны отдельно.",
+      "acceptanceTests": [
+        "Из двух окон changes синхронизируются без last-write data loss.",
+        "Reset UI preferences не удаляет проекты/credentials/history.",
+        "Экспорт исключает секреты и принимает только известную schema version при import."
+      ]
+    },
+    {
+      "id": "F36",
+      "domain": "system",
+      "feature": "Поиск и command palette",
+      "status": "partial",
+      "uiScenario": "Cmd/Ctrl+K, поиск диалогов/проектов/действий; model/skill picker search.",
+      "existingBackend": "Core thread search index/routes/SDK; prompt history; app command palette preferences.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/apps/server/src/routes/threads/base.ts",
+          "line": 354,
+          "code": "get(routes.search, (context, query) => {"
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/threads.ts",
+          "line": 739,
+          "code": "search(args: ThreadSearchArgs): Promise<ThreadSearchResult>;"
+        },
+        {
+          "path": "bb-ide-design/packages/db/src/schema.ts",
+          "line": 848,
+          "code": "export const threadSearchSegments = sqliteTable("
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/prompt-history.ts",
+          "line": 26,
+          "code": "get(publicApiRoutes.promptHistory.list, (context, query) => {"
+        },
+        {
+          "path": "bb-ide-design/apps/app/src/lib/command-palette/palette-preferences.ts",
+          "line": 1,
+          "code": "import { atomWithStorage } from \"jotai/utils\";"
+        }
+      ],
+      "gap": "Новый global search соединяет typed sources и bounded paging; UI поиск по seed text не доказательство full text/host search. Сохранить project scope и командный registry.",
+      "acceptanceTests": [
+        "Query scope не раскрывает чужой проект/архив вне фильтра.",
+        "Stale async response не заменяет более новый search.",
+        "Keyboard navigation, пустая выдача и открытие результата сохраняют контекст."
+      ]
+    },
+    {
+      "id": "F37",
+      "domain": "system",
+      "feature": "Persistence, migration и rollback boundary",
+      "status": "partial",
+      "uiScenario": "Reload сохраняет проекты/диалоги/настройки/teams; старые данные открываются; demo export/reset изолированы.",
+      "existingBackend": "Core SQLite schemas/migrations; plugin stores; ui preferences sync. Prototype localStorage v3 и migrate — другой store.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/packages/db/src/schema.ts",
+          "line": 170,
+          "code": "export const projects = sqliteTable("
+        },
+        {
+          "path": "bb-ide-design/packages/db/src/schema.ts",
+          "line": 622,
+          "code": "export const threads = sqliteTable("
+        },
+        {
+          "path": "bb-ide-design/packages/db/src/schema.ts",
+          "line": 1134,
+          "code": "export const queuedThreadMessages = sqliteTable("
+        },
+        {
+          "path": "bb-ide-design/packages/db/src/migrate.ts",
+          "line": 1412,
+          "code": "export function migrate(db: DbConnection, options: MigrateOptions = {}): void {"
+        },
+        {
+          "path": "design/ai-ide-prototype/data.js",
+          "line": 43,
+          "code": "export function migrate(d){const projectTeams=d.preferences.projectTeams;d.preferences.projectTeams=Object.fromEntries(Object.entries(projectTeams&&typeof projectTeams===\"object\"&&!Array.isArray(projectTeams)?projectTeams:{}).filter(([project,id])=>d"
+        },
+        {
+          "path": "design/ai-ide-prototype/data.js",
+          "line": 44,
+          "code": "export function load(){try{const d=JSON.parse(localStorage.getItem(key));if(d?.version===3&&Array.isArray(d.teams)&&d.accounts&&d.preferences&&d.draft){return migrate(d);}}catch{}return seed();}"
+        }
+      ],
+      "gap": "Production domain migrations через Drizzle+plugin storage; не импортировать seed/localStorage в реальный профиль автоматически. При opt-in prototype import требуется non-secret DTO validation, ID remap, transaction, dry-run и duplicate guard.",
+      "acceptanceTests": [
+        "Upgrade existing DB сохраняет history/settings/queue и idempotent migrations.",
+        "Malformed/newer prototype schema отклоняется без частичного write.",
+        "Restart не продолжает simulation как реальную работу; active run reconciled по runtime evidence."
+      ]
+    },
+    {
+      "id": "F38",
+      "domain": "system",
+      "feature": "Accessibility, responsive layout, motion",
+      "status": "partial",
+      "uiScenario": "Клавиатура/focus restore/Escape/outside click; sidebar resize separator; rail<=900px; reduced motion.",
+      "existingBackend": "Prototype controls and MOTION contract; production responsive overlay tests/persistent drawer policy уже есть.",
+      "evidence": [
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 31,
+          "code": "function applySidebarWidth(){const bounds=sidebarResizeBounds(),desired=sidebarDrag?.width??normalizeSidebarWidth(state.preferences.sidebarWidth),effective=bounds.enabled?Math.min(desired,bounds.max):66;document.documentElement.style.setProperty(\"--s"
+        },
+        {
+          "path": "design/ai-ide-prototype/app.js",
+          "line": 35,
+          "code": "function keyboardSidebarResize(event){if(!event.target.matches?.(\".sidebar-resizer\")||!sidebarResizeBounds().enabled)return;const bounds=sidebarResizeBounds(),current=applySidebarWidth(),step=event.shiftKey?40:10;const next=event.key===\"ArrowLeft\"?cu"
+        },
+        {
+          "path": "design/ai-ide-prototype/MOTION.md",
+          "line": 3,
+          "code": "Актуальное решение пользователя: **у белых действий только спокойный hover цвета**. Primary, круглые copy/settings и обе части split Send имеют фон #F1F1F2, hover #E1E3E7 за120ms ease и press #D7D9DE за80ms. Меняются только background-color и border-"
+        },
+        {
+          "path": "bb-ide-design/apps/app/src/components/ui/responsive-overlay.test.tsx",
+          "line": 109,
+          "code": "expect(appTree.getAttribute(\"aria-hidden\")).toBeNull();"
+        },
+        {
+          "path": "bb-ide-design/AGENTS.md",
+          "line": 47,
+          "code": "- Use the shared persistent responsive drawer for compact slide-out menus, pickers, popovers, and dialogs. Avoid modal primitives that add `inert` or `aria-hidden` to the app root. Start the transform before heavy content; realize content after two a"
+        }
+      ],
+      "gap": "Перенести внешний вид на sanctioned theme/typography и общий persistent responsive drawer. New graph drag нуждается в keyboard alternatives; browser metrics старого макета не доказательство production a11y.",
+      "acceptanceTests": [
+        "Keyboard-only happy/error flows без focus loss/trap.",
+        "Screen reader labels/status/validation live regions проверены.",
+        "Small viewport/zoom/reduced motion/iOS Safari сохраняют interactive controls; app root не inert/aria-hidden."
+      ]
+    },
+    {
+      "id": "F39",
+      "domain": "system",
+      "feature": "Диагностика, история и export",
+      "status": "partial",
+      "uiScenario": "Диагностика показывает реальный health/versions/host/provider state; refresh timestamp отражает реальное чтение; JSON export.",
+      "existingBackend": "Provider states/version SDK, retry diagnostic RPC, agent trace/team history/automation logs существуют.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/system.ts",
+          "line": 428,
+          "code": "async providerStates(input = {}) {"
+        },
+        {
+          "path": "bb-ide-design/packages/sdk/src/areas/system.ts",
+          "line": 461,
+          "code": "async version(input) {"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-retry/server.ts",
+          "line": 81,
+          "code": "bb.rpc.register("
+        },
+        {
+          "path": "bb-ide-design/plugins/agent-team/server.ts",
+          "line": 64,
+          "code": "const readHistory = async (input: {"
+        }
+      ],
+      "gap": "Новый aggregated diagnostic DTO с provenance/observedAt/error; удаление секретов до serialization/truncation. Export UI списка не заменяет source evidence.",
+      "acceptanceTests": [
+        "Offline source сообщает last observation и freshness; refresh без чтения не меняет observedAt.",
+        "Export не содержит credentials/environment secrets/full private prompt по умолчанию.",
+        "Request→task→attempt→providerRunID позволяет найти причину failed/stuck без guessing."
+      ]
+    },
+    {
+      "id": "F40",
+      "domain": "contracts",
+      "feature": "SDK/CLI parity и plugin composition",
+      "status": "partial",
+      "uiScenario": "Каждое user-facing действие нового UI доступно SDK и bb; built-in plugins сохраняют tabs/actions/commands.",
+      "existingBackend": "Repo требует общий action path для UI/SDK/CLI, experimental public exports/API audit; plugin slot/composer contracts существуют.",
+      "evidence": [
+        {
+          "path": "bb-ide-design/AGENTS.md",
+          "line": 28,
+          "code": "- Every end-user feature must also be usable through the SDK and `bb` CLI; ship and document these surfaces with the UI."
+        },
+        {
+          "path": "bb-ide-design/AGENTS.md",
+          "line": 30,
+          "code": "- New public plugin API members (`@get-bb/plugin-sdk/app` exports, `app.slots.*` methods, or `BbPluginApi` properties) require an `experimental_` prefix and an entry in [docs/api_to_audit.md](docs/api_to_audit.md) describing behavior, stabilization c"
+        },
+        {
+          "path": "bb-ide-design/AGENTS.md",
+          "line": 32,
+          "code": "- A plugin API that performs a core action must be the path core uses for that action. Extract core's implementation and route core's controls, shortcuts, and the API through it; never add a parallel plugin-only path. When several surfaces host the a"
+        },
+        {
+          "path": "bb-ide-design/packages/plugin-sdk/src/app-contract.ts",
+          "line": 4481,
+          "code": "export interface ComposerView {"
+        },
+        {
+          "path": "bb-ide-design/packages/plugin-sdk/src/backend-contract.ts",
+          "line": 2214,
+          "code": "readonly settings: PluginSettings;"
+        }
+      ],
+      "gap": "Согласовать additive team/account/reset contracts прежде UI wiring; core controls используют тот же command/service. Не обойти plugins новым монолитным app.js port.",
+      "acceptanceTests": [
+        "Таблица контрактных сценариев прогоняется по UI/SDK/CLI surfaces с одинаковыми errors/state.",
+        "Unsupported plugin capability fallback объясним и без hidden API.",
+        "Public experimental exports имеют API audit/docs and compatibility checks."
+      ]
+    },
+    {
+      "id": "F41",
+      "domain": "usage",
+      "feature": "Автосброс banked limit resets по аккаунту",
+      "status": "prototype-only",
+      "uiScenario": "Явная настройка «Автосброс лимита» отдельно для каждого аккаунта, OFF по умолчанию; enable/disable, состояние/причина последнего решения. Отличается от ручного consume и штатного обновления окон.",
+      "existingBackend": "Переиспользуются provider usage observations, accountRef, durable storage и подтверждённый root version-gated Codex reset RPC. Production manual/auto reset adapter/service ещё не реализован; provider-retry — ожидание/повтор, не расход reset credits.",
+      "evidence": [
+        {
+          "path": "design/ai-ide-prototype/README.md",
+          "line": 40,
+          "code": "В данных одного готового профиля Codex задан один иллюстративный сброс. Это не чтение живого аккаунта и не вызов consume API. Исследование реальных возможностей находится в research/manual-limit-resets.md в корне workspace."
+        },
+        {
+          "path": "design/ai-ide-prototype/data.js",
+          "line": 31,
+          "code": "{id:uid(\"acc\"),name:\"Основной\",status:\"ready\",availableResets:p.id===\"codex\"?1:null,resetCreditsIllustrative:p.id===\"codex\",quota:p.id===\"ollama\"?null:81,reset:\"через 3 д 12 ч\",route:\"Напрямую\",checked:Date.now(),default:true},"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/usage-schema.ts",
+          "line": 14,
+          "code": "resetsAt: z.nullable(nonemptyStringSchema),"
+        },
+        {
+          "path": "research/manual-limit-resets.md",
+          "line": 19,
+          "code": "Для `consume` обязателен непустой `idempotencyKey`: новый UUID на логическую попытку, тот же UUID при её повторе. `creditId` опционален. Ответы: `reset`, `alreadyRedeemed`, `nothingToReset`, `noCredit`. После ответа перечитать `account/rateLimits/rea"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-usage/server.ts",
+          "line": 213,
+          "code": "const readUsage = async (request: UsageRequest): Promise<UsageSnapshot> => {"
+        },
+        {
+          "path": "bb-ide-design/plugins/provider-retry/server.ts",
+          "line": 196,
+          "code": "if (availability.kind === \"blocked\") resetAt = availability.retryAt;"
+        }
+      ],
+      "gap": "Новый общий per-account reset service для manual и auto: persisted opt-in OFF, capability+fresh known availableCredit>0+fresh authoritative remainingQuota=0, expiry/scope/version/account validation, durable decision/operation identity, atomic claim/lock, one idempotencyKey на logical consume, reread и audit. Auto не подменять UI clock/quota recovery. Disable/Stop/new account binding отменяют ещё не начатые операции; начатая операция reconciled без дубликата. Ограничить повтор в одном exhausted epoch после transient/repeated события.",
+      "acceptanceTests": [
+        "Новый/мигрированный аккаунт OFF; включение аккаунта A не включает B и не меняет global/provider defaults.",
+        "Автооперация возможна только при поддержанном version/capability, известном свежем credit>0 и quota remaining ровно 0; unknown/stale/error/expired/full/credit0 дают no consume с диагностируемой причиной.",
+        "Параллельные auto event, manual click и два workers выигрывают одну per-account claim; повтор используют тот же idempotencyKey и не расходуют два credits.",
+        "Restart/crash/timeout до/после consume восстанавливают одну operation identity, reconcile read и не создают новую попытку с новым key вслепую.",
+        "Повторные quota0 snapshots одного exhaustion epoch не запускают бесконечные списания; success/alreadyRedeemed/nothingToReset/noCredit обновляют authoritative state и reason.",
+        "Переключение/удаление профиля, logout, disable opt-in и исчезнувшая capability не направляют списание в другой аккаунт; UI не обещает 100% до read."
+      ]
+    }
+  ],
+  "counts": {
+    "backend-ready": 16,
+    "partial": 17,
+    "prototype-only": 8,
+    "unknown": 0
+  },
+  "sourceFileDigests": {
+    "bb-ide-design/AGENTS.md": "077c297b768d7e69a38750c2e89555b4ee35c86338a6ddc37ea98ba82353299a",
+    "bb-ide-design/apps/app/src/components/ui/responsive-overlay.test.tsx": "e0246741f0baba70774d7164e020fcab845034d7e065b99167993ef3f16e3531",
+    "bb-ide-design/apps/app/src/lib/command-palette/palette-preferences.ts": "34327d73161bcf82bf88452b2d4d523054df7ce636ab26fe2c347ef435901732",
+    "bb-ide-design/apps/app/src/lib/ui-preferences/ui-preferences-sync.ts": "65bb13f03dc8a90b7c8bbdd6a79e403d166bedcc0488945e5d19f590739f93cd",
+    "bb-ide-design/apps/app/src/views/thread-detail/useDraftSubmission.ts": "a37fad3a968f3d8de9f733840256ce7bdd4dd638c18a72217d0b43659e342790",
+    "bb-ide-design/apps/cli/src/commands/file.ts": "b9f9f89fef76b18e0af5d288f595a9d4c94d3f814f03e15d09bd3a8f5f217846",
+    "bb-ide-design/apps/cli/src/commands/project.ts": "806c3cf71543f050ded7f930c541a9582776bc8c0f5fe2bc6af81e50d1f1e5de",
+    "bb-ide-design/apps/cli/src/commands/provider.ts": "8026851b8efa773674988c1086188b3b9e4a0e1752159d998fababc916e55b1b",
+    "bb-ide-design/apps/cli/src/commands/settings.ts": "7ea9e7e321ba640e62182d3555675355ad2ace5fd97764fce7cdd54c68447cbc",
+    "bb-ide-design/apps/cli/src/commands/terminal.ts": "9d13c9d3d2c69f0d751f5641b67ead50b40a9ccfa6238d39f3d20152795580be",
+    "bb-ide-design/apps/cli/src/commands/thread/actions.ts": "4f1ee0c0f8690b65762846721cb0f1c754b4e3f18a392d0d740632a11abfea8c",
+    "bb-ide-design/apps/cli/src/commands/thread/spawn.ts": "b1565c4d5d9ae99a0e8bd5d0ca9e6cebf42e5d788d916140325099f7da3d223d",
+    "bb-ide-design/apps/server/src/routes/desktop-browsers.ts": "8b1230e6ec55696c3165ec7c74306792130f0de8b6f1f7b52602cad08359f103",
+    "bb-ide-design/apps/server/src/routes/files.ts": "eb99ba49315067ac2290cabcd546500f074a23eb4bab715fcabfdd7578aa859f",
+    "bb-ide-design/apps/server/src/routes/projects.ts": "0a6cb9562d03d8ef1f049968a90782188a32507031a83356a1ac4e58da686979",
+    "bb-ide-design/apps/server/src/routes/prompt-history.ts": "c83bb98155752946516def3540063b8a9792bcfe0750ef58a37ecd9735f63f7a",
+    "bb-ide-design/apps/server/src/routes/queue.ts": "851ff994209b5234a6eaf9b88b9e80160b6a82417a7f56e78f167595e3b37e11",
+    "bb-ide-design/apps/server/src/routes/terminals.ts": "1cc9ae13912ba5941ce22833bf4eb78bdef1028c1582c23d4abd38ca70a8d1a8",
+    "bb-ide-design/apps/server/src/routes/threads/actions.ts": "464a88dbc7ec49462ca0dc430fa03275181b87bd0a83a7bcc4e6113cf78b72ee",
+    "bb-ide-design/apps/server/src/routes/threads/base.ts": "590678b5674fe28894fe7f12581601f23161358fff58e719224545558f9d7072",
+    "bb-ide-design/apps/server/src/routes/threads/data.ts": "18d4f75b6555ab949566396b7a64289fd98d9c94b3a56fd876e93b6ccccb4659",
+    "bb-ide-design/apps/server/src/routes/threads/interactions.ts": "7b98b5ae71d22be635cdcc2bc38f4ae434170cb4a45f1cba7645105ddcf8b4a4",
+    "bb-ide-design/apps/server/src/routes/ui-preferences.ts": "3f0fcc755d920a9f8f95f3f8ae461f7b595c11dbd81cf93f73c27e0899e0557f",
+    "bb-ide-design/apps/server/src/services/threads/thread-lifecycle.ts": "707671fbd7bebd0dc2eaa1294d23df9c2520ce7d21d49bcb6c8fa0b72ec69a91",
+    "bb-ide-design/apps/server/src/services/threads/thread-provisioning.ts": "cc58a7d9ca2326008e9d1fd1632016bdc18ba5d061b66323254ececdef0f7d65",
+    "bb-ide-design/apps/server/src/services/threads/thread-reasoning-policy.ts": "7905e09c5cc1fdeccd140086be80095e71bce2b06f579d21f3a56d126da8afc5",
+    "bb-ide-design/apps/server/src/services/threads/thread-runtime-config.ts": "670e9c073973faf3dff1291a02138dc94cf559c5797916d174af60660205d1d7",
+    "bb-ide-design/apps/server/src/services/threads/thread-session-options.ts": "05218bceec8198f1e4413f64c75091f0055c384c740d03275029710fa8912256",
+    "bb-ide-design/packages/db/src/migrate.ts": "434f751c50c6a0899f88343f54cce2f9335c71a691caa1c9a20f001a44a9f044",
+    "bb-ide-design/packages/db/src/schema.ts": "eddf24abc1ae17dbf9c8ea54200dd0b327fff6fbbebea853a544333a428a32bf",
+    "bb-ide-design/packages/plugin-sdk/src/app-contract.ts": "b58260b7b6f2d3db387b4e58ad10ebe2067536f0c0a627ea8fcb3cd3f1e0082f",
+    "bb-ide-design/packages/plugin-sdk/src/backend-contract.ts": "5ff957779a3b4142092b2a43aa60401a835137e11b5e02a8e1460744daa677b9",
+    "bb-ide-design/packages/plugin-sdk/src/internal/composer-handle.ts": "a4dd7ccbcf05bc01011e0a5659b105d7d031d3571f3bcb7dbaa8038e4efe0f2f",
+    "bb-ide-design/packages/sdk/src/areas/desktop-browsers.ts": "5e67bfb3041072af6eb2e1b258509eae5751f4726300868863494c235ed4bd16",
+    "bb-ide-design/packages/sdk/src/areas/files.ts": "0b0e4e81761dfa9d5a3c1d882bc128999101b6f365b6113dbe31ae3d7bc689f8",
+    "bb-ide-design/packages/sdk/src/areas/providers.ts": "e8a9de25ae11400272f89dedf36c13186403c7396a88724c9956a0c53cbb874b",
+    "bb-ide-design/packages/sdk/src/areas/system.ts": "8e0962c78a9de58b1e2fe9ffc800f5c4b945cf0945b481dd7d5c44c030ecc0b9",
+    "bb-ide-design/packages/sdk/src/areas/threads.ts": "bfcff547439818dc0ca5b0725e276805284380fe4e58950cefd94f6a0392bc0a",
+    "bb-ide-design/plugins/account-pool/src/cli.ts": "12cb758d253a5681352033d11f989283ffdb172b4c734fecdb692c76517861f6",
+    "bb-ide-design/plugins/account-pool/src/rpc.ts": "13bb6b474bfa7f3bb2f697da246e6ee9da32cbd74b01a5b9d2629e73923d7afc",
+    "bb-ide-design/plugins/account-pool/src/server.ts": "92ee3dd17589f1f4ece58ecef311caf60816f726804eb126c06774f2110fd6be",
+    "bb-ide-design/plugins/advisor/README.md": "a315a88c1f188ea3231ee31ebe3dedced74964e3717d3705ad8ffa26f47cfc83",
+    "bb-ide-design/plugins/advisor/server.ts": "26f1e5b63ce268ce7585b75d5ba7de2bd4698d57e85bb4d16bf83fe40504dbc3",
+    "bb-ide-design/plugins/agent-graph/server.ts": "acc23d1f651f91cd2eae8ddb2c88e28cc7e64a0a61a4aace0f928fd586f42439",
+    "bb-ide-design/plugins/agent-team/server.ts": "9ce6d241f3118fd2748382f767b74d2a26c363acdabf8f36788db23017e29a9f",
+    "bb-ide-design/plugins/automations/src/cli.ts": "acab1a5e499e9a1734735ffaad3e13204df731090c5c80f4eb0858596dbf2f24",
+    "bb-ide-design/plugins/automations/src/rpc.ts": "7ba8f46f00150ab27a344bdd1dfb263094d2c7c4a446e731424f9eca63901f5d",
+    "bb-ide-design/plugins/automations/src/server.ts": "af5a94a270e27d86adf8807139b57eedf13c8eb787e7fd300d3846ddf2e7db37",
+    "bb-ide-design/plugins/automations/src/sweep.ts": "609d5498c977845bb6f46516785ba3e58b1e2c0750cdd4df6730e38b2e2acb72",
+    "bb-ide-design/plugins/browser-automation/server.ts": "bd0784c244792b9b39251aeee856af21946c8b1b713b66d6a5ee38113c434542",
+    "bb-ide-design/plugins/git/server.ts": "02dd335b5a33fd51207ece4e5284e9ff4b491bf2f4b7f26205ffb9047a4016fa",
+    "bb-ide-design/plugins/memory/server.ts": "f3745f4888d0f4841e858e878751db54c320222a93b0b40f43372e5c2015758a",
+    "bb-ide-design/plugins/provider-acp/server.ts": "6f6487464cdc46e583ccb508a05000ca7cf7ce70a8946d8e9f4cffe33c2d8d3e",
+    "bb-ide-design/plugins/provider-acp/src/opencode-connection.ts": "dd59a87d4962e9c12943ec48e4ef445ba25e8ad618808b901899d6b460889dda",
+    "bb-ide-design/plugins/provider-openrouter/server.ts": "8ed15633c5ab0736c115b59b858a942bc8d6ca00b51208f14c3766e3b5a0fda3",
+    "bb-ide-design/plugins/provider-openrouter/src/connection.ts": "2f4d41e9f417d017fc6b5324d5d009e8893a6fcafe569fa7c49a4afb4c7f3fee",
+    "bb-ide-design/plugins/provider-openrouter/src/host.ts": "8ce5419d7f8e056d8bbfe3bf1643e95c7925fbdb2a2a6ddf3fda989043a129e6",
+    "bb-ide-design/plugins/provider-retry/server.ts": "31c55e2d8cde0f3075c9d7ad2f54c29e516ef4b20e4d81fd93350adaebfd19b5",
+    "bb-ide-design/plugins/provider-usage/README.md": "8e18437b4a411ebff113f60bc0a193db186af4698c011c87fa4d08686e0fc53c",
+    "bb-ide-design/plugins/provider-usage/server.ts": "fc1da9afa7b9c27b893d5d929c5516981ead8d5df1f71420b79e98706e8c77fd",
+    "bb-ide-design/plugins/provider-usage/usage-format.ts": "1f0e2a5168367733be0162eddd9914e034ea08868bd5a10892d0d5a07e4028d2",
+    "bb-ide-design/plugins/provider-usage/usage-schema.ts": "e0368bf69d121b5bc6cdad945479f41f912b04fcc84e8e78aeb744dc87a7b2a4",
+    "bb-ide-design/plugins/skills/server.ts": "0d7b4c13466d50aed69a9c04dc253f33c8b48a3b960d63310e0db8dfc5aa506d",
+    "bb-ide-design/plugins/workflows/src/server.ts": "23a692c7a5341daa604fa2eb4a1f5e7593be9a50ca7476d1560bae6ace656868",
+    "design/ai-ide-prototype/CHAT-TO-TEAM.md": "a51c91c3c11e0827a0cc78897d51fe4bd00719b4c4617f143e743f7356004b1e",
+    "design/ai-ide-prototype/MOTION.md": "d7d95305840ef8296ac4de214c59b5c36d762c70385205a0ed866e7c51915008",
+    "design/ai-ide-prototype/README.md": "d40ccdf1eb51721299c2dab41b4f68d53351d595c3e8879468619ce9da279f45",
+    "design/ai-ide-prototype/ROLE-INSTRUCTIONS.md": "b74808d75386246149d26cfaf90ce25d201d2717d1a9fcd8093182877f46da0d",
+    "design/ai-ide-prototype/app.js": "dd92e7a3eae033e54b36e597aa886d755d283d552512bd9410f8b7ead16a4006",
+    "design/ai-ide-prototype/data.js": "1f757754c4933fdee68d1f22251dae158cd33eb2e3b357187ecd0174347ba365",
+    "design/ai-ide-prototype/graph-routing.js": "d6992df107f47f30955d2e3c1d0d91ecc66694851066a06ddd3ebacadf43bed3",
+    "design/ai-ide-prototype/instructions.js": "c6b2a5fc83a255a80fb37e3c80bbbb4b7acc9eaeaf2a610ce4b73b180226df84",
+    "research/manual-limit-resets.md": "1ef9c23d3a2bac046f6ceccc6c3e47eefd1e0167582dc21a4f1d53a95fcedff7"
+  },
+  "prototypeFreezeStatus": "in-progress; UI owner is still changing prototype; do not treat current UI inventory as frozen acceptance."
+}
+

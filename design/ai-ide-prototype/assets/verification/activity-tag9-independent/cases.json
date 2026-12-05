@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-06",
+  "runtime": "BB desktop browser automation",
+  "origin": "http://localhost:8769/design/ai-ide-prototype/team.html",
+  "source": {
+    "tag8": {
+      "app": "9c076f6080800d98a55d2989366e91de72c1952c0460147eee77c3f082b44aad",
+      "theme": "8faae900f1581a57a18c1813759442a998e3ad258cacce100e0413124c3d2ed4",
+      "data": "aca47a29ff05911dc12ecefc5a408e6e60d7712069c4a6688cdbcf3ddefda5a5"
+    },
+    "tag9": {
+      "app": "2dbb5636fe7b032da086395b0b16dfa2035d1bbaf0573b8cd69c2c64cd86b502",
+      "theme": "ab9ac8d6303b97fc01c2d5238a324dcea5c5144e994cf5ab1fec898db4e2e870",
+      "data": "aca47a29ff05911dc12ecefc5a408e6e60d7712069c4a6688cdbcf3ddefda5a5"
+    }
+  },
+  "fixture": "Локальный прототип, первый маршрут начальной команды. Одна working-задача со старым набором полей, без routeDuration. Ручной режим, чтобы планировщик задач не завершил задачу до конца выборки. Реальные модели не запускались.",
+  "cases": [
+    {
+      "id": "tag8-small",
+      "status": "observed",
+      "width": 508,
+      "height": 905,
+      "dpr": 2,
+      "scale": 0.4321267008781433,
+      "visibility": "visible throughout",
+      "focus": "true, adjacent sample",
+      "frames": 276,
+      "intervalMs": {
+        "p50": 8.3,
+        "p95": 9.3,
+        "max": 9.4,
+        "over25": 0
+      },
+      "elapsedSeconds": 2.3,
+      "durationSeconds": 2.8,
+      "screenSpeedPxPerSecond": 50.9,
+      "screenDiameterPx": 2.33,
+      "centerToMaskFrontPx": 0.0252,
+      "circleRadiusPx": 1.1667
+    },
+    {
+      "id": "tag8-laptop",
+      "status": "observed",
+      "width": 1280,
+      "height": 800,
+      "dpr": 2,
+      "scale": 0.7760942578315735,
+      "visibility": "visible throughout",
+      "focus": "true throughout samples",
+      "frames": 276,
+      "intervalMs": {
+        "p50": 8.3,
+        "p95": 9.2,
+        "max": 9.4,
+        "over25": 0
+      },
+      "elapsedSeconds": 2.3,
+      "durationSeconds": 2.8,
+      "screenSpeedPxPerSecond": 91.3,
+      "screenDiameterPx": 4.19
+    },
+    {
+      "id": "tag9-laptop",
+      "status": "observed",
+      "raw": "tag9-frames.json",
+      "width": 1280,
+      "height": 800,
+      "dpr": 2,
+      "visibility": "visible throughout",
+      "focus": "true throughout samples",
+      "frames": 277,
+      "intervalMs": {
+        "p50": 8.3,
+        "p95": 9.3,
+        "max": 9.4,
+        "over25": 0
+      },
+      "elapsedSeconds": 2.3,
+      "durationSeconds": 2.8,
+      "screenSpeedPxPerSecond": 91.3,
+      "screenDiameterPx": 5.4,
+      "masks": 0,
+      "circleMarker": "none",
+      "baseMarker": "graph-arrow",
+      "conclusion": "Кружки и постепенное появление исправлены. Для старых задач остаётся 2.8s."
+    }
+  ],
+  "limits": [
+    "Одна активная дуга, 2.3 секунды на выборку. Эти замеры не характеризуют другие устройства или сложные графы.",
+    "Снимки относятся к отдельному origin и не показывают рабочую пользовательскую сессию.",
+    "Значения FPS получены по временным меткам requestAnimationFrame; итоговая форма дополнительно проверена на браузерном снимке."
+  ]
+}

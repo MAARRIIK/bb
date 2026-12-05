@@ -1677,6 +1677,8 @@ export interface PluginProviderDeclaration {
    */
   env?: {
     passthrough: readonly string[];
+    /** Credential names accepted only from this provider plugin's own contributions, never shell or machine/project variables. Always masked in diagnostics. */
+    experimental_private?: readonly string[];
   };
   /**
    * Directories this provider's agent reads its own skills from, relative to

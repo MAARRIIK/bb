@@ -55,6 +55,8 @@ export const API_INDEX_FILES = [
       { subpath: "./provider-bridge" },
       { subpath: "./provider-bridge/testing" },
       { subpath: "./provider-bridge/acp" },
+      { subpath: "./provider-bridge/pi" },
+      { subpath: "./provider-bridge/pi-ui" },
       {
         subpath: "./provider-bridge/acp-next",
         note: [

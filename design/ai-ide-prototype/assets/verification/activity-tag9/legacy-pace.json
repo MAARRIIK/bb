@@ -1,0 +1,24 @@
+{
+  "before": {
+    "teamId": "team_7fc040a3",
+    "taskId": "task_2e3b182c",
+    "normalized": 1.3214285714285714,
+    "profile": {
+      "provider": "codex",
+      "model": "gpt-6.2-sol"
+    }
+  },
+  "after": {
+    "duration": 1200,
+    "normalized": 1.3214286295572917,
+    "status": "working",
+    "packets": 0
+  },
+  "resumed": {
+    "duration": 1200,
+    "normalized": 1.329761962890625,
+    "phase": 0.3363333285475771,
+    "diameter": 5.4000091552734375,
+    "status": "working"
+  }
+}

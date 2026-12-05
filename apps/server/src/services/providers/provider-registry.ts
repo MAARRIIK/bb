@@ -45,6 +45,7 @@ export interface ProviderRegistration {
   pluginId: string;
   fallbackModels: readonly AvailableModel[];
   envPassthrough: readonly string[];
+  privateEnvNames?: readonly string[];
   nativeSkillRoots: ProviderNativeRoots;
   nativeCommandRoots: ProviderNativeRoots;
   resolvesNativeRoots: boolean;

@@ -1,3 +1,4 @@
+import os from "node:os";
 import {
   type ProviderHealthResult,
   type ProviderInstallationRunResult,
@@ -24,6 +25,9 @@ import {
   readCodexAuthFile,
   type CodexAuthCredentials,
 } from "../ai/codex-auth.js";
+
+import { resolveCodexHome } from "../codex-home.js";
+import { collectCodexJsonlFallback } from "../usage-jsonl/fallback.js";
 
 const CODEX_MINIMUM_SUPPORTED_VERSION = "0.136.0";
 const CODEX_REWIND_MINIMUM_SUPPORTED_VERSION = "0.143.0";
@@ -368,6 +372,35 @@ export async function getCodexProviderUsage(
   if (credentials.expired) {
     return { supported: true, usage: { status: "expired" } };
   }
+  const fallbackUsage = async (
+    usage: ProviderUsage,
+  ): Promise<ProviderUsageResult> => {
+    try {
+      const measurement = await collectCodexJsonlFallback({
+        codexHome: resolveCodexHome(os.homedir(), env),
+        accountKey: `openai:chatgpt:${credentials.accountId}`,
+        sourceAccountKey: null,
+        now: Date.now(),
+      });
+      if (measurement?.usage.status === "ok") {
+        return {
+          supported: true,
+          usage: {
+            ...measurement.usage,
+            accountKey: measurement.accountKey,
+            observedAt: measurement.observedAt,
+            source: "local-jsonl",
+            accountEmail: credentials.accountEmail,
+            windows: measurement.usage.windows.map(({ cost, ...window }) => ({
+              ...window,
+              ...(cost === null ? {} : { cost }),
+            })),
+          },
+        };
+      }
+    } catch {}
+    return { supported: true, usage };
+  };
   try {
     const headers = new Headers({
       Authorization: `Bearer ${credentials.accessToken}`,
@@ -382,35 +415,34 @@ export async function getCodexProviderUsage(
       return { supported: true, usage: { status: "expired" } };
     }
     if (!response.ok) {
-      return {
-        supported: true,
-        usage: {
-          status: "error",
-          message: `Codex usage request failed (HTTP ${response.status}).`,
-          planLabel: null,
-          accountEmail: credentials.accountEmail,
-        },
-      };
+      return await fallbackUsage({
+        status: "error",
+        message: `Codex usage request failed (HTTP ${response.status}).`,
+        planLabel: null,
+        accountEmail: credentials.accountEmail,
+      });
     }
+    const usage = normalizeUsage(
+      await response.json(),
+      credentials.accountEmail,
+    );
+    if (usage.status === "error") return await fallbackUsage(usage);
     return {
       supported: true,
       usage: {
-        ...normalizeUsage(await response.json(), credentials.accountEmail),
+        ...usage,
         accountKey: credentials.accountId
           ? `openai:chatgpt:${credentials.accountId}`
           : null,
       },
     };
   } catch (error) {
-    return {
-      supported: true,
-      usage: {
-        status: "error",
-        message: error instanceof Error ? error.message : String(error),
-        planLabel: null,
-        accountEmail: credentials.accountEmail,
-      },
-    };
+    return fallbackUsage({
+      status: "error",
+      message: error instanceof Error ? error.message : String(error),
+      planLabel: null,
+      accountEmail: credentials.accountEmail,
+    });
   }
 }
 

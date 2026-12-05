@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_snapshot": "personal-profile/2026-12-03.1",
+  "source_snapshot": "personal-profile/2026-12-06.1",
   "plugins": [
     {
       "id": "account-pool",
@@ -245,6 +245,19 @@
       "capability": "plugin_disabled",
       "auth_status": "not_checked",
       "runtime_availability": "present_disabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "bb--skill-portfolio-audit",
+      "name": "Skill portfolio audit",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:skill-portfolio-audit",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
       "implementation": "host_builtin",
       "external_auth": "not_inferred",
       "linux_verification": "not_run"
@@ -1028,6 +1041,19 @@
       "implementation": "host_builtin",
       "external_auth": "not_inferred",
       "linux_verification": "not_run"
+    },
+    {
+      "id": "provider-openrouter",
+      "name": "OpenRouter",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:provider-openrouter",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
     }
   ],
   "personal_skills": [
@@ -1728,6 +1754,44 @@
       "assets_status": "copied_with_supporting_files",
       "capability_status": "not_checked",
       "loading": "on_demand"
+    },
+    {
+      "name": "skill-portfolio-auditor",
+      "path": "distribution/personal-profile/skills/skill-portfolio-auditor",
+      "source": "https://github.com/sergekostenchuk/skill-portfolio-auditor/tree/8db78d9a8bcf1db35b14fa69b0e6b4be566da588",
+      "commit": "8db78d9a8bcf1db35b14fa69b0e6b4be566da588",
+      "license_files": [
+        "LICENSE"
+      ],
+      "assets_status": "adapted_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "design-critic",
+      "path": "distribution/personal-profile/skills/design-critic",
+      "source": "https://github.com/sergekostenchuk/ui-ux-agent-skill-system/tree/ddaedd712a37d7523f0ce99f556abe68ded7a315",
+      "commit": "ddaedd712a37d7523f0ce99f556abe68ded7a315",
+      "license_files": [
+        "LICENSE",
+        "NOTICE"
+      ],
+      "assets_status": "adapted_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
+    },
+    {
+      "name": "design-feedback-collector",
+      "path": "distribution/personal-profile/skills/design-feedback-collector",
+      "source": "https://github.com/sergekostenchuk/ui-ux-agent-skill-system/tree/ddaedd712a37d7523f0ce99f556abe68ded7a315",
+      "commit": "ddaedd712a37d7523f0ce99f556abe68ded7a315",
+      "license_files": [
+        "LICENSE",
+        "NOTICE"
+      ],
+      "assets_status": "adapted_with_supporting_files",
+      "capability_status": "not_checked",
+      "loading": "on_demand"
     }
   ],
   "mcp_servers": [
@@ -2128,14 +2192,14 @@
   },
   "skill_catalog": {
     "path": "distribution/personal-profile/skill-catalog.json",
-    "catalogWithoutHermes": 201,
+    "catalogWithoutHermes": 205,
     "hermes": 58,
-    "allEntries": 259,
+    "allEntries": 263,
     "delivery": {
-      "profile_asset": 64,
+      "profile_asset": 67,
       "native_codex_builtin": 2,
       "native_hermes_skill": 58,
-      "bundled_plugin": 35,
+      "bundled_plugin": 36,
       "first_run_plugin": 5,
       "native_codex_plugin": 95
     },

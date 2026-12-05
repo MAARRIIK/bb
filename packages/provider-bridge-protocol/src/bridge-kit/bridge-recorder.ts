@@ -152,6 +152,33 @@ export function createBridgeRecorder(args: { dir: string }): BridgeRecorder {
   const run = Date.now();
   let seq = 0;
   let closed = false;
+  const secrets = new Set<string>();
+
+  function collectSecrets(value: unknown): void {
+    if (value === null || typeof value !== "object") return;
+    for (const [name, entry] of Object.entries(value)) {
+      if (
+        typeof entry === "string" &&
+        /(?:^|_)(?:API_KEY|AUTH_TOKEN|ACCESS_TOKEN|REFRESH_TOKEN|SECRET|PASSWORD|TOKEN)$/i.test(
+          name,
+        ) &&
+        entry.length >= 8
+      )
+        secrets.add(entry);
+      else if (typeof entry === "object") collectSecrets(entry);
+    }
+  }
+
+  function redactLine(line: string): string {
+    try {
+      collectSecrets(JSON.parse(line));
+    } catch {}
+    let safe = line;
+    for (const secret of secrets) {
+      safe = safe.replaceAll(JSON.stringify(secret).slice(1, -1), "[REDACTED]");
+    }
+    return safe;
+  }
 
   function fdFor(scope: string, direction: BridgeRecordingDirection): number {
     const key = `${scope}\u0000${direction}`;
@@ -179,7 +206,7 @@ export function createBridgeRecorder(args: { dir: string }): BridgeRecorder {
       run,
       seq,
       dir: recordArgs.direction,
-      line: recordArgs.line,
+      line: redactLine(recordArgs.line),
     };
     try {
       writeSync(

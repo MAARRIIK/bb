@@ -1335,6 +1335,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
   }
 
   function resolveRuntimeThreadEnvironment(args: {
+    bridgeLaunch: AgentRuntimeBridgeLaunch;
     contributedEnv: readonly AgentRuntimeContributedEnvEntry[];
     environmentId: string;
     projectId?: string;
@@ -1345,6 +1346,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     entries: ResolvedThreadEnvironmentEntry[];
   } {
     return resolveThreadEnvironment({
+      bridgeLaunch: args.bridgeLaunch,
       baseShellEnv: options.shellEnv,
       contributedEnv: args.contributedEnv,
       environmentId: args.environmentId,
@@ -2234,6 +2236,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             providerId,
           });
           const resolvedEnvironment = resolveRuntimeThreadEnvironment({
+            bridgeLaunch,
             contributedEnv,
             environmentId,
             projectId,
@@ -2423,6 +2426,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           let providerThreadIdForCleanup: string | undefined;
           try {
             const resolvedEnvironment = resolveRuntimeThreadEnvironment({
+              bridgeLaunch,
               contributedEnv,
               environmentId,
               projectId,
@@ -2587,6 +2591,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             );
           }
           const resolvedEnvironment = resolveRuntimeThreadEnvironment({
+            bridgeLaunch,
             contributedEnv,
             environmentId,
             projectId,
@@ -2714,6 +2719,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           const resolvedContributedEnv =
             contributedEnv ?? currentConfig.contributedEnv;
           const resolvedEnvironment = resolveRuntimeThreadEnvironment({
+            bridgeLaunch: currentConfig.bridgeLaunch,
             contributedEnv: resolvedContributedEnv,
             environmentId: currentConfig.environmentId,
             projectId: currentConfig.projectId,
@@ -2866,6 +2872,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           const resolvedContributedEnv =
             contributedEnv ?? currentConfig.contributedEnv;
           const resolvedEnvironment = resolveRuntimeThreadEnvironment({
+            bridgeLaunch: currentConfig.bridgeLaunch,
             contributedEnv: resolvedContributedEnv,
             environmentId: currentConfig.environmentId,
             projectId: currentConfig.projectId,
@@ -3150,6 +3157,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           envVars: resolveContributedEnvironment(
             contributedEnv,
             options.shellEnv,
+            bridgeLaunch,
           ),
         }),
         providerId,
@@ -3174,6 +3182,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         envVars: resolveContributedEnvironment(
           contributedEnv,
           options.shellEnv,
+          bridgeLaunch,
         ),
       });
       if (plan.kind === "noop") {
@@ -3198,6 +3207,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         envVars: resolveContributedEnvironment(
           contributedEnv,
           options.shellEnv,
+          bridgeLaunch,
         ),
       });
       if (plan.kind === "noop") {
@@ -3253,6 +3263,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           envVars: resolveContributedEnvironment(
             contributedEnv,
             options.shellEnv,
+            bridgeLaunch,
           ),
         }),
         providerId,
@@ -3285,6 +3296,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           envVars: resolveContributedEnvironment(
             contributedEnv,
             options.shellEnv,
+            bridgeLaunch,
           ),
         }),
         providerId,

@@ -57,6 +57,11 @@ export const BUILTIN_PLUGINS = [
   },
   { name: "sentry-issues", pluginId: "sentry-issues", defaultEnabled: true },
   { name: "skills", pluginId: "skills", defaultEnabled: true },
+  {
+    name: "skill-portfolio-audit",
+    pluginId: "bb--skill-portfolio-audit",
+    defaultEnabled: true,
+  },
   { name: "ssh-fleet", pluginId: "ssh-fleet", defaultEnabled: true },
   { name: "taskboard", pluginId: "taskboard", defaultEnabled: true },
   { name: "agent-team", pluginId: "agent-team", defaultEnabled: true },
@@ -163,6 +168,11 @@ export const BUILTIN_PLUGINS = [
   {
     name: "provider-claude-code",
     pluginId: "provider-claude-code",
+    defaultEnabled: true,
+  },
+  {
+    name: "provider-openrouter",
+    pluginId: "provider-openrouter",
     defaultEnabled: true,
   },
   {

@@ -1,0 +1,35 @@
+[data-ide-theme="graphite-workspace"] {
+  --background: #111214;
+  --foreground: #e9eaed;
+  --card: #17181b;
+  --card-foreground: #e9eaed;
+  --popover: #1d1f24;
+  --popover-foreground: #e9eaed;
+  --primary: #bc894e;
+  --primary-foreground: #18130d;
+  --secondary: #24262d;
+  --secondary-foreground: #cbd0d9;
+  --muted: #20232a;
+  --muted-foreground: #9a9da7;
+  --subtle-foreground: #828b99;
+  --accent: #2b3039;
+  --accent-foreground: #e0e5ec;
+  --border: #303238;
+  --input: #393d47;
+  --ring: #bc894e;
+  --sidebar: #151619;
+  --sidebar-foreground: #c7cbd4;
+  --sidebar-accent: #24252b;
+  --sidebar-accent-foreground: #e9eaed;
+  --sidebar-border: #292b30;
+  --sidebar-ring: #bc894e;
+  --success: #57bc89;
+  --warning: #c59c5b;
+  --destructive: #b85970;
+  --radius: 0.75rem;
+  --ide-sidebar-width: 236px;
+  --ide-header-height: 59px;
+  --ide-control-radius: 7px;
+  --ide-composer-radius: 13px;
+}
+

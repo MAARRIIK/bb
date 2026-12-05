@@ -1,4 +1,5 @@
 import { registerSubscriptionAgents } from "./src/subscription-agents.js";
+import { registerOpenCodeConnection } from "./src/opencode-connection.js";
 import { registerUsageSource } from "./src/usage-source.js";
 import type {
   BbPluginApi,
@@ -95,7 +96,10 @@ export default async function acpProvidersPlugin(
       return update;
     },
   };
-  const subscriptionCommands = registerSubscriptionAgents({ bb, customAgents });
+  const subscriptionCommands = {
+    ...registerSubscriptionAgents({ bb, customAgents }),
+    ...registerOpenCodeConnection(bb, customAgents),
+  };
 
   registerAcpRegistry({
     bb,

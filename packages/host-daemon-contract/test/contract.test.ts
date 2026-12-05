@@ -645,6 +645,12 @@ function terminalDataBase64(byteLength: number): string {
 }
 
 const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
+  "hostDaemonCommandSchema.bridgeLaunch.privateEnvNames":
+    "Provider declarations opt into owner-only environment names; absence keeps existing provider environment semantics.",
+  "hostDaemonCommandSchema.resumeContext.bridgeLaunch.privateEnvNames":
+    "A resume carries private names only when the provider declaration opted into owner-only environment values.",
+  "hostDaemonOnlineRpcCommandSchema.bridgeLaunch.privateEnvNames":
+    "Provider metadata and maintenance calls carry owner-only environment names when declared by their provider.",
   "hostDaemonCommandSchema.resolution.description":
     "the interaction.resolve command's resolution is the persisted union, so it also admits the plugin_submitted arm and the description a plugin's describeSubmission returned. It never reaches the wire: a plugin interaction is settled in the server against its waiting requestInput promise and never queues a daemon command, so an older daemon never sees the field.",
   "hostDaemonCommandSchema.resolution.description.detail":
@@ -1104,7 +1110,7 @@ describe("host-daemon command schemas", () => {
   });
 
   it("uses the current host-daemon protocol version", () => {
-    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(284);
+    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(286);
     expect(HOST_ARTIFACT_MAX_BYTES).toBe(256 * 1024 * 1024);
   });
 
@@ -1145,7 +1151,7 @@ describe("host-daemon command schemas", () => {
     expect(parse({ ...group, source: { providerId: "codex" } })).toBe(false);
   });
 
-  it("accepts only daemons that carry event provider provenance", () => {
+  it("accepts only daemons that enforce private provider environment provenance", () => {
     expect(contract.isCompatibleHostDaemonProtocolVersion(245)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(246)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(247)).toBe(false);
@@ -1185,7 +1191,9 @@ describe("host-daemon command schemas", () => {
     expect(contract.isCompatibleHostDaemonProtocolVersion(281)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(282)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(283)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(284)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(284)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(285)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(286)).toBe(true);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(247)).toBe(false);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(248)).toBe(true);
   });
@@ -2238,6 +2246,24 @@ describe("host-daemon command schemas", () => {
         JSON.parse(JSON.stringify(providerListModelsCommand)),
       ),
     ).toEqual(providerListModelsCommand);
+
+    expect(
+      hostDaemonOnlineRpcCommandSchema.parse({
+        ...providerListModelsCommand,
+        bridgeLaunch: {
+          ...bridgeLaunch,
+          privateEnvNames: ["OPENROUTER_API_KEY"],
+        },
+      }),
+    ).toMatchObject({
+      bridgeLaunch: { privateEnvNames: ["OPENROUTER_API_KEY"] },
+    });
+    expect(() =>
+      hostDaemonOnlineRpcCommandSchema.parse({
+        ...providerListModelsCommand,
+        bridgeLaunch: { ...bridgeLaunch, privateEnvNames: ["not a variable"] },
+      }),
+    ).toThrow();
 
     const threadStartCommand = {
       providerSessionId: null,

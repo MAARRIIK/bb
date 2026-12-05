@@ -1,0 +1,116 @@
+{
+  "generatedAt": "2026-12-05T21:06:44.571Z",
+  "timezone": "Europe/Moscow",
+  "runtimeTag": "prototype-polish-20261205-7",
+  "scope": "Local prototype only; synthetic accounts/tasks. No live auth, inference, quota reset or IDE installation.",
+  "browser": {
+    "backend": "desktop",
+    "hostId": "host_rmfs8j8ztw",
+    "viewportChecks": [
+      "1512x982",
+      "1280x800"
+    ],
+    "qaOrigin": "http://localhost:8767",
+    "userOrigin": "http://127.0.0.1:8767"
+  },
+  "checks": {
+    "browserPassed": 85,
+    "browserFailed": 0,
+    "groups": [
+      {
+        "name": "interactions",
+        "passed": 30,
+        "resultFile": "/Users/kirillmarisov/.ai-ide/thread-storage/thr_7ajygdhekk/polish-interactions-v6-results.json"
+      },
+      {
+        "name": "workflow",
+        "passed": 11,
+        "resultFile": "/Users/kirillmarisov/.ai-ide/thread-storage/thr_7ajygdhekk/polish-workflow-final-results.json"
+      },
+      {
+        "name": "details",
+        "passed": 13,
+        "resultFile": "/Users/kirillmarisov/.ai-ide/thread-storage/thr_7ajygdhekk/polish-details-final-results.json"
+      },
+      {
+        "name": "perimeter",
+        "passed": 11,
+        "resultFile": "/Users/kirillmarisov/.ai-ide/thread-storage/thr_7ajygdhekk/polish-perimeter-v6-results.json"
+      },
+      {
+        "name": "activity",
+        "passed": 10,
+        "resultFile": "/Users/kirillmarisov/.ai-ide/thread-storage/thr_7ajygdhekk/polish-activity-tag7-results.json"
+      },
+      {
+        "name": "credits",
+        "passed": 5,
+        "resultFile": "/Users/kirillmarisov/.ai-ide/thread-storage/thr_7ajygdhekk/polish-credits-final-results.json"
+      },
+      {
+        "name": "surfaces",
+        "passed": 5,
+        "resultFile": "/Users/kirillmarisov/.ai-ide/thread-storage/thr_7ajygdhekk/polish-surfaces-final-results.json"
+      }
+    ],
+    "logicVM": {
+      "command": "node /tmp/prototype-local-check.mjs",
+      "exitCode": 0,
+      "log": "/Users/kirillmarisov/.ai-ide/thread-storage/thr_7ajygdhekk/polish-vm-final.log"
+    },
+    "geometry": {
+      "sha256": "d6992df107f47f30955d2e3c1d0d91ecc66694851066a06ddd3ebacadf43bed3",
+      "log": "geometry-all-sides.log",
+      "directedFourSideRoutes": 1440,
+      "roundedCurveSamples": 193438,
+      "cardIntersections": 0
+    },
+    "security": {
+      "scannedRuntimeJS": 7,
+      "unhandledMatches": 0,
+      "reviewedMatch": "app.js static authored innerHTML templates; user values escaped with e(), documented in source."
+    }
+  },
+  "sources": {
+    "app.js": "9e37b181d61f4be45a8456c646472bce36829d3921571043e4e6c94311d0c9cd",
+    "data.js": "aca47a29ff05911dc12ecefc5a408e6e60d7712069c4a6688cdbcf3ddefda5a5",
+    "graph-routing.js": "d6992df107f47f30955d2e3c1d0d91ecc66694851066a06ddd3ebacadf43bed3",
+    "theme.css": "b737e13b99b578f8bf9513045fe5919614436b4aa5b6d268f854133e1acfa0b6",
+    "styles.css": "ca6383e0fb0bf2e06fba20b1f82880c19dc9ca216126b909a4811f96dc9f900e",
+    "pickers.css": "f87e855293b676e29601d33ffa09ae29a774c48bfc82c153ef50118cd0391a22",
+    "icons.js": "f73fe6b27f418618844e58588419c91440723bb84d228264986cf4a89c90c8b8",
+    "origin-buttons.js": "d72540a28665a5ee1b8f1743860f57c3edbfa05ff6346f08932980b59846c1d7",
+    "navigation-motion.js": "47580f3b6682f43f0a7e88acec884da848693b719577b581402e6e222699384e",
+    "custom-select.js": "fc57ea8cd29ebed171e1df29352766dc1f917a4ec1b48a7a6c7f328691eb9ca7",
+    "skills-data.js": "ee63c1d36e9998db0e56c31e24f00fac0bd69c31ec4902e716f772756c166c2b",
+    "index.html": "f6d23de9208b6421d12e53aca4132e4c964994af6baa8828f8d1f34f07a1646d",
+    "chat.html": "0a848d5299739cf7ef8d02b578e5081643d84effd1ebd46649b76935367b6e44",
+    "models.html": "434fa3b6fbba7188c6537e05a06fd07ea53eeb111bf3ef5c21268a00218183b8",
+    "teams.html": "84de61ebb770af824a351c339beccc36770e469d3440ec2988b18e5e21d649d5",
+    "team.html": "36c6cfe271a3584305c628817f12ee4ef6e67ec0cc76893e338303af4f2e3e02",
+    "automations.html": "0d8068a0f009d9defd0a52888a013eccd5e0a19bfdf355874595ff9f55d38363",
+    "usage.html": "027255912f08d20502b5658302e8f027f84405119d05f4bfe9276fb2555a2a55",
+    "diagnostics.html": "71ef2397dcaf4d40c40d85aa6fb2db7c38c01f7b97922256130ce88626106bd0",
+    "assets/providers/antigravity-native.png": "74c042a2e6ec396e5ecab04050e3b9f5a8c89b0015c87b4a6141954a6f3225c4"
+  },
+  "evidence": {
+    "screenshots": [
+      "activity-final.jpg",
+      "activity-error-final.jpg",
+      "usage-spacing-final.jpg",
+      "usage-spacing-1280.jpg"
+    ],
+    "layout": "usage-spacing-results.json",
+    "reproducibleBrowserChecks": [
+      "checks/perimeter.js",
+      "checks/activity.js",
+      "checks/credits.js",
+      "checks/surfaces.js"
+    ]
+  },
+  "notes": [
+    "After functional checks, only help text, the manual-mode caption and cache URLs changed. Final tag7 runtime smoke and the full activity suite passed; final screenshots were inspected.",
+    "Earlier failing run files are retained in thread storage. Obsolete fixed-port selectors, comparison key order and first-load raw-storage fixture assumptions were corrected before final reruns.",
+    "Real provider reset support is documented separately in research/manual-limit-resets.md; prototype reset is local."
+  ]
+}

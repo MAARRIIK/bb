@@ -1,0 +1,110 @@
+/* Shared visual revision: light actions, compact spacing; accepted sidebar unchanged. */
+:root{--primary-action-bg:#F1F1F2;--primary-action-ink:#1C1D1F}
+.v2-button.primary,.action-btn.primary,.state-button.primary-state,button.primary,.app-shell .send:not(.stop){background:var(--primary-action-bg);border-color:var(--primary-action-bg);color:var(--primary-action-ink);border-radius:20px}
+button.primary:hover,.primary:hover{background:#FFFFFF;border-color:#FFFFFF;color:var(--primary-action-ink)}
+.window .send:not(.stop){display:flex;align-items:center;justify-content:center;gap:0;width:62px;height:30px;padding:0;margin-left:7px;border-radius:20px;background:var(--primary-action-bg);color:var(--primary-action-ink);overflow:hidden}
+.window .send-main{width:37px;height:30px;display:grid;place-items:center;flex-shrink:0}
+.window .send-main>.icon{width:20px;height:20px;color:var(--primary-action-ink)}
+.window .send-menu{width:25px;height:20px;border-left:1px solid #DADBDD;display:grid;place-items:center;flex-shrink:0}
+.window .send-menu>.icon{width:14px;height:14px;color:#77797C}
+/* Conversation: narrower blocks and less surrounding space, original text sizes. */
+.window .conversation{width:min(731px,calc(100% - 74px));margin-top:29px}
+.window .user-line{margin-bottom:31px}
+.window .user-message{max-width:527px;padding:13px 16px}
+.window .assistant-byline{gap:9px;margin-bottom:17px}
+.window .assistant-answer{line-height:24px}
+.window .assistant-answer .lead{line-height:26px}
+.window .assistant-answer p{margin-bottom:11px}
+.window .actions-summary{margin:22px 0 21px}
+.window .summary-head{height:38px;padding:0 14px}
+.window .tool-row{height:27px;padding:0 14px}
+.window .file-link{padding:7px 9px;margin-top:7px}
+.window .disclaimer{margin-top:19px}
+.window .composer-area{width:min(756px,calc(100% - 48px));margin-bottom:19px}
+.window .composer{padding:14px}
+.window .placeholder{height:43px}
+.window .composer-controls{gap:6px;height:28px}
+.window .control-chip{padding:6px 8px}
+.window .composer-meta{padding-top:12px}
+.window .local-state{margin-top:20px;padding:14px 15px;max-width:578px}
+.window .local-state p{margin-top:10px;line-height:23px}
+.window .state-actions{gap:8px;margin-top:14px}
+.window .state-button{padding:6px 10px;border-radius:20px}
+.window .drawer-content{padding:21px 19px}
+.window .drawer h2{margin-top:18px}
+.window .drawer .sub{margin-bottom:19px}
+.window .file-title{height:39px;padding:0 10px}
+.window .path{margin-top:19px;margin-bottom:10px}
+.window .editor-link{margin-top:20px}
+.window .drawer-note{margin-top:25px;padding-top:17px}
+/* Accounts: same rail and hierarchy, reduced rows/cards. */
+.v2-shell{padding:23px 22px}
+.v2-heading{height:63px}
+.v2-layout{gap:15px}
+.v2-content{gap:12px}
+.v2-rail{padding:11px 7px}
+.v2-rail>.v2-kicker{padding-bottom:10px}
+.v2-provider{padding:12px 8px;gap:9px}
+.v2-provider-head{height:68px;padding:14px 16px;gap:11px}
+.v2-summaries{gap:10px}
+.v2-summary{height:88px;padding:11px 14px}
+.v2-summary strong{margin:6px 0 4px}
+.v2-panel-title{height:42px;padding:0 15px}
+.v2-table-head{height:25px}
+.v2-account{height:60px;padding:10px 9px}
+.v2-account small{line-height:14px;margin-top:3px}
+.v2-model{height:49px;margin:0 15px}
+.v2-model small{margin-top:4px}
+.v2-table-note{padding:9px 15px 11px}
+.v2-button{padding:7px 10px}
+.v2-shell.compact{padding:22px 16px}
+.v2-shell.compact .v2-heading{height:68px}
+.v2-shell.compact .v2-provider{padding:12px 6px}
+.v2-shell.compact .v2-provider-head{padding:13px 11px}
+.v2-shell.compact .v2-account{height:78px;padding:9px}
+.connect-content{padding:19px 16px}
+.connect-content .text-field{height:36px;padding:9px 10px;margin-bottom:21px}
+.connect-content .steps{padding-bottom:20px;margin-bottom:21px}
+.connect-content .method{margin:16px 0 19px}
+.connect-content .auth-box{padding:14px;margin-bottom:17px}
+.connect-content .auth-box .action-btn{border-radius:20px}
+/* Teams: same existing cards/constructor, tighter pads and distances. */
+.window .teams-shell .page{padding:24px}
+.window .teams-shell .page-heading{margin-bottom:22px}
+.window .teams-shell .team-grid{gap:15px;max-width:918px}
+.window .teams-shell .team-summary{padding:21px}
+.window .teams-shell .team-summary h3{margin:17px 0 7px}
+.window .teams-shell .role-avatars{margin:24px 0 20px}
+.window .teams-shell .role-avatars span{width:30px;height:30px;margin-right:-4px}
+.window .teams-shell .role-avatars img{width:17px;height:17px}
+.window .teams-shell .team-summary .mini-stat{padding-top:15px}
+.window .teams-shell .team-summary .actions{gap:6px;margin-top:19px}
+.window .teams-shell .team-summary .actions button{padding:8px 12px}
+.window .teams-shell .team-summary .actions .icon-btn{width:30px;height:30px;padding:0}
+.window .teams-shell .create-tile{min-height:247px;gap:15px}
+.window .teams-shell .static-note{margin-top:21px}
+.window .teams-shell .team-top{margin-bottom:18px}
+.window .teams-shell .team-tabs{height:41px;padding-bottom:11px;margin-bottom:15px}
+.window .teams-shell .graph-toolbar{top:14px;left:15px;right:15px}
+.window .teams-shell .role-node{padding:13px}
+.window .teams-shell .role-node p{margin:11px 0;min-height:34px}
+.window .teams-shell .role-state{margin-top:8px}
+.window .teams-shell .node-meta{gap:7px;padding-top:10px}
+.window .teams-shell .node-account{margin-top:13px}
+.window .teams-shell .queue{padding:15px}
+.window .teams-shell .queue-header{margin-bottom:14px}
+.window .teams-shell .queue-filters{padding-bottom:14px}
+.window .teams-shell .queue-section{padding-top:14px;margin-top:14px}
+.window .teams-shell .task-row{padding:14px 0 10px}
+.window .teams-shell.compact .page{padding:24px 19px}
+.window .teams-shell.compact .team-grid{max-width:100%}
+.window .teams-shell.compact .team-summary{padding:19px}
+.window .teams-shell.compact .team-summary h3{margin:12px 0 6px}
+.window .teams-shell.compact .role-avatars{margin:15px 0}
+.window .teams-shell.compact .team-summary .actions{margin-top:15px}
+.window .create-drawer>header{height:70px;padding:0 20px}
+.window .create-content{padding:22px 20px}
+.window .create-content>p{margin-bottom:25px}
+.window .create-content .form-group{gap:9px;margin-bottom:23px}
+.window .create-content .text-field,.window .create-content .select-field{height:38px;padding:0 10px}
+.window .create-drawer>footer{padding:19px 20px}

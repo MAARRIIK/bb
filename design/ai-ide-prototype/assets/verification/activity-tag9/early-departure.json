@@ -1,0 +1,93 @@
+{
+  "early": [
+    {
+      "label": "early-first-frame",
+      "at": 4.099999997764826,
+      "duration": 1200,
+      "tail": 0.0155833,
+      "length": 0.288333,
+      "exitSlots": 2,
+      "visible": 2,
+      "activePackets": 4,
+      "firstPoint": {
+        "x": 250.4141755902474,
+        "y": 464.4077355861664
+      },
+      "opacity": "1"
+    },
+    {
+      "before": {
+        "label": "before-rerender",
+        "at": 301.30000000074506,
+        "duration": 1200,
+        "tail": 0.251667,
+        "length": 0.288333,
+        "exitSlots": 2,
+        "visible": 2,
+        "activePackets": 4,
+        "firstPoint": {
+          "x": 216.82678225303243,
+          "y": 464.4077355861664
+        },
+        "opacity": "1"
+      },
+      "after": {
+        "label": "after-rerender",
+        "at": 309.0999999977648,
+        "duration": 1200,
+        "tail": 0.273083,
+        "length": 0.288333,
+        "exitSlots": 2,
+        "visible": 2,
+        "activePackets": 4,
+        "firstPoint": {
+          "x": 213.77984591317363,
+          "y": 464.4077355861664
+        },
+        "opacity": "1"
+      }
+    },
+    {
+      "label": "early-0.5",
+      "at": 600.8999999985099,
+      "duration": 1200,
+      "tail": 0.50925,
+      "length": 0.288333,
+      "exitSlots": 2,
+      "visible": 2,
+      "activePackets": 4,
+      "firstPoint": {
+        "x": 180.180616830291,
+        "y": 464.4077355861664
+      },
+      "opacity": "1"
+    },
+    {
+      "label": "early-0.75",
+      "at": 900.8999999985099,
+      "duration": 1200,
+      "tail": 0.759167,
+      "length": 0.240833,
+      "exitSlots": 2,
+      "visible": 1,
+      "activePackets": 4,
+      "firstPoint": {
+        "x": 180.1924723571492,
+        "y": 464.4077355861664
+      },
+      "opacity": "0.382986"
+    },
+    {
+      "label": "early-1.08",
+      "at": 1297.199999999255,
+      "duration": 1200,
+      "tail": null,
+      "length": null,
+      "exitSlots": 0,
+      "visible": 0,
+      "activePackets": 4,
+      "firstPoint": null,
+      "opacity": null
+    }
+  ]
+}

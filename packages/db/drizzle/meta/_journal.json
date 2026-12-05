@@ -1219,6 +1219,13 @@
       "when": 1795538389244,
       "tag": "0173_thankful_gladiator",
       "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "6",
+      "when": 1796492620727,
+      "tag": "0174_curvy_revanche",
+      "breakpoints": true
     }
   ]
 }

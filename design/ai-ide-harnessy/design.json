@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "title": "AI IDE · Graphite Workspace",
+  "kind": "prototype",
+  "description": "Редизайн существующей AI IDE. Сохраняет боковую навигацию, плагины, composer, рабочие окружения и правые панели; добавляет сценарий нескольких аккаунтов Codex. Harnessy используется только как визуальное направление.",
+  "artboards": [
+    {
+      "id": "home",
+      "title": "01 · Новый диалог",
+      "file": "index.html",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "id": "chat",
+      "title": "02 · Диалог и правая панель",
+      "file": "chat.html",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "id": "models",
+      "title": "03 · Аккаунты Codex",
+      "file": "models.html",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "id": "team",
+      "title": "04 · Команда проекта",
+      "file": "team.html",
+      "width": 1440,
+      "height": 960
+    }
+  ],
+  "tweaks": [
+    {
+      "id": "accent",
+      "label": "Акцент",
+      "type": "color",
+      "var": "--accent",
+      "default": "#bc894e"
+    },
+    {
+      "id": "radius",
+      "label": "Скругление панелей",
+      "type": "range",
+      "var": "--radius",
+      "min": 6,
+      "max": 24,
+      "step": 1,
+      "unit": "px",
+      "default": 12
+    }
+  ]
+}

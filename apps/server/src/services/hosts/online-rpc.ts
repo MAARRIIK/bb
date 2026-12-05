@@ -37,6 +37,7 @@ const HOST_DAEMON_RECONNECT_WAIT_MS = 5_000;
 interface CallHostOnlineRpcArgs<TCommand extends HostDaemonRpcCommand> {
   command: TCommand;
   hostId: string;
+  onDispatch?: () => void;
   signal?: AbortSignal;
   timeoutMs: number;
 }
@@ -264,7 +265,8 @@ async function callHostOnlineRpcWithRetry(
   },
 ): Promise<HostDaemonRpcResultForCommand> {
   const retryArgs = (): CallHostOnlineRpcArgs<HostDaemonRpcCommand> =>
-    options.retryCommand !== undefined && args.command.type === "plugin.host.call"
+    options.retryCommand !== undefined &&
+    args.command.type === "plugin.host.call"
       ? { ...args, command: options.retryCommand(args.command) }
       : args;
   const timeoutRetryDeadline =
@@ -390,6 +392,7 @@ function requestHostOnlineRpcResponse(
   return traceTurnRpc(args.command.type, () =>
     deps.hub.requestHostOnlineRpc({
       hostId: args.hostId,
+      ...(args.onDispatch === undefined ? {} : { onDispatch: args.onDispatch }),
       message: {
         type: "host-rpc.request",
         requestId: randomUUID(),

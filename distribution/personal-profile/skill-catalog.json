@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "observedAt": "2026-12-02",
   "counts": {
-    "catalogWithoutHermes": 201,
+    "catalogWithoutHermes": 205,
     "hermes": 58,
-    "allEntries": 259,
+    "allEntries": 263,
     "delivery": {
-      "profile_asset": 64,
+      "profile_asset": 67,
       "native_codex_builtin": 2,
       "native_hermes_skill": 58,
-      "bundled_plugin": 35,
+      "bundled_plugin": 36,
       "first_run_plugin": 5,
       "native_codex_plugin": 95
     }
@@ -17,7 +17,8 @@
   "notes": [
     "Counts include provider and plugin contributions; profile folders are a subset, not the total IDE catalog.",
     "Native provider-owned skill packages remain supplied by their native installation/account; their contents and credentials are not redistributed.",
-    "Provider availability depends on the selected provider and target platform. macOS-only Hermes skills do not become Linux capabilities by being listed."
+    "Provider availability depends on the selected provider and target platform. macOS-only Hermes skills do not become Linux capabilities by being listed.",
+    "Four release additions are registered for 2026-12-05.1; observedAt and existing observed hashes still describe the 2026-12-02 reference, not a new live scan."
   ],
   "entries": [
     {
@@ -3371,6 +3372,63 @@
         "skillPath": "skills/update-pet/SKILL.md",
         "requires": "native Codex plugin installation and any required account access"
       }
+    },
+    {
+      "name": "skill-portfolio-auditor",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": null,
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/skill-portfolio-auditor/SKILL.md"
+      },
+      "releaseSha256": "5ecadd5c6576dc72d86c06bb43bc34cba9a2b66538a7d07d99aa22f29a8a98e7",
+      "matchesLive": false,
+      "difference": "Release addition; not observed in the reference live IDE."
+    },
+    {
+      "name": "design-critic",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": null,
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/design-critic/SKILL.md"
+      },
+      "releaseSha256": "6f362b9c35f56d0a959b99874ee9d62d667a08709cfcc7fe26b53bb9f978371e",
+      "matchesLive": false,
+      "difference": "Release addition; not observed in the reference live IDE."
+    },
+    {
+      "name": "design-feedback-collector",
+      "scope": "bb-user",
+      "pluginId": null,
+      "providers": [],
+      "observedSha256": null,
+      "delivery": {
+        "kind": "profile_asset",
+        "path": "distribution/personal-profile/skills/design-feedback-collector/SKILL.md"
+      },
+      "releaseSha256": "870c3ad4cdda18977977a43522dcb496bba8a05edb42bac0733ffa0ccdb23e13",
+      "matchesLive": false,
+      "difference": "Release addition; not observed in the reference live IDE."
+    },
+    {
+      "name": "skill-portfolio-cli",
+      "scope": "plugin",
+      "pluginId": "bb--skill-portfolio-audit",
+      "providers": [],
+      "observedSha256": null,
+      "delivery": {
+        "kind": "bundled_plugin",
+        "path": "plugins/skill-portfolio-audit/skills/skill-portfolio-cli/SKILL.md",
+        "pluginId": "bb--skill-portfolio-audit"
+      },
+      "releaseSha256": "fa6e85b0d8ad4098fc0aeeb172daeeea2d6a78f7bbdfc8d8a06f5c7fe619ea11",
+      "matchesLive": false,
+      "difference": "Release addition; not observed in the reference live IDE."
     }
   ]
 }

@@ -2,6 +2,7 @@ import {
   SubscriptionConnections,
   SubscriptionSettingsEntry,
 } from "./src/subscription-connections.js";
+import { OpenCodeConnection } from "./src/opencode-settings.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   definePluginApp,
@@ -238,6 +239,7 @@ function AcpRegistrySettings() {
 }
 
 export default definePluginApp((app) => {
+  app.slots.settingsSection({ id: "opencode", component: OpenCodeConnection });
   app.slots.settingsSection({
     id: "subscriptions",
     component: SubscriptionSettingsEntry,

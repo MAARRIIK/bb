@@ -1,0 +1,301 @@
+{
+  "timeline": [
+    {
+      "label": "queued-first-frame",
+      "at": 1796508557145,
+      "age": 8,
+      "status": "queued",
+      "routeStartedAt": 1796508557137,
+      "duration": 1200,
+      "visible": 1,
+      "slots": 4,
+      "head": 0.0008329999999999727,
+      "maskCount": 0,
+      "radius": "6.2481675392670155",
+      "diameter": 5.4000244140625,
+      "marker": "none",
+      "point": {
+        "x": 297.6605733012857,
+        "y": 465.21635109268937
+      },
+      "phase": 0.0008333333729145428
+    },
+    {
+      "label": "queued-two",
+      "at": 1796508557476,
+      "age": 339,
+      "status": "queued",
+      "routeStartedAt": 1796508557137,
+      "duration": 1200,
+      "visible": 2,
+      "slots": 4,
+      "head": 0.292447,
+      "maskCount": 0,
+      "radius": "6.2481675392670155",
+      "diameter": 5.399993896484375,
+      "marker": "none",
+      "point": {
+        "x": 252.97076259176538,
+        "y": 464.4077355861664
+      },
+      "phase": 0.2924466737507222
+    },
+    {
+      "label": "queued-three",
+      "at": 1796508557777,
+      "age": 640,
+      "status": "queued",
+      "routeStartedAt": 1796508557137,
+      "duration": 1200,
+      "visible": 3,
+      "slots": 4,
+      "head": 0.542447,
+      "maskCount": 0,
+      "radius": "6.2481675392670155",
+      "diameter": 5.4000091552734375,
+      "marker": "none",
+      "point": {
+        "x": 217.40344351938984,
+        "y": 464.4077355861664
+      },
+      "phase": 0.5424466836848296
+    },
+    {
+      "label": "before-working",
+      "at": 1796508557777,
+      "age": 640,
+      "status": "queued",
+      "routeStartedAt": 1796508557137,
+      "duration": 1200,
+      "visible": 3,
+      "slots": 4,
+      "head": 0.542447,
+      "maskCount": 0,
+      "radius": "6.2481675392670155",
+      "diameter": 5.4000091552734375,
+      "marker": "none",
+      "point": {
+        "x": 217.40344351938984,
+        "y": 464.4077355861664
+      },
+      "phase": 0.5424466836848296
+    },
+    {
+      "label": "after-working",
+      "at": 1796508557792,
+      "age": 655,
+      "status": "working",
+      "routeStartedAt": 1796508557137,
+      "duration": 1200,
+      "visible": 3,
+      "slots": 4,
+      "head": 0.548083,
+      "maskCount": 0,
+      "radius": "6.2481675392670155",
+      "diameter": 5.399993896484375,
+      "marker": "none",
+      "point": {
+        "x": 216.60154043018701,
+        "y": 464.4077355861664
+      },
+      "phase": 0.5480833103259405
+    },
+    {
+      "label": "working-four",
+      "at": 1796508558113,
+      "age": 976,
+      "status": "working",
+      "routeStartedAt": 1796508557137,
+      "duration": 1200,
+      "visible": 4,
+      "slots": 4,
+      "head": 0.811917,
+      "maskCount": 0,
+      "radius": "6.2481675392670155",
+      "diameter": 5.399993896484375,
+      "marker": "none",
+      "point": {
+        "x": 179.0661775244298,
+        "y": 464.4077355861664
+      },
+      "phase": 0.8119166394074758
+    },
+    {
+      "label": "working-steady",
+      "at": 1796508558714,
+      "age": 1577,
+      "status": "working",
+      "routeStartedAt": 1796508557137,
+      "duration": 1200,
+      "visible": 4,
+      "slots": 4,
+      "head": 1,
+      "maskCount": 0,
+      "radius": "6.2481675392670155",
+      "diameter": 5.399993896484375,
+      "marker": "none",
+      "point": {
+        "x": 250.20076291933947,
+        "y": 464.4077355861664
+      },
+      "phase": 0.3119166592756908
+    }
+  ],
+  "exits": {
+    "samples": [
+      {
+        "at": 2.100000001490116,
+        "activePackets": 4,
+        "exitPackets": 4,
+        "tail": 0.09333,
+        "visibleLength": 0.90667,
+        "opacity": "0.99",
+        "point": {
+          "x": 240.07998053340089,
+          "y": 464.4077355861664
+        }
+      },
+      {
+        "at": 17.199999999254942,
+        "activePackets": 4,
+        "exitPackets": 4,
+        "tail": 0.1765,
+        "visibleLength": 0.8235,
+        "opacity": "0.99",
+        "point": {
+          "x": 238.10788814969055,
+          "y": 464.4077355861664
+        }
+      },
+      {
+        "at": 34.30000000074506,
+        "activePackets": 4,
+        "exitPackets": 4,
+        "tail": 0.26,
+        "visibleLength": 0.74,
+        "opacity": "0.906605",
+        "point": {
+          "x": 236.12797560199033,
+          "y": 464.4077355861664
+        }
+      },
+      {
+        "at": 51.19999999925494,
+        "activePackets": 4,
+        "exitPackets": 4,
+        "tail": 0.343,
+        "visibleLength": 0.657,
+        "opacity": "0.823605",
+        "point": {
+          "x": 234.1599185811483,
+          "y": 464.4077355861664
+        }
+      },
+      {
+        "at": 68,
+        "activePackets": 4,
+        "exitPackets": 4,
+        "tail": 0.4265,
+        "visibleLength": 0.5735,
+        "opacity": "0.740105",
+        "point": {
+          "x": 232.18000603344808,
+          "y": 464.4077355861664
+        }
+      },
+      {
+        "at": 84.5,
+        "activePackets": 4,
+        "exitPackets": 4,
+        "tail": 0.51,
+        "visibleLength": 0.49,
+        "opacity": "0.656605",
+        "point": {
+          "x": 230.20009348574786,
+          "y": 464.4077355861664
+        }
+      },
+      {
+        "at": 100.5,
+        "activePackets": 4,
+        "exitPackets": 4,
+        "tail": 0.5935,
+        "visibleLength": 0.4065,
+        "opacity": "0.573105",
+        "point": {
+          "x": 228.22018093804763,
+          "y": 464.4077355861664
+        }
+      },
+      {
+        "at": 118.30000000074506,
+        "activePackets": 4,
+        "exitPackets": 4,
+        "tail": 0.6765,
+        "visibleLength": 0.3235,
+        "opacity": "0.490105",
+        "point": {
+          "x": 226.2521239172056,
+          "y": 464.4077355861664
+        }
+      },
+      {
+        "at": 134.40000000223517,
+        "activePackets": 4,
+        "exitPackets": 4,
+        "tail": 0.76,
+        "visibleLength": 0.24,
+        "opacity": "0.406605",
+        "point": {
+          "x": 224.27221136950538,
+          "y": 464.4077355861664
+        }
+      },
+      {
+        "at": 150.90000000223517,
+        "activePackets": 4,
+        "exitPackets": 4,
+        "tail": 0.8435,
+        "visibleLength": 0.1565,
+        "opacity": "0.323105",
+        "point": {
+          "x": 222.29229882180516,
+          "y": 464.4077355861664
+        }
+      },
+      {
+        "at": 167.5,
+        "activePackets": 4,
+        "exitPackets": 4,
+        "tail": 0.9265,
+        "visibleLength": 0.0735,
+        "opacity": "0.240105",
+        "point": {
+          "x": 220.32422861350278,
+          "y": 464.4077355861664
+        }
+      },
+      {
+        "at": 184,
+        "activePackets": 4,
+        "exitPackets": 4,
+        "tail": 1,
+        "visibleLength": 0,
+        "opacity": "0.156605",
+        "point": {
+          "x": 218.34431606580256,
+          "y": 464.4077355861664
+        }
+      }
+    ],
+    "after": {
+      "activePackets": 4,
+      "exitPackets": 0,
+      "statuses": [
+        "done",
+        "stopped",
+        "working"
+      ]
+    }
+  }
+}

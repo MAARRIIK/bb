@@ -241,3 +241,112 @@ it("coalesces concurrent reads and makes a forced refresh wait for a fresh colle
     await harness.lifecycle.dispose();
   }
 });
+
+it("preserves host snapshot observation time across the existing wire schema and source RPC", async () => {
+  const { providerUsageResultSchema } =
+    await import("@get-bb/plugin-sdk/provider-bridge");
+  const now = Date.now();
+  const observedAt = now - 60 * 60_000;
+  const wire = providerUsageResultSchema.parse({
+    supported: true,
+    usage: {
+      status: "ok",
+      source: "local-jsonl",
+      observedAt,
+      accountKey: "openai:chatgpt:account-a",
+      accountEmail: null,
+      planLabel: null,
+      windows: [
+        {
+          label: "Last known",
+          usedPercent: 42,
+          resetsAt: new Date(now + 600_000).toISOString(),
+        },
+      ],
+    },
+  });
+  if (!wire.supported) throw new Error("Expected supported result");
+  const { bb, harness } = createFakePluginHost({
+    sdk: {
+      hosts: {
+        get: async ({ hostId }) =>
+          makeHostResponse({ id: hostId, status: "connected" }),
+      },
+      providers: {
+        list: async () => [
+          { id: "codex", pluginId: "provider-codex", displayName: "Codex" },
+        ],
+      },
+      system: { usageLimits: async () => ({ codex: wire.usage }) },
+    },
+  });
+  try {
+    plugin(bb);
+    expect(
+      usageMeasurementSchema.parse(
+        await harness.behavior.callRpc(usageFetchMethod, {
+          resourceId: JSON.stringify(["host", "codex"]),
+          refresh: false,
+        }),
+      ),
+    ).toMatchObject({ observedAt, accountKey: "openai:chatgpt:account-a" });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
+it("does not cache a snapshot past its recorded reset or relabel invalid timestamps as current", async () => {
+  let observedAt = Date.now() - 1000;
+  let resetsAt = Date.now() - 1;
+  const collect = vi.fn(async () => ({
+    codex: {
+      status: "ok" as const,
+      observedAt,
+      accountEmail: null,
+      planLabel: null,
+      windows: [
+        {
+          label: "Last known",
+          usedPercent: 42,
+          resetsAt: new Date(resetsAt).toISOString(),
+        },
+      ],
+    },
+  }));
+  const { bb, harness } = createFakePluginHost({
+    sdk: {
+      hosts: {
+        get: async ({ hostId }) =>
+          makeHostResponse({ id: hostId, status: "connected" }),
+      },
+      providers: {
+        list: async () => [
+          { id: "codex", pluginId: "provider-codex", displayName: "Codex" },
+        ],
+      },
+      system: { usageLimits: collect },
+    },
+  });
+  try {
+    plugin(bb);
+    const read = (refresh = false) =>
+      harness.behavior.callRpc(usageFetchMethod, {
+        resourceId: JSON.stringify(["host", "codex"]),
+        refresh,
+      });
+    await read();
+    await read();
+    expect(collect).toHaveBeenCalledTimes(2);
+    observedAt = Date.now() + 600_000;
+    resetsAt = observedAt + 600_000;
+    expect(usageMeasurementSchema.parse(await read(true))).toMatchObject({
+      usage: { status: "error" },
+    });
+    observedAt = -1;
+    expect(usageMeasurementSchema.parse(await read(true))).toMatchObject({
+      usage: { status: "error" },
+    });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});

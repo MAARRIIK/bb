@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "title": "AI IDE · Interactive workspace",
+  "kind": "prototype",
+  "description": "Полноценный интерактивный прототип: несколько команд и аккаунты всех поставщиков. Учебная авторизация, локальная симуляция выполнения, сохранение в браузере.",
+  "artboards": [
+    {
+      "id": "home",
+      "title": "Новый диалог",
+      "file": "index.html",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "id": "accounts",
+      "title": "Аккаунты провайдеров",
+      "file": "models.html",
+      "width": 1440,
+      "height": 1100
+    },
+    {
+      "id": "teams",
+      "title": "Список команд",
+      "file": "teams.html",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "id": "builder",
+      "title": "Конструктор команды",
+      "file": "team.html",
+      "width": 1720,
+      "height": 1060
+    }
+  ],
+  "tweaks": [
+    {
+      "id": "accent",
+      "label": "Акцент",
+      "type": "color",
+      "var": "--accent",
+      "default": "#c48339"
+    }
+  ]
+}

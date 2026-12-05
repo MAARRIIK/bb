@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "title": "AI IDE · Диалог v2",
+  "kind": "mockup",
+  "description": "Два статичных состояния одного диалога. Sidebar опирается на текущую IDE. Правая панель закрыта по умолчанию и сжимает центр при открытии.",
+  "artboards": [
+    {
+      "id": "drawer-closed",
+      "title": "01 · Панель закрыта",
+      "file": "drawer-closed.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "drawer-open",
+      "title": "02 · Панель открыта",
+      "file": "drawer-open.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "running",
+      "title": "03 · Выполняется",
+      "file": "running.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "stopped",
+      "title": "04 · Остановлено",
+      "file": "stopped.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "error",
+      "title": "05 · Локальная ошибка",
+      "file": "error.html",
+      "width": 1600,
+      "height": 1000
+    },
+    {
+      "id": "approval",
+      "title": "06 · Подтверждение",
+      "file": "approval.html",
+      "width": 1600,
+      "height": 1000
+    }
+  ],
+  "tweaks": [
+    {
+      "id": "accent",
+      "label": "Акцент",
+      "type": "color",
+      "var": "--accent",
+      "default": "#D1A36D"
+    },
+    {
+      "id": "radius",
+      "label": "Скругление",
+      "type": "range",
+      "var": "--radius",
+      "min": 6,
+      "max": 16,
+      "step": 1,
+      "unit": "px",
+      "default": 12
+    }
+  ]
+}

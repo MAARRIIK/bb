@@ -1,6 +1,6 @@
 {
   "name": "@get-bb/plugin-sdk",
-  "version": "0.6.181",
+  "version": "0.6.182",
   "license": "MIT",
   "homepage": "https://github.com/get-bb/bb#readme",
   "bugs": {
@@ -158,6 +158,18 @@
       "types": "./bundled-types/bb-plugin-sdk-process.d.ts",
       "import": "./dist/process.js",
       "default": "./dist/process.js"
+    },
+    "./provider-bridge/pi": {
+      "source": "./src/provider-bridge-pi.ts",
+      "types": "./bundled-types/bb-plugin-sdk-provider-bridge-pi.d.ts",
+      "import": "./dist/provider-bridge-pi.js",
+      "default": "./dist/provider-bridge-pi.js"
+    },
+    "./provider-bridge/pi-ui": {
+      "source": "./src/provider-bridge-pi-ui.ts",
+      "types": "./bundled-types/bb-plugin-sdk-provider-bridge-pi-ui.d.ts",
+      "import": "./dist/provider-bridge-pi-ui.js",
+      "default": "./dist/provider-bridge-pi-ui.js"
     }
   },
   "types": "./bundled-types/bb-plugin-sdk.d.ts",
@@ -203,7 +215,10 @@
     "rollup-plugin-dts": "^6.5.1",
     "tsrs": "0.18.0-ts7.1.0-dev.20260929",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "@earendil-works/pi-ai": "0.84.4",
+    "@earendil-works/pi-coding-agent": "0.84.4",
+    "typebox": "1.4.4"
   },
   "peerDependencies": {
     "@testing-library/react": "^16.3.2",

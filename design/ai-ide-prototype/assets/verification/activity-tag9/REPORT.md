@@ -1,0 +1,11 @@
+# Activity final tag9
+
+Original regression: the butt-ended full-canvas mask clipped the leading circle; auto-fit reduced its visible diameter to2.33CSSpx, while the static arrow stayed more prominent. Independent visible RAF and our headless RAF found no>25ms frames. Fixed the visual cause and pace, without claiming FPS performance improved.
+
+Final behavior: no masks. Stroke dash head draws sender→target. One persisted emitter begins at actual routeStartedAt while mapped queued and continues unchanged while working; four whole circles are born from source at equal quarter-period spacing. Their screen diameter is5.4px. Duration is fixed at event time from screen route length/160px/s bounded1200..2800ms; later zoom cannot reset phase. Legacy routes migrate once with age-ratio preservation.
+
+Terminal task status changes immediately. Existing decorative packets continue forward until arrival, fade only near the end; no new emissions occur. Head continues to the end and tail erases sender→target at the same pace over one pass. Error uses red state. Role contour fades300ms. Departing geometry follows live drag/zoom. Explicit reset clears only its team's visual exits. Initial reduced/no-motion paths and model/source guards remain covered by the logical runner.
+
+Evidence: focused-results.json (11 actual cases), actual-timeline.json, early/full-departure.json, legacy-pace.json, task-table.json, perf-before/after.json, logical-regressions.log, source-sha256.json. whole-circles-0.jpg shows actual508×905DPR2 circles; task-table-0/1.jpg show1512/1280 layout. Historical activity-start-tag8 is superseded, not final proof.
+
+Commands: node --check design/ai-ide-prototype/app.js; node /tmp/prototype-dash-check.mjs; bb browser-automation run <session> --script-file /tmp/activity-tag9-browser.js (plus activity-depart-final-browser.js, activity-full-final-browser.js, activity-legacy-final-browser.js, activity-task-table-tag9-qa.js, activity-perf-before.js). All QA onlocalhost:8767, fixture reset via Settings, user127 storage untouched. Browser session closed after artifacts copied; server left running. Parent security scanned each actual candidate before apply. Geometry module unchanged.

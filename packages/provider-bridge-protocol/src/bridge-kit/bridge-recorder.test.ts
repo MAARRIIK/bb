@@ -26,6 +26,35 @@ function recordingFixture() {
 }
 
 describe("bridge recorder", () => {
+  it("redacts contributed credentials before raw recording, including later child echoes", () => {
+    const { readLane, recorder } = recordingFixture();
+    const key = "sk-or-v1-" + "1".repeat(64);
+    recorder.recordRuntimeLine(
+      "runtime→bridge",
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "model/list",
+        params: { envVars: { OPENROUTER_API_KEY: key, PATH: "/bin" } },
+      }),
+    );
+    recorder.record({
+      direction: "provider→bridge",
+      threadId: null,
+      line: JSON.stringify({ error: `provider echoed ${key}` }),
+    });
+    recorder.close();
+    const incoming = JSON.stringify(
+      readLane(BRIDGE_RECORDING_PROCESS_SCOPE, "runtime→bridge"),
+    );
+    const echoed = JSON.stringify(
+      readLane(BRIDGE_RECORDING_PROCESS_SCOPE, "provider→bridge"),
+    );
+    expect(incoming).not.toContain(key);
+    expect(echoed).not.toContain(key);
+    expect(incoming).toContain("[REDACTED]");
+    expect(incoming).toContain("/bin");
+  });
   it("routes responses to the scope of the request they answer", () => {
     const { dir, readLane, recorder } = recordingFixture();
 
