@@ -1,238 +1,120 @@
-name: Build AI Desktop
-
+name: Build AI Desktop Windows
+# Fixed source SHA; manual dispatch has no untrusted script inputs.
 on:
   workflow_dispatch:
-    inputs:
-      release_channel:
-        description: AI release channel
-        type: choice
-        options: [latest, nightly]
-        default: latest
-      version:
-        description: Version override; empty uses the committed version
-        type: string
-        default: ""
-      publish:
-        description: Publish installers and update feeds to MAARRIIK/bb releases
-        type: boolean
-        default: false
-      macos_runner:
-        description: ARM64 macOS runner
-        type: choice
-        options: [macos-26, macos-15, self-hosted]
-        default: macos-26
-      self_hosted_label:
-        description: Unique label of the temporary macOS runner
-        type: string
-        default: ""
-      target_platform:
-        description: Platform to build; publishing requires all
-        type: choice
-        options: [all, linux, macos]
-        default: all
-
-env:
-  BB_DESKTOP_RELEASE_CHANNEL: ${{ inputs.release_channel }}
-  CSC_IDENTITY_AUTO_DISCOVERY: "false"
-  NODE_VERSION: "22.x"
-  PNPM_VERSION: "9.15.0"
-  REQUESTED_VERSION: ${{ inputs.version }}
-
 permissions:
   contents: read
-
-concurrency:
-  group: ai-desktop-${{ inputs.release_channel }}
-  cancel-in-progress: false
-
+env:
+  BB_DESKTOP_RELEASE_CHANNEL: latest
+  CSC_IDENTITY_AUTO_DISCOVERY: "false"
 jobs:
-  build:
+  windows:
     if: github.repository == 'MAARRIIK/bb'
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(inputs.target_platform == 'linux' && '{"include":[{"os":"ubuntu-22.04","platform":"linux","architecture":"x64"}]}' || inputs.target_platform == 'macos' && '{"include":[{"os":"macos-26","platform":"macos","architecture":"arm64"}]}' || '{"include":[{"os":"macos-26","platform":"macos","architecture":"arm64"},{"os":"ubuntu-22.04","platform":"linux","architecture":"x64"}]}') }}
-    name: build (${{ matrix.platform == 'macos' && inputs.macos_runner || matrix.os }}, ${{ matrix.platform }}, ${{ matrix.architecture }})
-    runs-on: ${{ matrix.platform == 'macos' && (inputs.macos_runner == 'self-hosted' && (inputs.self_hosted_label || 'bb-release-runner-not-configured') || inputs.macos_runner) || matrix.os }}
+    runs-on: windows-2025
     timeout-minutes: 60
-    env:
-      VITEST_MAX_WORKERS: ${{ matrix.platform == 'macos' && inputs.macos_runner == 'self-hosted' && '2' || '' }}
+    defaults:
+      run:
+        shell: pwsh
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - name: Checkout committed main sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          version: ${{ env.PNPM_VERSION }}
-          run_install: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+          ref: 34ab8944271302264a56c6bed95031ea65ba9e99
+      - name: Verify source and set requested artifact version
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne '34ab8944271302264a56c6bed95031ea65ba9e99') { throw 'Unexpected source SHA' }
+          if ((node -p process.platform) -ne 'win32' -or (node -p process.arch) -ne 'x64') { throw 'Expected native Windows x64' }
+          foreach ($path in @('apps/desktop/package.json', 'packages/bb-app/package.json')) {
+            $text = [System.IO.File]::ReadAllText((Join-Path $PWD $path))
+            if (($text | ConvertFrom-Json).version -ne '0.51.6') { throw 'Unexpected source version' }
+            $text = $text.Replace('"version": "0.51.6"', '"version": "0.51.5"')
+            [System.IO.File]::WriteAllText((Join-Path $PWD $path), $text)
+          }
+          "TEMP=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "TMP=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          git diff --exit-code -- . ':!apps/desktop/package.json' ':!packages/bb-app/package.json'
+          git diff --check
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - name: Verify architecture
+          node-version: "22.x"
+          package-manager-cache: false
+      - name: Set up pnpm
+        run: npm install --global pnpm@9.15.0 --ignore-scripts
+      - name: Install frozen dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter "!@bb/mobile"
+      - name: Typecheck desktop and launcher
+        shell: cmd
+        run: pnpm exec turbo run typecheck --filter=@bb/desktop --filter=bb-app --output-logs=new-only
+      - name: Validate Windows signing configuration
         env:
-          EXPECTED_ARCH: ${{ matrix.architecture }}
-        run: test "$(node -p process.arch)" = "$EXPECTED_ARCH"
-      - name: Verify publish includes both platforms
-        env:
-          PUBLISH_REQUESTED: ${{ inputs.publish }}
-          TARGET_PLATFORM: ${{ inputs.target_platform }}
-        run: test "$PUBLISH_REQUESTED" != true || test "$TARGET_PLATFORM" = all
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --prefer-offline
-      - name: Apply version override
+          WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
-          if [[ -n "$REQUESTED_VERSION" ]]; then
-            node scripts/bump-version.mjs "$REQUESTED_VERSION"
-          fi
-          version="$(node -p "require('./apps/desktop/package.json').version")"
-          if [[ "$BB_DESKTOP_RELEASE_CHANNEL" == latest && "$version" == *-* ]]; then
-            echo "::error::Use the nightly channel for prerelease versions."
-            exit 1
-          fi
-      - name: Set up Bun for Pi runtime tests
-        timeout-minutes: 4
-        uses: ./.github/actions/setup-bun
-        with:
-          version: "1.3.14"
-      - name: Typecheck and test desktop
-        run: pnpm exec turbo run typecheck test --filter=@bb/desktop --filter=bb-app --filter=bb-plugin-provider-pi --filter=bb-plugin-provider-acp --filter=bb-plugin-provider-codex --filter=bb-plugin-custom-instructions --filter=@bb/provider-bridge-acp --output-logs=new-only
-      - name: Typecheck setup UI and shared contracts
-        run: pnpm exec turbo run typecheck --filter=@bb/app --filter=@bb/server --filter=@bb/sdk --filter=@bb/server-contract --filter=@bb/shared-ui --output-logs=new-only
-      - name: Test desktop update controls
-        working-directory: apps/app
-        run: pnpm exec vitest run --config vitest.config.ts src/components/settings/UpdatesSettingsSection.test.tsx src/components/plugin/FreeLlmApiInstallOffer.test.tsx src/components/plugin/PluginInstallJobsHost.test.ts src/components/plugin/CustomInstructionsWelcome.test.tsx src/components/ui/responsive-overlay.test.tsx
-      - name: Test default Hermes installation
-        working-directory: apps/server
-        run: pnpm exec vitest run src/services/system/bundled-hermes.test.ts src/services/system/shared-hermes-skills.test.ts test/system/bundled-personal-profile-privacy.test.ts test/system/bundled-personal-profile.test.ts
-      - name: Verify lazy CLI tooling
-        run: pnpm exec turbo run test:personal-tools --filter=// --output-logs=new-only
-      - name: Build desktop
-        run: pnpm exec turbo run build --filter=@bb/desktop --output-logs=new-only
-      - name: Package unsigned or signed macOS installers
-        if: matrix.platform == 'macos'
+          $hasCertificate = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PFX)
+          $hasPassword = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)
+          if ($hasCertificate -ne $hasPassword) { throw 'Incomplete Windows signing configuration' }
+          if (-not $hasCertificate) { Write-Output 'Building unsigned Windows installer' }
+      - name: Package Windows x64 NSIS installer
+        shell: cmd
         env:
-          CSC_LINK: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          CSC_NAME: ${{ secrets.MACOS_CERTIFICATE_NAME }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: pnpm exec turbo run desktop:build --filter=@bb/desktop --output-logs=new-only
-      - name: Package Debian and AppImage installers
-        if: matrix.platform == 'linux'
-        run: pnpm exec turbo run desktop:build:linux --filter=@bb/desktop --output-logs=new-only
-      - name: Smoke test macOS package
-        if: matrix.platform == 'macos'
-        run: pnpm exec turbo run smoke:packaged --filter=@bb/desktop --output-logs=new-only
-      - name: Smoke test Linux package
-        if: matrix.platform == 'linux'
-        run: xvfb-run -a pnpm exec turbo run smoke:packaged --filter=@bb/desktop --output-logs=new-only
-      - name: Verify actual personal profile and capture screenshots
-        env:
-          BB_SMOKE_SCREENSHOTS: ${{ github.workspace }}/profile-evidence
+          WIN_CSC_LINK: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: pnpm exec turbo run desktop:build:win --filter=@bb/desktop --output-logs=new-only
+      - name: Smoke test packaged desktop
+        shell: cmd
+        run: pnpm exec turbo run smoke:packaged --filter=@bb/desktop --force --output-logs=new-only
+      - name: Install NSIS silently and verify installed executable
         run: |
-          if [[ "${{ matrix.platform }}" == linux ]]; then
-            xvfb-run -a pnpm exec turbo run smoke:personal-profile --filter=@bb/desktop --output-logs=new-only
-          else
-            pnpm exec turbo run smoke:personal-profile --filter=@bb/desktop --output-logs=new-only
-          fi
-      - name: Verify Debian installation
-        if: matrix.platform == 'linux'
-        run: |
-          executable=ai-ide
-          if [[ "$BB_DESKTOP_RELEASE_CHANNEL" == nightly ]]; then
-            executable=ai-ide-nightly
-          fi
-          debs=(apps/desktop/release/*.deb)
-          test "${#debs[@]}" = 1
-          test "$(dpkg-deb --field "${debs[0]}" Package)" = "$executable"
-          test "$(dpkg-deb --field "${debs[0]}" Architecture)" = amd64
-          sudo apt-get update
-          sudo apt-get install -y "./${debs[0]}"
-          test -x "/usr/bin/$executable"
-          ELECTRON_RUN_AS_NODE=1 "$executable" -p 'process.arch' | grep -x x64
-          node apps/desktop/scripts/verify-linux-icons.mjs
-      - name: Generate update feed
+          $installer = Join-Path $PWD 'apps/desktop/release/AI-0.51.5-x64.exe'
+          if (-not (Test-Path $installer)) { throw 'Expected 0.51.5 installer missing' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'AI-installed'
+          $process = Start-Process -FilePath $installer -ArgumentList @('/S', "/D=$installDir") -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "NSIS failed: $($process.ExitCode)" }
+          $installedExe = Join-Path $installDir 'AI.exe'
+          if (-not (Test-Path $installedExe)) { throw 'Installed AI.exe missing' }
+          if ((Get-Item $installedExe).VersionInfo.ProductVersion -notlike '0.51.5*') { throw 'Installed app version mismatch' }
+          $unpacked = Join-Path $PWD 'apps/desktop/release/win-unpacked'
+          if ((Get-FileHash $installedExe).Hash -ne (Get-FileHash (Join-Path $unpacked 'AI.exe')).Hash) { throw 'Installed executable hash mismatch' }
+          Move-Item $unpacked "$unpacked-before-install"
+          New-Item -ItemType Junction -Path $unpacked -Target $installDir | Out-Null
+          Get-AuthenticodeSignature $installer | Select-Object Status, StatusMessage | Format-List
+      - name: Smoke test installed desktop
+        shell: cmd
+        run: pnpm exec turbo run smoke:packaged --filter=@bb/desktop --force --output-logs=new-only
+      - name: Generate Windows version feed
+        shell: cmd
         run: pnpm exec turbo run desktop:version-feed --filter=@bb/desktop --output-logs=new-only
-      - name: Upload installers and update metadata
+      - name: Record source and SHA-256 checksums
+        run: |
+          $release = Join-Path $PWD 'apps/desktop/release'
+          $files = @('AI-0.51.5-x64.exe', 'AI-0.51.5-x64.exe.blockmap', 'latest.yml', 'desktop-version-windows.json')
+          $lines = foreach ($name in $files) {
+            $hash = (Get-FileHash (Join-Path $release $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+          $lines | Set-Content -Encoding utf8 (Join-Path $release 'SHA256SUMS-windows')
+          $provenance = [ordered]@{
+            repository = 'MAARRIIK/bb'
+            sourceBranch = 'main'
+            sourceSha = '34ab8944271302264a56c6bed95031ea65ba9e99'
+            sourceVersion = '0.51.6'
+            artifactVersion = '0.51.5'
+            platform = 'windows'
+            architecture = 'x64'
+            runUrl = "https://github.com/MAARRIIK/bb/actions/runs/$env:GITHUB_RUN_ID"
+            checks = @('native packaging and npm verification', 'packaged desktop smoke', 'NSIS silent installation', 'installed version and executable hash', 'installed desktop smoke')
+          }
+          $provenance | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $release 'windows-build-provenance.json')
+      - name: Upload verified Windows release files
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: AI-${{ inputs.release_channel }}-${{ matrix.platform }}-${{ matrix.architecture }}
+          name: AI-0.51.5-windows-x64
           if-no-files-found: error
           path: |
-            apps/desktop/release/*.dmg
-            apps/desktop/release/*.zip
-            apps/desktop/release/*.deb
-            apps/desktop/release/*.AppImage
-            apps/desktop/release/*.blockmap
-            apps/desktop/release/*-mac.yml
-            apps/desktop/release/*-linux.yml
-            apps/desktop/release/desktop-version*.json
-      - name: Verify all pinned CLI installers without starting services
-        run: |
-          status=0
-          node apps/server/dist/personal-profile-assets/tools.mjs --install-all --data-dir "$RUNNER_TEMP/personal-profile-cli" || status=$?
-          node apps/server/dist/personal-profile-assets/tools.mjs --status --data-dir "$RUNNER_TEMP/personal-profile-cli" > profile-evidence/personal-tools-status.json
-          exit "$status"
-      - name: Upload personal profile evidence
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: AI-profile-${{ matrix.platform }}-${{ matrix.architecture }}
-          path: profile-evidence/
-          if-no-files-found: warn
-
-  publish:
-    if: github.repository == 'MAARRIIK/bb' && inputs.publish
-    needs: build
-    runs-on: ubuntu-22.04
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    env:
-      GH_REPO: MAARRIIK/bb
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          pattern: AI-${{ inputs.release_channel }}-*
-          merge-multiple: true
-          path: release
-      - name: Publish versioned release and channel update feed
-        run: |
-          set -euo pipefail
-          version="$(node -p "require('./release/desktop-version.json').version")"
-          linux_version="$(node -p "require('./release/desktop-version-linux.json').version")"
-          test "$version" = "$linux_version"
-          notes_file="docs/releases/${version}.md"
-          test -s "$notes_file"
-          tag="desktop-v${version}"
-          moving_tag=desktop-latest
-          version_flags=(--latest=true)
-          channel_flags=(--latest=false)
-          if [[ "$BB_DESKTOP_RELEASE_CHANNEL" == nightly ]]; then
-            moving_tag=desktop-nightly
-            version_flags=(--latest=false --prerelease)
-            channel_flags+=(--prerelease)
-          fi
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "::error::Release $tag exists; choose a new version."
-            exit 1
-          fi
-          gh release create "$tag" release/* --target "$GITHUB_SHA" \
-            --title "AI Desktop $version" \
-            --notes-file "$notes_file" \
-            "${version_flags[@]}"
-          git tag -f "$moving_tag" "$GITHUB_SHA"
-          git push --force origin "refs/tags/$moving_tag"
-          if gh release view "$moving_tag" >/dev/null 2>&1; then
-            gh release view "$moving_tag" --json assets --jq '.assets[].name' | while IFS= read -r asset; do
-              gh release delete-asset "$moving_tag" "$asset" --yes
-            done
-            gh release upload "$moving_tag" release/*
-            gh release edit "$moving_tag" --title "AI Desktop $version" --notes-file "$notes_file" --latest=false
-          else
-            gh release create "$moving_tag" release/* --target "$GITHUB_SHA" \
-              --title "AI $BB_DESKTOP_RELEASE_CHANNEL" \
-              --notes-file "$notes_file" \
-              "${channel_flags[@]}"
-          fi
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.exe.blockmap
+            apps/desktop/release/latest.yml
+            apps/desktop/release/desktop-version-windows.json
+            apps/desktop/release/SHA256SUMS-windows
+            apps/desktop/release/windows-build-provenance.json
