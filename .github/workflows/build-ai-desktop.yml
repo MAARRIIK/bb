@@ -6,6 +6,7 @@ permissions:
   contents: read
 env:
   BB_DESKTOP_RELEASE_CHANNEL: latest
+  BB_DESKTOP_COMMIT: 34ab8944271302264a56c6bed95031ea65ba9e99
   CSC_IDENTITY_AUTO_DISCOVERY: "false"
 jobs:
   windows:
@@ -98,6 +99,7 @@ jobs:
             repository = 'MAARRIIK/bb'
             sourceBranch = 'main'
             sourceSha = '34ab8944271302264a56c6bed95031ea65ba9e99'
+            workflowSha = $env:GITHUB_SHA
             sourceVersion = '0.51.6'
             artifactVersion = '0.51.5'
             platform = 'windows'
