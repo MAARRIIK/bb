@@ -89,6 +89,7 @@ import { isHostUnavailableApiError } from "../hosts/online-rpc.js";
 import {
   HOST_CONNECTION_LOST_ERROR_CODE,
   LIVE_DAEMON_COMMAND_TIMEOUT_MS,
+  createLiveHostCommandExecution,
   runLiveHostCommand,
   startLiveHostCommand,
 } from "../hosts/live-command.js";
@@ -473,6 +474,7 @@ export function settleThreadStopCommandResult(
       ? "runtime-gone"
       : null;
   const currentThread = getThread(args.deps.db, command.threadId);
+  let managedStopSettled = false;
   if (
     teamStop?.stopRequestedAt != null &&
     stopOutcome !== null &&
@@ -482,16 +484,43 @@ export function settleThreadStopCommandResult(
     currentThread !== null &&
     isCurrentProviderSession(currentThread, command.source)
   ) {
-    settleAgentTeamExecutionStopInTransaction(args.deps.db, {
-      executionId: teamStop.id,
-      stopRequestedAt: teamStop.stopRequestedAt,
-      providerId: command.source.providerId,
-      providerSessionId: command.source.providerSessionId,
-      outcome: stopOutcome,
-      settledAt: report.completedAt,
-    });
+    managedStopSettled = settleAgentTeamExecutionStopInTransaction(
+      args.deps.db,
+      {
+        executionId: teamStop.id,
+        stopRequestedAt: teamStop.stopRequestedAt,
+        providerId: command.source.providerId,
+        providerSessionId: command.source.providerSessionId,
+        outcome: stopOutcome,
+        settledAt: report.completedAt,
+      },
+    );
   }
   if (command.intent === "release") {
+    const recovery = args.execution.managedStopRecovery;
+    const marker = readThreadRunState(args.deps.db, command.threadId).stop;
+    const managedRecoveryMatches =
+      recovery !== undefined &&
+      recovery.threadId === command.threadId &&
+      recovery.managedExecutionId === teamStop?.id &&
+      recovery.managedStopRequestedAt === teamStop?.stopRequestedAt &&
+      recovery.providerId === command.source?.providerId &&
+      recovery.providerSessionId === command.source?.providerSessionId &&
+      marker !== null &&
+      marker.ackedAt === null &&
+      marker.requestedAt === recovery.nativeStopRequestedAt &&
+      marker.reason === recovery.nativeStopReason &&
+      args.execution.createdAt >= recovery.nativeStopRequestedAt;
+    if (managedStopSettled && managedRecoveryMatches)
+      return lifecycleSideEffects(
+        runThreadLifecycleInTransaction(args.deps, command.threadId, {
+          type: "stop.answered",
+          answer: stopAnswerFromReport(report),
+          now: report.completedAt,
+        }),
+      );
+    if (recovery !== undefined && !managedRecoveryMatches)
+      return emptyCommandResultSideEffects();
     if (!report.ok) return emptyCommandResultSideEffects();
     return lifecycleSideEffects(
       runThreadLifecycleInTransaction(args.deps, command.threadId, {
@@ -1187,8 +1216,49 @@ async function runAwaitedThreadStopCommand(
   args: { command: ThreadStopCommand; hostId: string },
 ): Promise<AwaitedThreadStopOutcome> {
   try {
+    const execution =
+      args.command.intent === "release"
+        ? deps.db.transaction(
+            (tx) => {
+              const execution = createLiveHostCommandExecution(args.hostId);
+              const marker = readThreadRunState(tx, args.command.threadId).stop;
+              const receipt = getAgentTeamExecutionStopByThread(
+                tx,
+                args.command.threadId,
+              );
+              const current = getThread(tx, args.command.threadId);
+              const source = args.command.source;
+              if (
+                marker !== null &&
+                marker.ackedAt === null &&
+                receipt !== null &&
+                receipt.stopSettledAt === null &&
+                current !== null &&
+                source?.providerId !== undefined &&
+                source.providerSessionId !== undefined &&
+                receipt.stopProviderId === source.providerId &&
+                receipt.stopProviderSessionId === source.providerSessionId &&
+                isCurrentProviderSession(current, source) &&
+                execution.createdAt >= marker.requestedAt &&
+                execution.createdAt >= receipt.stopRequestedAt
+              )
+                execution.managedStopRecovery = {
+                  threadId: args.command.threadId,
+                  nativeStopRequestedAt: marker.requestedAt,
+                  nativeStopReason: marker.reason,
+                  managedExecutionId: receipt.id,
+                  managedStopRequestedAt: receipt.stopRequestedAt,
+                  providerId: source.providerId,
+                  providerSessionId: source.providerSessionId,
+                };
+              return execution;
+            },
+            { behavior: "immediate" },
+          )
+        : createLiveHostCommandExecution(args.hostId);
     const result = await runLiveHostCommand(deps, {
       command: args.command,
+      execution,
       hostId: args.hostId,
       timeoutMs: AWAITED_THREAD_STOP_TIMEOUT_MS,
     });

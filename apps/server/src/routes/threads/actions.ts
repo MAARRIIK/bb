@@ -1,4 +1,9 @@
-import { assertAgentTeamControlHasExecution, assertThreadIsNotAgentTeamGraphControl } from "../../services/teams/agent-team-thread-ownership.js";
+import { stopAgentTeamControllerThread } from "../../services/teams/agent-team-stop.js";
+import {
+  assertAgentTeamControlHasExecution,
+  assertThreadIsNotAgentTeamGraphControl,
+  getAgentTeamThreadOwner,
+} from "../../services/teams/agent-team-thread-ownership.js";
 import { requireProviderTransitionSettled } from "../../services/threads/provider-transition-guard.js";
 import { requireThreadProviderSessionSource } from "../../services/threads/thread-provider-session-source.js";
 import {
@@ -533,7 +538,7 @@ export function registerThreadActionRoutes(
 
   post(routes.stop, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
-    assertAgentTeamControlHasExecution(deps.db, thread.id);
+    const owner = getAgentTeamThreadOwner(deps.db, thread.id);
     if (payload.team !== undefined) {
       const result = await stopAgentTeamChatForOrigin(deps, {
         originThreadId: thread.id,
@@ -547,6 +552,24 @@ export function registerThreadActionRoutes(
         status: current.status,
       });
     }
+    if (owner?.kind === "graph-control" && owner.scope.graphVersion === 2) {
+      const stopped = await stopAgentTeamControllerThread(deps, {
+        threadId: thread.id,
+      });
+      const current = getThread(deps.db, thread.id);
+      if (current === null)
+        throw new ApiError(404, "thread_not_found", "Thread not found");
+      const currentOwner = getAgentTeamThreadOwner(deps.db, thread.id);
+      const settled =
+        currentOwner?.kind === "graph-control" &&
+        currentOwner.scope.phase === "closed" &&
+        stopped.executions.every((execution) => execution.status === "settled");
+      return context.json({
+        ...(settled ? operationComplete() : operationInProgress()),
+        status: current.status,
+      });
+    }
+    assertAgentTeamControlHasExecution(deps.db, thread.id);
     assertNoActiveAgentTeamChatLaunchForNativeStop(deps, thread.id);
     if (thread.executionKind === "team-origin")
       return context.json({ ...operationComplete(), status: thread.status });

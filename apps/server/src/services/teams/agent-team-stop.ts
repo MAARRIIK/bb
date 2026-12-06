@@ -1,5 +1,5 @@
 import {
-  cancelAgentTeamTaskTree,
+  cancelAgentTeamTaskTreeInTransaction,
   getAgentTeamExecutionStop,
   getAgentTeamChatLaunchByRootTask,
   getAgentTeamChatLaunchByRequest,
@@ -28,11 +28,12 @@ import {
 } from "./agent-team-continuations.js";
 import { requestQueuedMessageDispatch } from "../threads/queued-message-dispatch.js";
 
+import { getAgentTeamThreadOwner } from "./agent-team-thread-ownership.js";
 import { projectAgentTeamChatLaunchStatus } from "./agent-team-chat-status.js";
 
 type StopDeps = LoggedPendingInteractionWorkSessionDeps;
 type StopReceipt = ReturnType<
-  typeof cancelAgentTeamTaskTree
+  typeof cancelAgentTeamTaskTreeInTransaction
 >["executions"][number];
 type PreparedStop = ReturnType<typeof requestThreadStopInTransaction>;
 
@@ -247,31 +248,40 @@ function describeStop(deps: Pick<StopDeps, "db">, executionId: string) {
   };
 }
 
-export async function stopAgentTeamTaskTree(
+async function stopResolvedAgentTeamTaskTree(
   deps: StopDeps,
-  args: { taskId: string; expectedGeneration: number },
+  resolveTarget: (tx: DbTransaction) => {
+    taskId: string;
+    expectedGeneration: number;
+  },
 ) {
   const notifications = new NotificationBuffer();
   const prepared: { threadId: string; result: PreparedStop }[] = [];
-  const cancelled = cancelAgentTeamTaskTree(deps.db, {
-    ...args,
-    beforeCommit: ({ tx, executions }) => {
-      const launch = getAgentTeamChatLaunchByRootTask(tx, args.taskId);
-      if (launch !== null) {
-        closeAgentTeamChatLaunchInTransaction(tx, {
-          launchId: launch.id,
-          reason: "stop",
-          now: Date.now(),
-        });
-        projectAgentTeamChatLaunchStatus(tx, deps.hub, launch.id);
-      }
-      for (const execution of executions) {
-        const result = prepareStop(deps, tx, notifications, execution);
-        if (result !== null)
-          prepared.push({ threadId: execution.threadId, result });
-      }
+  const cancelled = deps.db.transaction(
+    (tx) => {
+      const args = resolveTarget(tx);
+      return cancelAgentTeamTaskTreeInTransaction(tx, {
+        ...args,
+        beforeCommit: ({ tx, executions }) => {
+          const launch = getAgentTeamChatLaunchByRootTask(tx, args.taskId);
+          if (launch !== null) {
+            closeAgentTeamChatLaunchInTransaction(tx, {
+              launchId: launch.id,
+              reason: "stop",
+              now: Date.now(),
+            });
+            projectAgentTeamChatLaunchStatus(tx, deps.hub, launch.id);
+          }
+          for (const execution of executions) {
+            const result = prepareStop(deps, tx, notifications, execution);
+            if (result !== null)
+              prepared.push({ threadId: execution.threadId, result });
+          }
+        },
+      });
     },
-  });
+    { behavior: "immediate" },
+  );
   notifications.flushInto(deps.hub);
   for (const execution of cancelled.executions)
     deps.hub.notifyThread(execution.threadId, ["queue-changed"]);
@@ -302,6 +312,53 @@ export async function stopAgentTeamTaskTree(
       describeStop(deps, execution.id),
     ),
   };
+}
+
+export function stopAgentTeamTaskTree(
+  deps: StopDeps,
+  args: { taskId: string; expectedGeneration: number },
+) {
+  return stopResolvedAgentTeamTaskTree(deps, () => args);
+}
+
+export function stopAgentTeamControllerThread(
+  deps: StopDeps,
+  args: { threadId: string },
+) {
+  return stopResolvedAgentTeamTaskTree(deps, (tx) => {
+    const owner = getAgentTeamThreadOwner(tx, args.threadId);
+    if (
+      owner?.kind !== "graph-control" ||
+      owner.scope.graphVersion !== 2 ||
+      owner.scope.controlThreadId !== args.threadId ||
+      owner.scope.ownerTaskId !== owner.task.id ||
+      owner.scope.requestId !== owner.request.id ||
+      owner.task.parentTaskId !== null
+    )
+      throw new ApiError(
+        409,
+        "agent_team_controller_stop_target_changed",
+        "Stop requires the persisted compiler controller owner",
+      );
+    const sameGeneration =
+      owner.task.generation === owner.scope.ownerGeneration &&
+      owner.request.generation === owner.scope.requestGeneration;
+    const cancelledGeneration =
+      owner.task.status === "cancelled" &&
+      owner.request.status === "cancelled" &&
+      owner.task.generation === owner.scope.ownerGeneration + 1 &&
+      owner.request.generation === owner.scope.requestGeneration + 1;
+    if (!sameGeneration && !cancelledGeneration)
+      throw new ApiError(
+        409,
+        "agent_team_controller_stop_target_changed",
+        "The controller Stop target no longer owns its accepted generations",
+      );
+    return {
+      taskId: owner.scope.ownerTaskId,
+      expectedGeneration: owner.scope.ownerGeneration,
+    };
+  });
 }
 
 export function agentTeamStopRecoverySweep(deps: StopDeps) {

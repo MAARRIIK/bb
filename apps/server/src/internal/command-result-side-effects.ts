@@ -1,4 +1,4 @@
-import type { DbNotifier, DbTransaction } from "@bb/db";
+import type { DbNotifier, DbTransaction, ThreadStopState } from "@bb/db";
 import type {
   HostDaemonCommand,
   HostDaemonCommandResult,
@@ -21,6 +21,15 @@ export interface HostDaemonCommandExecutionRecord {
   createdAt: number;
   hostId: string;
   id: string;
+  managedStopRecovery?: {
+    threadId: string;
+    nativeStopRequestedAt: number;
+    nativeStopReason: ThreadStopState["reason"];
+    managedExecutionId: string;
+    managedStopRequestedAt: number;
+    providerId: string;
+    providerSessionId: string | null;
+  };
 }
 
 interface LiveHostCommandResultReportBase {
