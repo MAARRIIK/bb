@@ -1,6 +1,20 @@
 import type { DbConnection } from "../../src/index.js";
 
+export function dropProviderAccountBindingSchema(db: DbConnection): void {
+  db.$client.exec(
+    "DROP TABLE IF EXISTS thread_provider_account_bindings; DROP TABLE IF EXISTS provider_account_bindings",
+  );
+  const columns = db.$client
+    .prepare<[], { name: string }>("PRAGMA table_info(agent_team_requests)")
+    .all();
+  if (columns.some((column) => column.name === "role_account_bindings"))
+    db.$client.exec(
+      "ALTER TABLE agent_team_requests DROP COLUMN role_account_bindings",
+    );
+}
+
 export function dropAgentTeamTables(db: DbConnection): void {
+  dropProviderAccountBindingSchema(db);
   db.$client.exec("DROP TABLE IF EXISTS agent_team_origin_deliveries");
   db.$client.exec("DROP TABLE IF EXISTS agent_team_task_cancellations");
   db.$client.exec("DROP TABLE IF EXISTS agent_team_task_results");

@@ -12,6 +12,7 @@ import type {
   AgentTeamDefinition,
   PermissionMode,
   PromptInput,
+  ProviderAccountBindingSnapshot,
 } from "@bb/domain";
 import { projects, threads } from "./schema.js";
 
@@ -77,6 +78,9 @@ export const agentTeamRequests = sqliteTable(
     idempotencyKey: text("idempotency_key").notNull(),
     input: text("input", { mode: "json" }).$type<PromptInput[]>().notNull(),
     payloadHash: text("payload_hash").notNull(),
+    roleAccountBindings: text("role_account_bindings", { mode: "json" }).$type<
+      Record<string, ProviderAccountBindingSnapshot>
+    >(),
     snapshot: text("snapshot", { mode: "json" })
       .$type<AgentTeamDefinition>()
       .notNull(),

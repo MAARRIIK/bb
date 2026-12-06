@@ -359,6 +359,9 @@ export function createFakeRuntime() {
     async listCommands() {
       return { commands: [] };
     },
+    async providerAccountCurrent() {
+      throw new Error("Unexpected current account request");
+    },
     async providerHealth() {
       return { supported: false as const };
     },

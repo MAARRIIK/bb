@@ -1530,11 +1530,18 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Test it against bb's conformance suite and recorded sessions, without a running bb",
         ],
         reference: [
+          "PluginProviderMaintenance.experimental_currentAccount and the matching live bridge capability enable provider/account/current. Use experimental_providerAccountCurrentParamsSchema and ExperimentalProviderAccountBindingSnapshot from @get-bb/plugin-sdk/provider-bridge. Bound model and session calls carry accountBinding and return accountIdentity evidence; no home path or credential is sent. A daemon supporting protocol 289 is required.",
           "PluginProviderDeclaration.env.experimental_private restricts named credentials to contributions from the provider's owning plugin. BB drops shell/machine/project/other-plugin values for these names before dispatch and masks diagnostics. The policy follows model discovery, maintenance and all thread lifecycle paths; a daemon supporting protocol 286 is required.",
           "Use @get-bb/plugin-sdk/process for hostToolchain executable and environment discovery, or spawnHostProcess, forkHostProcess and execHostFile (all experimental_ exports). Core uses these same launch paths; ENOENT or exit 127 starts a background discovery refresh without replaying side effects, and launches never wait for discovery. Explicit cwd and env are preserved, Windows shims are quoted, and workers recover a replaced Node runtime only when its native-module ABI matches. Node launches that carry --use-env-proxy keep it only when the child's HTTP(S)_PROXY values are http(s) URLs, and then bypass the proxy for loopback.",
         ],
         apiSymbols: [
           "experimental_defineProviderBridge",
+          "experimental_providerAccountCurrentParamsSchema",
+          "experimental_providerCurrentAccountIdentitySchema",
+          "experimental_providerAccountBindingSnapshotSchema",
+          "ExperimentalProviderAccountCurrentParams",
+          "ExperimentalProviderCurrentAccountIdentity",
+          "ExperimentalProviderAccountBindingSnapshot",
           "experimental_createPiProviderBridge",
           "experimental_piExtensionUiPayloadDataSchema",
           "experimental_piExtensionUiRendererId",

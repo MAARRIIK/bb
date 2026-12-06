@@ -90,6 +90,12 @@ function chatGptClaims(token: string): JsonObject | null {
   return toJsonObject(decodeJwtPayload(token)?.[CHATGPT_AUTH_CLAIM_PATH]);
 }
 
+export function readUnverifiedCodexAccessTokenUserId(
+  token: string,
+): string | null {
+  return nonEmptyString(chatGptClaims(token)?.chatgpt_user_id);
+}
+
 function accountEmail(token: string): string | null {
   const payload = decodeJwtPayload(token);
   const profile = toJsonObject(payload?.[CHATGPT_PROFILE_CLAIM_PATH]);
@@ -167,11 +173,15 @@ function classifyAuthJson(value: JsonValue): ClassifiedAuthJson {
 
 export async function readCodexAuthFile(
   env: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
 ): Promise<CodexAuthFile> {
   const authPath = codexAuthPath(env);
   let raw: string;
   try {
-    raw = await fs.readFile(authPath, "utf8");
+    raw = await fs.readFile(
+      authPath,
+      signal ? { encoding: "utf8", signal } : "utf8",
+    );
   } catch (error) {
     return errnoCode(error) === "ENOENT"
       ? { state: "missing", authPath }
@@ -202,8 +212,9 @@ const UNUSABLE_AUTH_MESSAGES: Record<
 
 export async function readCodexAuthCredentials(
   env: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
 ): Promise<CodexAuthCredentials> {
-  const auth = await readCodexAuthFile(env);
+  const auth = await readCodexAuthFile(env, signal);
   switch (auth.state) {
     case "ok":
       return auth.credentials;

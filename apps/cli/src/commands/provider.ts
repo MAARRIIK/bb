@@ -1,3 +1,4 @@
+import { registerProviderAccountCommands } from "./provider-account.js";
 import { outputJson } from "../command-result.js";
 import { Command } from "commander";
 import { collectDeclaredSessionOptions, type AvailableModel } from "@bb/domain";
@@ -19,6 +20,7 @@ interface ProviderListCommandOptions {
 }
 
 interface ProviderModelsCommandOptions {
+  accountBinding?: string;
   environment?: string;
   host?: string;
   json?: boolean;
@@ -50,6 +52,8 @@ export function registerProviderCommands(
   const provider = program
     .command("provider")
     .description("Manage providers and inspect their models");
+
+  registerProviderAccountCommands(provider, getUrl);
 
   addProviderRoutingOptions(provider.command("list"))
     .description("List available providers")
@@ -125,6 +129,10 @@ export function registerProviderCommands(
   addProviderRoutingOptions(provider.command("models [providerId]"))
     .description("List available models for a provider")
     .option(
+      "--account-binding <id>",
+      "Confirm models for this binding; requires provider ID and --environment",
+    )
+    .option(
       "--project <id>",
       "Project whose checkout on the machine the provider reads its models and options from",
     )
@@ -144,22 +152,39 @@ export function registerProviderCommands(
               "Cannot combine --project with --environment; the environment already selects its workspace.",
             );
           }
+          let boundScope = null;
+          if (opts.accountBinding !== undefined) {
+            if (providerId === undefined || opts.environment === undefined)
+              throw new Error(
+                "--account-binding requires an explicit provider ID and --environment.",
+              );
+            boundScope = {
+              providerId,
+              environmentId: opts.environment,
+              accountBindingId: opts.accountBinding,
+              ...(opts.selectedModel
+                ? { selectedModel: opts.selectedModel }
+                : {}),
+            };
+          }
           const serverUrl = getUrl();
           const sdk = createCliBbSdk(serverUrl);
           const routing = await resolveMachineEnvironmentRouting(
             opts,
             serverUrl,
           );
-          const executionOptions = await sdk.providers.models({
-            ...(routing.environmentId !== undefined ||
-            opts.project === undefined
-              ? routing
-              : { ...routing, projectId: opts.project }),
-            ...(providerId ? { providerId } : {}),
-            ...(opts.selectedModel
-              ? { selectedModel: opts.selectedModel }
-              : {}),
-          });
+          const executionOptions = await sdk.providers.models(
+            boundScope ?? {
+              ...(routing.environmentId !== undefined ||
+              opts.project === undefined
+                ? routing
+                : { ...routing, projectId: opts.project }),
+              ...(providerId ? { providerId } : {}),
+              ...(opts.selectedModel
+                ? { selectedModel: opts.selectedModel }
+                : {}),
+            },
+          );
           const models = includeSelectedOnlyModel({
             models: executionOptions.models,
             selectedOnlyModels: executionOptions.selectedOnlyModels,

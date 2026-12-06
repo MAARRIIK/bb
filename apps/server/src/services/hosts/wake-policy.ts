@@ -71,6 +71,7 @@ const hostCommandWakePolicy = {
   "host.read_file_chunk": "work",
   "host.write_file": "work",
   "provider.list_models": "work",
+  "provider.account.current": "work",
   "provider.list_commands": "work",
   "provider.health": "work",
   "provider.installation.status": "work",

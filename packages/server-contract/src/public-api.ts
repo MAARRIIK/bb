@@ -1,4 +1,10 @@
 import {
+  providerAccountBindingScopeSchema,
+  type ProviderAccountBindingScope,
+  type ProviderAccountBindingInfo,
+  type ProviderAccountBindingCaptureResponse,
+} from "./api/provider-account-bindings.js";
+import {
   providerSwitchPreviewRequestSchema,
   providerSwitchCommitRequestSchema,
   providerSwitchOperationRequestSchema,
@@ -2190,6 +2196,22 @@ export const publicApiRoutes = {
         systemProviderEnabledRequestSchema,
       ),
       response: jsonResponse<SystemProviderCatalogEntry[]>(),
+    }),
+    providerAccountBindings: defineRoute({
+      path: "/system/providers/:id/account-bindings",
+      method: "get",
+      request: queryRequest<PathId, ProviderAccountBindingScope>(
+        providerAccountBindingScopeSchema,
+      ),
+      response: jsonResponse<ProviderAccountBindingInfo[]>(),
+    }),
+    providerAccountBindingCapture: defineRoute({
+      path: "/system/providers/:id/account-bindings/capture",
+      method: "post",
+      request: jsonRequest<PathId, ProviderAccountBindingScope>(
+        providerAccountBindingScopeSchema,
+      ),
+      response: jsonResponse<ProviderAccountBindingCaptureResponse>(),
     }),
     providerLogo: defineRoute({
       path: "/system/providers/:id/logo",

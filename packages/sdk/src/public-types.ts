@@ -13,6 +13,8 @@ export type {
   ThreadStatus,
 } from "@bb/domain";
 export type {
+  ProviderAccountBindingInfo,
+  ProviderAccountBindingCaptureResponse,
   CreateExecutionInputSources,
   EnvironmentArgs,
   ExistingThreadExecutionInputSources,

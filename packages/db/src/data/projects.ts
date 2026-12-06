@@ -238,7 +238,7 @@ const prepareGetProject = (db: DbQueryConnection) =>
     .where(eq(projects.id, placeholder("id")))
     .prepare();
 
-export function getProject(db: DbConnection, id: string) {
+export function getProject(db: DbQueryConnection, id: string) {
   return prepareCachedQuery(db, prepareGetProject).get({ id }) ?? null;
 }
 
@@ -247,15 +247,19 @@ export function getPersonalProject(db: DbConnection) {
     db
       .select()
       .from(projects)
-      .where(and(eq(projects.id, PERSONAL_PROJECT_ID), eq(projects.kind, "personal")))
+      .where(
+        and(
+          eq(projects.id, PERSONAL_PROJECT_ID),
+          eq(projects.kind, "personal"),
+        ),
+      )
       .get() ?? null
   );
 }
 
 export function ensurePersonalProject(db: DbConnection) {
   const now = Date.now();
-  db
-    .insert(projects)
+  db.insert(projects)
     .values({
       id: PERSONAL_PROJECT_ID,
       kind: "personal",
@@ -383,7 +387,8 @@ export function reorderProject({
       );
       const currentPreviousProjectId =
         currentProjects[currentIndex - 1]?.id ?? null;
-      const currentNextProjectId = currentProjects[currentIndex + 1]?.id ?? null;
+      const currentNextProjectId =
+        currentProjects[currentIndex + 1]?.id ?? null;
       if (
         currentPreviousProjectId === previousProjectId &&
         currentNextProjectId === nextProjectId

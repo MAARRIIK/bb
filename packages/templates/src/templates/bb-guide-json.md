@@ -100,6 +100,12 @@ the most-parsed commands ends with the same shape.
   bb provider list --json
     [{id, displayName, available, capabilities, reasoningLevels, serviceTiers}]    (bare array)
 
+  bb provider account list <providerId> --environment <id> --json
+    [{bindingId, hostId, providerId, revision, profileKind, createdAt, revokedAt}]    (up to 200 active bindings, newest first)
+
+  bb provider account capture <providerId> --environment <id> --json
+    {binding: {bindingId, hostId, providerId, revision, profileKind, createdAt, revokedAt}, created}
+
   bb provider models [providerId] --json
     [{id, model, displayName, supportedReasoningEfforts, defaultReasoningEffort, supportedServiceTiers?, isDefault}]    (bare array)
 

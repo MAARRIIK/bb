@@ -2359,6 +2359,7 @@ async function handleRequest(request: ClaudeCodeJsonRpcRequest): Promise<void> {
       const result: InitializeResult = {
         protocolVersion: PROVIDER_BRIDGE_PROTOCOL_VERSION,
         capabilities: {
+          experimental_currentAccount: false,
           sessionRestore: true,
           threadArchive: false,
           threadRename: false,

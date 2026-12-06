@@ -236,6 +236,9 @@ async function resumeThreadRuntimeIfMissing(
     providerId: resumeContext.providerId,
     providerSessionId: resumeContext.providerSessionId,
     contributedEnv: resumeContext.contributedEnv,
+    ...(resumeContext.accountBinding == null
+      ? {}
+      : { accountBinding: resumeContext.accountBinding }),
     options: command.options,
     instructions: resumeContext.instructions,
     dynamicTools: resumeContext.dynamicTools,
@@ -287,6 +290,9 @@ export async function startThread(
       projectId: command.projectId,
       providerId: command.providerId,
       contributedEnv: command.contributedEnv,
+      ...(command.accountBinding == null
+        ? {}
+        : { accountBinding: command.accountBinding }),
       providerSessionId: command.providerSessionId,
       clientRequestId: command.requestId,
       input: staged.input,
@@ -327,6 +333,9 @@ export async function prepareThreadRewind(
     projectId: command.projectId,
     providerId: command.providerId,
     contributedEnv: command.contributedEnv,
+    ...(command.accountBinding == null
+      ? {}
+      : { accountBinding: command.accountBinding }),
     providerSessionId: command.providerSessionId,
     sourceProviderThreadId: command.sourceProviderThreadId,
     retainThroughProviderCheckpoint: command.retainThroughProviderCheckpoint,
@@ -393,6 +402,9 @@ export async function prepareProviderSession(
     providerId: command.providerId,
     providerSessionId: command.providerSessionId,
     contributedEnv: command.contributedEnv,
+    ...(command.accountBinding == null
+      ? {}
+      : { accountBinding: command.accountBinding }),
     options: command.options,
     instructions: command.instructions,
     dynamicTools: command.dynamicTools,
@@ -443,6 +455,9 @@ async function runSubmittedTurn(
     clientRequestId: command.requestId,
     options: command.options,
     contributedEnv: command.resumeContext.contributedEnv,
+    ...(command.accountBinding == null
+      ? {}
+      : { accountBinding: command.accountBinding }),
     instructions: command.resumeContext.instructions,
   });
   if (result.status === "unconfirmed") {
@@ -468,6 +483,9 @@ async function steerSubmittedTurn(
       clientRequestId: command.requestId,
       options: command.options,
       contributedEnv: command.resumeContext.contributedEnv,
+      ...(command.accountBinding == null
+        ? {}
+        : { accountBinding: command.accountBinding }),
       instructions: command.resumeContext.instructions,
     });
 

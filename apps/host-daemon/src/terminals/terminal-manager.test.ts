@@ -245,6 +245,9 @@ function createFakeRuntime(): AgentRuntime {
     unarchiveThread: vi.fn(async () => undefined),
     listModels: vi.fn(async () => ({ models: [], selectedOnlyModels: [] })),
     listCommands: vi.fn(async () => ({ commands: [] })),
+    providerAccountCurrent: vi.fn(async () => {
+      throw new Error("Unexpected current account request");
+    }),
     providerHealth: vi.fn(async () => ({ supported: false as const })),
     providerUsage: vi.fn(async () => ({ supported: false as const })),
     providerInstallationStatus: vi.fn(async () => {

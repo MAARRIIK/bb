@@ -3,7 +3,11 @@ import {
   CompetingTurnError,
   type AgentRuntimeBridgeLaunch,
 } from "@bb/agent-runtime";
-import type { AvailableModel } from "@bb/domain";
+import type {
+  ProviderAccountBindingSnapshot,
+  ProviderCurrentAccountIdentity,
+  AvailableModel,
+} from "@bb/domain";
 import type { EventSink } from "./event-sink.js";
 import {
   COMPETING_TURN_ERROR_CODE,
@@ -45,6 +49,14 @@ export type CommandOf<TType extends DispatchCommand["type"]> = Extract<
 >;
 
 export interface CommandDispatchOptions {
+  hostId?: string;
+  providerAccountCurrent?: (args: {
+    providerId: string;
+    bridgeLaunch: AgentRuntimeBridgeLaunch;
+    cwd: string;
+    contributedEnv: readonly HostDaemonContributedEnvEntry[];
+    accountBinding: ProviderAccountBindingSnapshot | null;
+  }) => Promise<ProviderCurrentAccountIdentity>;
   emitEnvironmentHookProgress?: (
     message: EnvironmentHookProgressMessage,
   ) => void;
@@ -57,12 +69,14 @@ export interface CommandDispatchOptions {
   runtimeManager: RuntimeManager;
   eventSink: Pick<EventSink, "emit" | "flush">;
   listModels: (args: {
+    accountBinding?: ProviderAccountBindingSnapshot | null;
     providerId: string;
     bridgeLaunch: AgentRuntimeBridgeLaunch;
     cwd?: string;
     selectedModel?: string;
     contributedEnv: readonly HostDaemonContributedEnvEntry[];
   }) => Promise<{
+    accountIdentity?: ProviderCurrentAccountIdentity | null;
     models: AvailableModel[];
     selectedOnlyModels: AvailableModel[];
   }>;

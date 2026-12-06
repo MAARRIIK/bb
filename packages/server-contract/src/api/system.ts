@@ -124,10 +124,20 @@ export const systemExecutionOptionsQuerySchema = z
     projectId: z.string().min(1),
     selectedModel: z.string().min(1),
     preferCached: z.enum(["true", "false"]),
+    accountBindingId: z.string().min(1).max(256),
   })
   .partial()
   .superRefine(rejectMultipleWorkspaceSelectors)
   .superRefine((query, context) => {
+    if (
+      query.accountBindingId !== undefined &&
+      (query.environmentId === undefined || query.providerId === undefined)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "accountBindingId requires environmentId and providerId",
+      });
+    }
     if (query.projectId !== undefined && query.environmentId !== undefined) {
       context.addIssue({
         code: "custom",

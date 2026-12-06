@@ -17,6 +17,8 @@ import {
   permissionModeSchema,
   promptInputSchema,
   providerForkSchema,
+  providerAccountBindingSnapshotSchema,
+  providerCurrentAccountIdentitySchema,
   providerSessionSourceSchema,
   runtimeThreadExecutionOptionsSchema,
   clientTurnRequestIdSchema,
@@ -218,6 +220,7 @@ const hostDaemonThreadRuntimeContextSchema = z
   .object({
     workspaceContext: workspaceContextSchema,
     projectId: z.string().min(1),
+    accountBinding: providerAccountBindingSnapshotSchema.nullable().optional(),
     providerId: z.string().min(1),
     providerSessionId: z.string().min(1).nullable().default(null),
     bridgeLaunch: hostDaemonBridgeLaunchSchema,
@@ -388,6 +391,7 @@ export type TurnSubmitTarget = z.infer<typeof turnSubmitTargetSchema>;
 const turnSubmitCommandSchema = hostDaemonThreadTargetSchema
   .extend({
     type: z.literal("turn.submit"),
+    accountBinding: providerAccountBindingSnapshotSchema.nullable().optional(),
     requestId: clientTurnRequestIdSchema,
     input: z.array(promptInputSchema).min(1),
     inputGroups: z.array(z.array(promptInputSchema).min(1)).min(1).optional(),
@@ -982,12 +986,24 @@ const hostListBranchOptionsCommandSchema = z
 
 const providerListModelsCommandSchema = z.object({
   type: z.literal("provider.list_models"),
+  accountBinding: providerAccountBindingSnapshotSchema.nullable().optional(),
   providerId: z.string().min(1),
   bridgeLaunch: hostDaemonBridgeLaunchSchema,
   selectedModel: z.string().min(1).optional(),
   cwd: z.string().min(1).optional(),
   contributedEnv: z.array(hostDaemonContributedEnvEntrySchema),
 });
+
+const providerAccountCurrentCommandSchema = z
+  .object({
+    type: z.literal("provider.account.current"),
+    providerId: z.string().min(1),
+    bridgeLaunch: hostDaemonBridgeLaunchSchema,
+    cwd: z.string().min(1),
+    contributedEnv: z.array(hostDaemonContributedEnvEntrySchema),
+    accountBinding: providerAccountBindingSnapshotSchema.nullable().optional(),
+  })
+  .strict();
 
 const providerListCommandsCommandSchema = z
   .object({
@@ -1205,11 +1221,13 @@ const writeSkillResultSchema = z.discriminatedUnion("outcome", [
 ]);
 
 const providerListModelsResultSchema = z.object({
+  accountIdentity: providerCurrentAccountIdentitySchema.nullable().optional(),
   models: z.array(availableModelSchema),
   selectedOnlyModels: z.array(availableModelSchema),
 });
 
 const threadStartResultSchema = z.object({
+  accountIdentity: providerCurrentAccountIdentitySchema.nullable().optional(),
   providerThreadId: z.string().min(1),
 });
 export const COMPETING_TURN_ERROR_CODE = "competing_turn" as const;
@@ -1954,6 +1972,15 @@ export const hostDaemonCommandRegistry = {
     resultSchema: fileWriteResultSchema,
     transport: "onlineRpc",
     retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.account.current": defineHostDaemonCommandDescriptor({
+    type: "provider.account.current",
+    schema: providerAccountCurrentCommandSchema,
+    resultSchema: providerCurrentAccountIdentitySchema,
+    transport: "onlineRpc",
+    retryable: true,
     flushEventsBeforeResult: false,
     envLane: null,
   }),

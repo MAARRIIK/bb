@@ -108,6 +108,7 @@ function toBridgeWireOptions(
 ): Record<string, unknown> {
   const {
     model,
+    accountBinding,
     serviceTier,
     reasoningLevel,
     promptMode,
@@ -128,6 +129,7 @@ function toBridgeWireOptions(
       : {}),
   };
   return {
+    ...(accountBinding == null ? {} : { accountBinding }),
     ...(model !== undefined ? { model } : {}),
     ...(serviceTier !== undefined ? { serviceTier } : {}),
     ...(reasoningLevel !== undefined ? { reasoningLevel } : {}),
@@ -212,13 +214,42 @@ export function createBridgeProtocolAdapter(
     process: options.process,
 
     buildCommandPlan(command: AdapterCommand): ProviderCommandPlan {
+      const binding =
+        "options" in command
+          ? command.options.accountBinding
+          : "accountBinding" in command
+            ? command.accountBinding
+            : null;
+      if (binding != null && binding.providerId !== options.id)
+        throw new Error("Account binding belongs to another provider");
+      if (
+        (binding != null || command.type === "provider/account/current") &&
+        !handshake.experimental_currentAccount
+      )
+        throw new Error(
+          `Provider "${options.id}" does not support current account binding`,
+        );
       switch (command.type) {
+        case "provider/account/current":
+          return {
+            kind: "request",
+            method: BRIDGE_REQUEST_METHODS.providerAccountCurrent,
+            params: {
+              providerId: options.id,
+              ...cwdAndStaticProviderOptions(command.cwd),
+              envVars: command.envVars,
+              accountBinding: command.accountBinding,
+            },
+          };
         case "model/list":
           return {
             kind: "request",
             method: BRIDGE_REQUEST_METHODS.modelList,
             params: {
               ...cwdAndStaticProviderOptions(command.cwd),
+              ...(command.accountBinding == null
+                ? {}
+                : { accountBinding: command.accountBinding }),
               envVars: command.envVars,
               ...(command.selectedModel === undefined
                 ? {}

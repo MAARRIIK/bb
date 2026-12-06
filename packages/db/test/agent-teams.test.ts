@@ -1,3 +1,4 @@
+import { dropProviderAccountBindingSchema } from "./helpers/rewind.js";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -877,6 +878,7 @@ describe("core-owned team persistence", () => {
     const { db, origin } = setup();
     const root = accept(db, origin.id);
     const bound = queueTask(db, root.task.id, origin.id);
+    dropProviderAccountBindingSchema(db);
     db.$client.exec(
       "DROP TABLE agent_team_origin_deliveries; DROP TABLE agent_team_task_cancellations; DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs; DROP TABLE agent_team_task_executions; DROP TABLE agent_team_tasks; DROP TABLE agent_team_requests; DROP TABLE project_agent_team_bindings; DROP TABLE agent_teams",
     );
@@ -1393,6 +1395,7 @@ it("upgrades a populated 0175 execution to 0176 without changing identity or aut
         statement.includes("CREATE UNIQUE INDEX `agent_team_task_executions_"),
     );
   expect(oldStatements).toHaveLength(4);
+  dropProviderAccountBindingSchema(db);
   db.$client.exec(
     "DROP TABLE agent_team_origin_deliveries; DROP TABLE agent_team_task_cancellations; DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs; DROP TABLE agent_team_task_executions",
   );
@@ -2390,6 +2393,7 @@ it("backfills populated 0176 executions as immutable initial inputs", () => {
     .from(agentTeamTaskExecutions)
     .where(eq(agentTeamTaskExecutions.id, bound.execution.id))
     .get()!;
+  dropProviderAccountBindingSchema(db);
   db.$client.exec(
     "DROP TABLE agent_team_origin_deliveries; DROP TABLE agent_team_task_cancellations; DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs",
   );
@@ -3007,6 +3011,7 @@ it("upgrades populated 0177 inputs and only provable cancellation observations w
     );
   expect(oldInputStatements).toHaveLength(4);
   db.$client.pragma("foreign_keys = OFF");
+  dropProviderAccountBindingSchema(db);
   db.$client.exec(
     "DROP TABLE agent_team_origin_deliveries; DROP TABLE agent_team_task_cancellations; CREATE TEMP TABLE legacy_inputs AS SELECT id, execution_id, queued_message_id, kind, idempotency_key, task_generation, request_generation, queued_content_hash, awaited_task_ids, result_ids, yield_requested_at, created_at FROM agent_team_managed_inputs; DROP TABLE agent_team_managed_inputs",
   );
@@ -3724,6 +3729,7 @@ it("upgrades populated 0178 requests with unknown pins without rewriting hashes,
   const resultsBefore = db.select().from(agentTeamTaskResults).all();
   const runsBefore = db.select().from(queuedTaskRuns).all();
   const queuesBefore = db.select().from(queuedThreadMessages).all();
+  dropProviderAccountBindingSchema(db);
   db.$client.exec("DROP TABLE agent_team_origin_deliveries");
   db.$client.exec(
     readFileSync(
@@ -3757,6 +3763,7 @@ it("upgrades populated 0178 requests with unknown pins without rewriting hashes,
       ...request,
       originEnvironmentId: null,
       originHostId: null,
+      roleAccountBindings: null,
     })),
   );
   expect(db.select().from(agentTeamTasks).all()).toEqual(tasksBefore);

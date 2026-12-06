@@ -1,0 +1,3 @@
+DROP TABLE thread_provider_account_bindings;
+DROP TABLE provider_account_bindings;
+ALTER TABLE agent_team_requests DROP COLUMN role_account_bindings;

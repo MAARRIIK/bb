@@ -62,6 +62,8 @@ interface ReadWriteLaneIdleArgs {
 type CommandRouterTask = Promise<HostDaemonCommandResultForCommand>;
 
 export interface CommandRouterOptions {
+  hostId?: string;
+  providerAccountCurrent?: CommandDispatchOptions["providerAccountCurrent"];
   emitEnvironmentHookProgress?: CommandDispatchOptions["emitEnvironmentHookProgress"];
   desktopBrowserBroker?: CommandDispatchOptions["desktopBrowserBroker"];
   dataDir: CommandDispatchOptions["dataDir"];
@@ -331,6 +333,8 @@ export class CommandRouter {
 
   private createDispatchOptions(): CommandDispatchOptions {
     return {
+      hostId: this.options.hostId,
+      providerAccountCurrent: this.options.providerAccountCurrent,
       fetchProjectAttachment: this.options.fetchProjectAttachment,
       skillTreeTransport: this.options.skillTreeTransport,
       fetchPluginHostArtifact: this.options.fetchPluginHostArtifact,

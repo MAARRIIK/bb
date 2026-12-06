@@ -886,6 +886,11 @@ export async function createHostDaemonApp(
   });
 
   const router = new CommandRouter({
+    hostId: options.hostId,
+    providerAccountCurrent: (args) =>
+      withMaintenanceRuntime({ allowStale: false }, (runtime) =>
+        runtime.providerAccountCurrent(args),
+      ),
     emitEnvironmentHookProgress: (message) => sendServerMessage(message),
     desktopBrowserBroker,
     dataDir: options.dataDir,

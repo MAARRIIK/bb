@@ -5741,3 +5741,9 @@ key rotation, backup recovery, and a defined native mobile session contract.
 Official TestFlight compatibility is not established by the web route. The
 core login form and CLI are the initial callers; plugins must not store owner
 passwords or forward sessions to another origin.
+
+## Current-account provider binding transport
+
+`PluginProviderMaintenance.experimental_currentAccount` and the matching live bridge capability opt into `provider/account/current`. `experimental_providerAccountCurrentParamsSchema`, `experimental_providerCurrentAccountIdentitySchema`, `experimental_providerAccountBindingSnapshotSchema` and their `ExperimentalProvider*` types are exported by `@get-bb/plugin-sdk/provider-bridge`. The core account service, bound model lookup and ordinary managed thread lifecycle use this same path. Snapshots carry a host/provider-scoped revision and identity evidence, never home paths or credentials. Unsupported bridges reject bound calls; ordinary unbound calls remain compatible.
+
+Stabilization requires current-account capture and exact receipt validation across model lookup, construction, resume, rebuild and turns, with inherited and contributed environment, restart, account drift and unsupported-bridge tests. Custom profiles and public account-management UI are separate work.

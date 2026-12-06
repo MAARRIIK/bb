@@ -445,6 +445,9 @@ describe("resolveSystemExecutionOptions", () => {
         "codex",
         "claude-code",
         "pi",
+        "acp-antigravity-acp",
+        "acp-kimi-code",
+        "acp-qwen-code",
         "acp-cursor",
       ]);
       expect(response.modelLoadError).toEqual({
@@ -1144,7 +1147,15 @@ describe("resolveSystemExecutionOptions", () => {
         registry.markRegistrationsSettled();
 
         expect((await providersPromise).map((provider) => provider.id)).toEqual(
-          ["codex", "claude-code", "pi", "acp-cursor"],
+          [
+            "codex",
+            "claude-code",
+            "pi",
+            "acp-antigravity-acp",
+            "acp-kimi-code",
+            "acp-qwen-code",
+            "acp-cursor",
+          ],
         );
       },
     );

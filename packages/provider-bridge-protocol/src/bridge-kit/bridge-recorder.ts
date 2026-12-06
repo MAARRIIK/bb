@@ -157,10 +157,13 @@ export function createBridgeRecorder(args: { dir: string }): BridgeRecorder {
   function collectSecrets(value: unknown): void {
     if (value === null || typeof value !== "object") return;
     for (const [name, entry] of Object.entries(value)) {
+      const normalizedName = name
+        .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+        .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2");
       if (
         typeof entry === "string" &&
         /(?:^|_)(?:API_KEY|AUTH_TOKEN|ACCESS_TOKEN|REFRESH_TOKEN|SECRET|PASSWORD|TOKEN)$/i.test(
-          name,
+          normalizedName,
         ) &&
         entry.length >= 8
       )

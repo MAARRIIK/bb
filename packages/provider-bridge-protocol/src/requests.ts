@@ -3,6 +3,8 @@ import {
   dynamicToolSchema,
   instructionModeSchema,
   promptInputSchema,
+  providerAccountBindingSnapshotSchema,
+  providerCurrentAccountIdentitySchema,
   threadProviderCommandsStateSchema,
 } from "@bb/domain";
 import { z } from "zod";
@@ -13,6 +15,7 @@ export const BRIDGE_REQUEST_METHODS = {
   modelList: "model/list",
   commandList: "commands/list",
   providerHealth: "provider/health",
+  providerAccountCurrent: "provider/account/current",
   providerUsage: "provider/usage",
   providerInstallationStatus: "provider/installation/status",
   providerInstallationRun: "provider/installation/run",
@@ -41,6 +44,7 @@ const sessionConstructionFields = {
 
 export const modelListParamsSchema = z
   .object({
+    accountBinding: providerAccountBindingSnapshotSchema.nullable().optional(),
     cwd: z.string().min(1).optional(),
     envVars: z.record(z.string(), z.string()).optional(),
     selectedModel: z.string().min(1).optional(),
@@ -150,6 +154,7 @@ export const skillsConfigureParamsSchema = z
 
 export const threadIdentityResultSchema = z
   .object({
+    accountIdentity: providerCurrentAccountIdentitySchema.nullable().optional(),
     providerThreadId: z.string().min(1),
     sessionRestorable: z.boolean().optional(),
   })

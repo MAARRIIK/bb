@@ -46,9 +46,20 @@ interface OptionalServerFieldGroup {
   reason: string;
 }
 
-const OPTIONAL_SERVER_FIELD_GROUP_LIMIT = 46;
+const OPTIONAL_SERVER_FIELD_GROUP_LIMIT = 47;
 
 const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
+  {
+    reason:
+      "Client language is omitted by clients without a resolved interface language and by older queued payloads. Forks and continuations may inherit the source turn's captured language. Explicit null prevents that inheritance and supplies no client language hint; response-language settings still resolve on the server.",
+    fields: [
+      "createQueuedMessageRequestSchema.clientLanguage",
+      "createThreadRequestSchema.clientLanguage",
+      "forkThreadRequestSchema.clientLanguage",
+      "sendMessageRequestSchema.clientLanguage",
+      "sendQueuedMessageResponseSchema.queuedMessage.payload.clientLanguage",
+    ],
+  },
   {
     reason:
       "Older parent notices have no per-child outcomes. New notices omit interruption details for completed, failed, or unclassified turns; a recorded host-connection-loss cause is optional even when the interruption reason is known.",
@@ -383,13 +394,14 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "Thread creation may omit root-thread presentation and execution fields so the server can resolve project/provider defaults.",
+      "Thread creation may omit root-thread presentation and execution fields so the server can resolve project/provider defaults. An omitted accountBindingId leaves an ordinary new thread unbound; fork and continuation requests inherit their source binding.",
     fields: [
       "createThreadRequestSchema.sectionId",
       "createThreadRequestSchema.pinned",
       "createThreadRequestSchema.model",
       "createThreadRequestSchema.parentThreadId",
       "createThreadRequestSchema.providerId",
+      "createThreadRequestSchema.accountBindingId",
       "createThreadRequestSchema.permissionMode",
       "createThreadRequestSchema.reasoningLevel",
       "createThreadRequestSchema.serviceTier",
@@ -504,8 +516,9 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "System provider lookups may target a host indirectly or directly, omit provider id to use the host default, omit the project when no project checkout should scope the model list, omit preferCached to wait for model discovery instead of answering a cached model-load failure, and omit capability to return the full roster.",
+      "System provider lookups may target a host indirectly or directly, omit provider id to use the host default, omit the project when no project checkout should scope the model list, omit preferCached to wait for model discovery instead of answering a cached model-load failure, omit accountBindingId for unbound model discovery, and omit capability to return the full roster.",
     fields: [
+      "systemExecutionOptionsQuerySchema.accountBindingId",
       "systemExecutionOptionsQuerySchema.environmentId",
       "systemExecutionOptionsQuerySchema.hostId",
       "systemExecutionOptionsQuerySchema.preferCached",

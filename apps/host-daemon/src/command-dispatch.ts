@@ -92,6 +92,7 @@ import { userExecutableProcessOptions } from "./user-executable-env.js";
 import type { ServerMoveService } from "./server-move/service.js";
 import { readWorkspaceAgentContext } from "./command-handlers/workspace-agent-context.js";
 import { WorkspaceError } from "bb-environment-provider-host/workspace-git";
+import { requireCommandAccountBinding } from "./command-provider-account.js";
 import { requireMatchingProviderSession } from "./command-provider-session.js";
 
 type SessionControlCommand = Extract<
@@ -462,7 +463,9 @@ async function forwardDesktopBrowserCommand<
 }
 
 async function withResolvedBridgeLaunch<TResult>(
-  command: CommandOf<"provider.list_models" | "provider.health">,
+  command: CommandOf<
+    "provider.list_models" | "provider.health" | "provider.account.current"
+  >,
   options: CommandDispatchOptions,
   call: (args: {
     providerId: string;
@@ -754,10 +757,26 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
   "host.read_file": readHostFile,
   "host.read_file_chunk": readHostFileChunk,
   "host.write_file": writeHostFile,
+  "provider.account.current": (command, options) =>
+    withResolvedBridgeLaunch(command, options, (args) => {
+      if (options.providerAccountCurrent === undefined)
+        throw new ExpectedCommandDispatchError(
+          "provider_account_binding_unsupported",
+          "Current account binding is unavailable",
+        );
+      return options.providerAccountCurrent({
+        ...args,
+        cwd: command.cwd,
+        accountBinding: command.accountBinding ?? null,
+      });
+    }),
   "provider.list_models": (command, options) =>
     withResolvedBridgeLaunch(command, options, (args) =>
       options.listModels({
         ...args,
+        ...(command.accountBinding == null
+          ? {}
+          : { accountBinding: command.accountBinding }),
         contributedEnv: command.contributedEnv,
         ...(command.selectedModel === undefined
           ? {}
@@ -831,6 +850,7 @@ export async function dispatchCommand<
   options: CommandDispatchOptions,
 ): Promise<HostDaemonCommandResult<TType>> {
   try {
+    requireCommandAccountBinding(command, options);
     return await withVcsProcessPriority("interactive", () =>
       commandHandlers[command.type](command, options),
     );
@@ -847,6 +867,7 @@ export async function dispatchOnlineRpcCommand<
   signal: AbortSignal,
 ): Promise<HostDaemonOnlineRpcResult<TType>> {
   try {
+    requireCommandAccountBinding(command, options);
     return await withVcsProcessPriority("interactive", () =>
       onlineRpcHandlers[command.type](command, options, signal),
     );

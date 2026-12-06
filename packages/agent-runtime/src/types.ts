@@ -1,5 +1,7 @@
 import type {
   PermissionMode,
+  ProviderAccountBindingSnapshot,
+  ProviderCurrentAccountIdentity,
   AvailableModel,
   ClientTurnRequestId,
   DynamicTool,
@@ -128,6 +130,7 @@ export interface EnsureProviderArgs {
 }
 
 export interface StartThreadArgs {
+  accountBinding?: ProviderAccountBindingSnapshot | null;
   environmentThreadId?: string;
   additionalWorkspaceWriteRoots: readonly string[];
   bridgeLaunch: AgentRuntimeBridgeLaunch;
@@ -151,6 +154,7 @@ export interface StartThreadArgs {
 }
 
 export interface StartThreadResult {
+  accountIdentity?: ProviderCurrentAccountIdentity | null;
   providerThreadId: string;
 }
 
@@ -174,6 +178,7 @@ interface PreparedProviderSessionTargetArgs {
 }
 
 interface PrepareThreadRewindArgs {
+  accountBinding?: ProviderAccountBindingSnapshot | null;
   additionalWorkspaceWriteRoots: readonly string[];
   bridgeLaunch: AgentRuntimeBridgeLaunch;
   skillRoots?: readonly AgentRuntimeSkillRoot[];
@@ -193,6 +198,7 @@ interface PrepareThreadRewindArgs {
 }
 
 interface PrepareThreadRewindResult {
+  accountIdentity?: ProviderCurrentAccountIdentity | null;
   providerThreadId: string;
 }
 
@@ -201,6 +207,7 @@ interface DiscardThreadRewindArgs {
 }
 
 export interface ResumeThreadArgs {
+  accountBinding?: ProviderAccountBindingSnapshot | null;
   additionalWorkspaceWriteRoots: readonly string[];
   bridgeLaunch: AgentRuntimeBridgeLaunch;
   skillRoots?: readonly AgentRuntimeSkillRoot[];
@@ -218,10 +225,12 @@ export interface ResumeThreadArgs {
 }
 
 export interface ResumeThreadResult {
+  accountIdentity?: ProviderCurrentAccountIdentity | null;
   providerThreadId: string;
 }
 
 export interface RunTurnArgs {
+  accountBinding?: ProviderAccountBindingSnapshot | null;
   threadId: string;
   input: PromptInput[];
   clientRequestId: ClientTurnRequestId;
@@ -233,6 +242,7 @@ export interface RunTurnArgs {
 export type RunTurnResult = { status: "started" } | { status: "unconfirmed" };
 
 export interface SteerTurnArgs {
+  accountBinding?: ProviderAccountBindingSnapshot | null;
   threadId: string;
   expectedTurnId: string;
   input: PromptInput[];
@@ -322,6 +332,7 @@ interface UnarchiveThreadArgs {
 }
 
 export interface ListModelsArgs {
+  accountBinding?: ProviderAccountBindingSnapshot | null;
   selectedModel?: string;
   providerId: string;
   bridgeLaunch: AgentRuntimeBridgeLaunch;
@@ -397,11 +408,19 @@ export interface AgentRuntime {
   unarchiveThread(args: UnarchiveThreadArgs): Promise<void>;
 
   listModels(args: ListModelsArgs): Promise<{
+    accountIdentity?: ProviderCurrentAccountIdentity | null;
     models: AvailableModel[];
     selectedOnlyModels: AvailableModel[];
   }>;
 
   listCommands(args: ListCommandsArgs): Promise<CommandListResult>;
+
+  providerAccountCurrent(
+    args: ProviderMaintenanceArgs & {
+      cwd: string;
+      accountBinding?: ProviderAccountBindingSnapshot | null;
+    },
+  ): Promise<ProviderCurrentAccountIdentity>;
 
   providerHealth(args: ProviderMaintenanceArgs): Promise<ProviderHealthResult>;
 

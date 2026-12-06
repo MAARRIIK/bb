@@ -209,6 +209,7 @@ async function loadThreadProviderModels(
         : {}),
     },
     requiredModel,
+    thread.id,
   );
   if (result.modelLoadError !== null) {
     throw new ApiError(

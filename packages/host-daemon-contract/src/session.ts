@@ -494,6 +494,7 @@ const hostDaemonOnlineRpcResponseSuccessSchema = z.discriminatedUnion(
     onlineRpcResponseSuccessSchemaFor("host.read_file"),
     onlineRpcResponseSuccessSchemaFor("host.read_file_chunk"),
     onlineRpcResponseSuccessSchemaFor("host.write_file"),
+    onlineRpcResponseSuccessSchemaFor("provider.account.current"),
     onlineRpcResponseSuccessSchemaFor("provider.list_models"),
     onlineRpcResponseSuccessSchemaFor("provider.list_commands"),
     onlineRpcResponseSuccessSchemaFor("provider.health"),

@@ -105,6 +105,7 @@ export {
   providerInstallationStatusSchema,
   providerInstallationVerificationSchema,
   providerMaintenanceParamsSchema,
+  providerAccountCurrentParamsSchema as experimental_providerAccountCurrentParamsSchema,
   providerUsageResultSchema,
   providerUsageSchema,
   providerUsageWindowSchema,
@@ -157,6 +158,7 @@ export type {
   ProviderInstallationStatusParams,
   ProviderInstallationVerification,
   ProviderMaintenanceParams,
+  ProviderAccountCurrentParams as ExperimentalProviderAccountCurrentParams,
   ProviderUsage,
   ProviderUsageResult,
   ProviderUsageWindow,
@@ -448,3 +450,12 @@ export {
   type SkillScanRoot as ExperimentalSkillScanRoot,
   type IndexedSkillFile as ExperimentalIndexedSkillFile,
 } from "@bb/skill-index";
+
+export {
+  providerCurrentAccountIdentitySchema as experimental_providerCurrentAccountIdentitySchema,
+  providerAccountBindingSnapshotSchema as experimental_providerAccountBindingSnapshotSchema,
+} from "@bb/domain";
+export type {
+  ProviderCurrentAccountIdentity as ExperimentalProviderCurrentAccountIdentity,
+  ProviderAccountBindingSnapshot as ExperimentalProviderAccountBindingSnapshot,
+} from "@bb/domain";

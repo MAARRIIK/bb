@@ -4,10 +4,14 @@ import path from "node:path";
 import { z } from "zod";
 import {
   normalizeProviderThreadNameEvent,
+  providerAccountBindingSnapshotSchema,
+  providerCurrentAccountIdentitySchema,
   toProviderExternalThreadName,
 } from "@bb/domain";
 import type {
   DynamicTool,
+  ProviderAccountBindingSnapshot,
+  ProviderCurrentAccountIdentity,
   InstructionMode,
   ProviderSessionSource,
   ThreadEvent,
@@ -211,6 +215,7 @@ const PREPARED_THREAD_REWIND_TTL_MS = 5 * 60_000;
 const PREPARED_THREAD_REWIND_RETRY_MS = 30_000;
 
 interface ThreadRuntimeConfig {
+  readonly accountBinding?: ProviderAccountBindingSnapshot | null;
   bridgeThreadId: string;
   providerSessionId: string | null;
   additionalWorkspaceWriteRoots: readonly string[];
@@ -819,11 +824,60 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     );
   }
 
+  function requireAccountIdentityReceipt(
+    binding: ProviderAccountBindingSnapshot | null,
+    result: unknown,
+  ): ProviderCurrentAccountIdentity | null {
+    if (binding === null) return null;
+    const { accountIdentity = null } = z
+      .object({
+        accountIdentity: providerCurrentAccountIdentitySchema
+          .nullable()
+          .optional(),
+      })
+      .parse(result);
+    if (
+      binding !== null &&
+      !isDeepStrictEqual(accountIdentity, binding.identity)
+    )
+      throw new Error(
+        "The provider account receipt does not match the accepted binding",
+      );
+    return accountIdentity;
+  }
+
+  function requireRuntimeAccountBinding(
+    threadId: string,
+    providerId: string,
+    requested: ProviderAccountBindingSnapshot | null,
+  ): ProviderAccountBindingSnapshot | null {
+    const binding =
+      requested === null
+        ? null
+        : providerAccountBindingSnapshotSchema.parse(requested);
+    if (binding !== null && binding.providerId !== providerId)
+      throw new Error("Account binding belongs to another provider");
+    const current = threadRuntimeConfigs.get(threadId);
+    if (
+      current !== undefined &&
+      !isDeepStrictEqual(current.accountBinding ?? null, binding)
+    )
+      throw new Error(
+        "A live provider session cannot change its account binding",
+      );
+    return binding;
+  }
+
   function setThreadRuntimeConfig(
     threadId: string,
     config: ThreadRuntimeConfig,
   ): void {
-    threadRuntimeConfigs.set(threadId, config);
+    const accountBinding = requireRuntimeAccountBinding(
+      threadId,
+      config.providerId,
+      config.accountBinding ?? null,
+    );
+    threadRuntimeConfigs.set(threadId, { ...config, accountBinding });
   }
 
   function updateSessionRestoreCapability(
@@ -1201,6 +1255,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       additionalWorkspaceWriteRoots:
         currentConfig.additionalWorkspaceWriteRoots,
       bridgeLaunch: currentConfig.bridgeLaunch,
+      accountBinding: currentConfig.accountBinding ?? null,
       skillRoots: currentConfig.skillRoots,
       environmentId: currentConfig.environmentId,
       threadId: args.threadId,
@@ -2191,6 +2246,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     },
 
     async startThread({
+      accountBinding: requestedAccountBinding = null,
       additionalWorkspaceWriteRoots,
       environmentId,
       threadId,
@@ -2210,6 +2266,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       fork,
     }) {
       assertProviderSessionFinalized(threadId);
+      const accountBinding = requireRuntimeAccountBinding(
+        threadId,
+        providerId,
+        requestedAccountBinding,
+      );
       return runThreadOperation({
         threadId,
         work: async () => {
@@ -2248,6 +2309,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             threadId,
           });
           setThreadRuntimeConfig(threadId, {
+            accountBinding,
             bridgeThreadId: threadId,
             additionalWorkspaceWriteRoots,
             bridgeLaunch,
@@ -2267,6 +2329,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           });
 
           const providerExecutionContext = toProviderExecutionContext({
+            accountBinding,
             additionalWorkspaceWriteRoots,
             envVars: resolvedEnvironment.envVars,
             execOpts,
@@ -2297,6 +2360,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
                 instructionMode,
               };
           let resolved: string;
+          let accountIdentity: ProviderCurrentAccountIdentity | null = null;
           try {
             const cmd = requireProviderRequestPlan({
               commandType: adapterCommand.type,
@@ -2318,6 +2382,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
                   }
                 : {}),
             });
+            accountIdentity = requireAccountIdentityReceipt(
+              accountBinding,
+              result,
+            );
             updateSessionRestoreCapability(threadId, result.sessionRestorable);
             recordProviderThreadIdentity(
               proc,
@@ -2344,6 +2412,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
               );
             }
             await runtime.runTurn({
+              accountBinding,
               threadId,
               input,
               clientRequestId,
@@ -2354,12 +2423,16 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           }
 
           markHostedProviderSessionIdle(threadId);
-          return { providerThreadId: resolved };
+          return {
+            providerThreadId: resolved,
+            ...(accountIdentity === null ? {} : { accountIdentity }),
+          };
         },
       });
     },
 
     async prepareThreadRewind({
+      accountBinding: requestedAccountBinding = null,
       additionalWorkspaceWriteRoots,
       environmentId,
       threadId,
@@ -2378,6 +2451,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       instructionMode = "append",
     }) {
       assertProviderSessionFinalized(threadId);
+      const accountBinding = requireRuntimeAccountBinding(
+        threadId,
+        providerId,
+        requestedAccountBinding,
+      );
       const existing = stagedThreadRewinds.get(leaseId);
       if (existing !== undefined) {
         return existing.state === "preparing"
@@ -2439,6 +2517,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
               sourceProviderThreadId,
               sourceProviderCheckpointId: retainThroughProviderCheckpoint,
               options: toProviderExecutionContext({
+                accountBinding,
                 additionalWorkspaceWriteRoots,
                 envVars: resolvedEnvironment.envVars,
                 execOpts,
@@ -2464,6 +2543,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
                 threadId: stagingThreadId,
               },
             });
+            const accountIdentity = requireAccountIdentityReceipt(
+              accountBinding,
+              result,
+            );
             const providerThreadId = result.providerThreadId;
             providerThreadIdForCleanup = providerThreadId;
             recordProviderThreadIdentity(
@@ -2489,7 +2572,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
               PREPARED_THREAD_REWIND_TTL_MS,
             );
             retainedForDiscard = true;
-            return { providerThreadId };
+            return {
+              providerThreadId,
+              ...(accountIdentity === null ? {} : { accountIdentity }),
+            };
           } finally {
             if (!retainedForDiscard) {
               if (providerThreadIdForCleanup !== undefined) {
@@ -2539,6 +2625,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     },
 
     async resumeThread({
+      accountBinding: requestedAccountBinding = null,
       additionalWorkspaceWriteRoots,
       environmentId,
       threadId,
@@ -2555,6 +2642,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       instructionMode = "append",
     }) {
       assertProviderSessionFinalized(threadId);
+      const accountBinding = requireRuntimeAccountBinding(
+        threadId,
+        providerId,
+        requestedAccountBinding,
+      );
       return runThreadOperation({
         threadId,
         work: async () => {
@@ -2603,6 +2695,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             threadId,
           });
           setThreadRuntimeConfig(threadId, {
+            accountBinding,
             bridgeThreadId: threadId,
             additionalWorkspaceWriteRoots,
             bridgeLaunch,
@@ -2629,6 +2722,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             cwd: options.workspacePath,
             providerThreadId,
             options: toProviderExecutionContext({
+              accountBinding,
               additionalWorkspaceWriteRoots,
               envVars: resolvedEnvironment.envVars,
               execOpts,
@@ -2639,6 +2733,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           };
           const plan = buildProviderCommandPlan(proc, adapterCommand);
           if (plan.kind === "noop") {
+            if (accountBinding !== null)
+              throw new Error(
+                "A bound resume requires an account identity receipt",
+              );
             emitResolvedProviderEnvironment({
               source: proc.identity.source,
               droppedContributions: resolvedEnvironment.droppedContributions,
@@ -2650,6 +2748,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           }
 
           let resolved: string;
+          let accountIdentity: ProviderCurrentAccountIdentity | null = null;
           try {
             const result = await sendCommand({
               proc,
@@ -2662,6 +2761,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
                 threadId,
               },
             });
+            accountIdentity = requireAccountIdentityReceipt(
+              accountBinding,
+              result,
+            );
             recordProviderThreadIdentity(
               proc,
               threadId,
@@ -2681,12 +2784,16 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             throw resumeError;
           }
           markHostedProviderSessionIdle(threadId);
-          return { providerThreadId: resolved };
+          return {
+            providerThreadId: resolved,
+            ...(accountIdentity === null ? {} : { accountIdentity }),
+          };
         },
       });
     },
 
     async runTurn({
+      accountBinding: requestedAccountBinding = null,
       threadId,
       input,
       clientRequestId,
@@ -2695,6 +2802,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       instructions,
     }) {
       assertProviderSessionFinalized(threadId);
+      const accountBinding = requireRuntimeAccountBinding(
+        threadId,
+        threadIdentityRegistry.resolveProviderForThread(threadId),
+        requestedAccountBinding,
+      );
       return runThreadOperation({
         threadId,
         work: async () => {
@@ -2742,6 +2854,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             input,
             clientRequestId,
             options: toProviderExecutionContext({
+              accountBinding,
               additionalWorkspaceWriteRoots:
                 currentConfig.additionalWorkspaceWriteRoots,
               envVars: resolvedEnvironment.envVars,
@@ -2765,7 +2878,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           markProviderSessionNotIdle(threadId);
           let status: RunTurnResult["status"] = "started";
           try {
-            await sendCommand({
+            const result = await sendCommand({
               proc,
               message: cmd,
               resultSchema: ignoredJsonRpcResultSchema,
@@ -2795,6 +2908,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
                 threadId,
               },
             });
+            requireAccountIdentityReceipt(accountBinding, result);
           } catch (error) {
             if (!(error instanceof JsonRpcRequestTimeoutError)) {
               pendingTurnStarts.delete(threadId);
@@ -2808,6 +2922,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             status = "unconfirmed";
           }
           setThreadRuntimeConfig(threadId, {
+            accountBinding,
             ...currentConfig,
             contributedEnv: resolvedContributedEnv,
             envVars: resolvedEnvironment.envVars,
@@ -2828,6 +2943,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     },
 
     async steerTurn({
+      accountBinding: requestedAccountBinding = null,
       threadId,
       expectedTurnId,
       input,
@@ -2837,6 +2953,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       instructions,
     }) {
       assertProviderSessionFinalized(threadId);
+      const accountBinding = requireRuntimeAccountBinding(
+        threadId,
+        threadIdentityRegistry.resolveProviderForThread(threadId),
+        requestedAccountBinding,
+      );
       return runThreadOperation({
         threadId,
         work: async () => {
@@ -2896,6 +3017,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             input,
             clientRequestId,
             options: toProviderExecutionContext({
+              accountBinding,
               additionalWorkspaceWriteRoots:
                 currentConfig.additionalWorkspaceWriteRoots,
               envVars: resolvedEnvironment.envVars,
@@ -2909,7 +3031,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             providerId: pid,
           });
           try {
-            await sendCommand({
+            const result = await sendCommand({
               proc,
               message: cmd,
               resultSchema: ignoredJsonRpcResultSchema,
@@ -2919,10 +3041,12 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
                 threadId,
               },
             });
+            requireAccountIdentityReceipt(accountBinding, result);
             if (turnState.getActiveTurnId(threadId) === expectedTurnId) {
               turnState.noteActiveTurnRequest(threadId, clientRequestId);
             }
             setThreadRuntimeConfig(threadId, {
+              accountBinding,
               ...currentConfig,
               contributedEnv: resolvedContributedEnv,
               envVars: resolvedEnvironment.envVars,
@@ -3137,6 +3261,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     },
 
     async listModels({
+      accountBinding = null,
       providerId,
       bridgeLaunch,
       cwd,
@@ -3152,8 +3277,13 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         commandType: "model/list",
         plan: buildProviderCommandPlan(proc, {
           type: "model/list",
+          accountBinding,
           ...(selectedModel === undefined ? {} : { selectedModel }),
-          ...(cwd !== undefined ? { cwd } : {}),
+          ...(cwd !== undefined
+            ? { cwd }
+            : accountBinding !== null
+              ? { cwd: options.workspacePath }
+              : {}),
           envVars: resolveContributedEnvironment(
             contributedEnv,
             options.shellEnv,
@@ -3167,7 +3297,14 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         message: command,
         resultSchema: ignoredJsonRpcResultSchema,
       });
-      return proc.adapter.parseModelListResult(result);
+      const accountIdentity = requireAccountIdentityReceipt(
+        accountBinding,
+        result,
+      );
+      return {
+        ...proc.adapter.parseModelListResult(result),
+        ...(accountIdentity === null ? {} : { accountIdentity }),
+      };
     },
 
     async listCommands({ providerId, bridgeLaunch, cwd, contributedEnv }) {
@@ -3193,6 +3330,47 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         message: plan,
         resultSchema: commandListResultSchema,
       });
+    },
+
+    async providerAccountCurrent({
+      providerId,
+      bridgeLaunch,
+      cwd,
+      contributedEnv,
+      accountBinding = null,
+    }) {
+      await runtime.ensureProvider({ providerId, bridgeLaunch });
+      const proc = providerProcesses.requireProviderProcess({
+        processKey: resolveProviderProcessKey({ bridgeLaunch, providerId }),
+        providerId,
+      });
+      const command = requireProviderRequestPlan({
+        commandType: "provider/account/current",
+        plan: buildProviderCommandPlan(proc, {
+          type: "provider/account/current",
+          cwd,
+          accountBinding,
+          envVars: resolveContributedEnvironment(
+            contributedEnv,
+            options.shellEnv,
+            bridgeLaunch,
+          ),
+        }),
+        providerId,
+      });
+      const identity = await sendCommand({
+        proc,
+        message: command,
+        resultSchema: providerCurrentAccountIdentitySchema,
+      });
+      if (
+        accountBinding !== null &&
+        !isDeepStrictEqual(identity, accountBinding.identity)
+      )
+        throw new Error(
+          "The provider account does not match the accepted binding",
+        );
+      return identity;
     },
 
     async providerHealth({ providerId, bridgeLaunch, cwd, contributedEnv }) {

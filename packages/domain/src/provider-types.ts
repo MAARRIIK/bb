@@ -129,6 +129,7 @@ export const providerInfoSchema = z.object({
   icon: z.object({ glyph: z.string().min(1) }).optional(),
   logoUrl: z.string().min(1).nullable(),
   maintenance: z.object({
+    experimental_currentAccount: z.boolean().optional(),
     health: z.boolean(),
     usage: z.boolean(),
     installation: z.boolean(),

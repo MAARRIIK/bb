@@ -111,12 +111,6 @@ function requireEntryRole(context: TaskContext) {
       "conflict",
       "The accepted request does not own its root role",
     );
-  if (role.accountBindingId !== null)
-    throw new ApiError(
-      409,
-      "agent_team_account_binding_unsupported",
-      "Explicit team account bindings require the account selection capability",
-    );
   return role;
 }
 
@@ -240,6 +234,7 @@ export async function startAgentTeamRequest(
           environmentId: prepared.origin.environment.id,
         },
         providerId: prepared.role.providerId,
+        accountBindingId: prepared.role.accountBindingId,
         model: prepared.role.model,
         reasoningLevel: prepared.role.reasoningLevel,
         permissionMode: prepared.role.permissionMode,

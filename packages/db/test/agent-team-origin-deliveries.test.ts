@@ -936,7 +936,12 @@ describe("durable root result origin delivery", () => {
     migrate(db);
     migrate(db);
     expect(db.select().from(agentTeamOriginDeliveries).all()).toEqual([]);
-    expect(db.select().from(agentTeamRequests).all()).toEqual(before.requests);
+    expect(db.select().from(agentTeamRequests).all()).toEqual(
+      before.requests.map((request) => ({
+        ...request,
+        roleAccountBindings: null,
+      })),
+    );
     expect(db.select().from(agentTeamTasks).all()).toEqual(before.tasks);
     expect(db.select().from(agentTeamTaskExecutions).all()).toEqual(
       before.executions,

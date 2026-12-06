@@ -26,6 +26,56 @@ function recordingFixture() {
 }
 
 describe("bridge recorder", () => {
+  it("redacts native auth RPC camelCase credentials and later child echoes", () => {
+    const { readLane, recorder } = recordingFixture();
+    const credentials = {
+      accessToken: "fictional-access-token-123456",
+      refreshToken: "fictional-refresh-token-123456",
+      idToken: "fictional-id-token-123456",
+      apiKey: "fictional-api-key-123456",
+      clientSecret: "fictional-client-secret-123456",
+    };
+    recorder.record({
+      direction: "bridge→provider",
+      threadId: "thr_auth",
+      line: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "account/login/start",
+        params: {
+          type: "chatgptAuthTokens",
+          ...credentials,
+          chatgptAccountId: "workspace-fictional",
+        },
+      }),
+    });
+    recorder.record({
+      direction: "bridge→provider",
+      threadId: "thr_auth",
+      line: JSON.stringify({ jsonrpc: "2.0", id: 2, result: credentials }),
+    });
+    recorder.record({
+      direction: "provider→bridge",
+      threadId: "thr_auth",
+      line: JSON.stringify({
+        error: Object.values(credentials).join(" "),
+        tokenCount: 123,
+      }),
+    });
+    recorder.close();
+    const sent = readLane("thr_auth", "bridge→provider");
+    const echoed = readLane("thr_auth", "provider→bridge");
+    const recorded = JSON.stringify([...sent, ...echoed]);
+    for (const value of Object.values(credentials))
+      expect(recorded).not.toContain(value);
+    expect(JSON.parse(sent[0]!.line).params).toMatchObject({
+      type: "chatgptAuthTokens",
+      accessToken: "[REDACTED]",
+      chatgptAccountId: "workspace-fictional",
+    });
+    expect(JSON.parse(echoed[0]!.line).tokenCount).toBe(123);
+  });
+
   it("redacts contributed credentials before raw recording, including later child echoes", () => {
     const { readLane, recorder } = recordingFixture();
     const key = "sk-or-v1-" + "1".repeat(64);

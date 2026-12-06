@@ -349,6 +349,13 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
     sha256: "c".repeat(64),
     sizeBytes: 12,
   },
+  "provider.account.current": {
+    evidenceVersion: 1,
+    routeMode: "nativeDirect",
+    assurance: "ephemeral-auth-owner-v1",
+    profile: { kind: "current", fingerprint: "a".repeat(64) },
+    account: { id: "account-a", userId: "user-a" },
+  },
   "provider.list_models": {
     models: [
       {
@@ -645,6 +652,12 @@ function terminalDataBase64(byteLength: number): string {
 }
 
 const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
+  "hostDaemonCommandSchema.accountBinding":
+    "Ordinary sessions remain unbound; accepted bound sessions carry their immutable account snapshot and cannot remove it on subsequent input.",
+  "hostDaemonCommandSchema.resumeContext.accountBinding":
+    "A bound resume repeats the same account evidence as the current input; ordinary sessions omit this field.",
+  "hostDaemonOnlineRpcCommandSchema.accountBinding":
+    "Model and account calls omit evidence for ordinary discovery or capture; bound calls validate an exact host/provider-scoped snapshot.",
   "hostDaemonCommandSchema.bridgeLaunch.privateEnvNames":
     "Provider declarations opt into owner-only environment names; absence keeps existing provider environment semantics.",
   "hostDaemonCommandSchema.resumeContext.bridgeLaunch.privateEnvNames":
@@ -1110,7 +1123,7 @@ describe("host-daemon command schemas", () => {
   });
 
   it("uses the current host-daemon protocol version", () => {
-    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(288);
+    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(289);
     expect(HOST_ARTIFACT_MAX_BYTES).toBe(256 * 1024 * 1024);
   });
 
@@ -1195,7 +1208,8 @@ describe("host-daemon command schemas", () => {
     expect(contract.isCompatibleHostDaemonProtocolVersion(285)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(286)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(287)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(288)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(288)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(289)).toBe(true);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(247)).toBe(false);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(248)).toBe(true);
   });

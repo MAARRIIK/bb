@@ -299,6 +299,7 @@
     "badge": "optional"
   },
   "capabilities": {
+    "experimental_currentAccount": "default",
     "sessionRestore": "default",
     "threadArchive": "default",
     "threadRename": "default",
@@ -320,6 +321,7 @@
     "commands/list",
     "initialize",
     "model/list",
+    "provider/account/current",
     "provider/health",
     "provider/installation/run",
     "provider/installation/status",

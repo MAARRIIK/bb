@@ -58,6 +58,7 @@ interface ThreadSpawnCommandOptions {
   baseBranch?: string;
   parentThread?: string;
   provider?: string;
+  accountBinding?: string;
   model?: string;
   reasoningLevel?: string;
   title?: string;
@@ -369,6 +370,10 @@ export function registerSpawnCommand(
     .option("--parent-self", "Parent the new thread to BB_THREAD_ID")
     .option("--provider <id>", PROVIDER_HELP)
     .option(
+      "--account-binding <id>",
+      "Explicit captured account binding for this new thread",
+    )
+    .option(
       "--model <model>",
       "Model ID for the thread. Omit to use the project's remembered default for the resolved provider",
     )
@@ -600,6 +605,9 @@ export function registerSpawnCommand(
             sdk,
           });
           thread = await sdk.threads.spawn({
+            ...(opts.accountBinding !== undefined
+              ? { accountBindingId: opts.accountBinding }
+              : {}),
             origin: "cli",
             projectId,
             ...(providerId ? { providerId } : {}),

@@ -11,7 +11,12 @@ import {
   type AvailableModel,
   type ProviderInfo,
 } from "@bb/domain";
-import { getAppSettings } from "@bb/db";
+import {
+  getAppSettings,
+  getThread,
+  getThreadProviderAccountBinding,
+} from "@bb/db";
+import { requestBoundProviderModels } from "../providers/provider-account-bindings.js";
 import type { HostDaemonBridgeLaunch } from "@bb/host-daemon-contract";
 import type { LoggedWorkSessionDeps } from "../../types.js";
 import { ApiError } from "../../errors.js";
@@ -468,11 +473,42 @@ export function resolveSystemExecutionOptions(
   );
 }
 
-export function resolveSystemExecutionOptionsForValidation(
+export async function resolveSystemExecutionOptionsForValidation(
   deps: LoggedWorkSessionDeps,
   query: SystemExecutionOptionsRequest,
   requiredModel: string | null,
+  threadId: string | null = null,
 ): Promise<SystemExecutionOptionsResponse> {
+  if (threadId !== null) {
+    const binding = getThreadProviderAccountBinding(deps.db, threadId);
+    if (binding !== null) {
+      const thread = getThread(deps.db, threadId);
+      if (
+        thread?.environmentId == null ||
+        (query.providerId !== undefined &&
+          query.providerId !== binding.providerId) ||
+        (query.environmentId !== undefined &&
+          query.environmentId !== thread.environmentId)
+      )
+        throw new ApiError(
+          409,
+          "account_binding_thread_mismatch",
+          "The model catalog does not match the conversation account binding",
+        );
+      return resolveExecutionOptions(
+        deps,
+        {
+          ...query,
+          providerId: binding.providerId,
+          environmentId: thread.environmentId,
+          accountBindingId: binding.bindingId,
+        },
+        { kind: "validation", requiredModel },
+        binding.providerId,
+        threadId,
+      );
+    }
+  }
   return resolveExecutionOptions(
     deps,
     query,
@@ -489,7 +525,45 @@ async function resolveExecutionOptions(
   query: SystemExecutionOptionsRequest,
   access: ProviderModelCatalogAccess,
   onlyProviderId: string | null,
+  boundThreadId: string | null = null,
 ): Promise<SystemExecutionOptionsResponse> {
+  if (query.accountBindingId !== undefined) {
+    if (query.environmentId === undefined || query.providerId === undefined)
+      throw new ApiError(
+        400,
+        "invalid_request",
+        "An account-bound model catalog requires an environment and provider",
+      );
+    await deps.providerRegistry.whenProviderRegistered(query.providerId);
+    const provider = deps.providerRegistry.get(query.providerId)?.info;
+    if (
+      provider === undefined ||
+      !provider.available ||
+      deps.providerRegistry.disabledProviderIds().has(query.providerId)
+    )
+      throw new ApiError(
+        409,
+        "provider_unavailable",
+        "The selected account provider is unavailable",
+      );
+    const result = await requestBoundProviderModels(deps, {
+      environmentId: query.environmentId,
+      providerId: query.providerId,
+      bindingId: query.accountBindingId,
+      threadId: boundThreadId,
+      ...(query.selectedModel === undefined
+        ? {}
+        : { selectedModel: query.selectedModel }),
+    });
+    const environment = requireEnvironment(deps.db, query.environmentId);
+    return {
+      providers: [provider],
+      permissionCeiling: getHostPermissionCeiling(deps, environment.hostId),
+      models: result.models,
+      selectedOnlyModels: result.selectedOnlyModels,
+      modelLoadError: null,
+    };
+  }
   if (query.providerId === undefined) {
     await deps.providerRegistry.whenRegistrationsSettled();
   } else {

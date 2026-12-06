@@ -13,7 +13,7 @@ Providers are agent backends (e.g., codex, claude-code). Each supports different
                                           List available providers
   bb provider models [providerId] [--machine <id-or-name> | --environment <id>]
                      [--project <id>]
-    [--selected-model <model-id>]
+    [--selected-model <model-id>] [--account-binding <id>]
                                           List models for a provider
 
 Use these before spawning threads if you are unsure which provider or model to use.
@@ -58,6 +58,32 @@ When no list can be served, bb provider models prints the failing provider,
 the failure code, and the underlying host message on stderr, then reports the
 empty catalog on stdout. The model pickers show the same underlying message
 beneath their summary line.
+
+Account bindings
+
+  bb provider account list <providerId> --environment <id> [--json]
+  bb provider account capture <providerId> --environment <id> [--json]
+
+List returns up to 200 newest active bindings on that environment's machine;
+metadata remains readable offline and does not confirm the currently signed-in
+account. Capture is an explicit current-account check in the exact ready
+environment and provider, requiring a connected updated machine and provider
+support. Unsupported providers fail closed. No binding is captured automatically.
+Responses contain opaque binding metadata, never provider account identities or
+credentials. Use a returned bindingId with `bb thread spawn --account-binding
+<id>`; omission leaves an ordinary new thread unbound. Forks and continuations
+inherit the source conversation's exact binding; replacing or clearing a bound
+source is rejected. The binding must match its machine and explicit provider.
+Existing conversations are never enriched automatically.
+SDK: providers.accountBindings({ environmentId, providerId }),
+providers.captureCurrentAccount({ environmentId, providerId }), and
+threads.spawn({ ..., accountBindingId }).
+
+`bb provider models <providerId> --environment <id> --account-binding <id>`
+confirms the model catalog for the selected binding in that exact environment.
+A mismatched, revoked, changed or unsupported binding fails instead of returning
+an unbound cached catalog. SDK: providers.models({ environmentId, providerId,
+accountBindingId }). The binding does not change the provider's logged-in account.
 
 Enabling and disabling providers
 

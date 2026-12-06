@@ -339,6 +339,7 @@ export async function buildThreadStartCommand(
     providerId: args.providerId,
     bridgeLaunch,
     providerSessionId: runtimeContext.providerSessionId,
+    accountBinding: runtimeContext.accountBinding,
     requestId: args.requestId,
     input: prompt.input,
     ...(prompt.inputGroups !== undefined
@@ -373,6 +374,7 @@ function buildPreparedTurnSubmitCommandPayload(
   const prompt = withResponseLanguage(args.deps.db, args);
   return {
     type: "turn.submit",
+    accountBinding: args.runtimeContext.accountBinding,
     environmentId: args.environmentId,
     threadId: args.threadId,
     bridgeLaunch,
@@ -396,6 +398,7 @@ function buildPreparedTurnSubmitCommandPayload(
       providerId: args.runtimeContext.providerId,
       bridgeLaunch,
       providerSessionId: args.runtimeContext.providerSessionId,
+      accountBinding: args.runtimeContext.accountBinding,
       providerThreadId: args.providerThreadId,
       instructions: args.runtimeContext.instructions,
       additionalWorkspaceFolders:

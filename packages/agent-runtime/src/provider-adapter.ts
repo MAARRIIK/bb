@@ -1,5 +1,6 @@
 import type {
   ClientTurnRequestId,
+  ProviderAccountBindingSnapshot,
   DynamicTool,
   InstructionMode,
   JsonObject,
@@ -23,6 +24,7 @@ export interface CreateBridgeAdapterOptions {
 }
 
 export type ProviderExecutionContext = {
+  accountBinding?: ProviderAccountBindingSnapshot | null;
   model?: string;
   serviceTier?: ServiceTier;
   reasoningLevel?: ReasoningLevel;
@@ -41,9 +43,16 @@ export type AdapterCommand =
     }
   | {
       type: "model/list";
+      accountBinding?: ProviderAccountBindingSnapshot | null;
       cwd?: string;
       selectedModel?: string;
       envVars: Record<string, string>;
+    }
+  | {
+      type: "provider/account/current";
+      cwd: string;
+      envVars: Record<string, string>;
+      accountBinding: ProviderAccountBindingSnapshot | null;
     }
   | { type: "commands/list"; cwd: string; envVars: Record<string, string> }
   | {

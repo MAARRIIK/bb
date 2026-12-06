@@ -354,7 +354,13 @@ type ExpectedProjectsKey =
 type ExpectedProjectSourcesKey = "add" | "delete" | "update";
 type ExpectedProjectAttachmentsKey = "copy" | "read" | "upload";
 
-type ExpectedProvidersKey = "catalog" | "list" | "models" | "setEnabled";
+type ExpectedProvidersKey =
+  | "accountBindings"
+  | "captureCurrentAccount"
+  | "catalog"
+  | "list"
+  | "models"
+  | "setEnabled";
 
 type ExpectedStatusKey = "get";
 

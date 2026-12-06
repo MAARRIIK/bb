@@ -1287,6 +1287,7 @@ export type NormalizedPluginProviderDeclaration = Omit<
   readonly internal_DO_NOT_USE_guidedSignIn: boolean;
   readonly completedTurnDisplay: PluginProviderCompletedTurnDisplay;
   readonly maintenance: {
+    readonly experimental_currentAccount: boolean;
     readonly health: boolean;
     readonly usage: boolean;
     readonly installation: boolean;
@@ -1465,13 +1466,20 @@ export function validatePluginProviderDeclaration(
   if (typeof maintenance !== "object" || maintenance === null) {
     throw new Error(`provider "${id}" maintenance must be an object`);
   }
-  for (const key of ["health", "usage", "installation"] as const) {
+  for (const key of [
+    "health",
+    "usage",
+    "installation",
+    "experimental_currentAccount",
+  ] as const) {
     const value = maintenance[key];
     if (value !== undefined && typeof value !== "boolean") {
       throw new Error(`provider "${id}" maintenance.${key} must be a boolean`);
     }
   }
   const normalizedMaintenance = Object.freeze({
+    experimental_currentAccount:
+      maintenance.experimental_currentAccount ?? false,
     health: maintenance.health ?? false,
     usage: maintenance.usage ?? false,
     installation: maintenance.installation ?? false,

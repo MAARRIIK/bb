@@ -32,6 +32,7 @@ export async function readExecutionOptions(
           projectId: input.projectId,
           providerId: input.providerId,
           selectedModel: input.selectedModel,
+          accountBindingId: input.accountBindingId,
           preferCached:
             input.preferCached === undefined
               ? undefined

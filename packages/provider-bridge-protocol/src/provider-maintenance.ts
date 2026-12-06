@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { providerAccountBindingSnapshotSchema } from "@bb/domain";
 
 export const providerMaintenanceParamsSchema = z
   .object({
@@ -11,6 +12,17 @@ export const providerMaintenanceParamsSchema = z
 
 export type ProviderMaintenanceParams = z.infer<
   typeof providerMaintenanceParamsSchema
+>;
+
+export const providerAccountCurrentParamsSchema =
+  providerMaintenanceParamsSchema.extend({
+    cwd: z.string().min(1),
+    accountBinding: providerAccountBindingSnapshotSchema
+      .nullable()
+      .default(null),
+  });
+export type ProviderAccountCurrentParams = z.infer<
+  typeof providerAccountCurrentParamsSchema
 >;
 
 export const providerInstallationRequirementSchema = z.enum(["thread_rewind"]);

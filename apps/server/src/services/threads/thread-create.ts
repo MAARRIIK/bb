@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { requestThreadStorageDeletion } from "./thread-lifecycle.js";
 import { captureClientLanguage } from "./thread-response-language.js";
 import { seedThreadSessionOptionSelections } from "./thread-session-options.js";
@@ -7,6 +8,11 @@ import {
 } from "../environments/path-admission.js";
 import {
   FORK_HISTORY_COPY_MARK,
+  assertProviderAccountBindingCurrent,
+  bindThreadProviderAccountInTransaction,
+  getProviderAccountBindingSnapshot,
+  getThreadProviderAccountBinding,
+  ProviderAccountBindingStateError,
   getEnvironment,
   getThread,
   listThreadIdsCopyingForkHistory,
@@ -19,6 +25,7 @@ import {
   describeSessionOptionConflict,
   modelSessionOptionConflict,
   type Project,
+  type ProviderAccountBindingSnapshot,
   type SessionOptionSelections,
   type Thread,
   type ThreadOriginKind,
@@ -78,6 +85,7 @@ import {
 import { deriveForkTitle, deriveTitleFallback } from "./title-generation.js";
 import type { ThreadProvisionEnvironmentIntent } from "./thread-startup-store.js";
 import { resolveSystemProviderModels } from "../system/execution-options.js";
+import { requestBoundProviderModelsForPlacement } from "../providers/provider-account-bindings.js";
 import {
   getEnvironmentProvider,
   listEnvironmentCompositions,
@@ -86,6 +94,7 @@ import {
 type ThreadCreateDeps = LoggedPendingInteractionWorkSessionDeps;
 
 interface CreateProvisioningThreadArgs {
+  accountBinding: ProviderAccountBindingSnapshot | null;
   managedTask?: {
     taskId: string;
     taskGeneration: number;
@@ -153,7 +162,13 @@ async function loadCatalogDefaultForProvider(
   return { model: defaultModel.model, providerId: args.providerId };
 }
 
+type CreateModelCatalog = Pick<
+  Awaited<ReturnType<typeof resolveSystemProviderModels>>,
+  "models" | "selectedOnlyModels"
+>;
+
 interface ResolveSessionOptionDefaultModelArgs {
+  catalog: CreateModelCatalog | null;
   cwd?: string;
   defaultModel: string | null;
   hostId: string | null;
@@ -174,12 +189,14 @@ async function resolveSessionOptionDefaultModel(
   ) {
     return args.defaultModel;
   }
-  const catalog = await resolveSystemProviderModels(deps, {
-    ...(args.cwd !== undefined ? { cwd: args.cwd } : {}),
-    hostId: args.hostId,
-    providerId: args.providerId,
-  });
-  if (catalog.modelLoadError !== null) {
+  const catalog =
+    args.catalog ??
+    (await resolveSystemProviderModels(deps, {
+      ...(args.cwd !== undefined ? { cwd: args.cwd } : {}),
+      hostId: args.hostId,
+      providerId: args.providerId,
+    }));
+  if ("modelLoadError" in catalog && catalog.modelLoadError !== null) {
     return args.defaultModel;
   }
   const chosen = [...catalog.models, ...catalog.selectedOnlyModels].find(
@@ -238,6 +255,114 @@ async function resolveCatalogDefaultModel(
     lastError = result;
   }
   throw lastError;
+}
+
+function sourceAccountBindingForCreate(
+  deps: Pick<ThreadCreateDeps, "db">,
+  args: {
+    sourceThread: Thread | null;
+    accountBindingId: string | null | undefined;
+  },
+): ProviderAccountBindingSnapshot | null {
+  if (args.sourceThread === null) return null;
+  const binding = getThreadProviderAccountBinding(
+    deps.db,
+    args.sourceThread.id,
+  );
+  if (
+    args.accountBindingId !== undefined &&
+    args.accountBindingId !== (binding?.bindingId ?? null)
+  )
+    throw new ApiError(
+      409,
+      "account_binding_source_mismatch",
+      "A fork must preserve its source conversation's account binding",
+    );
+  return binding;
+}
+
+function resolveCreateAccountBinding(
+  deps: ThreadCreateDeps,
+  args: {
+    bindingId: string | null;
+    hostId: string | null;
+    providerId: string;
+    cwd: string | undefined;
+    sourceBinding: ProviderAccountBindingSnapshot | null;
+  },
+): ProviderAccountBindingSnapshot | null {
+  if (args.bindingId === null) return null;
+  if (args.hostId === null || args.cwd === undefined)
+    throw new ApiError(
+      409,
+      "account_binding_placement_unavailable",
+      "Account-bound creation requires an existing machine and a known workspace path",
+    );
+  if (
+    deps.providerRegistry.get(args.providerId)?.info.maintenance
+      .experimental_currentAccount !== true
+  )
+    throw new ApiError(
+      409,
+      "account_binding_unsupported",
+      "This provider does not support a confirmed current-account binding",
+    );
+  let snapshot: ProviderAccountBindingSnapshot;
+  try {
+    snapshot = getProviderAccountBindingSnapshot(deps.db, args.bindingId, {
+      hostId: args.hostId,
+      providerId: args.providerId,
+    });
+  } catch (error) {
+    if (error instanceof ProviderAccountBindingStateError)
+      throw new ApiError(
+        409,
+        "account_binding_unavailable",
+        "The selected account binding is not active for this machine and provider",
+      );
+    throw error;
+  }
+  if (
+    args.sourceBinding !== null &&
+    !isDeepStrictEqual(snapshot, args.sourceBinding)
+  )
+    throw new ApiError(
+      409,
+      "account_binding_source_mismatch",
+      "A fork must preserve its source conversation's exact account binding",
+    );
+  return snapshot;
+}
+
+function resolveBoundCatalogModel(
+  catalog: CreateModelCatalog,
+  args: { defaultModel: string | null; requestedModel: string | null },
+): string {
+  const allModels = [...catalog.models, ...catalog.selectedOnlyModels];
+  if (args.requestedModel !== null) {
+    if (!allModels.some((model) => model.model === args.requestedModel))
+      throw new ApiError(
+        400,
+        "invalid_request",
+        "The selected model is not available for the selected account",
+      );
+    return args.requestedModel;
+  }
+  if (
+    args.defaultModel !== null &&
+    allModels.some((model) => model.model === args.defaultModel)
+  )
+    return args.defaultModel;
+  const model =
+    catalog.models.find((candidate) => candidate.isDefault) ??
+    catalog.models[0];
+  if (model === undefined)
+    throw new ApiError(
+      503,
+      "model_catalog_unavailable",
+      "The selected account has no models available to resolve a default",
+    );
+  return model.model;
 }
 
 function resolveForkPoint(
@@ -517,10 +642,50 @@ async function createPendingThreadAndAttemptFirstDispatch(
   const thread = createThreadRecord(deps, {
     request: args.request,
     environmentId: args.environmentId,
-    ...(managedTask === undefined
+    ...(managedTask === undefined && args.accountBinding === null
       ? {}
       : {
           beforeCommit: ({ tx, threadId }) => {
+            if (args.accountBinding !== null) {
+              if (placementHostId !== args.accountBinding.hostId)
+                throw new ApiError(
+                  409,
+                  "account_binding_thread_mismatch",
+                  "The new conversation's placement no longer matches its account binding",
+                );
+              if (
+                args.request.sourceThreadId !== undefined &&
+                !isDeepStrictEqual(
+                  getThreadProviderAccountBinding(
+                    tx,
+                    args.request.sourceThreadId,
+                  ),
+                  args.accountBinding,
+                )
+              )
+                throw new ApiError(
+                  409,
+                  "account_binding_source_mismatch",
+                  "The source conversation's account binding changed during creation",
+                );
+              try {
+                assertProviderAccountBindingCurrent(tx, args.accountBinding);
+                bindThreadProviderAccountInTransaction(tx, {
+                  threadId,
+                  snapshot: args.accountBinding,
+                  pendingPlacementHostId: placementHostId,
+                });
+              } catch (error) {
+                if (error instanceof ProviderAccountBindingStateError)
+                  throw new ApiError(
+                    409,
+                    "account_binding_unavailable",
+                    "The selected account binding changed during creation",
+                  );
+                throw error;
+              }
+            }
+            if (managedTask === undefined) return;
             if (permissionMode === undefined || serviceTier === undefined) {
               throw new ApiError(
                 409,
@@ -774,6 +939,12 @@ export async function createThreadFromRequest(
       "originKind requires a sourceThreadId",
     );
   }
+  const sourceAccountBinding = sourceAccountBindingForCreate(deps, {
+    sourceThread,
+    accountBindingId: requestInput.accountBindingId,
+  });
+  const requestedAccountBindingId =
+    sourceAccountBinding?.bindingId ?? requestInput.accountBindingId ?? null;
   const forkSourceEnvironmentId =
     options.forkSourceEnvironmentId ??
     (originKind === "fork" &&
@@ -820,7 +991,15 @@ export async function createThreadFromRequest(
     model: requestInput.model,
     parentThread,
     projectId: requestInput.projectId,
-    providerId: requestInput.providerId,
+    providerId: requestInput.providerId ?? sourceAccountBinding?.providerId,
+    ...(requestInput.providerId === undefined && sourceAccountBinding !== null
+      ? {
+          executionInputSources: {
+            ...requestInput.executionInputSources,
+            providerId: "explicit",
+          },
+        }
+      : {}),
   });
   const {
     originKind: _requestedOriginKind,
@@ -897,10 +1076,7 @@ export async function createThreadFromRequest(
     originKind: request.originKind ?? null,
     sourceThread,
   });
-  if (childHostId !== null) {
-    await ensureHostSessionReadyForWork(deps, { hostId: childHostId });
-  }
-  const modelCatalogCwd =
+  const resolvedCatalogCwd =
     resolvedEnvironment !== null
       ? modelCatalogCwdForResolvedEnvironment(resolvedEnvironment)
       : request.environment.type === "provider" &&
@@ -911,14 +1087,64 @@ export async function createThreadFromRequest(
             request.environment.machine.hostId,
           )
         : undefined;
-  const catalogDefault = await resolveCatalogDefaultModel(deps, {
-    ...(modelCatalogCwd !== undefined ? { cwd: modelCatalogCwd } : {}),
-    defaultModel: inheritedDefaultModel,
+  const modelCatalogCwd =
+    resolvedCatalogCwd ??
+    (requestedAccountBindingId === null || childHostId === null
+      ? undefined
+      : projectCheckoutPathOnHost(deps, request.projectId, childHostId));
+  const accountBinding = resolveCreateAccountBinding(deps, {
+    bindingId: requestedAccountBindingId,
     hostId: childHostId,
     providerId,
-    providerFallbackCandidates,
-    requestedModel,
+    cwd: modelCatalogCwd,
+    sourceBinding: sourceAccountBinding,
   });
+  if (childHostId !== null) {
+    await ensureHostSessionReadyForWork(deps, { hostId: childHostId });
+  }
+  if (accountBinding !== null) {
+    try {
+      assertProviderAccountBindingCurrent(deps.db, accountBinding);
+    } catch (error) {
+      if (error instanceof ProviderAccountBindingStateError)
+        throw new ApiError(
+          409,
+          "account_binding_unavailable",
+          "The selected account binding changed while the machine was being checked",
+        );
+      throw error;
+    }
+  }
+  const boundCatalog =
+    accountBinding === null
+      ? null
+      : await requestBoundProviderModelsForPlacement(deps, {
+          hostId: accountBinding.hostId,
+          projectId: request.projectId,
+          cwd: modelCatalogCwd!,
+          providerId,
+          bindingId: accountBinding.bindingId,
+          ...((requestedModel ?? inheritedDefaultModel) === null
+            ? {}
+            : { selectedModel: requestedModel ?? inheritedDefaultModel! }),
+        });
+  const catalogDefault =
+    boundCatalog === null
+      ? await resolveCatalogDefaultModel(deps, {
+          ...(modelCatalogCwd !== undefined ? { cwd: modelCatalogCwd } : {}),
+          defaultModel: inheritedDefaultModel,
+          hostId: childHostId,
+          providerId,
+          providerFallbackCandidates,
+          requestedModel,
+        })
+      : {
+          model: resolveBoundCatalogModel(boundCatalog, {
+            defaultModel: inheritedDefaultModel,
+            requestedModel,
+          }),
+          providerId,
+        };
   if (catalogDefault !== null) {
     request.providerId = catalogDefault.providerId;
   }
@@ -927,6 +1153,7 @@ export async function createThreadFromRequest(
     providerId: request.providerId,
   });
   const defaultModel = await resolveSessionOptionDefaultModel(deps, {
+    catalog: boundCatalog,
     ...(modelCatalogCwd !== undefined ? { cwd: modelCatalogCwd } : {}),
     defaultModel: catalogDefault?.model ?? inheritedDefaultModel,
     hostId: childHostId,
@@ -964,6 +1191,7 @@ export async function createThreadFromRequest(
   }
 
   const createArgs = {
+    accountBinding,
     ...(options.managedTask === undefined
       ? {}
       : { managedTask: options.managedTask }),

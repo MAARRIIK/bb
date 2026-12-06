@@ -54,7 +54,12 @@ export default function plugin(bb: BbPluginApi) {
     },
     models: { scope: "host" },
     ...CODEX_NATIVE_ROOTS_DECLARATION,
-    maintenance: { health: true, usage: true, installation: true },
+    maintenance: {
+      health: true,
+      usage: true,
+      installation: true,
+      experimental_currentAccount: true,
+    },
     capabilities: {
       supportsServiceTier: true,
       supportsNativeUserQuestion: false,

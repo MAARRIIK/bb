@@ -8,6 +8,7 @@ import {
   listAgentTeamResultsForInput,
   recordManagedYieldInTransaction,
   requireCurrentAgentTeamToolCallerInTransaction,
+  requireAgentTeamRoleAccountBinding,
   reserveAgentTeamChildTaskInTransaction,
   verifyAgentTeamResultInTransaction,
   type DbTransaction,
@@ -44,13 +45,12 @@ type ChildTask = ReturnType<typeof reserveAgentTeamChildTaskInTransaction>;
 type Execution = NonNullable<ReturnType<typeof getAgentTeamExecutionByTask>>;
 type Role = AgentTeamDefinition["roles"][number];
 
-function requireUnboundAccount(role: Role): void {
-  if (role.accountBindingId !== null)
-    throw new ApiError(
-      409,
-      "agent_team_account_binding_unsupported",
-      "Explicit team account bindings require the account selection capability",
-    );
+function requireAcceptedAccount(
+  tx: DbTransaction,
+  request: Caller["context"]["request"],
+  role: Role,
+): void {
+  requireAgentTeamRoleAccountBinding(tx, { request, roleId: role.id });
 }
 
 function requireCaller(tx: DbTransaction, args: CallerArgs): Caller {
@@ -69,7 +69,7 @@ function requireCaller(tx: DbTransaction, args: CallerArgs): Caller {
       "invalid",
       "Accepted caller role is unavailable",
     );
-  requireUnboundAccount(role);
+  requireAcceptedAccount(tx, caller.context.request, role);
   return caller;
 }
 
@@ -142,7 +142,7 @@ async function delegateOperation(
           "invalid",
           "The delegated role is not in the accepted team",
         );
-      requireUnboundAccount(role);
+      requireAcceptedAccount(tx, caller.context.request, role);
       const key = delegationKey(caller, callId);
       const task = reserveAgentTeamChildTaskInTransaction(tx, {
         parentTaskId: caller.context.task.id,
@@ -193,6 +193,7 @@ async function delegateOperation(
         parentNotifications: "off",
         environment: { type: "reuse", environmentId },
         providerId: prepared.role.providerId,
+        accountBindingId: prepared.role.accountBindingId,
         model: prepared.role.model,
         reasoningLevel: prepared.role.reasoningLevel,
         permissionMode: prepared.role.permissionMode,

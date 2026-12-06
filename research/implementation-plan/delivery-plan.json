@@ -27,31 +27,18 @@
     {
       "id": "M1",
       "title": "Bounded architecture spike, ADR, contracts and migration skeleton",
-      "dependsOn": [
-        "M0"
-      ],
+      "dependsOn": ["M0"],
       "gate": "Select persistence/runtime ownership from three candidates using crash evidence and existing lifecycle reuse",
       "status": "done",
-      "features": [
-        "F23",
-        "F24",
-        "F25",
-        "F26",
-        "F27",
-        "F28",
-        "F37",
-        "F40"
-      ],
+      "features": ["F23", "F24", "F25", "F26", "F27", "F28", "F37", "F40"],
       "taskKey": "AIDE-10"
     },
     {
       "id": "M2a",
       "title": "Minimal explicit current-account binding",
-      "dependsOn": [
-        "M1"
-      ],
+      "dependsOn": ["M1"],
       "gate": "One selected host account is bound through start/queue/model list/resume/restart; mismatch is rejected; enabled pool and inherited proxy cannot change effective account or permit fallback",
-      "status": "in_progress",
+      "status": "done",
       "features": [
         "F02",
         "F05",
@@ -68,32 +55,17 @@
     {
       "id": "M2b",
       "title": "Multi-account registry and full conformance",
-      "dependsOn": [
-        "M2a"
-      ],
-      "parallelWith": [
-        "M3",
-        "M4",
-        "MW"
-      ],
+      "dependsOn": ["M2a"],
+      "parallelWith": ["M3", "M4", "MW"],
       "gate": "Three Codex homes and multiple hosts stay isolated through profile changes, restart, usage and reset",
       "status": "planned",
-      "features": [
-        "F16",
-        "F19",
-        "F20",
-        "F31",
-        "F40"
-      ],
+      "features": ["F16", "F19", "F20", "F31", "F40"],
       "taskKey": "AIDE-12"
     },
     {
       "id": "M3",
       "title": "Early chat to team vertical slice",
-      "dependsOn": [
-        "M1",
-        "M2a"
-      ],
+      "dependsOn": ["M1", "M2a"],
       "gate": "One role on one explicit account returns status/result to origin; instruction identity/restore/history/budget guards and scoped Stop pass; full M2b is not prerequisite",
       "status": "planned",
       "features": [
@@ -116,9 +88,7 @@
     {
       "id": "M4",
       "title": "Full graph lifecycle and recovery",
-      "dependsOn": [
-        "M3"
-      ],
+      "dependsOn": ["M3"],
       "gate": "Fanout/join/rework, bounded cycles, concurrent stop/retry and restart do not duplicate work",
       "status": "planned",
       "features": [
@@ -140,9 +110,7 @@
     {
       "id": "M5",
       "title": "Complete UI and existing work panels",
-      "dependsOn": [
-        "M3"
-      ],
+      "dependsOn": ["M3"],
       "capabilityGates": [
         "M2b for multi-account UI",
         "M4 for complete graph UI"
@@ -194,56 +162,27 @@
     {
       "id": "M6",
       "title": "Automations, usage and reset",
-      "dependsOn": [
-        "M2b",
-        "M4"
-      ],
+      "dependsOn": ["M2b", "M4"],
       "earlyIndependentPart": "Single explicit binding quota reading may start after M2a",
       "gate": "Schedule occurrences and consumption operations are idempotent, account bound and capability gated; manual/auto share a durable exhaustion decision with no repeat spending",
       "status": "planned",
-      "features": [
-        "F07",
-        "F31",
-        "F32",
-        "F33",
-        "F34",
-        "F40",
-        "F41"
-      ],
+      "features": ["F07", "F31", "F32", "F33", "F34", "F40", "F41"],
       "taskKey": "AIDE-16"
     },
     {
       "id": "MW",
       "title": "Integrate prepared WEB connections with manual login",
-      "dependsOn": [
-        "M1",
-        "M2a"
-      ],
-      "parallelWith": [
-        "M3",
-        "M4",
-        "M5",
-        "M6"
-      ],
+      "dependsOn": ["M1", "M2a"],
+      "parallelWith": ["M3", "M4", "M5", "M6"],
       "gate": "Prepared branch diff integrated; provider contracts, fake browser failures and manual-login UI tested; no password automation",
       "status": "planned",
-      "features": [
-        "F21",
-        "F40"
-      ],
+      "features": ["F21", "F40"],
       "taskKey": "AIDE-17"
     },
     {
       "id": "M7",
       "title": "Integration stabilization and staged rollout",
-      "dependsOn": [
-        "M2b",
-        "M3",
-        "M4",
-        "M5",
-        "M6",
-        "MW"
-      ],
+      "dependsOn": ["M2b", "M3", "M4", "M5", "M6", "MW"],
       "gate": "Fake-provider faults, migrations, protocol compatibility, performance and single-agent regression verified; live manual coverage separately declared; isolated actual DMG/DEB fresh startup and populated-profile upgrade verify full profile/plugins/protocol/source provenance without live credentials",
       "status": "planned",
       "features": [
@@ -264,10 +203,7 @@
     {
       "id": "F01",
       "feature": "Проекты и источники",
-      "milestones": [
-        "M3",
-        "M5"
-      ],
+      "milestones": ["M3", "M5"],
       "existingService": "Core project CRUD/source routes; sdk.projects; bb project.",
       "implementationWork": "Подключить новую навигацию к ID проектов, источникам и delete policy; seed names не ID. Sidebar collapse/width — preferences, не свойства проекта.",
       "remainingGap": "Подключить новую навигацию к ID проектов, источникам и delete policy; seed names не ID. Sidebar collapse/width — preferences, не свойства проекта.",
@@ -299,10 +235,7 @@
     {
       "id": "F02",
       "feature": "Машина, ветка, окружение и копия",
-      "milestones": [
-        "M2a",
-        "M5"
-      ],
+      "milestones": ["M2a", "M5"],
       "existingService": "Project branches/source routes; thread provisioning/environment policies существуют.",
       "implementationWork": "Новая форма должна выражать реальный environment provider и provisioning state; подпись «Этот компьютер» не отменяет target host.",
       "remainingGap": "Новая форма должна выражать реальный environment provider и provisioning state; подпись «Этот компьютер» не отменяет target host.",
@@ -330,10 +263,7 @@
     {
       "id": "F03",
       "feature": "Диалоги, история и статусы",
-      "milestones": [
-        "M3",
-        "M5"
-      ],
+      "milestones": ["M3", "M5"],
       "existingService": "Core list/create/update/delete; timeline/events/pagination; sdk.threads; bb thread.",
       "implementationWork": "Новый transcript должен использовать реальные sequence/status/interaction; не учебные таймеры. Сохранить read/unread, archive/fork, если продукт их оставляет.",
       "remainingGap": "Новый transcript должен использовать реальные sequence/status/interaction; не учебные таймеры. Сохранить read/unread, archive/fork, если продукт их оставляет.",
@@ -365,10 +295,7 @@
     {
       "id": "F04",
       "feature": "Composer и отправка",
-      "milestones": [
-        "M3",
-        "M5"
-      ],
+      "milestones": ["M3", "M5"],
       "existingService": "Core acceptThreadSendRequest; sdk.threads.send; bb thread tell; submission lock.",
       "implementationWork": "Реальный composer и SDK handle должны стать общей точкой send, включая shortcuts; локальная защита double click не заменяет request dedupe.",
       "remainingGap": "Реальный composer и SDK handle должны стать общей точкой send, включая shortcuts; локальная защита double click не заменяет request dedupe.",
@@ -400,10 +327,7 @@
     {
       "id": "F05",
       "feature": "Plan, reasoning и Fast mode",
-      "milestones": [
-        "M2a",
-        "M5"
-      ],
+      "milestones": ["M2a", "M5"],
       "existingService": "Provider capabilities/execution options; reasoning policy; thread session-option patch.",
       "implementationWork": "Уровни рассуждений/service tier/Plan берутся из provider/model capabilities. Сегменты до6 там, где объявлены; unsupported не отправляется и не заменяет выбранный маршрут.",
       "remainingGap": "Segmented reasoning показывает не более 6 реально поддерживаемых model-specific IDs, без универсального списка. Маппить UI labels на IDs только из capabilities конкретной модели; Fast=service tier лишь где поддержан. Plan не должен быть общей строкой для всех adapters.",
@@ -436,10 +360,7 @@
     {
       "id": "F06",
       "feature": "Вложения и skills в запросе",
-      "milestones": [
-        "M3",
-        "M5"
-      ],
+      "milestones": ["M3", "M5"],
       "existingService": "Project attachment upload/copy/content; skills list/content и provider commands; plugin composer extension.",
       "implementationWork": "Имена файлов макета заменить attachment refs и host ownership; использовать реальный skill identity, path и scope. Каталог макета не подтверждает установку.",
       "remainingGap": "Имена файлов макета заменить attachment refs и host ownership; использовать реальный skill identity, path и scope. Каталог макета не подтверждает установку.",
@@ -475,11 +396,7 @@
     {
       "id": "F07",
       "feature": "Очередь, черновик, отложенная отправка",
-      "milestones": [
-        "M3",
-        "M5",
-        "M6"
-      ],
+      "milestones": ["M3", "M5", "M6"],
       "existingService": "Durable queuedThreadMessages; create/update/reorder/group/sendNow; sendAt; cross-thread queue; SDK queue methods.",
       "implementationWork": "Queue/scheduled уже имеют backend; единый outbox со свободными drafts из макета потребует явной модели drafts и owner/snapshot policy. Не запускать past due автоматически по UI-таймеру.",
       "remainingGap": "Queue/scheduled уже имеют backend; единый outbox со свободными drafts из макета потребует явной модели drafts и owner/snapshot policy. Не запускать past due автоматически по UI-таймеру.",
@@ -515,11 +432,7 @@
     {
       "id": "F08",
       "feature": "Stop и отмена текущего запроса",
-      "milestones": [
-        "M3",
-        "M4",
-        "M5"
-      ],
+      "milestones": ["M3", "M4", "M5"],
       "existingService": "stopThreadForCurrentState, lifecycle, sdk.threads.stop, bb thread stop.",
       "implementationWork": "Для команд нужен request-scoped cascade по owned children; thread stop сам по себе не доказывает такую связь. UI не должен объявлять stopped до подтверждения.",
       "remainingGap": "Для команд нужен request-scoped cascade по owned children; thread stop сам по себе не доказывает такую связь. UI не должен объявлять stopped до подтверждения.",
@@ -551,11 +464,7 @@
     {
       "id": "F09",
       "feature": "Ошибки, ручной и автоматический Retry",
-      "milestones": [
-        "M3",
-        "M4",
-        "M7"
-      ],
+      "milestones": ["M3", "M4", "M7"],
       "existingService": "Core retryFailedTurn; provider-retry policy/diagnostic RPC; sdk.threads.retry; CLI retry.",
       "implementationWork": "Свести transport/provider/auth/quota/validation failures в честные состояния; retries команды отличаются от повторения одного provider turn.",
       "remainingGap": "Свести transport/provider/auth/quota/validation failures в честные состояния; retries команды отличаются от повторения одного provider turn.",
@@ -587,10 +496,7 @@
     {
       "id": "F10",
       "feature": "Approvals и вопросы пользователю",
-      "milestones": [
-        "M3",
-        "M5"
-      ],
+      "milestones": ["M3", "M5"],
       "existingService": "Interactions routes and sdk.threads.interactions.",
       "implementationWork": "Учебные local approval не переносить как разрешения runtime; сохранять request identity, provider-specific question schema и cancellation.",
       "remainingGap": "Учебные local approval не переносить как разрешения runtime; сохранять request identity, provider-specific question schema и cancellation.",
@@ -618,9 +524,7 @@
     {
       "id": "F11",
       "feature": "Files и редактор",
-      "milestones": [
-        "M5"
-      ],
+      "milestones": ["M5"],
       "existingService": "Core host-scoped file operations, sdk.files, bb file; file-manager and monaco plugins.",
       "implementationWork": "Сохранить host/root permissions и conflict policy; новый панельный host не должен создавать отдельный filesystem backend.",
       "remainingGap": "Сохранить host/root permissions и conflict policy; новый панельный host не должен создавать отдельный filesystem backend.",
@@ -656,9 +560,7 @@
     {
       "id": "F12",
       "feature": "Diff и Git",
-      "milestones": [
-        "M5"
-      ],
+      "milestones": ["M5"],
       "existingService": "Git plugin keyed reads status/patches/files/diff/fileSide and bb git.",
       "implementationWork": "Новый Diff host должен переиспользовать plugin registration/target и invalidation, а не seed diff. Не потерять base/revision/View state.",
       "remainingGap": "Новый Diff host должен переиспользовать plugin registration/target и invalidation, а не seed diff. Не потерять base/revision/View state.",
@@ -690,9 +592,7 @@
     {
       "id": "F13",
       "feature": "Терминал",
-      "milestones": [
-        "M5"
-      ],
+      "milestones": ["M5"],
       "existingService": "Terminal routes/session service/ws; sdk.terminals; bb terminal.",
       "implementationWork": "Заменить mock command map реальным terminal session panel, target host/cwd, reconnect and exit handling.",
       "remainingGap": "Заменить mock command map реальным terminal session panel, target host/cwd, reconnect and exit handling.",
@@ -728,9 +628,7 @@
     {
       "id": "F14",
       "feature": "Браузер и preview",
-      "milestones": [
-        "M5"
-      ],
+      "milestones": ["M5"],
       "existingService": "experimental_desktopBrowsers routes/SDK; browser-automation open/run/screenshot/stop RPC+CLI and cleanup.",
       "implementationWork": "preview:// макета — только подпись. Связать реальный browser provider, leases/manual takeover/cleanup; не смешать с WEB model connection.",
       "remainingGap": "preview:// макета — только подпись. Связать реальный browser provider, leases/manual takeover/cleanup; не смешать с WEB model connection.",
@@ -766,9 +664,7 @@
     {
       "id": "F15",
       "feature": "Помощник IDE",
-      "milestones": [
-        "M5"
-      ],
+      "milestones": ["M5"],
       "existingService": "В макете helper локальный; системные AI services и advisor существуют, но не подтверждают этот helper workflow.",
       "implementationWork": "Explicit-context helper через существующую отправку диалога с выбранными пользователем моделью/аккаунтом; source context preview, proposal before apply, без скрытых inference/действий.",
       "remainingGap": "Выбрать явный продуктовый контракт helper, источник контекста, доступные actions и budget. Не выдавать advisor за универсальный помощник.",
@@ -796,11 +692,7 @@
     {
       "id": "F16",
       "feature": "Каталог провайдеров и health",
-      "milestones": [
-        "M2a",
-        "M2b",
-        "M5"
-      ],
+      "milestones": ["M2a", "M2b", "M5"],
       "existingService": "providers catalog/models SDK, provider CLI and declaration capabilities; Codex/Claude/ACP bridges.",
       "implementationWork": "Шесть демо-провайдеров заменить runtime catalog; поддержка протокола не означает авторизацию или квоту; installation state отделить от connection state.",
       "remainingGap": "Шесть демо-провайдеров заменить runtime catalog; поддержка протокола не означает авторизацию или квоту; installation state отделить от connection state.",
@@ -828,11 +720,7 @@
     {
       "id": "F17",
       "feature": "OpenRouter R2",
-      "milestones": [
-        "M2a",
-        "M5",
-        "M7"
-      ],
+      "milestones": ["M2a", "M5", "M7"],
       "existingService": "Интегрирован provider-openrouter: registration, private env, shared connection flow, host artifact.",
       "implementationWork": "Не планировать интеграцию R2 заново. Требуется новый UI поверх существующего flow; maintenance usage=false отражать честно. Static source ≠ live prompt verification.",
       "remainingGap": "Не планировать интеграцию R2 заново. Требуется новый UI поверх существующего flow; maintenance usage=false отражать честно. Static source ≠ live prompt verification.",
@@ -868,11 +756,7 @@
     {
       "id": "F18",
       "feature": "OpenCode R2",
-      "milestones": [
-        "M2a",
-        "M5",
-        "M7"
-      ],
+      "milestones": ["M2a", "M5", "M7"],
       "existingService": "Интегрирован ACP OpenCode connection, custom command/env и командный sign-in; RPC.",
       "implementationWork": "Сохранить уже оплаченный маршрут и custom command/env; не переименовать ACP connection в API token input. Static source ≠ installed/authenticated CLI.",
       "remainingGap": "Сохранить уже оплаченный маршрут и custom command/env; не переименовать ACP connection в API token input. Static source ≠ installed/authenticated CLI.",
@@ -904,11 +788,7 @@
     {
       "id": "F19",
       "feature": "Профили и аккаунты всех провайдеров",
-      "milestones": [
-        "M2a",
-        "M2b",
-        "M5"
-      ],
+      "milestones": ["M2a", "M2b", "M5"],
       "existingService": "account-pool RPC add/list/remove/enable/priority/login/usage и CLI для Codex/Claude; provider connections по конкретным adapters.",
       "implementationWork": "Account binding включает routeMode+effective identity после env/plugin contributions; explicit nativeDirect bypass либо implemented poolPinned без fallback; три isolated Codex homes в M2b.",
       "remainingGap": "Нет подтверждения единой arbitrary profiles модели на все шесть providers и undo-delete/default semantics макета. Нужен non-secret accountRef+capabilities с adapter-specific auth lifecycle; не менять pooled routing неявно.",
@@ -940,11 +820,7 @@
     {
       "id": "F20",
       "feature": "Модели, избранное и picker",
-      "milestones": [
-        "M2a",
-        "M2b",
-        "M5"
-      ],
+      "milestones": ["M2a", "M2b", "M5"],
       "existingService": "SDK providers.models/executionOptions, thread update/session policy и persisted provider model catalogs.",
       "implementationWork": "Связать picker с provider/account/host keyed catalog, freshness/errors и supported parameters. Favorites/visibility — UI preferences, не authorization.",
       "remainingGap": "Связать picker с provider/account/host keyed catalog, freshness/errors и supported parameters. Favorites/visibility — UI preferences, не authorization.",
@@ -976,11 +852,7 @@
     {
       "id": "F21",
       "feature": "WEB-подключения",
-      "milestones": [
-        "MW",
-        "M5",
-        "M7"
-      ],
+      "milestones": ["MW", "M5", "M7"],
       "existingService": "По подтверждённому контексту координатора prepared branch bb-provider-connections с manual login уже reviewed, но не integrated в bb-ide-design. Это обязательная авторизованная часть плана, а не новый вопрос о необходимости WEB.",
       "implementationWork": "Интеграция уже разрешённой prepared WEB branch с отдельной вкладкой и manual flow; account/host/session guards; password autofill остаётся отключённым.",
       "remainingGap": "Интегрировать подготовленную ветку с проверкой конфликтов/контрактов и regression coverage. automaticPassword=false; автоматический ввод паролей blocked. Не выдавать reviewed branch за уже подключённый production route.",
@@ -990,16 +862,15 @@
         "Session/account/host isolation, user takeover, denied capability и regression CLI/API adapters проверены."
       ],
       "sourceRefs": [],
-      "artifactRefs": ["bb-ide-design/docs/handoffs/provider-connections-web-r1.patch"],
+      "artifactRefs": [
+        "bb-ide-design/docs/handoffs/provider-connections-web-r1.patch"
+      ],
       "implementationStatus": "planned"
     },
     {
       "id": "F22",
       "feature": "Advisor",
-      "milestones": [
-        "M4",
-        "M5"
-      ],
+      "milestones": ["M4", "M5"],
       "existingService": "Advisor имеет durable reviews/usage ledger, CLI и RPC; completed-turn scheduling.",
       "implementationWork": "Переиспользовать существующий opt-in Advisor lifecycle; OFF не запускает проверку, ON использует разрешённый маршрут, результат отдельный; idempotent reconnect/cancel.",
       "remainingGap": "Связать новый toggle с существующей policy (off by default/explicit activation), review lifecycle и unavailable. Не добавлять duplicate reviewer runtime.",
@@ -1031,11 +902,7 @@
     {
       "id": "F23",
       "feature": "CRUD команд и роли",
-      "milestones": [
-        "M1",
-        "M4",
-        "M5"
-      ],
+      "milestones": ["M1", "M4", "M5"],
       "existingService": "Prototype makeTeam/teamForm/roleForm. agent-team plugin — read-only current/history observed native agents, не хранилище reusable teams.",
       "implementationWork": "Новый persisted Team/Role domain и CRUD API+SDK+CLI, revisions/validation/ownership. Нужна separate config vs active request snapshots.",
       "remainingGap": "Новый persisted Team/Role domain и CRUD API+SDK+CLI, revisions/validation/ownership. Нужна separate config vs active request snapshots.",
@@ -1067,11 +934,7 @@
     {
       "id": "F24",
       "feature": "Конструктор графа",
-      "milestones": [
-        "M1",
-        "M4",
-        "M5"
-      ],
+      "milestones": ["M1", "M4", "M5"],
       "existingService": "Prototype graph routing. Agent Graph строит наблюдаемый graph из timelines и не исполняет произвольный team graph.",
       "implementationWork": "Новый graph schema/validation/versioning; отделить presentation layout от execution edges. Проверять role endpoints, self edges, conditions и bounded loops на сервере.",
       "remainingGap": "Новый graph schema/validation/versioning; отделить presentation layout от execution edges. Проверять role endpoints, self edges, conditions и bounded loops на сервере.",
@@ -1103,11 +966,7 @@
     {
       "id": "F25",
       "feature": "Назначение команды проекту и Chat→Team",
-      "milestones": [
-        "M1",
-        "M3",
-        "M5"
-      ],
+      "milestones": ["M1", "M3", "M5"],
       "existingService": "Prototype projectTeams/sendTeamPrompt contract; core thread spawn/send/cascade — reusable primitives.",
       "implementationWork": "Новый request dispatcher: sourceChatId/sourceMessageId/requestId, idempotency, executor snapshot, entry-role validation, child ownership, result correlation. Project default не должен менять accepted requests.",
       "remainingGap": "Новый request dispatcher: sourceChatId/sourceMessageId/requestId, idempotency, executor snapshot, entry-role validation, child ownership, result correlation. Project default не должен менять accepted requests.",
@@ -1143,11 +1002,7 @@
     {
       "id": "F26",
       "feature": "Очередь задач и реальный executor",
-      "milestones": [
-        "M1",
-        "M3",
-        "M4"
-      ],
+      "milestones": ["M1", "M3", "M4"],
       "existingService": "Prototype setInterval/stepChatRequest, simulation. Core queue/threads и workflows дают primitives; team execution backend не подтверждён.",
       "implementationWork": "Спроектировать durable TeamRequest/TaskRun/Attempt/Transition, dispatch claims, concurrency/backpressure, provider adapters, cancellation и restart reconciliation. Не приравнивать simulation tick к provider ack.",
       "remainingGap": "Спроектировать durable TeamRequest/TaskRun/Attempt/Transition, dispatch claims, concurrency/backpressure, provider adapters, cancellation и restart reconciliation. Не приравнивать simulation tick к provider ack.",
@@ -1183,10 +1038,7 @@
     {
       "id": "F27",
       "feature": "Успех, ошибка, возврат, retry маршрута",
-      "milestones": [
-        "M1",
-        "M4"
-      ],
+      "milestones": ["M1", "M4"],
       "existingService": "Prototype routeTask uses routeKey/task.execution/outcome, dedupe and successTrail. Workflow runtime можно оценить как опору, не как готовый UI graph engine.",
       "implementationWork": "Нужны persisted transition uniqueness/outbox, attempt lineage, result envelope и явный bound retry/cycle budget. Provider retry и business rework — разные причины попытки.",
       "remainingGap": "Нужны persisted transition uniqueness/outbox, attempt lineage, result envelope и явный bound retry/cycle budget. Provider retry и business rework — разные причины попытки.",
@@ -1218,12 +1070,7 @@
     {
       "id": "F28",
       "feature": "Инструкции команды/роли и snapshots",
-      "milestones": [
-        "M1",
-        "M3",
-        "M4",
-        "M5"
-      ],
+      "milestones": ["M1", "M3", "M4", "M5"],
       "existingService": "Prototype instructions.js умеет normalize/update/capture; в текущей параллельной правке app.js уже содержит teamRules, role tabs/preview и сохранение инструкций. ROLE-INSTRUCTIONS.md:3 отстаёт от кода. Core собирает runtime instructions/plugins/workspace context. Prototype UI owner продолжает изменения: UI in-progress до freeze, а не verified final.",
       "implementationWork": "Immutable request/execution snapshots и aggregate budget; typed delivery/restore/retry, isolated native role history, explicit text-only apply boundary; developer append без base override и ложной AGENTS hierarchy.",
       "remainingGap": "Production role/team instruction fields, immutable instructionRequest/executionInstructions, persisted history и runtime compiler с явными source layers. Прототип UI/локальная миграция уже добавлены, но не подтверждают backend или передачу реальной модели; актуальные browser checks ещё не запускались этой инвентаризацией.",
@@ -1259,10 +1106,7 @@
     {
       "id": "F29",
       "feature": "Наблюдение агентов и graph activity",
-      "milestones": [
-        "M4",
-        "M5"
-      ],
+      "milestones": ["M4", "M5"],
       "existingService": "Agent Team читает native lifecycle events; Agent Graph строит nodes/status из timelines; core events realtime.",
       "implementationWork": "Объединить новый team run projection с observed native agent graph без отождествления config-role и live agent. Flow animation key = exact route/task attempt.",
       "remainingGap": "Объединить новый team run projection с observed native agent graph без отождествления config-role и live agent. Flow animation key = exact route/task attempt.",
@@ -1294,10 +1138,7 @@
     {
       "id": "F30",
       "feature": "Память",
-      "milestones": [
-        "M4",
-        "M5"
-      ],
+      "milestones": ["M4", "M5"],
       "existingService": "Memory plugin persistent global/project store, versions/history, FTS, instruction catalog; CLI/RPC.",
       "implementationWork": "Существующий Memory store с явной team/project association и sharing/access policy; ADR фиксирует link/filter semantics, без копии store и автоматического memory→rules.",
       "remainingGap": "Team memory макета не существует как proven scope; решить: link/project filter vs отдельный scope, не переносить memory в rules автоматически. Использовать текущий memory store.",
@@ -1329,11 +1170,7 @@
     {
       "id": "F31",
       "feature": "Расход, лимиты, refresh",
-      "milestones": [
-        "M2a",
-        "M2b",
-        "M6"
-      ],
+      "milestones": ["M2a", "M2b", "M6"],
       "existingService": "provider-usage discovery/normalization/RPC; source plugins implement real reads; sdk system.usageLimits — прежняя aggregated surface.",
       "implementationWork": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. Не суммировать общие resource windows как независимые остатки.",
       "remainingGap": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. Не суммировать общие resource windows как независимые остатки.",
@@ -1369,9 +1206,7 @@
     {
       "id": "F32",
       "feature": "Плановое восстановление окон",
-      "milestones": [
-        "M6"
-      ],
+      "milestones": ["M6"],
       "existingService": "Usage resetsAt fields/formatting; provider-retry reads availability/retryAt. Это чтение и ожидание, не искусственное пополнение quota.",
       "implementationWork": "Не ставить quota=100 по clock UI; перечитать provider data, обработать rolling windows/time skew/stale auth и retry cancellation.",
       "remainingGap": "Не ставить quota=100 по clock UI; перечитать provider data, обработать rolling windows/time skew/stale auth и retry cancellation.",
@@ -1399,9 +1234,7 @@
     {
       "id": "F33",
       "feature": "Ручные banked limit resets",
-      "milestones": [
-        "M6"
-      ],
+      "milestones": ["M6"],
       "existingService": "По уже выполненному root официальному исследованию подтверждён version-gated Codex App Server read rateLimitResetCredits и consume RPC. В baseline production reset adapter не реализован; локальный макет меняет quota/count. Account-specific наличие capability/count/срока остаётся неизвестным до свежего чтения.",
       "implementationWork": "Подтверждённый version-gated Codex RPC с durable consume operation/idempotencyKey и fresh read; unsupported/unknown capability не подменяется нулём или доступным reset.",
       "remainingGap": "Реализовать capability/read/consume service и конкретный version-gated Codex adapter с stable accountRef, idempotencyKey, серверной validation и authoritative reread. Unknown account capability/count — runtime state; это не unknown официального Codex RPC. Claude UI-only/прочие неизвестные adapters не превращать в универсальную reset кнопку; no optimistic quota=100.",
@@ -1434,9 +1267,7 @@
     {
       "id": "F34",
       "feature": "Автоматизации",
-      "milestones": [
-        "M6"
-      ],
+      "milestones": ["M6"],
       "existingService": "Automations уже durable plugin DB/RPC/CLI, real background sweep, recovery; agent/script execution.",
       "implementationWork": "Переиспользовать scheduler; team target из макета — новый execution mode/adapter после Team runtime, а не замена scheduler. Сохранить safety/host permissions и explicit script mode.",
       "remainingGap": "Переиспользовать scheduler; team target из макета — новый execution mode/adapter после Team runtime, а не замена scheduler. Сохранить safety/host permissions и explicit script mode.",
@@ -1472,10 +1303,7 @@
     {
       "id": "F35",
       "feature": "Настройки и предпочтения",
-      "milestones": [
-        "M5",
-        "M7"
-      ],
+      "milestones": ["M5", "M7"],
       "existingService": "Typed ui preferences routes/DB sync; general/keyboard settings SDK+CLI; plugin settings.",
       "implementationWork": "Разделить server settings, account secrets, per-user/per-machine UI prefs, per-thread execution policy. Прототип export/reset только local state; production export schema/redaction/reset scope нужны отдельно.",
       "remainingGap": "Разделить server settings, account secrets, per-user/per-machine UI prefs, per-thread execution policy. Прототип export/reset только local state; production export schema/redaction/reset scope нужны отдельно.",
@@ -1511,9 +1339,7 @@
     {
       "id": "F36",
       "feature": "Поиск и command palette",
-      "milestones": [
-        "M5"
-      ],
+      "milestones": ["M5"],
       "existingService": "Core thread search index/routes/SDK; prompt history; app command palette preferences.",
       "implementationWork": "Typed bounded aggregation существующих project/thread/file/command sources; project/host scope, paging, abort/stale guards, единые open/command API.",
       "remainingGap": "Новый global search соединяет typed sources и bounded paging; UI поиск по seed text не доказательство full text/host search. Сохранить project scope и командный registry.",
@@ -1549,10 +1375,7 @@
     {
       "id": "F37",
       "feature": "Persistence, migration и rollback boundary",
-      "milestones": [
-        "M1",
-        "M7"
-      ],
+      "milestones": ["M1", "M7"],
       "existingService": "Core SQLite schemas/migrations; plugin stores; ui preferences sync. Prototype localStorage v3 и migrate — другой store.",
       "implementationWork": "Production domain migrations через Drizzle+plugin storage; не импортировать seed/localStorage в реальный профиль автоматически. При opt-in prototype import требуется non-secret DTO validation, ID remap, transaction, dry-run и duplicate guard.",
       "remainingGap": "Production domain migrations через Drizzle+plugin storage; не импортировать seed/localStorage в реальный профиль автоматически. При opt-in prototype import требуется non-secret DTO validation, ID remap, transaction, dry-run и duplicate guard.",
@@ -1592,10 +1415,7 @@
     {
       "id": "F38",
       "feature": "Accessibility, responsive layout, motion",
-      "milestones": [
-        "M5",
-        "M7"
-      ],
+      "milestones": ["M5", "M7"],
       "existingService": "Prototype controls and MOTION contract; production responsive overlay tests/persistent drawer policy уже есть.",
       "implementationWork": "Перенести внешний вид на sanctioned theme/typography и общий persistent responsive drawer. New graph drag нуждается в keyboard alternatives; browser metrics старого макета не доказательство production a11y.",
       "remainingGap": "Перенести внешний вид на sanctioned theme/typography и общий persistent responsive drawer. New graph drag нуждается в keyboard alternatives; browser metrics старого макета не доказательство production a11y.",
@@ -1631,12 +1451,7 @@
     {
       "id": "F39",
       "feature": "Диагностика, история и export",
-      "milestones": [
-        "M3",
-        "M4",
-        "M5",
-        "M7"
-      ],
+      "milestones": ["M3", "M4", "M5", "M7"],
       "existingService": "Provider states/version SDK, retry diagnostic RPC, agent trace/team history/automation logs существуют.",
       "implementationWork": "Новый aggregated diagnostic DTO с provenance/observedAt/error; удаление секретов до serialization/truncation. Export UI списка не заменяет source evidence.",
       "remainingGap": "Новый aggregated diagnostic DTO с provenance/observedAt/error; удаление секретов до serialization/truncation. Export UI списка не заменяет source evidence.",
@@ -1668,17 +1483,7 @@
     {
       "id": "F40",
       "feature": "SDK/CLI parity и plugin composition",
-      "milestones": [
-        "M1",
-        "M2a",
-        "M2b",
-        "M3",
-        "M4",
-        "M5",
-        "M6",
-        "MW",
-        "M7"
-      ],
+      "milestones": ["M1", "M2a", "M2b", "M3", "M4", "M5", "M6", "MW", "M7"],
       "existingService": "Repo требует общий action path для UI/SDK/CLI, experimental public exports/API audit; plugin slot/composer contracts существуют.",
       "implementationWork": "Согласовать additive team/account/reset contracts прежде UI wiring; core controls используют тот же command/service. Не обойти plugins новым монолитным app.js port.",
       "remainingGap": "Согласовать additive team/account/reset contracts прежде UI wiring; core controls используют тот же command/service. Не обойти plugins новым монолитным app.js port.",
@@ -1714,9 +1519,7 @@
     {
       "id": "F41",
       "feature": "Автосброс banked limit resets по аккаунту",
-      "milestones": [
-        "M6"
-      ],
+      "milestones": ["M6"],
       "existingService": "Переиспользуются provider usage observations, accountRef, durable storage и подтверждённый root version-gated Codex reset RPC. Production manual/auto reset adapter/service ещё не реализован; provider-retry — ожидание/повтор, не расход reset credits.",
       "implementationWork": "Per-account OFF default, enable в standby при quota100; только authoritative quota===0. Общий manual/auto ledger, durable exhaustion epoch, one decision/key; unknown outcome удерживает fence.",
       "remainingGap": "Новый общий per-account reset service для manual и auto: persisted opt-in OFF, capability+fresh known availableCredit>0+fresh authoritative remainingQuota=0, expiry/scope/version/account validation, durable decision/operation identity, atomic claim/lock, one idempotencyKey на logical consume, reread и audit. Auto не подменять UI clock/quota recovery. Disable/Stop/new account binding отменяют ещё не начатые операции; начатая операция reconciled без дубликата. Ограничить повтор в одном exhausted epoch после transient/repeated события.",
@@ -1762,4 +1565,3 @@
   "implementationTask": "AIDE-9",
   "planningTask": "AIDE-1"
 }
-

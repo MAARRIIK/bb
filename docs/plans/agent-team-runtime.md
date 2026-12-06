@@ -1,6 +1,6 @@
-# Agent team runtime: M1 implementation
+# Agent team runtime: M1 and M2a implementation
 
-Status: the bounded M1 architecture gate is verified. Foundation, common root launch, queue admission, durable scoped Stop, authenticated nested hierarchy/results, accepted role instructions, Codex adapter policy and durable origin-report delivery are implemented and tested internally. Production account/CLI/sandbox/public-surface gates remain separate. This is not a shipped team execution feature. The 41-function acceptance map is in agent-team-acceptance-map.md; the accepted ownership decision and bounded crash evidence are in agent-team-runtime-adr.md.
+Status: the bounded M1 architecture gate and minimal M2a current-account source gate are verified. Foundation, common root launch, queue admission, durable scoped Stop, authenticated nested hierarchy/results, accepted role instructions, Codex adapter policy and durable origin-report delivery are implemented and tested internally. Explicit account snapshots now pass through server, daemon, runtime, Codex, SDK and CLI; see [M2a behavior and evidence](agent-team-account-binding.md). Ordinary chat-to-team entry, complete account management, full UI, live-provider conformance and sandbox/release gates remain separate. This is not a shipped team execution feature. The 41-function acceptance map is in agent-team-acceptance-map.md; the accepted ownership decision and bounded crash evidence are in agent-team-runtime-adr.md. Later sections preserve historical evidence for their named M1 slices.
 
 ## Ownership decision
 

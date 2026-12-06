@@ -2020,7 +2020,12 @@ describe("providers.register", () => {
     bb.providers.register(declaration);
 
     expect(harness.registrations.providerRegistrations[0]?.maintenance).toEqual(
-      { health: false, usage: false, installation: false },
+      {
+        health: false,
+        usage: false,
+        installation: false,
+        experimental_currentAccount: false,
+      },
     );
   });
 

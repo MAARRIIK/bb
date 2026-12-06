@@ -75,8 +75,10 @@ This index lists every command path that the core CLI registers, including alias
 - `bb provider enable`
 - `bb provider disable`
 - `bb provider models`
+- `bb provider account list`
+- `bb provider account capture`
 
-Use `--selected-model <model-id>` to discover its reasoning choices and include selected-only entries.
+Use `--selected-model <model-id>` to discover its reasoning choices and include selected-only entries. `provider models --account-binding <id>` requires an explicit provider and environment.
 
 ## machine
 

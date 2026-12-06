@@ -1268,6 +1268,13 @@
       "when": 1796558249600,
       "tag": "0180_neat_deathbird",
       "breakpoints": true
+    },
+    {
+      "idx": 181,
+      "version": "6",
+      "when": 1796560719033,
+      "tag": "0181_far_satana",
+      "breakpoints": true
     }
   ]
 }

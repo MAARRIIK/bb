@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { nanoid } from "nanoid";
 import {
   and,
@@ -19,6 +20,7 @@ import {
   buildAgentTeamRoleInstructions,
   permissionModeRank,
   promptInputSchema,
+  providerAccountBindingSnapshotSchema,
   type AgentTeamDefinition,
   type PermissionMode,
   type PromptInput,
@@ -31,6 +33,13 @@ import type {
   DbTransaction,
 } from "../connection.js";
 import { getThread } from "./threads.js";
+import {
+  assertProviderAccountBindingCurrent,
+  bindThreadProviderAccountInTransaction,
+  getThreadProviderAccountBinding,
+  ProviderAccountBindingStateError,
+  resolveAgentTeamRoleAccountBindings,
+} from "./provider-account-bindings.js";
 import { createQueuedThreadMessageInTransaction } from "./queued-thread-messages.js";
 import { cancelQueuedTaskRunsInTransaction } from "./queued-task-runs.js";
 import {
@@ -85,8 +94,79 @@ export function getAgentTeamRequest(db: DbQueryConnection, id: string) {
     .where(eq(agentTeamRequests.id, id))
     .get();
   return row
-    ? { ...row, snapshot: agentTeamDefinitionSchema.parse(row.snapshot) }
+    ? {
+        ...row,
+        snapshot: agentTeamDefinitionSchema.parse(row.snapshot),
+        roleAccountBindings:
+          row.roleAccountBindings === null
+            ? null
+            : parseRoleAccountBindings(row.roleAccountBindings),
+      }
     : null;
+}
+
+function parseRoleAccountBindings(value: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(value).map(
+      ([roleId, snapshot]) =>
+        [roleId, providerAccountBindingSnapshotSchema.parse(snapshot)] as const,
+    ),
+  );
+}
+
+export function requireAgentTeamRoleAccountBinding(
+  db: DbQueryConnection,
+  args: {
+    request: NonNullable<ReturnType<typeof getAgentTeamRequest>>;
+    roleId: string;
+    threadId?: string;
+  },
+) {
+  const role = args.request.snapshot.roles.find(
+    (candidate) => candidate.id === args.roleId,
+  );
+  if (!role)
+    throw new AgentTeamStateError("invalid", "Accepted role is unavailable");
+  const bindings = args.request.roleAccountBindings;
+  const snapshot =
+    bindings !== null && Object.hasOwn(bindings, role.id)
+      ? bindings[role.id]
+      : undefined;
+  if (
+    (role.accountBindingId === null && snapshot !== undefined) ||
+    (role.accountBindingId !== null &&
+      (snapshot === undefined ||
+        snapshot.bindingId !== role.accountBindingId ||
+        snapshot.providerId !== role.providerId ||
+        snapshot.hostId !== args.request.originHostId))
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "The accepted role account binding is unavailable",
+    );
+  const expected = snapshot ?? null;
+  try {
+    if (expected !== null) assertProviderAccountBindingCurrent(db, expected);
+    if (
+      args.threadId !== undefined &&
+      !isDeepStrictEqual(
+        getThreadProviderAccountBinding(db, args.threadId),
+        expected,
+      )
+    )
+      throw new AgentTeamStateError(
+        "stopped",
+        "The execution account binding differs from the accepted role",
+      );
+  } catch (error) {
+    if (error instanceof ProviderAccountBindingStateError)
+      throw new AgentTeamStateError(
+        "stopped",
+        "The accepted account binding is no longer available",
+      );
+    throw error;
+  }
+  return expected;
 }
 
 export function getAgentTeamTask(db: DbQueryConnection, id: string) {
@@ -331,6 +411,20 @@ export function acceptAgentTeamRequestInTransaction(
     );
   }
   const snapshot = team.definition;
+  let roleAccountBindings;
+  try {
+    roleAccountBindings = resolveAgentTeamRoleAccountBindings(tx, {
+      definition: snapshot,
+      hostId: originHostId,
+    });
+  } catch (error) {
+    if (error instanceof ProviderAccountBindingStateError)
+      throw new AgentTeamStateError(
+        error.code,
+        "A selected role account is unavailable for the originating host",
+      );
+    throw error;
+  }
   const entry = snapshot.roles.find(
     (role) => role.id === snapshot.entryRoleId,
   )!;
@@ -363,6 +457,7 @@ export function acceptAgentTeamRequestInTransaction(
       input,
       payloadHash,
       snapshot,
+      roleAccountBindings,
       status: "accepted",
       generation: 0,
       createdAt: now,
@@ -446,7 +541,12 @@ export function requireAgentTeamTaskExecutionContext(
     requestGeneration: number;
   },
 ) {
-  return requireLiveAgentTeamTask(db, args);
+  const context = requireLiveAgentTeamTask(db, args);
+  requireAgentTeamRoleAccountBinding(db, {
+    request: context.request,
+    roleId: context.task.roleId,
+  });
+  return context;
 }
 
 export function reserveAgentTeamChildTaskInTransaction(
@@ -607,6 +707,11 @@ export function assertAgentTeamTaskQueueInTransaction(
   const role = request.snapshot.roles.find(
     (candidate) => candidate.id === task.roleId,
   )!;
+  requireAgentTeamRoleAccountBinding(tx, {
+    request,
+    roleId: role.id,
+    threadId: execution.threadId,
+  });
   if (
     !queue ||
     queue.threads.id !== execution.threadId ||
@@ -781,12 +886,21 @@ export function enqueueAgentTeamTaskInTransaction(
   },
 ) {
   const { task, request } = requireLiveAgentTeamTask(tx, args);
+  const accountBinding = requireAgentTeamRoleAccountBinding(tx, {
+    request,
+    roleId: task.roleId,
+  });
   const existing = tx
     .select()
     .from(agentTeamTaskExecutions)
     .where(eq(agentTeamTaskExecutions.taskId, task.id))
     .get();
   if (existing) {
+    requireAgentTeamRoleAccountBinding(tx, {
+      request,
+      roleId: task.roleId,
+      threadId: existing.threadId,
+    });
     if (existing.threadId !== args.threadId)
       throw new AgentTeamStateError(
         "conflict",
@@ -882,6 +996,26 @@ export function enqueueAgentTeamTaskInTransaction(
       "A team execution needs its own unstarted child conversation",
     );
   }
+  if (accountBinding !== null) {
+    try {
+      bindThreadProviderAccountInTransaction(tx, {
+        threadId: thread.id,
+        snapshot: accountBinding,
+      });
+    } catch (error) {
+      if (error instanceof ProviderAccountBindingStateError)
+        throw new AgentTeamStateError(
+          "stopped",
+          "The execution account binding cannot be applied",
+        );
+      throw error;
+    }
+  }
+  requireAgentTeamRoleAccountBinding(tx, {
+    request,
+    roleId: role.id,
+    threadId: thread.id,
+  });
   const content: PromptInput[] =
     task.parentTaskId === null
       ? request.input
@@ -2072,6 +2206,11 @@ export function enqueueAgentTeamContinuationInTransaction(
     tx,
     yieldInput,
   );
+  requireAgentTeamRoleAccountBinding(tx, {
+    request,
+    roleId: task.roleId,
+    threadId: execution.threadId,
+  });
   const key = "yield:" + yieldInput.id;
   const previous = tx
     .select()
@@ -2497,7 +2636,9 @@ function assertAgentTeamExecutionPlacement(
     typeof agentTeamRequests.$inferSelect,
     "originEnvironmentId" | "originHostId"
   >,
-  placement: { environmentId: string | null; hostId: string | null } | undefined,
+  placement:
+    | { environmentId: string | null; hostId: string | null }
+    | undefined,
 ) {
   if (
     request.originEnvironmentId !== null &&
@@ -2525,6 +2666,11 @@ export function getAgentTeamRuntimeContext(
     taskId: execution.taskId,
     taskGeneration: execution.taskGeneration,
     requestGeneration: execution.requestGeneration,
+  });
+  requireAgentTeamRoleAccountBinding(db, {
+    request: context.request,
+    roleId: context.task.roleId,
+    threadId,
   });
   if (context.request.originEnvironmentId !== null) {
     const placement = db

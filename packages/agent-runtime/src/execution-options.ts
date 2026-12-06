@@ -1,7 +1,10 @@
 import type { BridgeProtocolAdapter } from "./bridge-protocol-adapter.js";
 import type { AgentRuntimeExecutionOptions } from "./types.js";
 import type { ProviderExecutionContext } from "./provider-adapter.js";
-import type { RuntimePermissionPolicy } from "@bb/domain";
+import type {
+  ProviderAccountBindingSnapshot,
+  RuntimePermissionPolicy,
+} from "@bb/domain";
 
 interface AssertProviderSupportsExecutionOptionsArgs {
   adapter: BridgeProtocolAdapter;
@@ -10,6 +13,7 @@ interface AssertProviderSupportsExecutionOptionsArgs {
 }
 
 interface ToProviderExecutionContextArgs {
+  accountBinding?: ProviderAccountBindingSnapshot | null;
   additionalWorkspaceWriteRoots: readonly string[];
   envVars: Record<string, string>;
   execOpts: AgentRuntimeExecutionOptions;
@@ -45,6 +49,7 @@ export function toProviderExecutionContext(
 ): ProviderExecutionContext {
   const permissionPolicy: RuntimePermissionPolicy = args.execOpts;
   return {
+    accountBinding: args.accountBinding ?? null,
     model: args.execOpts.model,
     serviceTier: args.execOpts.serviceTier,
     reasoningLevel: args.execOpts.reasoningLevel,

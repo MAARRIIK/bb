@@ -1,7 +1,6 @@
-import {
-  resolveHostEnvironment,
-  mergeHostAndProviderEnvironment,
-} from "../hosts/host-environment.js";
+import { resolveProviderExecutionEnvironment } from "../providers/provider-execution-environment.js";
+import { resolveThreadProviderAccountBinding } from "../providers/provider-account-bindings.js";
+import { isDeepStrictEqual } from "node:util";
 import {
   getEnvironment,
   getHost,
@@ -18,6 +17,7 @@ import type {
   Thread,
   ThreadTurnInitiator,
   EnvironmentStatus,
+  ProviderAccountBindingSnapshot,
 } from "@bb/domain";
 import type {
   HostDaemonContributedEnvEntry,
@@ -32,7 +32,6 @@ import {
   listPluginInstructionContributions,
   getPluginSkillRootContributions,
   resolvePluginAgentConfiguration,
-  resolvePluginProviderEnv,
 } from "../plugins/plugin-agent-contributions.js";
 import { resolveSkillCatalog } from "../skills/skill-catalog.js";
 import { discoverPluginSkillIds } from "../skills/injected-skills.js";
@@ -74,6 +73,7 @@ interface ResolvePermissionEscalationArgs {
 }
 
 export interface ResolvedThreadRuntimeCommandConfig {
+  accountBinding: ProviderAccountBindingSnapshot | null;
   additionalWorkspaceFolders: string[];
   contributedEnv: HostDaemonContributedEnvEntry[];
   dynamicTools: DynamicTool[];
@@ -156,6 +156,15 @@ export async function resolveThreadRuntimeCommandConfig(
   if (!threadSession)
     throw new ApiError(404, "thread_not_found", "Thread not found");
   const { providerSessionId } = threadSession;
+  const bindingArgs = {
+    threadId: args.thread.id,
+    hostId: args.environment.hostId,
+    providerId: args.thread.providerId,
+  };
+  const accountBinding = resolveThreadProviderAccountBinding(
+    deps.db,
+    bindingArgs,
+  );
   const workspacePath = requireWorkspacePath(args.environment);
   const project = getProject(deps.db, args.thread.projectId);
   if (!project) {
@@ -227,20 +236,12 @@ export async function resolveThreadRuntimeCommandConfig(
     skillIdsByPlugin,
   });
   markTurnTraceSpan("runtimeConfig.pluginConfig");
-  const contributedEnv = mergeHostAndProviderEnvironment(
-    await resolveHostEnvironment(deps, {
-      hostId: host.id,
-      projectId: project.id,
-    }),
-    await resolvePluginProviderEnv({
-      providerId: args.thread.providerId,
-      context: {
-        threadId: args.thread.id,
-        projectId: project.id,
-        hostId: host.id,
-      },
-    }),
-  );
+  const contributedEnv = await resolveProviderExecutionEnvironment(deps, {
+    hostId: host.id,
+    projectId: project.id,
+    threadId: args.thread.id,
+    providerId: args.thread.providerId,
+  });
   markTurnTraceSpan("runtimeConfig.env");
   const injectedSkillSources = (
     await resolveSkillCatalog(deps, {
@@ -326,7 +327,19 @@ export async function resolveThreadRuntimeCommandConfig(
       ),
     );
   markTurnTraceSpan("runtimeConfig.built");
+  if (
+    !isDeepStrictEqual(
+      accountBinding,
+      resolveThreadProviderAccountBinding(deps.db, bindingArgs),
+    )
+  )
+    throw new ApiError(
+      409,
+      "account_binding_changed",
+      "The account binding changed while preparing the conversation",
+    );
   return {
+    accountBinding,
     additionalWorkspaceFolders,
     contributedEnv,
     dynamicTools,

@@ -1524,6 +1524,7 @@ export interface PluginProviderFallbackModel {
  * the matching surfaces, without starting the bridge first.
  */
 export interface PluginProviderMaintenance {
+  experimental_currentAccount?: boolean;
   /** `provider/health`: host-local readiness, never a network health check. */
   health?: boolean;
   /** `provider/usage`: subscription usage windows. False means usage settings

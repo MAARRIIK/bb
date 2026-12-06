@@ -5,6 +5,7 @@ import {
   getLatestThreadSequence,
   getProviderTransition,
   getThread,
+  getThreadProviderAccountBinding,
   type ProviderTransitionRow,
 } from "@bb/db";
 import {
@@ -36,6 +37,12 @@ function fingerprint(
 }
 
 function switchableThread(deps: Deps, threadId: string) {
+  if (getThreadProviderAccountBinding(deps.db, threadId) !== null)
+    throw new ApiError(
+      409,
+      "account_binding_immutable",
+      "An account-bound conversation must keep its provider and account; create a separate conversation to select another account",
+    );
   requireProviderTransitionSettled(deps.db, threadId);
   const thread = getThread(deps.db, threadId);
   if (!thread) throw new ApiError(404, "thread_not_found", "Thread not found");
@@ -191,6 +198,12 @@ export async function commitProviderSwitch(
   deps: Deps,
   args: { threadId: string; request: ProviderSwitchCommitRequest },
 ): Promise<ProviderSwitchReceipt> {
+  if (getThreadProviderAccountBinding(deps.db, args.threadId) !== null)
+    throw new ApiError(
+      409,
+      "account_binding_immutable",
+      "An account-bound conversation must keep its provider and account",
+    );
   const { preview, operationId } = args.request;
   const { fingerprint: expected, ...payload } = preview;
   if (preview.threadId !== args.threadId || fingerprint(payload) !== expected)
