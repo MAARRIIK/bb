@@ -640,8 +640,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .edges linearGradient[id^="beam-"] stop {stop-color:#e5e5e8}
 .edge-hit {pointer-events:stroke}
 .edge-hit:hover {stroke:#e5e5e824}
-.edge-handle {fill:#28282b;stroke:#e2e2e6;stroke-width:1.5;pointer-events:all;cursor:grab}
-.edge-handle:hover,.edge-handle:focus-visible {fill:#eeeeF0;stroke:#fff;stroke-width:2;outline:none}
+.edge-handle {fill:transparent;stroke:transparent;pointer-events:all;cursor:grab}
+.edge-handle:focus-visible {outline:1.5px solid #fff;outline-offset:3px}
 .edge-handle:active {cursor:grabbing}
 .edge-handle-hit {fill:transparent;stroke:transparent;pointer-events:all;cursor:grab}
 /* Team cards use the whole existing page width rather than a fixed two-column island. */
@@ -800,8 +800,8 @@ button.origin-button {overflow:hidden!important;isolation:isolate}
 .account-table tbody tr:last-child td,.account-table tbody tr.is-default:last-child td {border-bottom:0}
 .account-table tbody tr:focus-within td {background:#2b292d}
 @media (hover:hover) and (pointer:fine) {.account-table tbody tr:hover td {background:#2b292d}}
-.edge-bend {cursor:grab}
-.edge-bend:hover,.edge-bend:focus-visible {fill:#f1f1f2;stroke:#fff;stroke-width:2;outline:none}
+.edge-bend {fill:transparent;stroke:transparent;cursor:grab}
+.edge-bend:focus-visible {outline:1.5px solid #fff;outline-offset:3px}
 .edge-bend:active {cursor:grabbing}
 .handoff-badge {position:absolute;top:-10px;right:8px;z-index:6;display:inline-flex;align-items:center;padding:3px 7px;border:1px solid #5e9677;border-radius:10px;background:#20382c;color:#b1d7c1;font-size:12px;line-height:16px;white-space:nowrap;pointer-events:none;box-shadow:0 3px 8px #0003}
 .handoff-badge.rework {border-color:#b87283;background:#3b242b;color:#f3bdc8}
