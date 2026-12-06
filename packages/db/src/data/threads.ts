@@ -332,6 +332,7 @@ export interface CreateThreadInput {
   startupContext?: string;
   visibility?: ThreadVisibility;
   parentNotifications?: ThreadParentNotifications;
+  beforeCommit?: (args: { tx: DbTransaction; threadId: string }) => void;
 }
 
 export class InvalidLifecycleOwnerError extends Error {
@@ -433,6 +434,7 @@ export function createThread(
           metadata: input.pluginMetadata.metadata,
         });
       }
+      input.beforeCommit?.({ tx, threadId: createdThread.id });
       return createdThread;
     },
     { behavior: "immediate" },

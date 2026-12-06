@@ -27,6 +27,8 @@ import {
   acceptAgentTeamRequestInTransaction,
   enqueueAgentTeamTaskInTransaction,
   assertAgentTeamTaskQueueInTransaction,
+  assertAgentTeamDispatchInTransaction,
+  agentTeamCapacityWaitInTransaction,
   cancelAgentTeamTaskTree,
   getAgentTeamRequest,
   getAgentTeamTask,
@@ -173,6 +175,212 @@ function queueTask(db: DbConnection, taskId: string, parentThreadId: string) {
 }
 
 describe("core-owned team persistence", () => {
+  it("requires the complete exact group on managed threads and preserves ordinary dispatch", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    const check = (threadId: string, queuedMessageIds: string[]) =>
+      db.transaction((tx) =>
+        assertAgentTeamDispatchInTransaction(tx, {
+          threadId,
+          queuedMessageIds,
+        }),
+      );
+    expect(check(origin.id, [])).toBeNull();
+    expect(check(bound.thread.id, [bound.queue.id])?.task.id).toBe(
+      root.task.id,
+    );
+    expect(() => check(bound.thread.id, [])).toThrow("exact queued input");
+    expect(() => check(bound.thread.id, [bound.queue.id, "extra"])).toThrow(
+      "exact queued input",
+    );
+    expect(() => check(bound.thread.id, ["extra"])).toThrow(
+      "exact queued input",
+    );
+    expect(() => check(origin.id, [bound.queue.id])).toThrow(
+      "another conversation",
+    );
+  });
+
+  it("rejects runtime option or input substitutions even when the persisted queue is intact", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    const effectiveExecution = {
+      providerId: "codex",
+      model: "selected-model",
+      reasoningLevel: "high",
+      permissionMode: "full" as const,
+      serviceTier: "default",
+      providerSwitchPolicy: "manual",
+      content: [
+        { type: "text" as const, text: "Implement the change", mentions: [] },
+      ],
+    };
+    const check = (execution: typeof effectiveExecution) =>
+      db.transaction((tx) =>
+        assertAgentTeamDispatchInTransaction(tx, {
+          threadId: bound.thread.id,
+          queuedMessageIds: [bound.queue.id],
+          effectiveExecution: execution,
+        }),
+      );
+    expect(check(effectiveExecution)?.task.id).toBe(root.task.id);
+    expect(() => check({ ...effectiveExecution, model: "fallback" })).toThrow(
+      "Effective team execution",
+    );
+    expect(() => check({ ...effectiveExecution, content: [] })).toThrow(
+      "Effective team execution",
+    );
+    cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+    expect(() => check(effectiveExecution)).toThrow("no longer available");
+  });
+
+  it("shares one slot across requests and only frees it after the runtime stops", () => {
+    const { db, origin } = setup();
+    const first = accept(db, origin.id, "first");
+    const second = accept(db, origin.id, "second");
+    const one = queueTask(db, first.task.id, origin.id);
+    const two = queueTask(db, second.task.id, origin.id);
+    const wait = () =>
+      db.transaction(
+        (tx) =>
+          agentTeamCapacityWaitInTransaction(tx, {
+            threadId: two.thread.id,
+            queuedMessageIds: [two.queue.id],
+          }),
+        { behavior: "immediate" },
+      );
+    expect(wait()).toBeNull();
+    for (const status of ["starting", "active", "stopping"] as const) {
+      db.update(threads)
+        .set({ status })
+        .where(eq(threads.id, one.thread.id))
+        .run();
+      expect(wait()).toBe("team");
+    }
+    cancelAgentTeamTaskTree(db, {
+      taskId: first.task.id,
+      expectedGeneration: 0,
+    });
+    expect(wait()).toBe("team");
+    db.update(threads)
+      .set({ status: "idle" })
+      .where(eq(threads.id, one.thread.id))
+      .run();
+    expect(wait()).toBeNull();
+  });
+
+  it("counts simultaneous starting admissions atomically and rolls a refused flip back", () => {
+    const { db, origin } = setup();
+    const one = queueTask(
+      db,
+      accept(db, origin.id, "first").task.id,
+      origin.id,
+    );
+    const two = queueTask(
+      db,
+      accept(db, origin.id, "second").task.id,
+      origin.id,
+    );
+    const admit = (bound: typeof one) =>
+      db.transaction(
+        (tx) => {
+          const wait = agentTeamCapacityWaitInTransaction(tx, {
+            threadId: bound.thread.id,
+            queuedMessageIds: [bound.queue.id],
+          });
+          if (wait !== null) throw new Error("capacity wait");
+          tx.update(threads)
+            .set({ status: "starting" })
+            .where(eq(threads.id, bound.thread.id))
+            .run();
+        },
+        { behavior: "immediate" },
+      );
+    admit(one);
+    expect(() => admit(two)).toThrow("capacity wait");
+    expect(
+      db.select().from(threads).where(eq(threads.id, two.thread.id)).get()
+        ?.status,
+    ).toBe("pending");
+    expect(getQueuedThreadMessage(db, two.queue.id)).not.toBeNull();
+  });
+
+  it("limits each parent's active children while an idle parent releases its team slot", () => {
+    const { db, origin } = setup();
+    const config = definition(2);
+    saveAgentTeamDefinition(db, {
+      definition: agentTeamDefinitionSchema.parse({
+        ...config,
+        limits: { ...config.limits, maxConcurrentExecutions: 4 },
+      }),
+      expectedRevision: 1,
+    });
+    const root = accept(db, origin.id);
+    const lead = queueTask(db, root.task.id, origin.id);
+    const one = queueTask(
+      db,
+      child(db, root.task.id, "first").id,
+      lead.thread.id,
+    );
+    const two = queueTask(
+      db,
+      child(db, root.task.id, "second").id,
+      lead.thread.id,
+    );
+    db.update(threads)
+      .set({ status: "idle" })
+      .where(eq(threads.id, lead.thread.id))
+      .run();
+    db.update(threads)
+      .set({ status: "active" })
+      .where(eq(threads.id, one.thread.id))
+      .run();
+    const wait = () =>
+      db.transaction((tx) =>
+        agentTeamCapacityWaitInTransaction(tx, {
+          threadId: two.thread.id,
+          queuedMessageIds: [two.queue.id],
+        }),
+      );
+    expect(wait()).toBe("parent");
+    db.update(threads)
+      .set({ status: "idle" })
+      .where(eq(threads.id, one.thread.id))
+      .run();
+    expect(wait()).toBeNull();
+  });
+
+  it("does not widen the capacity promised to an older active snapshot after config changes", () => {
+    const { db, origin } = setup();
+    const old = queueTask(db, accept(db, origin.id, "old").task.id, origin.id);
+    db.update(threads)
+      .set({ status: "active" })
+      .where(eq(threads.id, old.thread.id))
+      .run();
+    const config = definition(2);
+    saveAgentTeamDefinition(db, {
+      definition: agentTeamDefinitionSchema.parse({
+        ...config,
+        limits: { ...config.limits, maxConcurrentExecutions: 4 },
+      }),
+      expectedRevision: 1,
+    });
+    const next = queueTask(db, accept(db, origin.id, "new").task.id, origin.id);
+    expect(
+      db.transaction((tx) =>
+        agentTeamCapacityWaitInTransaction(tx, {
+          threadId: next.thread.id,
+          queuedMessageIds: [next.queue.id],
+        }),
+      ),
+    ).toBe("team");
+  });
+
   it("rolls request, snapshot and root back together when message acceptance fails", () => {
     const { db, origin } = setup();
     expect(() =>

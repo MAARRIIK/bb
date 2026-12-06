@@ -97,6 +97,10 @@ type SendThreadMessagePayload = SendMessageRequest & {
 };
 
 interface SendThreadMessageArgs {
+  validateExecution?: (args: {
+    input: PromptInput[];
+    execution: ResolvedThreadExecutionOptions;
+  }) => void;
   beforeAppendInTransaction?: SendThreadMessageTransactionPreflight;
   /**
    * Present only when this send re-submits a failed turn. Marks the turn event
@@ -666,6 +670,7 @@ async function sendThreadMessageWithoutContextClear(
   const execution = await buildExecutionOptions(deps, payload, {
     threadId: thread.id,
   });
+  args.validateExecution?.({ input, execution });
   // No hook pass here. User messages are decided ONCE, at the dispatch
   // checkpoint in `attemptDispatch`, before they reach this function. The two
   // other callers bypass the checkpoint deliberately: a manual compaction turn

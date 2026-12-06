@@ -828,6 +828,10 @@ export function describeQueueWait(row: {
 }): string {
   const waitingOn = row.waitingOn ?? { kind: "thread-busy" as const };
   switch (waitingOn.kind) {
+    case "team-capacity":
+      return waitingOn.scope === "team"
+        ? "waiting for team capacity"
+        : "waiting for parent task capacity";
     case "time":
       return row.sendAt === null
         ? "scheduled"

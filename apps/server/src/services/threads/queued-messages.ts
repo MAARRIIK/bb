@@ -128,6 +128,8 @@ export function createAutomaticQueuedMessageGroupEligibility(
         case "dependency":
         case "time":
           return member.sendAt !== null && member.sendAt <= args.now;
+        case "team-capacity":
+          return member.recheckAt !== null && member.recheckAt <= args.now;
         case "thread-busy":
           return (
             args.thread.status === "idle" ||
@@ -705,6 +707,10 @@ async function sendClaimedQueuedMessageForThread(
 /** The user-facing half of a core wait, for a refused "Send now". */
 function describeCoreWait(waitingOn: QueuedMessageWaitingOn | null): string {
   switch (waitingOn?.kind) {
+    case "team-capacity":
+      return waitingOn.scope === "team"
+        ? "the team execution limit is occupied"
+        : "the parent task's concurrent child limit is occupied";
     case "dependency":
       return `task ${waitingOn.queuedMessageId} has not succeeded (${waitingOn.status})`;
     case "provisioning":

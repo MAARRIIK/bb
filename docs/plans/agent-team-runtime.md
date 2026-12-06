@@ -1,6 +1,6 @@
 # Agent team runtime: M1 implementation
 
-Status: foundation implemented; the M1 admission/crash spike is still open. This is not a shipped team execution feature. Existing prototype and prepared planning artifacts remain historical specifications.
+Status: foundation and queue admission slice implemented; the M1 hierarchy/Stop/crash spike is still open. This is not a shipped team execution feature. Existing prototype and prepared planning artifacts remain historical specifications.
 
 ## Ownership decision
 
@@ -42,9 +42,9 @@ The single additive migration is 0175_tan_harry_osborn. Three intermediate unpub
 
 ## Required before M1 closes
 
-1. Bind the task, pending child and queue before the first possible dispatch; prove rollback and recovery at this boundary.
-2. Run task/request generation, queue fingerprint, account/policy and shared capacity checks inside the existing admission path, before provisioning or native side effects. An untracked message on a managed execution thread is not an ordinary independent workload; validate the thread owner and the complete claimed group to prevent mixed input.
-3. Enforce maxConcurrentExecutions across the team's requests and maxConcurrentChildren without counting idle parents as active executions. Delegation returns accepted handles; waiting must not occupy the only active slot indefinitely.
+1. Extend the tested atomic task/pending-child/queue binding to root, specialist and grandchild recovery. The internal managedTask creation option is not a public request field and does not itself authorize a production launch.
+2. Complete account/native policy and caller authority checks before production exposure. Task/request generations, exact queue ownership, queue fingerprints and capacity now run through existing dispatch; these do not prove account selection or native spawning isolation.
+3. Prove delegation yield/resumption in the one-slot hierarchy. Capacity already spans a team's requests and each parent's active children, excludes idle parents and retains stopping executions until the runtime releases them.
 4. Prove root → specialist → grandchild with the fake provider, one-slot admission, restart without duplicate execution, late spawn rejection and sibling-preserving Stop.
 5. Connect terminal events through existing persisted event settlement. A completed provider turn is output awaiting verification, not automatically a verified TeamTask result. Uncertain acceptance must reconcile before retry.
 6. Only then finalize the ownership ADR and expose the feature consistently through server, SDK, CLI and UI in subsequent milestones.
@@ -54,3 +54,19 @@ The single additive migration is 0175_tan_harry_osborn. Three intermediate unpub
 Focused domain contract checks: 47 passing cases; logs in thread-storage/thr_7ajygdhekk/team-implementation/m1-domain. The complete DB package subsequently passed all815 cases: m1-db-regression-all-r2.json. The earlier focused run covered25 team cases plus21 schema/journal/queue migration regressions: m1-db-tests-consolidated.json. Coverage includes rollback, snapshot replay, child/grandchild reservation, queue ownership/edit guards, receipt-aware replay after queue consumption, cancellation isolation, execution tombstones, populated upgrade and project purge. Domain and DB typechecks and type-aware lint passed. Upgrade fixtures use a shared dropAgentTeamTables helper when replaying pre-team migrations; the thread_run_dispatches fixture now targets its fixed migration timestamp rather than whichever migration happens to be last.
 
 These checks prove the foundation, not live inference, full graph routing, native policy translation, public API/UI integration or installation. M1 remains in progress.
+
+## Queue admission slice
+
+The ordinary thread creation transaction has an internal beforeCommit callback. Managed creation uses it to insert the execution receipt and owned queue before the thread-created notification or any first dispatch. Snapshot/input mismatch or stale cancellation rolls the entire new thread and queue back. The managed creation path returns pending; it does not dispatch a second inline copy. The existing queue dispatcher performs the first admission and consumes the row atomically with pending-to-starting.
+
+Dispatch identifies managed ownership by target thread as well as queue ID. Managed input must be the one exact owned queue row; inline sends, edited operations, mixed groups, retry input and context-clear operations cannot masquerade as independent work. The queue hash and generations are checked before awaits and again before committing dispatch. Warm sends also validate the final enriched input and effective execution tuple before command preparation. Input enrichment that changes the accepted payload currently fails closed; immutable attachment/mention materialization and supported role instruction injection are subsequent integration work.
+
+Shared capacity is read in the existing immediate admission transaction, not in another scheduler. Starting, active and stopping executions count; idle parents do not. New snapshots cannot widen the concurrency limit promised to older active snapshots. A team-capacity core wait distinguishes team and parent limits. Send now cannot override it. The existing due sweep retries its recheckAt; app and CLI explain both scopes. This union is server API/DB/client state, not daemon wire, so no daemon protocol bump was needed. Updated clients are required to parse the new reason.
+
+Editing a managed execution is rejected before the existing edit path can Stop or prepare rewind. This closes the side effect found during independent review. Other manual operation entry points still require the same early-boundary audit before public exposure; the dispatch guard alone is not a universal authorization boundary.
+
+The ephemeral caller registry supplies random hashed, expiring, revocable execution credentials and revalidates generations on every resolution. Its focused checks cover expiry, rotation, restart and unavailable validation. It is not yet attached to the transport/proxy and does not close the documented caller provenance gap.
+
+Admission evidence in thread-storage/thr_7ajygdhekk/team-implementation: m1-admission-db-all.json has821 passing DB cases; m1-admission-server-expanded.json has281 passing server cases across creation, queue dependencies, Stop/interleavings, recovery and existing operations. After the edit review fix, m1-edit-guard-final.json has65 passing cases and m1-edit-final-r2.json has9 passing managed admission cases with corrected command capture assertions. Ten package typecheck/type-aware tasks passed in m1-admission-final-checks.log; final server checks passed in m1-edit-final-checks-r2.log. Caller14, wait schema7, app28 and CLI2 focused cases passed. These suites overlap and must not be added as unique coverage.
+
+Three existing dispatcher-paths assertions at lines209,237 and281 fail because buildTurnFailedEvent returns undefined. The same three failures were reproduced with HEAD f0bdb67 source overrides for every changed imported module; full-head-manifest.json, full-head-baseline-tests.json and full-head-baseline-test.log under m1-admission-review preserve the comparison. They remain open baseline failures and are not represented as a passing full server suite.

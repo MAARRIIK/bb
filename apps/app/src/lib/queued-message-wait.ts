@@ -43,7 +43,8 @@ export function isQueuedMessageSendNowAllowed({
   waitingOn: QueuedMessageWaitingOn | null;
   failureReason: string | null;
 }): boolean {
-  if (waitingOn?.kind === "dependency") return false;
+  if (waitingOn?.kind === "dependency" || waitingOn?.kind === "team-capacity")
+    return false;
   if (failureReason !== null) return true;
   if (waitingOn === null) return true;
   switch (waitingOn.kind) {
@@ -88,6 +89,7 @@ export function queuedMessageWaitIcon(args: {
       return null;
     case "stopping":
     case "turn-starting":
+    case "team-capacity":
       return "TimeSchedule";
     case "time":
       return "TimeSchedule";
@@ -146,6 +148,12 @@ export function describeQueuedMessageWait(
 ): string | null {
   const t: InterfaceTranslator = (message, values) =>
     translateInterfaceText(message, args.language, values);
+  if (args.waitingOn?.kind === "team-capacity")
+    return t(
+      args.waitingOn.scope === "team"
+        ? "Waiting for team capacity"
+        : "Waiting for parent task capacity",
+    );
   if (args.waitingOn?.kind === "dependency")
     return t("Waiting for task {id} to succeed ({status})", {
       id: args.waitingOn.queuedMessageId,

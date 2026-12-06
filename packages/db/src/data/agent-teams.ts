@@ -607,6 +607,129 @@ function zodQueueContent(content: string): PromptInput[] {
   return parsed.map((item) => promptInputSchema.parse(item));
 }
 
+export function assertAgentTeamDispatchInTransaction(
+  tx: DbTransaction,
+  args: {
+    threadId: string;
+    queuedMessageIds: readonly string[];
+    effectiveExecution?: Parameters<typeof queuedExecutionHash>[0];
+  },
+) {
+  const owned = tx
+    .select()
+    .from(agentTeamTaskExecutions)
+    .where(eq(agentTeamTaskExecutions.threadId, args.threadId))
+    .get();
+  if (!owned) {
+    if (
+      args.queuedMessageIds.length > 0 &&
+      tx
+        .select({ id: agentTeamTaskExecutions.id })
+        .from(agentTeamTaskExecutions)
+        .where(
+          inArray(agentTeamTaskExecutions.queuedMessageId, [
+            ...args.queuedMessageIds,
+          ]),
+        )
+        .get()
+    ) {
+      throw new AgentTeamStateError(
+        "invalid",
+        "Team execution belongs to another conversation",
+      );
+    }
+    return null;
+  }
+  if (
+    args.queuedMessageIds.length !== 1 ||
+    args.queuedMessageIds[0] !== owned.queuedMessageId
+  ) {
+    throw new AgentTeamStateError(
+      "invalid",
+      "Managed execution requires its exact queued input",
+    );
+  }
+  const context = assertAgentTeamTaskQueueInTransaction(
+    tx,
+    owned.queuedMessageId,
+  );
+  if (!context) {
+    throw new AgentTeamStateError(
+      "invalid",
+      "Managed execution is unavailable",
+    );
+  }
+  if (
+    args.effectiveExecution !== undefined &&
+    queuedExecutionHash(args.effectiveExecution) !== owned.queuedContentHash
+  ) {
+    throw new AgentTeamStateError(
+      "conflict",
+      "Effective team execution differs from its accepted input",
+    );
+  }
+  return context;
+}
+
+export function agentTeamCapacityWaitInTransaction(
+  tx: DbTransaction,
+  args: { threadId: string; queuedMessageIds: readonly string[] },
+): "team" | "parent" | null {
+  const context = assertAgentTeamDispatchInTransaction(tx, args);
+  if (!context) return null;
+  const active = tx
+    .select({
+      threadId: agentTeamTaskExecutions.threadId,
+      parentTaskId: agentTeamTasks.parentTaskId,
+      snapshot: agentTeamRequests.snapshot,
+    })
+    .from(agentTeamTaskExecutions)
+    .innerJoin(
+      agentTeamTasks,
+      eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+    )
+    .innerJoin(
+      agentTeamRequests,
+      eq(agentTeamRequests.id, agentTeamTasks.requestId),
+    )
+    .innerJoin(threads, eq(threads.id, agentTeamTaskExecutions.threadId))
+    .where(
+      and(
+        eq(agentTeamRequests.teamId, context.request.teamId),
+        inArray(threads.status, ["starting", "active", "stopping"]),
+      ),
+    )
+    .all()
+    .filter((row) => row.threadId !== args.threadId);
+  const teamLimit = Math.min(
+    context.request.snapshot.limits.maxConcurrentExecutions,
+    ...active.map(
+      (row) =>
+        agentTeamDefinitionSchema.parse(row.snapshot).limits
+          .maxConcurrentExecutions,
+    ),
+  );
+  if (active.length >= teamLimit) return "team";
+  if (context.task.parentTaskId !== null) {
+    const parent = getAgentTeamTask(tx, context.task.parentTaskId);
+    const parentRole = context.request.snapshot.roles.find(
+      (role) => role.id === parent?.roleId,
+    );
+    if (!parentRole) {
+      throw new AgentTeamStateError(
+        "invalid",
+        "Managed execution parent is unavailable",
+      );
+    }
+    if (
+      active.filter((row) => row.parentTaskId === context.task.parentTaskId)
+        .length >= parentRole.delegation.maxConcurrentChildren
+    )
+      return "parent";
+  }
+  return null;
+}
+
 export function enqueueAgentTeamTaskInTransaction(
   tx: DbTransaction,
   args: {

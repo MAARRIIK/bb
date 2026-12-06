@@ -6,6 +6,7 @@ import {
   getProject,
   getThread,
   isSqliteForeignKeyConstraint,
+  type CreateThreadInput,
 } from "@bb/db";
 import type { DbNotifier } from "@bb/db";
 import type { HostDaemonCommand } from "@bb/host-daemon-contract";
@@ -89,6 +90,7 @@ export function createThreadRecord(
   args: {
     environmentId: string | null;
     startupContext?: string;
+    beforeCommit?: CreateThreadInput["beforeCommit"];
     request: ThreadCreateServiceRequest;
   },
 ) {
@@ -121,6 +123,7 @@ export function createThreadRecord(
       // be claiming a thread had been admitted before anything decided so.
       status: "pending",
       startupContext: args.startupContext,
+      beforeCommit: args.beforeCommit,
     });
     emitPluginThreadCreated(thread);
     return thread;

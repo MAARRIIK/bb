@@ -11,6 +11,8 @@ import {
   getThread,
   listThreadIdsCopyingForkHistory,
   markThreadDeleted,
+  enqueueAgentTeamTaskInTransaction,
+  assertAgentTeamDispatchInTransaction,
 } from "@bb/db";
 import {
   describeSessionOptionConflict,
@@ -83,6 +85,11 @@ import {
 type ThreadCreateDeps = LoggedPendingInteractionWorkSessionDeps;
 
 interface CreateProvisioningThreadArgs {
+  managedTask?: {
+    taskId: string;
+    taskGeneration: number;
+    requestGeneration: number;
+  };
   environmentId: string | null;
   defaultModel: string | null;
   fork: ThreadForkPoint | null;
@@ -458,6 +465,18 @@ async function createPendingThreadAndAttemptFirstDispatch(
     sendAt: number | undefined;
   },
 ) {
+  const managedTask = args.managedTask;
+  const { permissionMode, serviceTier } = args.request;
+  if (
+    managedTask !== undefined &&
+    (permissionMode === undefined || serviceTier === undefined)
+  ) {
+    throw new ApiError(
+      409,
+      "agent_team_dispatch_rejected",
+      "Managed task execution parameters must be explicit",
+    );
+  }
   const environment =
     args.environmentId === null
       ? null
@@ -496,6 +515,36 @@ async function createPendingThreadAndAttemptFirstDispatch(
   const thread = createThreadRecord(deps, {
     request: args.request,
     environmentId: args.environmentId,
+    ...(managedTask === undefined
+      ? {}
+      : {
+          beforeCommit: ({ tx, threadId }) => {
+            if (permissionMode === undefined || serviceTier === undefined) {
+              throw new ApiError(
+                409,
+                "agent_team_dispatch_rejected",
+                "Managed task execution parameters must be explicit",
+              );
+            }
+            const execution = enqueueAgentTeamTaskInTransaction(tx, {
+              ...managedTask,
+              threadId,
+            });
+            assertAgentTeamDispatchInTransaction(tx, {
+              threadId,
+              queuedMessageIds: [execution.queuedMessageId],
+              effectiveExecution: {
+                providerId: args.request.providerId,
+                model: args.request.model ?? "",
+                reasoningLevel: args.request.reasoningLevel ?? "",
+                permissionMode,
+                serviceTier,
+                providerSwitchPolicy: "manual",
+                content: args.request.input,
+              },
+            });
+          },
+        }),
     startupContext: JSON.stringify({
       kind: "pending",
       ...startContext,
@@ -504,6 +553,7 @@ async function createPendingThreadAndAttemptFirstDispatch(
         : { historyCopy: FORK_HISTORY_COPY_MARK }),
     }),
   });
+  if (args.managedTask !== undefined) return getThreadSafe(deps, thread.id);
   let execution: Awaited<ReturnType<typeof buildExecutionOptions>>;
   try {
     seedThreadSessionOptionSelections(deps, {
@@ -613,6 +663,7 @@ export async function createThreadFromRequest(
   options: {
     providerInput?: ThreadCreateServiceRequestInput["input"];
     forkSourceEnvironmentId?: string;
+    managedTask?: CreateProvisioningThreadArgs["managedTask"];
   } = {},
 ) {
   const project = requirePublicProjectForThreadCreate(
@@ -635,6 +686,20 @@ export async function createThreadFromRequest(
     );
   }
   const pluginMetadata = resolveCreateThreadPluginMetadata(rawRequestInput);
+  if (
+    options.managedTask !== undefined &&
+    (rawRequestInput.senderThreadId !== undefined ||
+      rawRequestInput.originKind != null ||
+      Object.keys(rawRequestInput.sessionOptions ?? {}).length > 0 ||
+      options.providerInput !== undefined ||
+      options.forkSourceEnvironmentId !== undefined)
+  ) {
+    throw new ApiError(
+      409,
+      "agent_team_dispatch_rejected",
+      "Managed task creation requires an independent queued execution",
+    );
+  }
   const requestInput = {
     ...rawRequestInput,
     clientLanguage: captureClientLanguage(
@@ -883,6 +948,9 @@ export async function createThreadFromRequest(
   }
 
   const createArgs = {
+    ...(options.managedTask === undefined
+      ? {}
+      : { managedTask: options.managedTask }),
     environmentId,
     environmentIntent,
     defaultModel,

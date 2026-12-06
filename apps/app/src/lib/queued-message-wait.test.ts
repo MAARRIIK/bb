@@ -398,3 +398,63 @@ describe("queuedMessageCountdownInstant", () => {
     ).toBeNull();
   });
 });
+
+describe("team capacity waits", () => {
+  it.each([
+    {
+      scope: "team",
+      english: "Waiting for team capacity",
+      russian: "Команда занята · ожидание свободного места",
+    },
+    {
+      scope: "parent",
+      english: "Waiting for parent task capacity",
+      russian: "Родительское задание занято · ожидание свободного места",
+    },
+  ] as const)(
+    "keeps $scope capacity non-overridable and explains the blocker",
+    ({ scope, english, russian }) => {
+      const waitingOn = { kind: "team-capacity", scope } as const;
+      for (const failureReason of [null, "Provider unavailable"]) {
+        expect(
+          isQueuedMessageSendNowAllowed({ waitingOn, failureReason }),
+        ).toBe(false);
+        expect(describeWait(waitingOn, { failureReason })).toBe(english);
+        expect(describeWait(waitingOn, { failureReason, language: "ru" })).toBe(
+          russian,
+        );
+      }
+      expect(
+        queuedMessageHasWaitLine({
+          waitingOn,
+          failureReason: null,
+          payload: { kind: "inline" },
+        }),
+      ).toBe(true);
+      expect(
+        queuedMessageWaitIcon({
+          waitingOn,
+          failureReason: null,
+          payload: { kind: "inline" },
+        }),
+      ).toBe("TimeSchedule");
+      expect(
+        describeQueuedMessageWait({
+          waitingOn,
+          language: "en",
+          failureReason: null,
+          now: NOW,
+          payload: {
+            kind: "retry",
+            retryOfTurnRequestId: "request",
+            attempt: 2,
+            reason: "Retry",
+          },
+          pluginDisplayName: null,
+          sendAt: null,
+          threadStatus: "pending",
+        }),
+      ).toBe(english);
+    },
+  );
+});

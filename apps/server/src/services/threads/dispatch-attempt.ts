@@ -25,9 +25,14 @@ import {
   type ClaimedQueuedThreadMessageRow,
   type RunningThreadRow,
   FORK_HISTORY_COPY_MARK,
+  assertAgentTeamDispatchInTransaction,
+  agentTeamCapacityWaitInTransaction,
+  AgentTeamStateError,
+  type DbTransaction,
 } from "@bb/db";
 import {
   createStandaloneBuiltinCompactCommandInput,
+  isStandaloneBuiltinClearCommand,
   promptInputSchema,
   resolvedThreadExecutionOptionsSchema,
   type PromptInput,
@@ -395,6 +400,41 @@ interface DispatchAttemptRun {
   reattempted: boolean;
 }
 
+class AgentTeamCapacityWait extends Error {
+  constructor(readonly scope: "team" | "parent") {
+    super("Team execution capacity is occupied");
+  }
+}
+
+function requireManagedDispatch(
+  tx: DbTransaction,
+  args: Parameters<typeof assertAgentTeamDispatchInTransaction>[1],
+  checkCapacity = false,
+) {
+  try {
+    const managed = assertAgentTeamDispatchInTransaction(tx, args);
+    if (managed !== null && checkCapacity) {
+      const scope = agentTeamCapacityWaitInTransaction(tx, args);
+      if (scope !== null) throw new AgentTeamCapacityWait(scope);
+    }
+    return managed;
+  } catch (error) {
+    if (error instanceof AgentTeamStateError) {
+      throw new ApiError(409, "agent_team_dispatch_rejected", error.message);
+    }
+    throw error;
+  }
+}
+
+export function assertThreadAcceptsUnmanagedOperation(
+  deps: Pick<LoggedPendingInteractionWorkSessionDeps, "db">,
+  threadId: string,
+): void {
+  deps.db.transaction((tx) =>
+    requireManagedDispatch(tx, { threadId, queuedMessageIds: [] }),
+  );
+}
+
 async function runDispatchAttempt(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: DispatchAttemptArgs,
@@ -402,6 +442,33 @@ async function runDispatchAttempt(
 ): Promise<DispatchAttemptOutcome> {
   let { thread } = args;
   let { payload } = args;
+  const managedArgs = {
+    threadId: thread.id,
+    queuedMessageIds:
+      args.source.kind === "drain"
+        ? args.source.claimed.map((row) => row.id)
+        : [],
+  };
+  const managed = deps.db.transaction((tx) =>
+    requireManagedDispatch(tx, managedArgs),
+  );
+  if (
+    managed !== null &&
+    (args.source.kind !== "drain" ||
+      args.queuePayload.kind !== "inline" ||
+      args.systemNotice !== null ||
+      args.retryOf !== undefined ||
+      payload.compactFirst !== undefined ||
+      payload.senderThreadId !== undefined ||
+      payload.inputGroups !== undefined ||
+      isStandaloneBuiltinClearCommand(payload.input))
+  ) {
+    throw new ApiError(
+      409,
+      "agent_team_dispatch_rejected",
+      "Managed execution requires its exact queued input",
+    );
+  }
   if (args.source.kind === "operation") {
     return runOperationDispatch(deps, args, args.source);
   }
@@ -531,6 +598,16 @@ async function runDispatchAttempt(
     args = { ...args, payload };
   }
   const resolvedPayload = resolveExecutionIntoPayload(payload, execution);
+  const managedExecution = {
+    ...managedArgs,
+    effectiveExecution: {
+      providerId: assignedProviderId,
+      ...execution,
+      providerSwitchPolicy: "manual",
+      content: resolvedPayload.input,
+    },
+  };
+  deps.db.transaction((tx) => requireManagedDispatch(tx, managedExecution));
   const queuedMessage: QueuedDispatchMessage = {
     input: payload.input,
     providerSource,
@@ -592,6 +669,23 @@ async function runDispatchAttempt(
     let messageSequence: number | null;
     try {
       messageSequence = await sendThreadMessage(deps, {
+        ...(managed === null
+          ? {}
+          : {
+              validateExecution: ({ input, execution: effectiveExecution }) => {
+                deps.db.transaction((tx) =>
+                  requireManagedDispatch(tx, {
+                    ...managedExecution,
+                    effectiveExecution: {
+                      ...effectiveExecution,
+                      providerId: assignedProviderId,
+                      providerSwitchPolicy: "manual",
+                      content: input,
+                    },
+                  }),
+                );
+              },
+            }),
         environment,
         originPluginId: args.originPluginId,
         payload: resolvedPayload,
@@ -600,6 +694,7 @@ async function runDispatchAttempt(
         ...(systemNotice !== null ? { systemNotice } : {}),
         ...(args.retryOf !== undefined ? { retryOf: args.retryOf } : {}),
         beforeAppendInTransaction: ({ tx, requestId }) => {
+          requireManagedDispatch(tx, managedExecution, true);
           if (getThread(tx, thread.id)?.status !== thread.status) {
             throw new DispatchThreadStatusChangedError();
           }
@@ -613,6 +708,12 @@ async function runDispatchAttempt(
         },
       });
     } catch (error) {
+      if (error instanceof AgentTeamCapacityWait) {
+        return waitOn(
+          { kind: "team-capacity", scope: error.scope },
+          Date.now() + 1000,
+        );
+      }
       if (!(error instanceof DispatchThreadStatusChangedError)) {
         throw error;
       }
@@ -624,7 +725,10 @@ async function runDispatchAttempt(
     return { kind: "dispatched", messageSequence };
   };
 
-  const continueThroughCoreWaits = async (): Promise<void> => {
+  const continueThroughCoreWaitsUnchecked = async (): Promise<void> => {
+    deps.db.transaction((tx) =>
+      requireManagedDispatch(tx, managedExecution, true),
+    );
     const sendAt = payload.sendAt ?? null;
     if (!sendNow && sendAt !== null && sendAt > Date.now()) {
       continued.outcome = waitOn({ kind: "time" });
@@ -779,6 +883,7 @@ async function runDispatchAttempt(
         retryOf: args.retryOf,
         startContext: args.startContext ?? retryStartContext,
         thread,
+        managedExecution,
       });
       if (admitted.value === null) {
         const current = getThread(deps.db, thread.id);
@@ -810,6 +915,18 @@ async function runDispatchAttempt(
       } else {
         continued.outcome = outcome;
       }
+    }
+  };
+
+  const continueThroughCoreWaits = async (): Promise<void> => {
+    try {
+      await continueThroughCoreWaitsUnchecked();
+    } catch (error) {
+      if (!(error instanceof AgentTeamCapacityWait)) throw error;
+      continued.outcome = waitOn(
+        { kind: "team-capacity", scope: error.scope },
+        Date.now() + 1000,
+      );
     }
   };
 
@@ -990,6 +1107,7 @@ function consumeClaimedRows(
 }
 
 interface AdmitPendingThreadArgs {
+  managedExecution: Parameters<typeof assertAgentTeamDispatchInTransaction>[1];
   author: DispatchAuthor;
   claimed: ClaimedQueuedThreadMessageRow[] | null;
   originPluginId: string | null;
@@ -1058,6 +1176,19 @@ async function admitPendingThread(
   try {
     admitted = deps.db.transaction(
       (tx) => {
+        requireManagedDispatch(
+          tx,
+          {
+            ...args.managedExecution,
+            effectiveExecution: {
+              ...execution,
+              providerId: args.thread.providerId,
+              providerSwitchPolicy: "manual",
+              content: args.payload.input,
+            },
+          },
+          true,
+        );
         // The row is consumed and the thread flipped in ONE transaction: a
         // flip that loses to a concurrent attempt rolls the consumption back,
         // so the row stays claimed for the caller to hand back rather than

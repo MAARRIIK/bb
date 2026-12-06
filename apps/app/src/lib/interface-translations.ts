@@ -51,6 +51,9 @@ const russian = new Map<string, string>(
     Scheduled: "Запланировано",
     "Scheduled for {time}": "Отправка: {time}",
     "Waiting for workspace": "Ожидание рабочей папки",
+    "Waiting for team capacity": "Команда занята · ожидание свободного места",
+    "Waiting for parent task capacity":
+      "Родительское задание занято · ожидание свободного места",
     "Waiting for {host} to be ready": "Ожидание готовности {host}",
     "Waiting for your reply": "Ожидание твоего ответа",
     "Sending after bb restarts to update":

@@ -58,7 +58,10 @@ import {
   runLiveHostCommand,
 } from "../hosts/live-command.js";
 import { resolveMessageSenderThreadId } from "./thread-send.js";
-import { attemptDispatch } from "./dispatch-attempt.js";
+import {
+  attemptDispatch,
+  assertThreadAcceptsUnmanagedOperation,
+} from "./dispatch-attempt.js";
 import {
   requestThreadStopForCurrentState,
   stopThreadForCurrentState,
@@ -425,6 +428,7 @@ export async function editThreadMessage(
     thread: Thread;
   },
 ): Promise<EditMessageResponse> {
+  assertThreadAcceptsUnmanagedOperation(deps, args.thread.id);
   const fingerprint = requestFingerprint(args.payload);
   const committed = findCommittedOperation(deps.db, {
     operationId: args.payload.operationId,
