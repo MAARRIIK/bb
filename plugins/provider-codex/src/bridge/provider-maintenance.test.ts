@@ -90,17 +90,48 @@ describe("Codex provider maintenance", () => {
         {
           label: "Current session",
           kind: "five-hour",
+          durationSeconds: 18_000,
           usedPercent: 42,
           resetsAt: "2025-06-15T15:06:40.000Z",
         },
         {
           label: "Weekly limit",
           kind: "weekly",
+          durationSeconds: 604_800,
           usedPercent: 100,
           resetsAt: null,
         },
       ],
     });
+  });
+
+  it("retains reported custom durations and leaves absent or invalid durations unknown", () => {
+    for (const [seconds, expected] of [
+      [7200, 7200],
+      [null, undefined],
+      [-1, undefined],
+      [1.5, undefined],
+    ] as const) {
+      const usage = __testing.normalizeUsage(
+        {
+          rate_limit: {
+            primary_window: {
+              used_percent: 8,
+              reset_at: 1_750_000_000,
+              limit_window_seconds: seconds,
+            },
+          },
+        },
+        null,
+      );
+      expect(usage.status).toBe("ok");
+      if (usage.status !== "ok") throw new Error("Expected usage");
+      expect(usage.windows[0]).toMatchObject({
+        kind: "custom",
+        resetsAt: "2025-06-15T15:06:40.000Z",
+      });
+      expect(usage.windows[0]?.durationSeconds).toBe(expected);
+    }
   });
 
   it("owns the stricter CLI requirement for thread rewind", () => {
@@ -382,6 +413,7 @@ describe("Codex credential health and usage", () => {
           {
             label: "Current session",
             kind: "five-hour",
+            durationSeconds: 18_000,
             usedPercent: 10,
             resetsAt: "2025-06-15T15:06:40.000Z",
           },

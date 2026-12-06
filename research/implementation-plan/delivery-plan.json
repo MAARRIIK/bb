@@ -85,8 +85,8 @@
       ],
       "taskKey": "AIDE-13",
       "progress": {
-        "sourceHead": "d6eb3df07b869830fc9b0f2dec87c75fac7ab5b8",
-        "sourceState": "Published verified d6eb3df, exact remote SHA and clean tree confirmed; M4 foundations begin under a design contract, no M4 execution capability claimed",
+        "sourceHead": "1e7ccd7c9e536a1984b052b7bc353a6c42871790",
+        "sourceState": "HEAD1e7ccd7 documentation checkpoint plus uncommitted M4/M2b/M6 foundation WIP; published bounded M3 source checkpoint remainsd6eb3df",
         "implementedWip": [
           "ordinary create/send/queue/Stop through shared server paths",
           "project-team configuration with SDK/CLI and minimal settings/composer UI",
@@ -338,13 +338,77 @@
         "currentM4": {
           "status": "in_progress",
           "contract": "docs/plans/agent-team-graph-execution.md",
-          "nextUnit": "domain/data/server foundations; graph_scopes and graph_decisions only, existing execution core reused",
+          "semantics": "ONE root chief actual planning -> typed controller dispatch/wait -> worker and real managed subagents -> same-chief review; arrival never auto-dispatches or creates a chief stage",
+          "nextUnit": "graph-v2 explicit controller-dispatch/result-edge producers and controller/stage refs compiler; persist accepted request ceiling separately from actual chief permissions before executable admission",
+          "foundation": "graph_scopes/graph_decisions and ownership/capacity guards in WIP; graph-v1 draft execution OFF; manual semantics unchanged",
           "safetyGates": [
-            "D0 explicit graph capability fail-closed with immutable legacy bytes",
-            "D1 exact prospective thread claims and parked chief0 slots",
-            "D2 persisted control ownership before first execution and atomic purge guards"
+            "D0 explicit graph capability fail-closed and immutable legacy hashes",
+            "D1 real eligible C/D/F exact held claim, parked/dormant0, no phantom origin slot",
+            "D2 control owner before execution, full mutator/native/purge/Stop guards"
           ],
-          "implementationProof": "not claimed; public graph unsupported until actual vertical and capability checks"
+          "readProofs": [
+            {
+              "path": "/tmp/m4-data-full-db-final-tests.json",
+              "result": "1090/1090 full DB passed"
+            },
+            {
+              "path": "/tmp/m4-server-ownership-final-tests.json",
+              "result": "10/10 passed"
+            },
+            {
+              "path": "team-implementation/m4-mutator-target-r2-tests.json",
+              "result": "5/5 passed"
+            },
+            {
+              "path": "/tmp/m4-server-reservation-race-green-tests.json",
+              "result": "26/26 passed; overlaps selected suites"
+            },
+            {
+              "path": "team-implementation/m4-foundations-integration-build.log",
+              "result": "5 build tasks passed"
+            }
+          ],
+          "remaining": "single-chief compiler/executable admission/persisted ceiling/actual fake-native controller vertical not yet accepted; public graph unsupported, full M4 scope open"
+        },
+        "m2bAuthFoundationWip": {
+          "status": "in_progress",
+          "readProofs": [
+            {
+              "path": "team-implementation/m2b-signin-foundation-tests-r1.json",
+              "result": "61/61 selected foundation cases passed"
+            },
+            {
+              "path": "team-implementation/m2b-auth-core-runtime-full.json",
+              "result": "366 passed/1 existing skipped"
+            },
+            {
+              "path": "team-implementation/m2b-auth-core-protocol-final.json",
+              "result": "new final report SUCCESStrue449 passed/5 existing skipped; exit0 log, supersedes earlier failing protocol run"
+            }
+          ],
+          "limits": "host-local auth process/retirement foundation is not full provider sign-in or account/usage/reset/UI acceptance"
+        },
+        "m6DurationKindFoundation": {
+          "status": "open, partial source WIP",
+          "readProofs": [
+            {
+              "path": "team-implementation/m6-protocol.log",
+              "result": "1 duration test passed"
+            },
+            {
+              "path": "team-implementation/m6-codex.log",
+              "result": "15 maintenance tests passed"
+            },
+            {
+              "path": "team-implementation/m6-usage.log",
+              "result": "7 usage UI/server cases passed"
+            },
+            {
+              "path": "team-implementation/m6-types-lint.log",
+              "result": "6 tasks passed; existing React Compiler warning, not warning-free"
+            }
+          ],
+          "limits": "duration+kind propagation only; profile fetch/reset unsupported, no full M6 acceptance or live calls"
         }
       }
     },

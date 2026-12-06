@@ -1,10 +1,13 @@
-import { dropAgentTeamChatSchema } from "./helpers/rewind.js";
+import {
+  dropAgentTeamChatSchema,
+  dropAgentTeamGraphSchemaInTransaction,
+} from "./helpers/rewind.js";
 import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -491,10 +494,16 @@ describe("provider account bindings", () => {
     );
     if (migration === undefined)
       throw new Error("Profile revocation migration missing");
-    db.$client.exec("DROP TABLE provider_account_profile_revocations");
-    db.$client
-      .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
-      .run(migration.folderMillis);
+    db.transaction(
+      (tx) => {
+        dropAgentTeamGraphSchemaInTransaction(tx);
+        tx.run(sql`DROP TABLE provider_account_profile_revocations`);
+        tx.run(
+          sql`DELETE FROM __drizzle_migrations WHERE created_at >= ${migration.folderMillis}`,
+        );
+      },
+      { behavior: "immediate" },
+    );
     migrate(db);
     migrate(db);
     expect(

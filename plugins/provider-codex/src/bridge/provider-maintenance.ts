@@ -283,6 +283,11 @@ function usageWindow(
           : value.limit_window_seconds === 604_800
             ? "weekly"
             : "custom",
+    ...(Number.isSafeInteger(value.limit_window_seconds) &&
+    value.limit_window_seconds != null &&
+    value.limit_window_seconds > 0
+      ? { durationSeconds: value.limit_window_seconds }
+      : {}),
     label:
       value.limit_window_seconds === 604_800 ? "Weekly limit" : fallbackLabel,
     usedPercent: clampPercent(value.used_percent),

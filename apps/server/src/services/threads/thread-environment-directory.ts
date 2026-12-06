@@ -1,3 +1,4 @@
+import { getAgentTeamThreadOwner } from "../teams/agent-team-thread-ownership.js";
 import { assertEnvironmentPathAvailable } from "../environments/path-admission.js";
 import { z } from "zod";
 import {
@@ -9,7 +10,6 @@ import {
   getEnvironment,
   getThread,
   updateThread,
-  getAgentTeamExecutionByThread,
 } from "@bb/db";
 import {
   canonicalizeHostPath,
@@ -171,7 +171,7 @@ function attachReadyEnvironment(
       }
 
       const writableFailure = threadWritableFailure(latestThread);
-      if (getAgentTeamExecutionByThread(tx, latestThread.id) !== null) {
+      if (getAgentTeamThreadOwner(tx, latestThread.id) !== null) {
         return {
           kind: "thread_unavailable",
           message: MANAGED_DIRECTORY_REFUSAL,
@@ -292,7 +292,7 @@ export async function handleUpdateEnvironmentDirectoryToolCall(
   }
 
   const writableFailure = threadWritableFailure(args.thread);
-  if (getAgentTeamExecutionByThread(deps.db, args.thread.id) !== null) {
+  if (getAgentTeamThreadOwner(deps.db, args.thread.id) !== null) {
     return toolCallFailure(MANAGED_DIRECTORY_REFUSAL);
   }
   if (writableFailure) {

@@ -1,4 +1,4 @@
-import { getAgentTeamExecutionByThread } from "@bb/db";
+import { getAgentTeamThreadOwner } from "./agent-team-thread-ownership.js";
 import type { JsonValue } from "@bb/domain";
 import { ApiError } from "../../errors.js";
 import type { AppDeps } from "../../types.js";
@@ -11,7 +11,7 @@ export function applyAgentTeamRuntimePolicy(
     providerOptions: Readonly<Record<string, JsonValue>>;
   },
 ): Readonly<Record<string, JsonValue>> {
-  if (getAgentTeamExecutionByThread(deps.db, args.threadId) === null)
+  if (getAgentTeamThreadOwner(deps.db, args.threadId) === null)
     return args.providerOptions;
   const registration = deps.providerRegistry.get(args.providerId);
   if (

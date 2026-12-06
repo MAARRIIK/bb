@@ -1,3 +1,4 @@
+import { getAgentTeamThreadOwner } from "../teams/agent-team-thread-ownership.js";
 import { resolveProviderExecutionEnvironment } from "../providers/provider-execution-environment.js";
 import { resolveThreadProviderAccountBinding } from "../providers/provider-account-bindings.js";
 import { isDeepStrictEqual } from "node:util";
@@ -7,7 +8,6 @@ import {
   getProject,
   getThread,
   getAgentTeamRuntimeContext,
-  getAgentTeamExecutionByThread,
 } from "@bb/db";
 import { PLUGIN_DYNAMIC_INSTRUCTIONS_MAX_CHARS } from "@get-bb/plugin-sdk/internal/host-policy";
 import type {
@@ -256,7 +256,7 @@ export async function resolveThreadRuntimeCommandConfig(
   );
   const dynamicToolContributions = resolveDynamicTools(
     conditionalConfiguration.tools,
-    getAgentTeamExecutionByThread(deps.db, args.thread.id) === null,
+    getAgentTeamThreadOwner(deps.db, args.thread.id) === null,
   );
   const dynamicTools = dynamicToolContributions.map(
     (contribution) => contribution.tool,

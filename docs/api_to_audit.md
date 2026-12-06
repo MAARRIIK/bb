@@ -5793,7 +5793,6 @@ passwords or forward sessions to another origin.
 
 Stabilization requires current-account capture and exact receipt validation across model lookup, construction, resume, rebuild and turns, with inherited and contributed environment, restart, account drift and unsupported-bridge tests. Custom profiles and public account-management UI are separate work.
 
-
 ## Registered provider account profiles
 
 `bb.sdk.providers.experimental_accountProfiles.list/create/revoke` shares the
@@ -5834,3 +5833,21 @@ lost-response proofs, exact host/profile revocation across construction,
 models, turn, resume and rebuild, machine/owner authorization, and conformance
 for unsupported bridges. Source fake-transport tests do not establish live auth
 or public UI readiness. Existing current-only providers remain supported.
+
+## Internal auth-worker metadata recorder
+
+`internal_DO_NOT_USE_recordProviderAuthMetadata` from the provider-bridge SDK
+writes only reconstructed allowlisted direction/category/method metadata. Its
+core caller is the fixed auth-purpose bridge-worker bootstrap; the native Codex
+auth connection can receive this trusted callback when the sign-in foundation is
+connected. It does not expose a caller-controlled logging mode or purpose. The
+worker locks process-wide metadata-only recording before importing any provider
+artifact; ordinary execution recording keeps its existing behavior. Request IDs,
+params, results, errors, prompts, URLs, codes, paths and raw stderr are omitted.
+
+This is internal plumbing for the core auth lane. Public sign-in capability stays
+off until durable admission, capture locks, native context and all host/server
+journaling/debug boundaries are integrated and verified. Stabilization or removal
+requires that integration, explicit callers, restart/cancel/revoke tests and
+separate authorized real-account setup; metadata recorder tests alone do not
+prove full auth privacy or user account usability.

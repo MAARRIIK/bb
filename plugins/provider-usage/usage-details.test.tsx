@@ -127,3 +127,99 @@ it.each(["footer", "settings"] as const)(
     expect(result.container.querySelector("time")).toBeNull();
   },
 );
+
+it.each(["footer", "settings"] as const)(
+  "%s shows separately reported five-hour and weekly windows",
+  (surface) => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-24T10:00:00Z"));
+    const account: UsageProvider = {
+      id: "source:account",
+      providerId: "codex",
+      accountLabel: "Account",
+      displayName: "Codex",
+      logoUrl: null,
+      icon: null,
+      strings: { iconTint: null },
+      signInHint: "Sign in.",
+      expiredHint: "Expired.",
+      source: { pluginId: "provider-codex", displayName: "Codex provider" },
+      observedAt: null,
+      usage: {
+        status: "ok",
+        accountEmail: null,
+        planLabel: null,
+        windows: [
+          {
+            id: "five",
+            kind: "five-hour",
+            label: "Five-hour limit",
+            model: null,
+            usedPercent: 20,
+            resetsAt: "2026-11-24T12:00:00Z",
+            cost: null,
+          },
+          {
+            id: "week",
+            kind: "weekly",
+            label: "Weekly limit",
+            model: null,
+            usedPercent: 70,
+            resetsAt: "2026-11-27T10:00:00Z",
+            cost: null,
+          },
+        ],
+      },
+    };
+    const machines = [
+      {
+        id: "source:local",
+        displayName: "Local",
+        status: "connected" as const,
+        providers: [account],
+        error: null,
+      },
+    ];
+    const result = render(
+      surface === "footer" ? (
+        <ProviderUsageStatusContent
+          pluginId="provider-usage"
+          dismiss={() => {}}
+          snapshot={{ data: { machines }, error: null, isRefreshing: false }}
+          threadMachineId={null}
+          refreshEnabled={false}
+        />
+      ) : (
+        <UsageSettingsContent
+          machines={machines}
+          selectedId={null}
+          loading={false}
+          error={false}
+          onSelect={() => {}}
+          onRefresh={() => {}}
+        />
+      ),
+    );
+    expect(result.container.textContent).toContain("80% remaining");
+    expect(result.container.textContent).toContain("30% remaining");
+    expect(result.container.textContent).toContain(
+      surface === "footer" ? "5h" : "Five-hour",
+    );
+    expect(result.container.textContent).toContain(
+      surface === "footer" ? "7d" : "Weekly",
+    );
+    if (surface === "footer") {
+      fireEvent.click(
+        result.getByRole("button", { name: /Five-hour limit: 80% remaining/u }),
+      );
+      fireEvent.click(
+        result.getByRole("button", { name: /Weekly limit: 30% remaining/u }),
+      );
+    }
+    expect(result.container.textContent).toContain("Resets in 2 hr");
+    const weeklyTimestamp = new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "long",
+    }).format(Date.parse("2026-11-27T10:00:00Z"));
+    expect(result.container.textContent).toContain(weeklyTimestamp);
+  },
+);

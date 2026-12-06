@@ -1,3 +1,7 @@
+import {
+  assertThreadIsNotAgentTeamGraphControl,
+  getAgentTeamThreadOwner,
+} from "./agent-team-thread-ownership.js";
 import { buildThreadStatusChangeMetadata } from "../threads/thread-runtime-display.js";
 import { preparePendingAgentTeamChatOriginInTransaction } from "./agent-team-chat-pending-origin.js";
 import { NotificationBuffer } from "../lib/notification-buffer.js";
@@ -12,7 +16,6 @@ import {
   events,
   getAgentTeam,
   getAgentTeamChatIntent,
-  getAgentTeamExecutionByThread,
   getEnvironment,
   getPublicThreadMessageMutationReplay,
   getThread,
@@ -191,9 +194,11 @@ export function reserveProviderChatInput(
         requestIdentity: publicThreadMessageRequestIdentity(args.payload),
         now,
       });
+      if (existing === null)
+        assertThreadIsNotAgentTeamGraphControl(tx, args.thread.id);
       if (
         existing === null &&
-        getAgentTeamExecutionByThread(tx, args.thread.id) === null &&
+        getAgentTeamThreadOwner(tx, args.thread.id) === null &&
         getAttachedProjectChatTeam(tx, args.thread.projectId) !== null
       )
         throw new ApiError(
@@ -395,8 +400,14 @@ async function acceptProjectTeamChatInputImpl(
 ): Promise<SendMessageResponse | null> {
   const replay = readPublicThreadMessageReplay(deps, args);
   if (replay !== null) return replayThreadMessageSendResponse(deps, replay);
-  if (getAgentTeamExecutionByThread(deps.db, args.thread.id) !== null)
-    return null;
+  const owner = getAgentTeamThreadOwner(deps.db, args.thread.id);
+  if (owner?.kind === "graph-control")
+    throw new ApiError(
+      409,
+      "agent_team_control_input_required",
+      "The team control conversation accepts only its scheduled managed input.",
+    );
+  if (owner !== null) return null;
   const snapshot = getAttachedProjectChatTeam(deps.db, args.thread.projectId);
   if (snapshot === null) {
     if (args.thread.executionKind === "team-origin")

@@ -1,4 +1,13 @@
 import { z } from "zod";
+import { agentTeamGraphExecutionSchema } from "./agent-team-graph.js";
+export {
+  agentTeamGraphExecutionSchema,
+  type AgentTeamGraphExecution,
+  type AgentTeamGraph,
+  type AgentTeamGraphNode,
+  type AgentTeamGraphEdge,
+  type AgentTeamGraphJoin,
+} from "./agent-team-graph.js";
 import {
   permissionModeRank,
   permissionModeSchema,
@@ -62,7 +71,7 @@ const roleSchema = z
 
 export type AgentTeamRole = z.infer<typeof roleSchema>;
 
-export const agentTeamDefinitionSchema = z
+const legacyAgentTeamDefinitionSchema = z
   .strictObject({
     id: identifierSchema,
     name: z.string().trim().min(1).max(200),
@@ -217,7 +226,62 @@ export const agentTeamDefinitionSchema = z
   })
   .readonly();
 
+const graphAgentTeamDefinitionSchema = legacyAgentTeamDefinitionSchema
+  .unwrap()
+  .safeExtend({ execution: agentTeamGraphExecutionSchema })
+  .superRefine((definition, context) => {
+    const issue = (path: (string | number)[], message: string): void => {
+      context.addIssue({ code: "custom", path, message });
+    };
+    if (definition.edges.length > 0)
+      issue(["edges"], "Graph mode requires empty legacy role edges");
+    if (definition.limits.maxDepth < 1 || definition.limits.maxTasks < 2)
+      issue(
+        ["limits"],
+        "Graph execution requires one control task and at least one depth-one stage",
+      );
+    if (
+      definition.execution.graph.limits.maxConcurrentStages >
+      definition.limits.maxConcurrentExecutions
+    )
+      issue(
+        ["execution", "graph", "limits", "maxConcurrentStages"],
+        "Graph stage concurrency cannot widen the team limit",
+      );
+    const roles = new Set(definition.roles.map((role) => role.id));
+    for (const [index, node] of definition.execution.graph.nodes.entries()) {
+      if (!roles.has(node.roleId))
+        issue(
+          ["execution", "graph", "nodes", index, "roleId"],
+          "Graph nodes must reference an accepted team role",
+        );
+    }
+  })
+  .readonly();
+
+export const agentTeamDefinitionSchema = z.union([
+  legacyAgentTeamDefinitionSchema,
+  graphAgentTeamDefinitionSchema,
+]);
+
 export type AgentTeamDefinition = z.infer<typeof agentTeamDefinitionSchema>;
+export type AgentTeamGraphDefinition = z.infer<
+  typeof graphAgentTeamDefinitionSchema
+>;
+
+export function isAgentTeamGraphDefinition(
+  definition: AgentTeamDefinition,
+): definition is AgentTeamGraphDefinition {
+  return "execution" in definition;
+}
+
+export function getAgentTeamExecutionMode(
+  definition: AgentTeamDefinition,
+): "manual-v0" | "graph-v1" {
+  return isAgentTeamGraphDefinition(definition)
+    ? definition.execution.mode
+    : "manual-v0";
+}
 
 function requireRole(
   definition: AgentTeamDefinition,

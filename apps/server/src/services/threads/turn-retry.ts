@@ -1,3 +1,4 @@
+import { assertThreadIsNotAgentTeamGraphControl } from "../teams/agent-team-thread-ownership.js";
 import {
   getFirstUnclaimedQueuedRetry,
   hasQueuedRetryOfTurnRequest,
@@ -239,6 +240,7 @@ export async function retryFailedTurn(
   deps: TurnRetryDeps,
   args: RetryFailedTurnArgs,
 ): Promise<RetryTurnResponse> {
+  assertThreadIsNotAgentTeamGraphControl(deps.db, args.thread.id);
   const failed = requireFailedTurn(deps, {
     thread: args.thread,
     turnRequestId: args.request.turnRequestId,
@@ -254,6 +256,7 @@ export async function retryTurnAfterRestart(
   deps: TurnRetryDeps,
   args: RetryFailedTurnArgs & { continuation: string },
 ): Promise<RetryTurnResponse> {
+  assertThreadIsNotAgentTeamGraphControl(deps.db, args.thread.id);
   const current = loadFailedTurn(deps.db, args.thread.id);
   if (
     current !== null &&
@@ -304,6 +307,7 @@ async function dispatchRetryForCurrentSession(
   deps: TurnRetryDeps,
   args: DispatchRetryArgs,
 ): Promise<RetryTurnResponse> {
+  assertThreadIsNotAgentTeamGraphControl(deps.db, args.thread.id);
   const { continuation, failed, request, thread } = args;
   const chain = retryChain(failed.request);
   const originalRequestId = chain.originalRequestId;

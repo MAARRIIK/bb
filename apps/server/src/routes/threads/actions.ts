@@ -1,3 +1,4 @@
+import { assertAgentTeamControlHasExecution, assertThreadIsNotAgentTeamGraphControl } from "../../services/teams/agent-team-thread-ownership.js";
 import { requireProviderTransitionSettled } from "../../services/threads/provider-transition-guard.js";
 import { requireThreadProviderSessionSource } from "../../services/threads/thread-provider-session-source.js";
 import {
@@ -260,6 +261,7 @@ export function registerThreadActionRoutes(
 
   post(routes.editMessage, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     const environment = await requireThreadCommandEnvironment(deps, {
       thread,
     });
@@ -273,6 +275,7 @@ export function registerThreadActionRoutes(
 
   post(routes.retry, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     ensureThreadIsWritable(thread);
     const result = await retryFailedTurn(deps, { request: payload, thread });
     return context.json(result);
@@ -295,6 +298,7 @@ export function registerThreadActionRoutes(
 
   post(routes.sendQueuedMessage, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     ensureThreadQueueIsWritable(thread);
     ensureThreadIsNotAwaitingUserInteraction(deps, thread.id);
     const result = await sendQueuedMessageNow(deps, {
@@ -307,6 +311,7 @@ export function registerThreadActionRoutes(
 
   patch(routes.reorderQueuedMessage, (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     ensureThreadQueueIsWritable(thread);
     return context.json(
       toQueuedMessageOrderResponse(
@@ -325,6 +330,7 @@ export function registerThreadActionRoutes(
 
   patch(routes.setQueuedMessageGroupBoundary, (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     ensureThreadQueueIsWritable(thread);
     return context.json(
       toQueuedMessageGroupBoundaryResponse(
@@ -341,6 +347,7 @@ export function registerThreadActionRoutes(
   });
 
   patch(routes.updateQueuedMessage, async (context, payload) => {
+    assertThreadIsNotAgentTeamGraphControl(deps.db, context.req.param("id"));
     const teamResult = await replaceCapturedTeamQueuedMessage(deps, {
       threadId: context.req.param("id"),
       queuedMessageId: context.req.param("queuedMessageId"),
@@ -403,6 +410,7 @@ export function registerThreadActionRoutes(
     });
     if (payload.dependsOnQueuedMessageIds !== undefined)
       requireProviderTransitionSettled(deps.db, thread.id);
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     const result = updateQueuedThreadMessage(deps.db, deps.hub, {
       content,
       execution,
@@ -460,6 +468,7 @@ export function registerThreadActionRoutes(
 
   post(routes.holdQueuedMessageForEdit, (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     ensureThreadQueueIsWritable(thread);
     return context.json(
       holdQueuedMessageForEdit(deps, {
@@ -471,6 +480,7 @@ export function registerThreadActionRoutes(
 
   del(routes.releaseQueuedMessageEditHold, (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     releaseQueuedMessageEditHold(deps, {
       queuedMessageId: context.req.param("queuedMessageId"),
       threadId: thread.id,
@@ -479,6 +489,7 @@ export function registerThreadActionRoutes(
   });
 
   del(routes.deleteQueuedMessage, (context, payload) => {
+    assertThreadIsNotAgentTeamGraphControl(deps.db, context.req.param("id"));
     if (
       deleteCapturedTeamQueuedMessage(deps, {
         threadId: context.req.param("id"),
@@ -522,6 +533,7 @@ export function registerThreadActionRoutes(
 
   post(routes.stop, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertAgentTeamControlHasExecution(deps.db, thread.id);
     if (payload.team !== undefined) {
       const result = await stopAgentTeamChatForOrigin(deps, {
         originThreadId: thread.id,
@@ -564,12 +576,14 @@ export function registerThreadActionRoutes(
 
   post(routes.compact, async (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     await compactThreadContext(deps, thread);
     return context.json(operationInProgress());
   });
 
   post(routes.clearContext, async (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     const environment = await requireThreadCommandEnvironment(deps, { thread });
     await clearThreadContext(deps, { environment, thread });
     return context.json(operationComplete());
@@ -577,12 +591,14 @@ export function registerThreadActionRoutes(
 
   post(routes.providerSwitchPreview, async (context, request) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     return context.json(
       await previewProviderSwitch(deps, { threadId: thread.id, request }),
     );
   });
   post(routes.providerSwitchCommit, async (context, request) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     return context.json(
       await commitProviderSwitch(deps, { threadId: thread.id, request }),
     );
@@ -598,6 +614,7 @@ export function registerThreadActionRoutes(
   });
   post(routes.providerSwitchRecover, async (context, request) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     return context.json(
       await recoverProviderSwitch(deps, {
         threadId: thread.id,
@@ -608,6 +625,7 @@ export function registerThreadActionRoutes(
 
   post(routes.cancelPlan, async (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     const activity = getThreadPromptBannerActivity(deps, thread);
     if (activity.activePlanModeCount === 0) {
       throw new ApiError(409, "invalid_request", "Plan mode is not active");
@@ -649,6 +667,7 @@ export function registerThreadActionRoutes(
 
   post(routes.clearGoal, async (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     if (!threadHasGoal(deps, thread)) {
       throw new ApiError(409, "invalid_request", "No Goal to clear");
     }
@@ -741,9 +760,9 @@ export function registerThreadActionRoutes(
   });
 
   post(routes.regenerateTitle, async (context) => {
-    const thread = await regenerateThreadTitle(deps, {
-      thread: requirePublicThread(deps.db, context.req.param("id")),
-    });
+    const current = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, current.id);
+    const thread = await regenerateThreadTitle(deps, { thread: current });
     return context.json(toThreadResponseFromThread(deps, { thread }));
   });
 
@@ -763,6 +782,7 @@ export function registerThreadActionRoutes(
 
   post(routes.archiveAll, (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     const archivedThreadIds = archiveThreadAndChildren(deps, {
       parentThread: thread,
     });
@@ -785,6 +805,7 @@ export function registerThreadActionRoutes(
 
   post(routes.unarchive, (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     if (thread.archivedAt === null) return context.json(operationComplete());
     const providerThreadId = getLastProviderThreadId(deps, thread.id);
     if (!unarchiveThread(deps.db, deps.hub, thread.id)) {
@@ -825,6 +846,7 @@ export function registerThreadActionRoutes(
 
   post(routes.restoreEnvironment, (context) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     ensureThreadIsWritable(thread);
     const resolution = resolveThreadEnvironmentRestore(deps, { thread });
     if (!resolution.restorable) {

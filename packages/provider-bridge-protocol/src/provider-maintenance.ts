@@ -167,6 +167,7 @@ export type ProviderHealth = z.infer<typeof providerHealthSchema>;
 export const providerUsageWindowSchema = z
   .object({
     label: z.string().min(1),
+    durationSeconds: z.number().int().positive().nullable().optional(),
     usedPercent: z.number().min(0).max(100),
     resetsAt: z.string().min(1).nullable(),
     cost: z

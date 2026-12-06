@@ -1,3 +1,4 @@
+import { assertThreadIsNotAgentTeamGraphControl } from "../../services/teams/agent-team-thread-ownership.js";
 import { operationComplete } from "../../services/lib/operation-response.js";
 import { requestClientLanguage } from "../client-language.js";
 import { countUnarchivedThreadDescendants } from "../../services/threads/thread-archive.js";
@@ -408,6 +409,7 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
   });
 
   post(routes.fork, async (context, payload) => {
+    assertThreadIsNotAgentTeamGraphControl(deps.db, payload.sourceThreadId);
     const thread = await createThreadForkFromRequest(deps, {
       ...payload,
       clientLanguage: requestClientLanguage(
@@ -448,7 +450,9 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
 
   patch(routes.update, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     if (payload.parentThreadId) {
+      assertThreadIsNotAgentTeamGraphControl(deps.db, payload.parentThreadId);
       assertValidParentThread(deps, {
         childThreadId: thread.id,
         parentThreadId: payload.parentThreadId,
@@ -467,6 +471,9 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
       });
     }
 
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
+    if (payload.parentThreadId)
+      assertThreadIsNotAgentTeamGraphControl(deps.db, payload.parentThreadId);
     if (payload.sessionOptions !== undefined) {
       applyThreadSessionOptionPatch(deps, {
         thread,
@@ -527,6 +534,7 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
 
   del(routes.delete, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     requireChildThreadsConfirmation({
       action: "delete",
       confirmed: payload.childThreadsConfirmed,

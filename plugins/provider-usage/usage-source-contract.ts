@@ -18,6 +18,7 @@ export const usageWindowKindSchema = z.enum([
 ]);
 const usageWindowSchema = z.object({
   kind: usageWindowKindSchema.default("custom"),
+  durationSeconds: z.number().int().positive().nullable().optional(),
   id: z.string().min(1),
   label: z.string().min(1),
   usedPercent: z

@@ -38,6 +38,11 @@
       "types": "./src/testing/scenario-replay.ts",
       "default": "./src/testing/scenario-replay.ts"
     },
+    "./auth-bridge-worker-entry": {
+      "source": "./src/auth-bridge-worker-entry.ts",
+      "types": "./src/auth-bridge-worker-entry.ts",
+      "default": "./src/auth-bridge-worker-entry.ts"
+    },
     "./bridge-worker-entry": {
       "source": "./src/bridge-worker-entry.ts",
       "types": "./src/bridge-worker-entry.ts",

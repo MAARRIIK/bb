@@ -194,6 +194,7 @@ export const threadMessageMutations = sqliteTable(
   },
   (t) => [
     primaryKey({ columns: [t.scopeKey, t.clientMutationId] }),
+    index("thread_message_mutations_thread_idx").on(t.threadId),
     index("thread_message_mutations_intent_idx")
       .on(t.teamIntentId)
       .where(sql`${t.teamIntentId} IS NOT NULL`),

@@ -8,6 +8,10 @@ const costSchema = z.strictObject({
 
 export const usageWindowSchema = z.strictObject({
   id: nonemptyStringSchema,
+  kind: z.optional(z.enum(["five-hour", "daily", "weekly", "custom"])),
+  durationSeconds: z.optional(
+    z.nullable(z.number().check(z.int(), z.positive())),
+  ),
   label: nonemptyStringSchema,
   model: z.nullable(nonemptyStringSchema),
   usedPercent: z.number().check(z.nonnegative()),

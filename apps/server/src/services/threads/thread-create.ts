@@ -1,3 +1,4 @@
+import { assertThreadIsNotAgentTeamGraphControl } from "../teams/agent-team-thread-ownership.js";
 import { isDeepStrictEqual } from "node:util";
 import { requestThreadStorageDeletion } from "./thread-lifecycle.js";
 import { captureClientLanguage } from "./thread-response-language.js";
@@ -28,6 +29,7 @@ import {
   enqueueAgentTeamTaskInTransaction,
   assertAgentTeamDispatchInTransaction,
   type DbTransaction,
+  type DbQueryConnection,
 } from "@bb/db";
 import {
   describeSessionOptionConflict,
@@ -515,8 +517,20 @@ function assertProjectWorkspaceCompatibility(
   }
 }
 
+function assertGenericThreadLineage(
+  db: DbQueryConnection,
+  request: Pick<ThreadCreateServiceRequestInput, "parentThreadId" | "lifecycleOwnerThreadId" | "sourceThreadId">,
+): void {
+  if (request.parentThreadId !== undefined)
+    assertThreadIsNotAgentTeamGraphControl(db, request.parentThreadId);
+  if (request.lifecycleOwnerThreadId !== undefined)
+    assertThreadIsNotAgentTeamGraphControl(db, request.lifecycleOwnerThreadId);
+  if (request.sourceThreadId !== undefined)
+    assertThreadIsNotAgentTeamGraphControl(db, request.sourceThreadId);
+}
+
 function requireLiveSourceThread(
-  deps: Pick<ThreadCreateDeps, "db">,
+  deps: { db: DbQueryConnection },
   args: {
     projectId: string;
     sourceThreadId: string;
@@ -547,6 +561,7 @@ function requireLiveSourceThread(
       "sourceThreadId must reference a non-deleted thread",
     );
   }
+  assertThreadIsNotAgentTeamGraphControl(deps.db, sourceThread.id);
   return sourceThread;
 }
 
@@ -619,6 +634,14 @@ async function createPendingThreadAndAttemptFirstDispatch(
       "Managed task execution parameters must be explicit",
     );
   }
+  if (managedTask === undefined)
+    assertGenericThreadLineage(deps.db, args.request);
+  if (args.request.sourceThreadId) {
+    requireLiveSourceThread(deps, {
+      projectId: args.request.projectId,
+      sourceThreadId: args.request.sourceThreadId,
+    });
+  }
   const environment =
     args.environmentId === null
       ? null
@@ -659,10 +682,20 @@ async function createPendingThreadAndAttemptFirstDispatch(
     environmentId: args.environmentId,
     ...(managedTask === undefined &&
     args.accountBinding === null &&
-    args.mutationClaim === undefined
+    args.mutationClaim === undefined &&
+    args.request.sourceThreadId === undefined &&
+    args.request.parentThreadId === undefined &&
+    args.request.lifecycleOwnerThreadId === undefined
       ? {}
       : {
           beforeCommit: ({ tx, threadId }) => {
+            if (managedTask === undefined)
+              assertGenericThreadLineage(tx, args.request);
+            if (args.request.sourceThreadId !== undefined)
+              requireLiveSourceThread({ db: tx }, {
+                projectId: args.request.projectId,
+                sourceThreadId: args.request.sourceThreadId,
+              });
             if (args.mutationClaim !== undefined)
               bindProviderThreadMessageMutationThreadInTransaction(tx, {
                 claim: args.mutationClaim,
@@ -884,6 +917,8 @@ async function createThreadFromRequestImpl(
     deps,
     rawRequestInput.projectId,
   );
+  if (options.managedTask === undefined)
+    assertGenericThreadLineage(deps.db, rawRequestInput);
   if (rawRequestInput.origin === "plugin") {
     if (rawRequestInput.originPluginId === undefined) {
       throw new ApiError(
@@ -1398,6 +1433,7 @@ export async function createThreadFromRequest(
       now: Date.now(),
     });
     if (replay !== null) return replayThread(replay);
+    assertGenericThreadLineage(deps.db, rawRequestInput);
     const identity = publicIdentity;
     const team =
       rawRequestInput.originKind == null

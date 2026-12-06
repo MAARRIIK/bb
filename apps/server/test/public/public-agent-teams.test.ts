@@ -125,6 +125,45 @@ function graphDefinition(f: ReturnType<typeof fixture>, revision = 1) {
   });
 }
 
+function executableGraphDefinition(
+  f: ReturnType<typeof fixture>,
+  revision = 1,
+) {
+  return agentTeamDefinitionSchema.parse({
+    ...f.definition,
+    revision,
+    limits: { ...f.definition.limits, maxDepth: 1 },
+    execution: {
+      mode: "graph-v1",
+      graph: {
+        version: 1,
+        entryNodeId: "entry",
+        nodes: [{ id: "entry", roleId: "lead" }],
+        edges: [],
+        fanout: "all-matching-edges",
+        joins: [],
+        limits: {
+          maxConcurrentStages: 1,
+          maxTransitions: 4,
+          maxVisitsPerNode: 2,
+          maxTraversalsPerEdge: 1,
+          maxReworksPerBranch: 0,
+          maxControlTurns: 4,
+          deadlineMs: 60_000,
+        },
+      },
+    },
+  });
+}
+
+const graphDraftCases = [
+  { name: "legacy role edges", makeDefinition: graphDefinition },
+  {
+    name: "explicit graph mode with empty legacy and graph edges",
+    makeDefinition: executableGraphDefinition,
+  },
+];
+
 function graphMentionInput(): PromptInput[] {
   return [
     {
@@ -162,198 +201,211 @@ function assertNoGraphRuntime(harness: TestAppHarness, hostId: string) {
 }
 
 describe("public project agent team configuration", () => {
-  it("stores and reads a valid graph draft but rejects binding it without changing the draft or binding", async () => {
-    await withTestHarness(async (harness) => {
-      const f = fixture(harness);
-      const graph = graphDefinition(f);
-      expect(
+  it.each(graphDraftCases)(
+    "stores $name but rejects binding without changing the draft or binding",
+    async ({ makeDefinition }) => {
+      await withTestHarness(async (harness) => {
+        const f = fixture(harness);
+        const graph = makeDefinition(f);
+        expect(
+          await f.sdk.save({
+            projectId: f.projectId,
+            definition: graph,
+            expectedRevision: null,
+          }),
+        ).toEqual(graph);
+        expect(
+          await f.sdk.get({ projectId: f.projectId, teamId: graph.id }),
+        ).toEqual(graph);
+        await expect(
+          f.sdk.bind({
+            projectId: f.projectId,
+            teamId: graph.id,
+            expectedTeamRevision: 1,
+            expectedRevision: null,
+          }),
+        ).rejects.toMatchObject({
+          status: 409,
+          code: "agent_team_graph_unsupported",
+        });
+        expect(await f.sdk.list({ projectId: f.projectId })).toEqual({
+          teams: [graph],
+          binding: null,
+        });
+        expect(resolvePluginMention).not.toHaveBeenCalled();
+        assertNoGraphRuntime(harness, f.host.id);
+      });
+    },
+  );
+
+  it.each(graphDraftCases)(
+    "refuses fresh create, send and queue for bound $name before callbacks or mutation receipts",
+    async ({ makeDefinition }) => {
+      await withTestHarness(async (harness) => {
+        const f = fixture(harness);
+        const graph = makeDefinition(f);
         await f.sdk.save({
           projectId: f.projectId,
           definition: graph,
           expectedRevision: null,
-        }),
-      ).toEqual(graph);
-      expect(
-        await f.sdk.get({ projectId: f.projectId, teamId: graph.id }),
-      ).toEqual(graph);
-      await expect(
-        f.sdk.bind({
+        });
+        setProjectAgentTeam(harness.db, {
           projectId: f.projectId,
           teamId: graph.id,
+          expectedRevision: null,
+        });
+        expect(await f.sdk.destination({ threadId: f.thread.id })).toEqual({
+          kind: "team-unconfigured",
+          activeTeamLaunch: null,
+        });
+        const initialThreads = harness.db.select().from(threads).all();
+        const post = (path: string, body: object) =>
+          harness.app.request(path, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          });
+        for (const [path, body] of [
+          [
+            "/api/v1/threads",
+            {
+              projectId: f.projectId,
+              origin: "sdk",
+              environment: { type: "reuse", environmentId: f.environment.id },
+              input: graphMentionInput(),
+              clientMutationId: "graph-create",
+              clientMessageId: "graph-create-message",
+            },
+          ],
+          [
+            `/api/v1/threads/${f.thread.id}/send`,
+            {
+              input: graphMentionInput(),
+              mode: "auto",
+              clientMutationId: "graph-send",
+              clientMessageId: "graph-send-message",
+            },
+          ],
+          [
+            `/api/v1/threads/${f.thread.id}/queued-messages`,
+            {
+              input: graphMentionInput(),
+              clientMutationId: "graph-queue",
+              clientMessageId: "graph-queue-message",
+            },
+          ],
+        ] as const) {
+          const response = await post(path, body);
+          expect(response.status).toBe(409);
+          expect(await response.json()).toMatchObject({
+            code: "agent_team_graph_unsupported",
+          });
+        }
+        expect(resolvePluginMention).not.toHaveBeenCalled();
+        expect(harness.db.select().from(threads).all()).toEqual(initialThreads);
+        expect(harness.db.select().from(agentTeamChatIntents).all()).toEqual(
+          [],
+        );
+        expect(harness.db.select().from(threadMessageMutations).all()).toEqual(
+          [],
+        );
+        expect(harness.db.select().from(queuedThreadMessages).all()).toEqual(
+          [],
+        );
+        expect(
+          await f.sdk.get({ projectId: f.projectId, teamId: graph.id }),
+        ).toEqual(graph);
+        assertNoGraphRuntime(harness, f.host.id);
+      });
+    },
+  );
+
+  it.each(graphDraftCases)(
+    "replays accepted manual receipts after the attached draft gains $name",
+    async ({ makeDefinition }) => {
+      await withTestHarness(async (harness) => {
+        const f = fixture(harness);
+        await f.sdk.save({
+          projectId: f.projectId,
+          definition: f.definition,
+          expectedRevision: null,
+        });
+        await f.sdk.bind({
+          projectId: f.projectId,
+          teamId: f.definition.id,
           expectedTeamRevision: 1,
           expectedRevision: null,
-        }),
-      ).rejects.toMatchObject({
-        status: 409,
-        code: "agent_team_graph_unsupported",
-      });
-      expect(await f.sdk.list({ projectId: f.projectId })).toEqual({
-        teams: [graph],
-        binding: null,
-      });
-      expect(resolvePluginMention).not.toHaveBeenCalled();
-      assertNoGraphRuntime(harness, f.host.id);
-    });
-  });
-
-  it("refuses fresh create, send and queue capture for a legacy bound graph before callbacks or mutation receipts", async () => {
-    await withTestHarness(async (harness) => {
-      const f = fixture(harness);
-      const graph = graphDefinition(f);
-      await f.sdk.save({
-        projectId: f.projectId,
-        definition: graph,
-        expectedRevision: null,
-      });
-      setProjectAgentTeam(harness.db, {
-        projectId: f.projectId,
-        teamId: graph.id,
-        expectedRevision: null,
-      });
-      expect(await f.sdk.destination({ threadId: f.thread.id })).toEqual({
-        kind: "team-unconfigured",
-        activeTeamLaunch: null,
-      });
-      const initialThreads = harness.db.select().from(threads).all();
-      const post = (path: string, body: object) =>
-        harness.app.request(path, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
         });
-      for (const [path, body] of [
-        [
-          "/api/v1/threads",
-          {
-            projectId: f.projectId,
-            origin: "sdk",
-            environment: { type: "reuse", environmentId: f.environment.id },
-            input: graphMentionInput(),
-            clientMutationId: "graph-create",
-            clientMessageId: "graph-create-message",
-          },
-        ],
-        [
-          `/api/v1/threads/${f.thread.id}/send`,
-          {
-            input: graphMentionInput(),
-            mode: "auto",
-            clientMutationId: "graph-send",
-            clientMessageId: "graph-send-message",
-          },
-        ],
-        [
-          `/api/v1/threads/${f.thread.id}/queued-messages`,
-          {
-            input: graphMentionInput(),
-            clientMutationId: "graph-queue",
-            clientMessageId: "graph-queue-message",
-          },
-        ],
-      ] as const) {
-        const response = await post(path, body);
-        expect(response.status).toBe(409);
-        expect(await response.json()).toMatchObject({
-          code: "agent_team_graph_unsupported",
+        const sdk = createBbSdk({
+          transport: createHttpTransport({
+            baseUrl: "http://localhost",
+            runtime: "node",
+            fetch: async (input, init) =>
+              harness.app.fetch(new Request(input, init)),
+          }),
         });
-      }
-      expect(resolvePluginMention).not.toHaveBeenCalled();
-      expect(harness.db.select().from(threads).all()).toEqual(initialThreads);
-      expect(harness.db.select().from(agentTeamChatIntents).all()).toEqual([]);
-      expect(harness.db.select().from(threadMessageMutations).all()).toEqual(
-        [],
-      );
-      expect(harness.db.select().from(queuedThreadMessages).all()).toEqual([]);
-      expect(
-        await f.sdk.get({ projectId: f.projectId, teamId: graph.id }),
-      ).toEqual(graph);
-      assertNoGraphRuntime(harness, f.host.id);
-    });
-  });
-
-  it("replays accepted zero-edge send and create receipts after the attached draft gains graph edges", async () => {
-    await withTestHarness(async (harness) => {
-      const f = fixture(harness);
-      await f.sdk.save({
-        projectId: f.projectId,
-        definition: f.definition,
-        expectedRevision: null,
-      });
-      await f.sdk.bind({
-        projectId: f.projectId,
-        teamId: f.definition.id,
-        expectedTeamRevision: 1,
-        expectedRevision: null,
-      });
-      const sdk = createBbSdk({
-        transport: createHttpTransport({
-          baseUrl: "http://localhost",
-          runtime: "node",
-          fetch: async (input, init) =>
-            harness.app.fetch(new Request(input, init)),
-        }),
-      });
-      vi.mocked(resolvePluginMention).mockResolvedValue({
-        ok: true,
-        context: "Frozen graph capability context",
-        images: [],
-      });
-      const request = {
-        threadId: f.thread.id,
-        input: graphMentionInput(),
-        mode: "auto" as const,
-        sendAt: Date.now() + 3_600_000,
-        clientMutationId: "manual-send",
-        clientMessageId: "manual-send-message",
-      };
-      const send = await sdk.threads.send(request);
-      expect(send.delivery).toBe("queued");
-      const createBody = {
-        projectId: f.projectId,
-        origin: "sdk",
-        environment: { type: "reuse", environmentId: f.environment.id },
-        input: graphMentionInput(),
-        sendAt: request.sendAt,
-        clientMutationId: "manual-create",
-        clientMessageId: "manual-create-message",
-      };
-      const create = () =>
-        harness.app.request("/api/v1/threads", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(createBody),
+        vi.mocked(resolvePluginMention).mockResolvedValue({
+          ok: true,
+          context: "Frozen graph capability context",
+          images: [],
         });
-      const created = await create();
-      expect(created.status).toBe(201);
-      const origin = threadSchema.parse(await created.json());
-      expect(resolvePluginMention).toHaveBeenCalledTimes(2);
-      const graph = graphDefinition(f, 2);
-      await f.sdk.save({
-        projectId: f.projectId,
-        definition: graph,
-        expectedRevision: 1,
+        const request = {
+          threadId: f.thread.id,
+          input: graphMentionInput(),
+          mode: "auto" as const,
+          sendAt: Date.now() + 3_600_000,
+          clientMutationId: "manual-send",
+          clientMessageId: "manual-send-message",
+        };
+        const send = await sdk.threads.send(request);
+        expect(send.delivery).toBe("queued");
+        const createBody = {
+          projectId: f.projectId,
+          origin: "sdk",
+          environment: { type: "reuse", environmentId: f.environment.id },
+          input: graphMentionInput(),
+          sendAt: request.sendAt,
+          clientMutationId: "manual-create",
+          clientMessageId: "manual-create-message",
+        };
+        const create = () =>
+          harness.app.request("/api/v1/threads", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(createBody),
+          });
+        const created = await create();
+        expect(created.status).toBe(201);
+        const origin = threadSchema.parse(await created.json());
+        expect(resolvePluginMention).toHaveBeenCalledTimes(2);
+        const graph = makeDefinition(f, 2);
+        await f.sdk.save({
+          projectId: f.projectId,
+          definition: graph,
+          expectedRevision: 1,
+        });
+        expect(await f.sdk.destination({ threadId: f.thread.id })).toEqual({
+          kind: "team-unconfigured",
+          activeTeamLaunch: null,
+        });
+        expect(await sdk.threads.send(request)).toEqual(send);
+        const replay = await create();
+        expect(replay.status).toBe(201);
+        expect(threadSchema.parse(await replay.json()).id).toBe(origin.id);
+        expect(resolvePluginMention).toHaveBeenCalledTimes(2);
+        expect(
+          harness.db.select().from(agentTeamChatIntents).all(),
+        ).toHaveLength(2);
+        expect(
+          harness.db.select().from(threadMessageMutations).all(),
+        ).toHaveLength(2);
+        expect(
+          harness.db.select().from(queuedThreadMessages).all(),
+        ).toHaveLength(2);
+        assertNoGraphRuntime(harness, f.host.id);
       });
-      expect(await f.sdk.destination({ threadId: f.thread.id })).toEqual({
-        kind: "team-unconfigured",
-        activeTeamLaunch: null,
-      });
-      expect(await sdk.threads.send(request)).toEqual(send);
-      const replay = await create();
-      expect(replay.status).toBe(201);
-      expect(threadSchema.parse(await replay.json()).id).toBe(origin.id);
-      expect(resolvePluginMention).toHaveBeenCalledTimes(2);
-      expect(harness.db.select().from(agentTeamChatIntents).all()).toHaveLength(
-        2,
-      );
-      expect(
-        harness.db.select().from(threadMessageMutations).all(),
-      ).toHaveLength(2);
-      expect(harness.db.select().from(queuedThreadMessages).all()).toHaveLength(
-        2,
-      );
-      assertNoGraphRuntime(harness, f.host.id);
-    });
-  });
+    },
+  );
 
   it("shares save/read/attach revisions through the SDK and preserves accepted settings", async () => {
     await withTestHarness(async (harness) => {

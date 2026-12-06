@@ -1,3 +1,4 @@
+import { assertThreadIsNotAgentTeamGraphControl } from "./agent-team-graph.js";
 import { getAgentTeamChatIntent } from "./agent-team-chat-intents.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -17,6 +18,7 @@ import {
 } from "drizzle-orm";
 import {
   agentTeamDefinitionSchema,
+  isAgentTeamGraphDefinition,
   assertAgentTeamDelegation,
   buildAgentTeamRoleInstructions,
   permissionModeRank,
@@ -340,6 +342,14 @@ export function setProjectAgentTeam(
   );
 }
 
+function assertManualAgentTeamExecution(definition: AgentTeamDefinition): void {
+  if (isAgentTeamGraphDefinition(definition))
+    throw new AgentTeamStateError(
+      "invalid",
+      "Graph execution requires its persisted graph decision",
+    );
+}
+
 export function acceptAgentTeamRequestInTransaction(
   tx: DbTransaction,
   args: {
@@ -649,6 +659,7 @@ export function materializeFrozenAgentTeamChatRequestInTransaction(
       "conflict",
       "Frozen team intents are unavailable",
     );
+  assertManualAgentTeamExecution(lead.snapshot);
   const source: PromptInput[][] = [];
   const execution: PromptInput[][] = [];
   for (const intent of intents) {
@@ -826,6 +837,7 @@ export function reserveAgentTeamChildTaskInTransaction(
     taskGeneration: args.parentGeneration,
     requestGeneration: args.requestGeneration,
   });
+  assertManualAgentTeamExecution(request.snapshot);
   assertAgentTeamRequestAcceptsWork(tx, request.id);
   const delegationKey = JSON.stringify([parent.id, args.delegationKey]);
   const existing = tx
@@ -947,6 +959,7 @@ export function assertAgentTeamTaskQueueInTransaction(
   const input = getAgentTeamManagedInputByQueue(tx, queuedMessageId);
   if (!input) return null;
   const { execution, task, request } = requireManagedInputLive(tx, input);
+  assertManualAgentTeamExecution(request.snapshot);
   assertAgentTeamRequestAcceptsWork(tx, request.id);
   const queue = tx
     .select()
@@ -1021,6 +1034,7 @@ export function assertAgentTeamDispatchInTransaction(
     .where(eq(agentTeamTaskExecutions.threadId, args.threadId))
     .get();
   if (!owned) {
+    assertThreadIsNotAgentTeamGraphControl(tx, args.threadId);
     if (
       args.queuedMessageIds.length > 0 &&
       tx
@@ -1141,6 +1155,7 @@ export function enqueueAgentTeamTaskInTransaction(
   },
 ) {
   const { task, request } = requireLiveAgentTeamTask(tx, args);
+  assertManualAgentTeamExecution(request.snapshot);
   assertAgentTeamRequestAcceptsWork(tx, request.id);
   const accountBinding = requireAgentTeamRoleAccountBinding(tx, {
     request,
@@ -2471,6 +2486,7 @@ export function enqueueAgentTeamContinuationInTransaction(
     tx,
     yieldInput,
   );
+  assertManualAgentTeamExecution(request.snapshot);
   assertAgentTeamRequestAcceptsWork(tx, request.id);
   requireAgentTeamRoleAccountBinding(tx, {
     request,

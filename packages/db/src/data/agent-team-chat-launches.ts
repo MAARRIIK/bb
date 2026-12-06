@@ -1,3 +1,4 @@
+import { listAgentTeamGraphCapacityReservations } from "./agent-team-graph.js";
 import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
 import {
@@ -12,6 +13,7 @@ import {
 } from "drizzle-orm";
 import {
   agentTeamChatInputBudgetError,
+  isAgentTeamGraphDefinition,
   flattenPromptInputGroups,
   isQueuedMessageFailedState,
   promptInputSchema,
@@ -21,6 +23,7 @@ import {
 import type { DbQueryConnection, DbTransaction } from "../connection.js";
 import {
   agentTeamChatIntents,
+  agentTeamRequests,
   agentTeamChatLaunches,
   agentTeamChatLaunchMembers,
   agentTeamTasks,
@@ -186,6 +189,11 @@ export function requireAgentTeamChatLaunchForStartInTransaction(
     ["completed", "failed", "cancelled"].includes(task.status)
   )
     throw new AgentTeamStateError("stopped", "Team chat launch is fenced");
+  if (isAgentTeamGraphDefinition(request.snapshot))
+    throw new AgentTeamStateError(
+      "invalid",
+      "Graph execution cannot use the manual root launcher",
+    );
   if (
     origin === undefined ||
     origin.deletedAt !== null ||
@@ -1171,12 +1179,16 @@ export function projectAgentTeamChatLaunchStatusInTransaction(
 export function listAgentTeamChatCapacityReservations(
   db: DbQueryConnection,
 ): { id: string; hostId: string }[] {
-  return db
+  const manual = db
     .select({
       id: sql<string>`coalesce(${agentTeamTaskExecutions.threadId}, ${agentTeamChatLaunches.originThreadId})`,
       hostId: agentTeamChatLaunches.originHostId,
     })
     .from(agentTeamChatLaunches)
+    .innerJoin(
+      agentTeamRequests,
+      eq(agentTeamRequests.id, agentTeamChatLaunches.requestId),
+    )
     .leftJoin(
       agentTeamTaskExecutions,
       and(
@@ -1191,7 +1203,20 @@ export function listAgentTeamChatCapacityReservations(
         ),
       ),
     )
-    .where(isNull(agentTeamChatLaunches.settledAt))
+    .where(
+      and(
+        isNull(agentTeamChatLaunches.settledAt),
+        sql`json_extract(${agentTeamRequests.snapshot}, '$.execution.mode') IS NOT 'graph-v1'`,
+      ),
+    )
     .orderBy(asc(agentTeamChatLaunches.originThreadId))
     .all();
+  return [
+    ...new Map(
+      [...manual, ...listAgentTeamGraphCapacityReservations(db)].map((row) => [
+        row.id,
+        row,
+      ]),
+    ).values(),
+  ];
 }

@@ -31,12 +31,38 @@ export interface CodexAppServerExitInfo {
   spawnFailed: boolean;
 }
 
+const AUTH_METHODS = new Set([
+  "initialize",
+  "initialized",
+  "config/read",
+  "configRequirements/read",
+  "account/login/start",
+  "account/login/cancel",
+  "account/login/completed",
+]);
+
+export interface CodexAuthProcessMetadata {
+  direction: "bridge→provider" | "provider→bridge";
+  category:
+    | "request"
+    | "response"
+    | "notification"
+    | "unknown"
+    | "stderr"
+    | "exit";
+  method?: string;
+}
+
 interface CreateCodexAppServerConnectionOptions {
   command: string;
   args: string[];
   cwd: string;
   env: Record<string, string | undefined>;
   recordThreadId: string | null;
+  authPurpose?: {
+    record(event: CodexAuthProcessMetadata): void | Promise<void>;
+    onUnsupportedRequest(): void;
+  };
   onNotification(method: string, params: unknown): void;
   onRequest(
     method: string,
@@ -82,6 +108,7 @@ export class CodexAppServerRpcError extends Error {
 }
 
 interface PendingChildRequest {
+  method: string;
   resolve(value: unknown): void;
   reject(error: Error): void;
   timeout: NodeJS.Timeout | null;
@@ -122,7 +149,17 @@ function isClosedChildStdinError(error: Error): boolean {
 
 export function createCodexAppServerConnection(
   options: CreateCodexAppServerConnectionOptions,
-): CodexAppServerConnection {
+): CodexAppServerConnection & {
+  notify(method: string, params?: unknown): void;
+} {
+  const auth = options.authPurpose;
+  const metadata = (event: CodexAuthProcessMetadata): void => {
+    try {
+      void Promise.resolve(auth?.record(Object.freeze(event))).catch(() => {});
+    } catch {}
+  };
+  const safeMethod = (method: string): { method?: string } =>
+    AUTH_METHODS.has(method) ? { method } : {};
   const child: ChildProcess = experimental_spawnPortableProcess({
     command: options.command,
     args: options.args,
@@ -130,9 +167,10 @@ export function createCodexAppServerConnection(
     env: options.env,
     stdio: ["pipe", "pipe", "pipe"],
   });
-  experimental_recordProviderChildIo(child, {
-    threadId: options.recordThreadId,
-  });
+  if (auth === undefined)
+    experimental_recordProviderChildIo(child, {
+      threadId: options.recordThreadId,
+    });
 
   const pending = new Map<number, PendingChildRequest>();
   const stderrChunks: string[] = [];
@@ -153,6 +191,10 @@ export function createCodexAppServerConnection(
   });
 
   function pushStderrChunk(chunk: string): void {
+    if (auth !== undefined) {
+      metadata({ direction: "provider→bridge", category: "stderr" });
+      return;
+    }
     stderrChunks.push(chunk);
     if (stderrChunks.length > STDERR_TAIL_MAX_CHUNKS) {
       stderrChunks.shift();
@@ -203,7 +245,10 @@ export function createCodexAppServerConnection(
       "code" in error && typeof error.code === "string"
         ? ` (${error.code})`
         : "";
-    const detail = `stdin failed${code}: ${error.message}`;
+    const detail =
+      auth === undefined
+        ? `stdin failed${code}: ${error.message}`
+        : "auth stdin failed";
     stdinFailure = new CodexAppServerExitedError(`codex app-server ${detail}`);
     pushStderrChunk(detail);
     killStarted = true;
@@ -239,7 +284,9 @@ export function createCodexAppServerConnection(
     stdoutLines?.close();
     child.stdout?.destroy();
     child.stderr?.destroy();
-    const stderrTail = stderrChunks.join("\n");
+    const stderrTail = auth === undefined ? stderrChunks.join("\n") : "";
+    if (auth !== undefined)
+      metadata({ direction: "provider→bridge", category: "exit" });
     rejectAllPending(
       new CodexAppServerExitedError(
         `codex app-server exited (code ${status.code ?? "null"}, signal ${status.signal ?? "null"})${
@@ -249,7 +296,10 @@ export function createCodexAppServerConnection(
       ),
     );
     try {
-      options.onExit({ ...status, stderrTail, spawnFailed });
+      const notified = options.onExit({ ...status, stderrTail, spawnFailed });
+      if (auth !== undefined) void Promise.resolve(notified).catch(() => {});
+    } catch (error) {
+      if (auth === undefined) throw error;
     } finally {
       resolveExit();
     }
@@ -263,6 +313,8 @@ export function createCodexAppServerConnection(
       }
       const message = parseChildLine(line);
       if (!message) {
+        if (auth !== undefined)
+          metadata({ direction: "provider→bridge", category: "unknown" });
         return;
       }
 
@@ -274,8 +326,16 @@ export function createCodexAppServerConnection(
         const numericId = typeof id === "number" ? id : Number(id);
         const request = pending.get(numericId);
         if (!request) {
+          if (auth !== undefined)
+            metadata({ direction: "provider→bridge", category: "unknown" });
           return;
         }
+        if (auth !== undefined)
+          metadata({
+            direction: "provider→bridge",
+            category: "response",
+            ...safeMethod(request.method),
+          });
         pending.delete(numericId);
         if (request.timeout !== null) {
           clearTimeout(request.timeout);
@@ -283,10 +343,12 @@ export function createCodexAppServerConnection(
         if (message.error) {
           request.reject(
             new CodexAppServerRpcError(
-              message.error.message ??
-                `codex app-server returned error code ${message.error.code ?? "unknown"}`,
-              message.error.code,
-              message.error.data,
+              auth === undefined
+                ? (message.error.message ??
+                    `codex app-server returned error code ${message.error.code ?? "unknown"}`)
+                : "Codex auth native request failed",
+              auth === undefined ? message.error.code : undefined,
+              auth === undefined ? message.error.data : undefined,
             ),
           );
         } else {
@@ -296,6 +358,52 @@ export function createCodexAppServerConnection(
       }
 
       if (typeof message.method !== "string") {
+        if (auth !== undefined)
+          metadata({ direction: "provider→bridge", category: "unknown" });
+        return;
+      }
+      if (auth !== undefined) {
+        metadata({
+          direction: "provider→bridge",
+          category: "notification",
+          ...safeMethod(message.method),
+        });
+        if (typeof id === "string" || typeof id === "number") {
+          writeLine({
+            jsonrpc: "2.0",
+            id,
+            error: { code: -32601, message: "Unsupported auth request" },
+          });
+          try {
+            void Promise.resolve(auth.onUnsupportedRequest()).catch(() => {});
+          } catch {}
+          void killChild();
+          return;
+        }
+        if (message.method === "account/login/completed") {
+          const value = message.params;
+          if (
+            typeof value === "object" &&
+            value !== null &&
+            "success" in value &&
+            typeof value.success === "boolean"
+          )
+            try {
+              const notified = options.onNotification(message.method, {
+                loginId:
+                  "loginId" in value && typeof value.loginId === "string"
+                    ? value.loginId
+                    : null,
+                success: value.success,
+                error: value.success ? null : "native_login_failed",
+              });
+              void Promise.resolve(notified).catch(() => {
+                void killChild();
+              });
+            } catch {
+              void killChild();
+            }
+        }
         return;
       }
 
@@ -342,7 +450,7 @@ export function createCodexAppServerConnection(
   });
 
   child.stdin?.on("error", (error) => {
-    if (!isClosedChildStdinError(error)) {
+    if (auth === undefined && !isClosedChildStdinError(error)) {
       throw error;
     }
     handleBrokenStdin(error);
@@ -366,7 +474,25 @@ export function createCodexAppServerConnection(
     },
 
     request({ method, params, resultSchema, timeoutMs, signal }) {
-      if (signal?.aborted) return Promise.reject(signal.reason);
+      if (
+        auth !== undefined &&
+        (!AUTH_METHODS.has(method) ||
+          method === "initialized" ||
+          method === "account/login/completed" ||
+          (method === "account/login/start" &&
+            (typeof params !== "object" ||
+              params === null ||
+              !("type" in params) ||
+              params.type !== "chatgptDeviceCode" ||
+              Object.keys(params).length !== 1)))
+      )
+        return Promise.reject(new Error("Codex auth request unsupported"));
+      if (signal?.aborted)
+        return Promise.reject(
+          auth === undefined
+            ? signal.reason
+            : new Error("Codex auth request aborted"),
+        );
       if (finalized || killStarted) {
         return Promise.reject(
           new CodexAppServerExitedError("codex app-server is not running", {
@@ -385,17 +511,35 @@ export function createCodexAppServerConnection(
           if (entry.timeout !== null) clearTimeout(entry.timeout);
           signal?.removeEventListener("abort", onAbort);
         };
-        const onAbort = (): void => entry.reject(signal?.reason);
+        const onAbort = (): void =>
+          entry.reject(
+            auth === undefined
+              ? signal?.reason
+              : new Error("Codex auth request aborted"),
+          );
         const entry: PendingChildRequest = {
+          method,
           resolve: (value) => {
             cleanup();
+            if (auth !== undefined) {
+              try {
+                const parsed = resultSchema.safeParse(value);
+                if (parsed.success) resolve(parsed.data);
+                else reject(new Error("Codex auth response invalid"));
+              } catch {
+                reject(new Error("Codex auth response invalid"));
+              }
+              return;
+            }
             const parsed = resultSchema.safeParse(value);
             if (parsed.success) {
               resolve(parsed.data);
             } else {
               reject(
                 new Error(
-                  `codex app-server returned an unexpected ${method} result: ${parsed.error.message}`,
+                  auth === undefined
+                    ? `codex app-server returned an unexpected ${method} result: ${parsed.error.message}`
+                    : "Codex auth response invalid",
                 ),
               );
             }
@@ -418,12 +562,61 @@ export function createCodexAppServerConnection(
         }
         pending.set(id, entry);
         signal?.addEventListener("abort", onAbort, { once: true });
-        writeLine({ jsonrpc: "2.0", id, method, params });
+        if (auth !== undefined)
+          metadata({
+            direction: "bridge→provider",
+            category: "request",
+            ...safeMethod(method),
+          });
+        try {
+          writeLine({ jsonrpc: "2.0", id, method, params });
+        } catch (error) {
+          if (auth === undefined) throw error;
+          entry.reject(new Error("Codex auth transport failed"));
+        }
       });
     },
 
+    notify(method, params) {
+      if (auth !== undefined) {
+        if (method !== "initialized")
+          throw new Error("Codex auth notification unsupported");
+        metadata({
+          direction: "bridge→provider",
+          category: "notification",
+          method,
+        });
+      }
+      writeLine({ jsonrpc: "2.0", method, params });
+    },
     kill() {
       return killChild();
     },
   };
+}
+
+export function createCodexAuthAppServerConnection(
+  options: Omit<
+    CreateCodexAppServerConnectionOptions,
+    "recordThreadId" | "authPurpose" | "onRequest"
+  > & {
+    recordMetadata(event: CodexAuthProcessMetadata): void | Promise<void>;
+    onUnsupportedRequest(): void;
+  },
+) {
+  try {
+    return createCodexAppServerConnection({
+      ...options,
+      recordThreadId: null,
+      authPurpose: {
+        record: options.recordMetadata,
+        onUnsupportedRequest: options.onUnsupportedRequest,
+      },
+      onRequest() {},
+    });
+  } catch {
+    throw new CodexAppServerExitedError("Codex auth native launch failed", {
+      spawnFailed: true,
+    });
+  }
 }

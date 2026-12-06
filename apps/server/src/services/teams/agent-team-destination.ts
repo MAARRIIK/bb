@@ -1,7 +1,7 @@
+import { getAgentTeamThreadOwner } from "./agent-team-thread-ownership.js";
 import { eq } from "drizzle-orm";
 import {
   getAgentTeam,
-  getAgentTeamExecutionByThread,
   getActiveAgentTeamChatLaunchForOrigin,
   projectAgentTeamBindings,
   type DbConnection,
@@ -26,7 +26,7 @@ export function readAgentTeamDestination(
           rootTaskId: launch.rootTaskId,
           rootTaskGeneration: launch.rootTaskGeneration,
         };
-  if (getAgentTeamExecutionByThread(db, threadId) !== null)
+  if (getAgentTeamThreadOwner(db, threadId) !== null)
     return { kind: "provider", reason: "managed", activeTeamLaunch };
   const binding = db
     .select()

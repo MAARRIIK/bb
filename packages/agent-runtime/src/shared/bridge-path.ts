@@ -27,3 +27,19 @@ export function resolveBridgeWorkerProcessArgs(args: {
     ? sourceTypeScriptProcessArgs(sourceEntry)
     : [sourceEntry];
 }
+
+export function resolveAuthBridgeWorkerProcessArgs(args: {
+  bridgeBundleDir?: string;
+}): BridgeProcessArgs {
+  if (args.bridgeBundleDir)
+    return [
+      resolve(args.bridgeBundleDir, "bb-provider-auth-bridge-worker.mjs"),
+    ];
+  const sourceEntry = fileURLToPath(
+    import.meta
+      .resolve("@bb/provider-bridge-protocol/auth-bridge-worker-entry"),
+  );
+  return sourceEntry.endsWith(".ts")
+    ? sourceTypeScriptProcessArgs(sourceEntry)
+    : [sourceEntry];
+}

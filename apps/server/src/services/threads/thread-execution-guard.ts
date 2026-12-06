@@ -1,3 +1,4 @@
+import { assertAgentTeamControlHasExecution } from "../teams/agent-team-thread-ownership.js";
 import { getThread, type DbQueryConnection } from "@bb/db";
 import { ApiError } from "../../errors.js";
 
@@ -14,4 +15,5 @@ export function assertProviderThreadExecution(
       "team_origin_native_action",
       "This conversation routes work through its project team",
     );
+  assertAgentTeamControlHasExecution(db, threadId);
 }

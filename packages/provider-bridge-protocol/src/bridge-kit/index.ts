@@ -18,3 +18,11 @@ export * from "./provider-visibility-helpers.js";
 export * from "./runtime-json-rpc.js";
 export * from "./tool-arg-schemas.js";
 export * from "./unanswered-interaction.js";
+export {
+  AUTH_BRIDGE_REQUEST_METHODS,
+  isAuthBridgeRequestMethod,
+  isIssuedAuthRequestId,
+  parseAuthObject,
+  type AuthBridgeOperationMethod,
+  type AuthBridgeRequestMethod,
+} from "./provider-auth-privacy.js";

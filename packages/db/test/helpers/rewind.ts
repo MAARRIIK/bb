@@ -1,6 +1,11 @@
+import { sql } from "drizzle-orm";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { createConnection, type DbConnection } from "../../src/index.js";
+import {
+  createConnection,
+  type DbConnection,
+  type DbTransaction,
+} from "../../src/index.js";
 
 let beforeChatLaunchSchema: {
   migrationWhen: number;
@@ -128,6 +133,25 @@ function restoreTableBeforeChatLaunch(
   for (const index of indexes) db.$client.exec(index.sql);
 }
 
+export function dropAgentTeamGraphSchemaInTransaction(tx: DbTransaction): void {
+  for (const table of [
+    "agent_team_graph_decisions",
+    "agent_team_graph_scopes",
+  ]) {
+    const exists = tx.get(
+      sql`SELECT 1 FROM sqlite_master WHERE type='table' AND name=${table}`,
+    );
+    if (
+      exists !== undefined &&
+      tx.get(sql`SELECT 1 FROM ${sql.identifier(table)} LIMIT 1`) !== undefined
+    )
+      throw new Error("Cannot rewind populated graph ownership or decisions");
+  }
+  tx.run(sql`DROP TABLE IF EXISTS agent_team_graph_decisions`);
+  tx.run(sql`DROP TABLE IF EXISTS agent_team_graph_scopes`);
+  tx.run(sql`DROP INDEX IF EXISTS thread_message_mutations_thread_idx`);
+}
+
 export function dropAgentTeamChatLaunchSchema(db: DbConnection): void {
   const columns = db.$client
     .prepare<[], { name: string }>("PRAGMA table_info(threads)")
@@ -165,7 +189,8 @@ export function dropAgentTeamChatLaunchSchema(db: DbConnection): void {
   db.$client.pragma("foreign_keys = OFF");
   try {
     db.transaction(
-      () => {
+      (tx) => {
+        dropAgentTeamGraphSchemaInTransaction(tx);
         db.$client.exec(
           "DROP TABLE IF EXISTS provider_account_profile_revocations",
         );

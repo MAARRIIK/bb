@@ -3,6 +3,12 @@ import { join, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { Readable, Writable } from "node:stream";
 import { MAX_JSON_RPC_LINE_BYTES } from "./bounded-line-reader.js";
+import {
+  isProviderAuthMetadataOnly,
+  providerAuthLineMetadata,
+  sanitizeProviderAuthMetadata,
+  type ProviderAuthMetadataEvent,
+} from "./provider-auth-privacy.js";
 
 export const PROVIDER_BRIDGE_RECORD_DIR_ENV = "BB_PROVIDER_BRIDGE_RECORD_DIR";
 
@@ -50,6 +56,7 @@ export interface BridgeRecorderChildStreams {
 
 export interface BridgeRecorder {
   record(args: RecordBridgeLineArgs): void;
+  recordAuthMetadata(event: ProviderAuthMetadataEvent): void;
   recordRuntimeLine(
     direction: BridgeRecordingRuntimeDirection,
     line: string,
@@ -145,6 +152,19 @@ function pendingKey(id: string | number): string {
 }
 
 export function createBridgeRecorder(args: { dir: string }): BridgeRecorder {
+  return createRecorder(args, isProviderAuthMetadataOnly());
+}
+
+export function internal_DO_NOT_USE_createProviderAuthRecorder(args: {
+  dir: string;
+}): BridgeRecorder {
+  return createRecorder(args, true);
+}
+
+function createRecorder(
+  args: { dir: string },
+  metadataOnly: boolean,
+): BridgeRecorder {
   const dir = resolve(args.dir);
   const fds = new Map<string, number>();
   const runtimeRequestThreads = new Map<string, string | null>();
@@ -209,14 +229,25 @@ export function createBridgeRecorder(args: { dir: string }): BridgeRecorder {
       run,
       seq,
       dir: recordArgs.direction,
-      line: redactLine(recordArgs.line),
+      line:
+        metadataOnly || isProviderAuthMetadataOnly()
+          ? JSON.stringify(
+              providerAuthLineMetadata(recordArgs.direction, recordArgs.line),
+            )
+          : redactLine(recordArgs.line),
     };
     try {
       writeSync(
-        fdFor(safeScopeSegment(recordArgs.threadId), recordArgs.direction),
+        fdFor(
+          metadataOnly || isProviderAuthMetadataOnly()
+            ? BRIDGE_RECORDING_PROCESS_SCOPE
+            : safeScopeSegment(recordArgs.threadId),
+          recordArgs.direction,
+        ),
         `${JSON.stringify(entry)}\n`,
       );
     } catch (error) {
+      if (metadataOnly || isProviderAuthMetadataOnly()) return;
       process.stderr.write(
         `provider bridge recorder: failed to append to ${dir}: ${
           error instanceof Error ? error.message : String(error)
@@ -229,6 +260,10 @@ export function createBridgeRecorder(args: { dir: string }): BridgeRecorder {
     direction: BridgeRecordingRuntimeDirection,
     line: string,
   ): void {
+    if (metadataOnly || isProviderAuthMetadataOnly()) {
+      record({ direction, line, threadId: null });
+      return;
+    }
     const parsed = parseRuntimeLine(line);
     let threadId: string | null = parsed?.threadId ?? null;
     if (parsed !== null && parsed.id !== undefined) {
@@ -290,8 +325,28 @@ export function createBridgeRecorder(args: { dir: string }): BridgeRecorder {
     }
   }
 
+  function recordAuthMetadata(event: ProviderAuthMetadataEvent): void {
+    const safe = sanitizeProviderAuthMetadata(event);
+    if (safe === null || closed) return;
+    seq += 1;
+    const entry: BridgeRecordingEntry = {
+      ts: Date.now(),
+      run,
+      seq,
+      dir: safe.direction,
+      line: JSON.stringify(safe),
+    };
+    try {
+      writeSync(
+        fdFor(BRIDGE_RECORDING_PROCESS_SCOPE, safe.direction),
+        `${JSON.stringify(entry)}\n`,
+      );
+    } catch {}
+  }
+
   return {
     record,
+    recordAuthMetadata,
     recordRuntimeLine,
     recordChildIo,
     close() {
@@ -345,4 +400,10 @@ export function experimental_recordProviderChildIo(
   scope: { threadId: string | null },
 ): void {
   getBridgeRecorder()?.recordChildIo(child, scope);
+}
+
+export function internal_DO_NOT_USE_recordProviderAuthMetadata(
+  event: ProviderAuthMetadataEvent,
+): void {
+  getBridgeRecorder()?.recordAuthMetadata(event);
 }

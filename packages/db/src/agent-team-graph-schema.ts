@@ -1,0 +1,197 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+  type AnySQLiteColumn,
+} from "drizzle-orm/sqlite-core";
+import type { PromptInput } from "@bb/domain";
+import { threads } from "./schema.js";
+import {
+  agentTeamManagedInputs,
+  agentTeamRequests,
+  agentTeamTaskResults,
+  agentTeamTasks,
+} from "./agent-team-schema.js";
+
+export const agentTeamGraphScopes = sqliteTable(
+  "agent_team_graph_scopes",
+  {
+    id: text("id").primaryKey(),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => agentTeamRequests.id, { onDelete: "cascade" }),
+    requestGeneration: integer("request_generation").notNull(),
+    ownerTaskId: text("owner_task_id")
+      .notNull()
+      .references(() => agentTeamTasks.id, { onDelete: "cascade" }),
+    ownerGeneration: integer("owner_generation").notNull(),
+    parentScopeId: text("parent_scope_id").references(
+      (): AnySQLiteColumn => agentTeamGraphScopes.id,
+      { onDelete: "cascade" },
+    ),
+    controlThreadId: text("control_thread_id")
+      .notNull()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    originEnvironmentId: text("origin_environment_id").notNull(),
+    originHostId: text("origin_host_id").notNull(),
+    graphVersion: integer("graph_version").notNull(),
+    definitionHash: text("definition_hash").notNull(),
+    graphHash: text("graph_hash").notNull(),
+    ownerRoleHash: text("owner_role_hash").notNull(),
+    phase: text("phase", {
+      enum: [
+        "parked",
+        "active",
+        "blocked",
+        "finalizing",
+        "cancel_pending",
+        "closed",
+      ],
+    }).notNull(),
+    waitEpoch: integer("wait_epoch").notNull(),
+    cancelEpoch: integer("cancel_epoch").notNull(),
+    transitionCount: integer("transition_count").notNull(),
+    controlTurnCount: integer("control_turn_count").notNull(),
+    deadlineAt: integer("deadline_at").notNull(),
+    closedAt: integer("closed_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("agent_team_graph_scopes_control_idx").on(t.controlThreadId),
+    uniqueIndex("agent_team_graph_scopes_owner_idx").on(
+      t.ownerTaskId,
+      t.ownerGeneration,
+    ),
+    uniqueIndex("agent_team_graph_scopes_root_idx")
+      .on(t.requestId, t.requestGeneration)
+      .where(sql`${t.parentScopeId} IS NULL`),
+    index("agent_team_graph_scopes_request_idx").on(t.requestId, t.phase, t.id),
+    check(
+      "agent_team_graph_scopes_generation_check",
+      sql`${t.requestGeneration} >= 0 AND ${t.ownerGeneration} >= 0 AND ${t.graphVersion} = 1 AND ${t.waitEpoch} >= 0 AND ${t.cancelEpoch} >= 0 AND ${t.transitionCount} >= 0 AND ${t.controlTurnCount} >= 0`,
+    ),
+    check(
+      "agent_team_graph_scopes_hash_check",
+      sql`length(${t.definitionHash}) = 64 AND ${t.definitionHash} NOT GLOB '*[^0-9a-f]*' AND length(${t.graphHash}) = 64 AND ${t.graphHash} NOT GLOB '*[^0-9a-f]*' AND length(${t.ownerRoleHash}) = 64 AND ${t.ownerRoleHash} NOT GLOB '*[^0-9a-f]*'`,
+    ),
+    check(
+      "agent_team_graph_scopes_phase_check",
+      sql`${t.phase} IN ('parked','active','blocked','finalizing','cancel_pending','closed') AND (${t.phase} = 'closed') = (${t.closedAt} IS NOT NULL)`,
+    ),
+    check(
+      "agent_team_graph_scopes_time_check",
+      sql`${t.createdAt} >= 0 AND ${t.updatedAt} >= ${t.createdAt} AND ${t.deadlineAt} > ${t.createdAt} AND (${t.closedAt} IS NULL OR ${t.closedAt} >= ${t.createdAt})`,
+    ),
+  ],
+);
+
+export const agentTeamGraphDecisions = sqliteTable(
+  "agent_team_graph_decisions",
+  {
+    id: text("id").primaryKey(),
+    scopeId: text("scope_id")
+      .notNull()
+      .references(() => agentTeamGraphScopes.id, { onDelete: "cascade" }),
+    decisionKey: text("decision_key").notNull(),
+    kind: text("kind", {
+      enum: ["bootstrap", "result-edge", "review", "finalize", "retry"],
+    }).notNull(),
+    targetKind: text("target_kind", { enum: ["stage", "control"] }).notNull(),
+    state: text("state", {
+      enum: ["pending", "reserved", "bound", "cancelled"],
+    }).notNull(),
+    capacityState: text("capacity_state", {
+      enum: ["dormant", "held", "released"],
+    }).notNull(),
+    requestGeneration: integer("request_generation").notNull(),
+    ownerGeneration: integer("owner_generation").notNull(),
+    waitEpoch: integer("wait_epoch").notNull(),
+    cancelEpoch: integer("cancel_epoch").notNull(),
+    graphHash: text("graph_hash").notNull(),
+    sourceResultId: text("source_result_id").references(
+      () => agentTeamTaskResults.id,
+      { onDelete: "cascade" },
+    ),
+    verifierInputId: text("verifier_input_id").references(
+      () => agentTeamManagedInputs.id,
+      { onDelete: "cascade" },
+    ),
+    edgeId: text("edge_id"),
+    sourceHash: text("source_hash").notNull(),
+    targetNodeId: text("target_node_id"),
+    targetRoleId: text("target_role_id").notNull(),
+    targetRoleHash: text("target_role_hash").notNull(),
+    targetTaskId: text("target_task_id")
+      .notNull()
+      .references(() => agentTeamTasks.id, { onDelete: "cascade" }),
+    targetTaskGeneration: integer("target_task_generation").notNull(),
+    targetThreadId: text("target_thread_id").notNull(),
+    targetInputId: text("target_input_id").references(
+      () => agentTeamManagedInputs.id,
+      { onDelete: "cascade" },
+    ),
+    input: text("input", { mode: "json" }).$type<PromptInput[]>().notNull(),
+    payloadHash: text("payload_hash").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("agent_team_graph_decisions_bootstrap_idx")
+      .on(t.scopeId)
+      .where(sql`${t.kind} = 'bootstrap'`),
+    uniqueIndex("agent_team_graph_decisions_result_edge_idx")
+      .on(t.scopeId, t.sourceResultId, t.edgeId)
+      .where(sql`${t.kind} = 'result-edge'`),
+    uniqueIndex("agent_team_graph_decisions_key_idx").on(
+      t.scopeId,
+      t.decisionKey,
+    ),
+    uniqueIndex("agent_team_graph_decisions_stage_task_idx")
+      .on(t.targetTaskId)
+      .where(sql`${t.targetKind} = 'stage'`),
+    uniqueIndex("agent_team_graph_decisions_stage_thread_idx")
+      .on(t.targetThreadId)
+      .where(sql`${t.targetKind} = 'stage'`),
+    uniqueIndex("agent_team_graph_decisions_held_thread_idx")
+      .on(t.targetThreadId)
+      .where(sql`${t.capacityState} = 'held'`),
+    index("agent_team_graph_decisions_capacity_idx").on(
+      t.capacityState,
+      t.scopeId,
+      t.id,
+    ),
+    index("agent_team_graph_decisions_source_idx").on(
+      t.sourceResultId,
+      t.edgeId,
+    ),
+    check(
+      "agent_team_graph_decisions_kind_check",
+      sql`${t.kind} IN ('bootstrap','result-edge','review','finalize','retry') AND ${t.targetKind} IN ('stage','control') AND ((${t.kind} = 'bootstrap' AND ${t.targetKind} = 'stage' AND ${t.targetNodeId} IS NOT NULL AND ${t.sourceResultId} IS NULL AND ${t.edgeId} IS NULL) OR (${t.kind} = 'result-edge' AND ${t.targetKind} = 'stage' AND ${t.targetNodeId} IS NOT NULL AND ${t.sourceResultId} IS NOT NULL AND ${t.verifierInputId} IS NOT NULL AND ${t.edgeId} IS NOT NULL) OR (${t.kind} IN ('review','finalize') AND ${t.targetKind} = 'control' AND ${t.targetNodeId} IS NULL AND ${t.edgeId} IS NULL) OR ${t.kind} = 'retry')`,
+    ),
+    check(
+      "agent_team_graph_decisions_state_check",
+      sql`${t.state} IN ('pending','reserved','bound','cancelled') AND ${t.capacityState} IN ('dormant','held','released') AND (${t.state} <> 'cancelled' OR ${t.capacityState} = 'released') AND (${t.capacityState} <> 'held' OR ${t.state} IN ('reserved','bound'))`,
+    ),
+    check(
+      "agent_team_graph_decisions_generation_check",
+      sql`${t.requestGeneration} >= 0 AND ${t.ownerGeneration} >= 0 AND ${t.targetTaskGeneration} >= 0 AND ${t.waitEpoch} >= 0 AND ${t.cancelEpoch} >= 0`,
+    ),
+    check(
+      "agent_team_graph_decisions_hash_check",
+      sql`length(${t.graphHash}) = 64 AND ${t.graphHash} NOT GLOB '*[^0-9a-f]*' AND length(${t.sourceHash}) = 64 AND ${t.sourceHash} NOT GLOB '*[^0-9a-f]*' AND length(${t.targetRoleHash}) = 64 AND ${t.targetRoleHash} NOT GLOB '*[^0-9a-f]*' AND length(${t.payloadHash}) = 64 AND ${t.payloadHash} NOT GLOB '*[^0-9a-f]*'`,
+    ),
+    check(
+      "agent_team_graph_decisions_input_check",
+      sql`json_valid(${t.input}) AND json_type(${t.input}) = 'array'`,
+    ),
+    check(
+      "agent_team_graph_decisions_time_check",
+      sql`${t.createdAt} >= 0 AND ${t.updatedAt} >= ${t.createdAt}`,
+    ),
+  ],
+);

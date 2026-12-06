@@ -1,3 +1,4 @@
+import { getManagedAgentTeamThreadOwner } from "./agent-team-graph.js";
 import { getAgentTeamChatOriginProvisioningIdForCapture } from "./agent-team-chat-environments.js";
 import { getPublicThreadMessageMutationIdentity } from "./thread-message-mutations.js";
 import { createHash } from "node:crypto";
@@ -8,6 +9,7 @@ import {
   agentTeamChatIdentifierSchema,
   agentTeamChatInputSchema,
   agentTeamDefinitionSchema,
+  isAgentTeamGraphDefinition,
   buildAgentTeamRoleInstructions,
   canonicalProjectAttachmentPath,
   isStandaloneBuiltinClearCommand,
@@ -50,7 +52,6 @@ import {
 import {
   AgentTeamStateError,
   getAgentTeam,
-  getAgentTeamExecutionByThread,
 } from "./agent-teams.js";
 import { getProjectAttachmentBackfill } from "./project-attachment-backfill.js";
 import { getProjectAttachment } from "./project-attachments.js";
@@ -308,6 +309,7 @@ function frozenRoute(
   requireIdentifier(supplied.originHostId);
   if (!snapshot.success || !environment.success)
     invalid("Invalid team chat capture route");
+  if (isAgentTeamGraphDefinition(snapshot.data)) invalid("Graph capture requires its persisted graph admission");
   if (snapshot.data.projectId !== command.projectId)
     invalid("The selected team belongs to another project");
   const entries: [string, ProviderAccountBindingSnapshot][] = [];
@@ -402,7 +404,7 @@ export function insertCapturedAgentTeamChatIntentInTransaction(
       "not_found",
       "Team chat origin is unavailable",
     );
-  if (getAgentTeamExecutionByThread(tx, origin.id) !== null)
+  if (getManagedAgentTeamThreadOwner(tx, origin.id) !== null)
     throw new AgentTeamStateError(
       "invalid",
       "Managed executions cannot capture project team input",

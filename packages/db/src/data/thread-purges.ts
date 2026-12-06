@@ -11,6 +11,7 @@ import {
 import type { DbQueryConnection } from "../connection.js";
 import {
   agentTeamChatLaunches,
+  agentTeamGraphScopes,
   agentTeamTaskExecutions,
   agentTeamTasks,
   events,
@@ -48,6 +49,20 @@ export function nextThreadPurge(
           args.excludedThreadIds.size === 0
             ? undefined
             : notInArray(threadPurges.threadId, [...args.excludedThreadIds]),
+          notExists(
+            db
+              .select({ id: agentTeamGraphScopes.id })
+              .from(agentTeamGraphScopes)
+              .where(
+                and(
+                  eq(
+                    agentTeamGraphScopes.controlThreadId,
+                    threadPurges.threadId,
+                  ),
+                  sql`${agentTeamGraphScopes.phase} <> 'closed'`,
+                ),
+              ),
+          ),
           notExists(
             db
               .select({ id: agentTeamChatLaunches.id })
@@ -116,6 +131,16 @@ export function deleteThreadPurgeBatch(
   },
 ): number {
   if (
+    db
+      .select({ id: agentTeamGraphScopes.id })
+      .from(agentTeamGraphScopes)
+      .where(
+        and(
+          eq(agentTeamGraphScopes.controlThreadId, args.threadId),
+          sql`${agentTeamGraphScopes.phase} <> 'closed'`,
+        ),
+      )
+      .get() !== undefined ||
     db
       .select({ id: agentTeamChatLaunches.id })
       .from(agentTeamChatLaunches)

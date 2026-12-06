@@ -210,6 +210,7 @@ export {
   errorEnvelopeSchema,
   experimental_isProviderBridgeRecording,
   experimental_recordProviderChildIo,
+  internal_DO_NOT_USE_recordProviderAuthMetadata,
   extractResultText,
   fileReadPresentation as experimental_fileReadPresentation,
   formatCommand as experimental_formatCommand,

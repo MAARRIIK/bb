@@ -1693,3 +1693,5 @@ export const projectAttachmentBackfills = sqliteTable(
     error: text("error"),
   },
 );
+
+export * from "./agent-team-graph-schema.js";

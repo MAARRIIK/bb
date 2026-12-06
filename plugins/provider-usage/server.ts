@@ -72,6 +72,10 @@ function normalizedUsage(
         planLabel: usage.planLabel || null,
         windows: usage.windows.map((window) => ({
           id: window.id,
+          kind: window.kind,
+          ...(window.durationSeconds === undefined
+            ? {}
+            : { durationSeconds: window.durationSeconds }),
           label: window.label,
           model: window.model || null,
           usedPercent: window.usedPercent,

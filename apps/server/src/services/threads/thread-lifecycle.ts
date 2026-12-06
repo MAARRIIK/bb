@@ -1,3 +1,4 @@
+import { assertAgentTeamControlHasExecution } from "../teams/agent-team-thread-ownership.js";
 import { assertProviderThreadExecution } from "./thread-execution-guard.js";
 import {
   requireCurrentProviderSession,
@@ -826,6 +827,7 @@ export function requestThreadStopInTransaction(
   deps: CommandResultSettlementDeps,
   threadId: string,
 ): PreStartStopResult {
+  assertAgentTeamControlHasExecution(deps.db, threadId);
   const requested = runThreadLifecycleInTransaction(deps, threadId, {
     type: "stop.requested",
     reason: "manual-stop",
@@ -1023,6 +1025,7 @@ export async function stopThreadForCurrentState(
   environment: StopEnvironment | null,
   options?: { requireStopped?: true; expectedSource?: ProviderSessionSource },
 ): Promise<void> {
+  assertAgentTeamControlHasExecution(deps.db, thread.id);
   const source = requireThreadProviderSessionSource(deps.db, thread.id);
   if (options?.expectedSource !== undefined)
     requireCurrentProviderSession(source, options.expectedSource);

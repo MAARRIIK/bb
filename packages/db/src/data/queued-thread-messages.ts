@@ -1,3 +1,4 @@
+import { assertThreadIsNotAgentTeamGraphControl } from "./agent-team-graph.js";
 import { nextPersistedRetryAt } from "../persisted-retry.js";
 import { acquireProjectAttachmentOwnership } from "./project-attachments.js";
 import {
@@ -1010,6 +1011,7 @@ export function createQueuedThreadMessageInTransaction(
   tx: DbTransaction,
   input: CreateQueuedThreadMessageInput,
 ) {
+  assertThreadIsNotAgentTeamGraphControl(tx, input.threadId);
   const now = Date.now();
   const id = input.id ?? createQueuedThreadMessageId();
   if (input.target === undefined) {
@@ -1139,6 +1141,7 @@ export function updateCoalescedQueuedThreadMessageInTransaction(
   tx: DbTransaction,
   input: UpdateCoalescedQueuedThreadMessageInput,
 ): QueuedThreadMessageRow | null {
+  assertThreadIsNotAgentTeamGraphControl(tx, input.threadId);
   const now = Date.now();
   acquireProjectAttachmentOwnership(
     tx,
@@ -1171,6 +1174,7 @@ export function deleteCoalescedQueuedThreadMessageInTransaction(
   tx: DbTransaction,
   pending: QueuedThreadMessageRow,
 ): QueuedThreadMessageRow | null {
+  assertThreadIsNotAgentTeamGraphControl(tx, pending.threadId);
   const deleted =
     tx
       .delete(queuedThreadMessages)
@@ -1270,6 +1274,7 @@ export function updateQueuedThreadMessage(
 ): UpdateQueuedThreadMessageResult {
   const result = db.transaction(
     (tx): UpdateQueuedThreadMessageResult => {
+      assertThreadIsNotAgentTeamGraphControl(tx, input.threadId);
       const existing = getQueuedThreadMessage(tx, input.id);
       if (!existing || existing.threadId !== input.threadId) {
         return { kind: "not_found" };
@@ -1447,6 +1452,7 @@ export function holdQueuedThreadMessageForEdit(
 ): HoldQueuedThreadMessageForEditResult {
   return db.transaction(
     (tx): HoldQueuedThreadMessageForEditResult => {
+      assertThreadIsNotAgentTeamGraphControl(tx, args.threadId);
       const existing = getQueuedThreadMessage(tx, args.id);
       if (!existing || existing.threadId !== args.threadId) {
         return { kind: "not_found" };
@@ -1468,18 +1474,24 @@ export function releaseQueuedThreadMessageEditHold(
   db: DbConnection,
   args: QueuedThreadMessageEditHoldArgs,
 ): boolean {
-  return (
-    db
-      .update(queuedThreadMessages)
-      .set({ editHeldUntil: null })
-      .where(
-        and(
-          eq(queuedThreadMessages.id, args.id),
-          eq(queuedThreadMessages.threadId, args.threadId),
-          isNotNull(queuedThreadMessages.editHeldUntil),
-        ),
-      )
-      .run().changes > 0
+  return db.transaction(
+    (tx) => {
+      assertThreadIsNotAgentTeamGraphControl(tx, args.threadId);
+      return (
+        tx
+          .update(queuedThreadMessages)
+          .set({ editHeldUntil: null })
+          .where(
+            and(
+              eq(queuedThreadMessages.id, args.id),
+              eq(queuedThreadMessages.threadId, args.threadId),
+              isNotNull(queuedThreadMessages.editHeldUntil),
+            ),
+          )
+          .run().changes > 0
+      );
+    },
+    { behavior: "immediate" },
   );
 }
 
@@ -2037,13 +2049,32 @@ export function releaseQueuedMessageClaimsInTransaction(
   return true;
 }
 
-export function releaseQueuedMessageClaimsAfterHooksInTransaction(tx: DbTransaction, args: {threadId: string; claimed: readonly {id: string; claimToken: string}[]; now: number}): boolean {
+export function releaseQueuedMessageClaimsAfterHooksInTransaction(
+  tx: DbTransaction,
+  args: {
+    threadId: string;
+    claimed: readonly { id: string; claimToken: string }[];
+    now: number;
+  },
+): boolean {
   if (!releaseQueuedMessageClaimsInTransaction(tx, args)) return false;
   for (const claim of args.claimed) {
     const row = getQueuedThreadMessage(tx, claim.id);
-    if (row === null || row.threadId !== args.threadId || row.claimToken !== null) throw new Error("Released queue ownership changed");
+    if (
+      row === null ||
+      row.threadId !== args.threadId ||
+      row.claimToken !== null
+    )
+      throw new Error("Released queue ownership changed");
     if (teamQueueWaitingOn(row)?.kind !== "plugin") continue;
-    if (transitionQueuedMessage(tx, {row, now: args.now, transition: clearedWaitTransition(row, args.now)}) === null) throw new Error("Plugin hold clearance changed");
+    if (
+      transitionQueuedMessage(tx, {
+        row,
+        now: args.now,
+        transition: clearedWaitTransition(row, args.now),
+      }) === null
+    )
+      throw new Error("Plugin hold clearance changed");
   }
   return true;
 }
@@ -2137,6 +2168,7 @@ export function reorderQueuedThreadMessage({
   try {
     result = db.transaction(
       (tx): ReorderQueuedThreadMessageResult => {
+        assertThreadIsNotAgentTeamGraphControl(tx, threadId);
         const movedQueuedMessage = getQueuedThreadMessage(tx, queuedMessageId);
         if (!movedQueuedMessage || movedQueuedMessage.threadId !== threadId) {
           return { kind: "not_found" };
@@ -2309,13 +2341,15 @@ export function setQueuedThreadMessageGroupBoundary({
   threadId,
 }: SetQueuedThreadMessageGroupBoundaryArgs): SetQueuedThreadMessageGroupBoundaryResult {
   const result = db.transaction(
-    (tx) =>
-      applyQueuedThreadMessageGroupBoundary(
+    (tx) => {
+      assertThreadIsNotAgentTeamGraphControl(tx, threadId);
+      return applyQueuedThreadMessageGroupBoundary(
         tx,
         expectedGroupedPrefixQueuedMessageIds,
         threadId,
         groupBoundaryQueuedMessageId,
-      ),
+      );
+    },
     { behavior: "immediate" },
   );
 
@@ -3281,6 +3315,8 @@ export function deleteQueuedThreadMessage(
   const existing = db.transaction(
     (tx) => {
       const existing = getQueuedThreadMessage(tx, id);
+      if (existing)
+        assertThreadIsNotAgentTeamGraphControl(tx, existing.threadId);
       if (!existing) return null;
       if (existing.targetKind === "team")
         throw new AgentTeamStateError(

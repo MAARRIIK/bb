@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  lstat,
   mkdir,
   open,
   readFile,
@@ -62,6 +63,8 @@ type RegisteredProfile = z.infer<typeof profileSchema>;
 type DirectoryIdentity = z.infer<typeof directorySchema>;
 type ProvedOwner = z.infer<typeof ownerSchema>;
 type ProfileErrorCode =
+  | "profile_claimed"
+  | "profile_auth_present"
   | "profile_unavailable"
   | "profile_collision"
   | "profile_changed"
@@ -166,6 +169,8 @@ export interface ResolvedCodexAccountProfile {
     readonly fingerprint: string;
   };
   assertCurrent(): Promise<void>;
+  assertUnclaimed(): Promise<void>;
+  assertAuthAbsent(): Promise<void>;
   bindProvedOwner(owner: ProvedOwner): Promise<void>;
   assertProvedOwner(owner: ProvedOwner): Promise<void>;
 }
@@ -365,6 +370,26 @@ export class CodexAccountProfileRegistry {
       assertCurrent: async () => {
         await this.assertProfile(profile);
         await this.readOwnerMetadata(profile);
+      },
+      assertUnclaimed: async () => {
+        await this.assertProfile(profile);
+        if ((await this.readOwnerMetadata(profile)) !== null)
+          throw new CodexAccountProfileError("profile_claimed");
+        await this.assertProfile(profile);
+        if ((await this.readOwnerMetadata(profile)) !== null)
+          throw new CodexAccountProfileError("profile_claimed");
+      },
+      assertAuthAbsent: async () => {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          await this.assertProfile(profile);
+          try {
+            await lstat(join(profile.canonicalHome, "auth.json"));
+          } catch (error) {
+            if (hasFsCode(error, "ENOENT")) continue;
+            throw new CodexAccountProfileError("profile_unavailable");
+          }
+          throw new CodexAccountProfileError("profile_auth_present");
+        }
       },
       assertProvedOwner: (owner: ProvedOwner) =>
         this.assertProvedOwner(profile, owner),

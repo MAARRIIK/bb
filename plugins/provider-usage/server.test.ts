@@ -72,6 +72,8 @@ it("lists cheaply, fetches only the selected source/provider, preserves failed m
         windows: [
           {
             id: "week",
+            kind: "weekly",
+            durationSeconds: 604_800,
             label: "Weekly",
             usedPercent: 42,
             resetsAt: null,
@@ -171,7 +173,17 @@ it("lists cheaply, fetches only the selected source/provider, preserves failed m
             {
               observedAt: 123,
               source: { pluginId: "pool", displayName: "Account Pooler" },
-              usage: { windows: [{ id: "week", model: null }] },
+              usage: {
+                windows: [
+                  {
+                    id: "week",
+                    kind: "weekly",
+                    durationSeconds: 604_800,
+                    label: "Weekly limit",
+                    model: null,
+                  },
+                ],
+              },
             },
             { observedAt: 123 },
             { observedAt: null },

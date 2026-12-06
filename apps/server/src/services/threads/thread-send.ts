@@ -1,3 +1,4 @@
+import { getAgentTeamThreadOwner } from "../teams/agent-team-thread-ownership.js";
 import { requireProviderTransitionSettled } from "./provider-transition-guard.js";
 import {
   assertProviderThreadMessageMutationClaimInTransaction,
@@ -5,7 +6,6 @@ import {
   type ProviderThreadMessageMutationClaim,
   getEnvironment,
   getThread,
-  getAgentTeamExecutionByThread,
 } from "@bb/db";
 import type { DbConnection, DbTransaction, EnvironmentRow } from "@bb/db";
 import type {
@@ -606,8 +606,7 @@ async function sendThreadMessageWithoutContextClear(
 ): Promise<number> {
   const { environment, payload, thread } = args;
   assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
-  const managedExecution =
-    getAgentTeamExecutionByThread(deps.db, thread.id) !== null;
+  const managedThread = getAgentTeamThreadOwner(deps.db, thread.id) !== null;
   ensureThreadIsWritable(thread);
   if (args.trigger === "user") {
     ensureThreadIsNotAwaitingUserInteraction(deps, thread.id);
@@ -640,7 +639,7 @@ async function sendThreadMessageWithoutContextClear(
             senderThreadId,
           })
         : payload.input;
-  if (!managedExecution)
+  if (!managedThread)
     ({ input, inputGroups } = await appendPluginMentionContext({
       input,
       ...(inputGroups !== undefined ? { inputGroups } : {}),
@@ -671,7 +670,7 @@ async function sendThreadMessageWithoutContextClear(
       });
     }
   };
-  const resolvedInput = managedExecution
+  const resolvedInput = managedThread
     ? input
     : await resolvePromptAttachmentReferences({
         db: deps.db,

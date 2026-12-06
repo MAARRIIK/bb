@@ -1,8 +1,9 @@
+import { assertThreadIsNotAgentTeamGraphControl } from "./agent-team-graph.js";
 import {
   bindPendingAgentTeamChatOriginEnvironmentsInTransaction,
   bindPendingAgentTeamChatOriginEnvironmentsBeforeStartupRewriteInTransaction,
 } from "./agent-team-chat-environments.js";
-import { prepareCachedQuery } from "../connection.js";
+import { afterCommit, prepareCachedQuery } from "../connection.js";
 import { markThreadPruningPolicyWork } from "./thread-pruning-work.js";
 import { copyProjectAttachmentOwnership } from "./project-attachments.js";
 import {
@@ -39,6 +40,7 @@ import type { DbQueryConnection } from "../connection.js";
 import type { DbNotifier } from "../notifier.js";
 import {
   agentTeamChatLaunches,
+  agentTeamGraphScopes,
   agentTeamTaskExecutions,
   agentTeamTasks,
   environments,
@@ -364,6 +366,13 @@ export function createThread(
   const originKind = input.originKind ?? null;
   const thread = db.transaction(
     (tx) => {
+      for (const ownerId of [
+        input.parentThreadId,
+        input.sourceThreadId,
+        input.lifecycleOwnerThreadId,
+      ]) {
+        if (ownerId) assertThreadIsNotAgentTeamGraphControl(tx, ownerId);
+      }
       if (input.lifecycleOwnerThreadId) {
         const owner = tx
           .select({ id: threads.id })
@@ -2051,71 +2060,86 @@ export function updateThread(
   id: string,
   input: UpdateThreadInput,
 ) {
-  const now = Date.now();
-  const existing = db.select().from(threads).where(eq(threads.id, id)).get();
-  if (!existing) {
-    return null;
-  }
-  const changes: ThreadChangeKind[] = [];
-  if ("title" in input || "sectionId" in input) changes.push("title-changed");
-  if ("lastReadAt" in input) changes.push("read-state-changed");
-  if ("visibility" in input && input.visibility !== existing.visibility) {
-    changes.push("title-changed");
-  }
-  if (
-    "parentNotifications" in input &&
-    input.parentNotifications !== existing.parentNotifications
-  ) {
-    changes.push("title-changed");
-  }
-  if (
-    "parentThreadId" in input &&
-    input.parentThreadId !== existing.parentThreadId
-  ) {
-    changes.push("parent-changed");
-  }
-  if (
-    "environmentId" in input &&
-    input.environmentId !== existing.environmentId
-  ) {
-    changes.push("environment-changed");
-  }
+  return db.transaction(
+    (tx) => {
+      assertThreadIsNotAgentTeamGraphControl(tx, id);
+      if (input.parentThreadId)
+        assertThreadIsNotAgentTeamGraphControl(tx, input.parentThreadId);
+      const now = Date.now();
+      const existing = tx
+        .select()
+        .from(threads)
+        .where(eq(threads.id, id))
+        .get();
+      if (!existing) {
+        return null;
+      }
+      const changes: ThreadChangeKind[] = [];
+      if ("title" in input || "sectionId" in input)
+        changes.push("title-changed");
+      if ("lastReadAt" in input) changes.push("read-state-changed");
+      if ("visibility" in input && input.visibility !== existing.visibility) {
+        changes.push("title-changed");
+      }
+      if (
+        "parentNotifications" in input &&
+        input.parentNotifications !== existing.parentNotifications
+      ) {
+        changes.push("title-changed");
+      }
+      if (
+        "parentThreadId" in input &&
+        input.parentThreadId !== existing.parentThreadId
+      ) {
+        changes.push("parent-changed");
+      }
+      if (
+        "environmentId" in input &&
+        input.environmentId !== existing.environmentId
+      ) {
+        changes.push("environment-changed");
+      }
 
-  const set: Partial<typeof threads.$inferInsert> = { updatedAt: now };
-  if ("title" in input) set.title = input.title;
-  if ("sectionId" in input) {
-    set.sectionId = input.sectionId;
-  }
-  if ("environmentId" in input) set.environmentId = input.environmentId;
-  if ("lastReadAt" in input) {
-    set.lastReadAt = input.lastReadAt;
-  }
-  if ("parentThreadId" in input) set.parentThreadId = input.parentThreadId;
-  if ("visibility" in input) set.visibility = input.visibility;
-  if ("parentNotifications" in input) {
-    set.parentNotifications = input.parentNotifications;
-  }
+      const set: Partial<typeof threads.$inferInsert> = { updatedAt: now };
+      if ("title" in input) set.title = input.title;
+      if ("sectionId" in input) {
+        set.sectionId = input.sectionId;
+      }
+      if ("environmentId" in input) set.environmentId = input.environmentId;
+      if ("lastReadAt" in input) {
+        set.lastReadAt = input.lastReadAt;
+      }
+      if ("parentThreadId" in input) set.parentThreadId = input.parentThreadId;
+      if ("visibility" in input) set.visibility = input.visibility;
+      if ("parentNotifications" in input) {
+        set.parentNotifications = input.parentNotifications;
+      }
 
-  const updated = db
-    .update(threads)
-    .set(set)
-    .where(eq(threads.id, id))
-    .returning()
-    .get();
-  if (updated && "title" in input) {
-    upsertThreadTitleSearchSegments(db, {
-      threadId: updated.id,
-      title: updated.title,
-      titleFallback: updated.titleFallback,
-      updatedAt: now,
-    });
-  }
-  if (updated && changes.length > 0) {
-    notifier.notifyThread(id, changes, {
-      projectId: existing.projectId,
-    });
-  }
-  return updated ?? null;
+      const updated = tx
+        .update(threads)
+        .set(set)
+        .where(eq(threads.id, id))
+        .returning()
+        .get();
+      if (updated && "title" in input) {
+        upsertThreadTitleSearchSegments(tx, {
+          threadId: updated.id,
+          title: updated.title,
+          titleFallback: updated.titleFallback,
+          updatedAt: now,
+        });
+      }
+      if (updated && changes.length > 0) {
+        afterCommit(tx, () =>
+          notifier.notifyThread(id, changes, {
+            projectId: existing.projectId,
+          }),
+        );
+      }
+      return updated ?? null;
+    },
+    { behavior: "immediate" },
+  );
 }
 
 export interface ThreadExecutionOverride {
@@ -2148,20 +2172,28 @@ export function setThreadExecutionOverride(
   db: ThreadWriteConnection,
   input: SetThreadExecutionOverrideInput,
 ) {
-  const set: Partial<typeof threads.$inferInsert> = { updatedAt: Date.now() };
-  if ("modelOverride" in input) {
-    set.modelOverride = input.modelOverride;
-  }
-  if ("reasoningLevelOverride" in input) {
-    set.reasoningLevelOverride = input.reasoningLevelOverride;
-  }
-  const updated = db
-    .update(threads)
-    .set(set)
-    .where(eq(threads.id, input.threadId))
-    .returning()
-    .get();
-  return updated ?? null;
+  return db.transaction(
+    (tx) => {
+      assertThreadIsNotAgentTeamGraphControl(tx, input.threadId);
+      const set: Partial<typeof threads.$inferInsert> = {
+        updatedAt: Date.now(),
+      };
+      if ("modelOverride" in input) {
+        set.modelOverride = input.modelOverride;
+      }
+      if ("reasoningLevelOverride" in input) {
+        set.reasoningLevelOverride = input.reasoningLevelOverride;
+      }
+      const updated = tx
+        .update(threads)
+        .set(set)
+        .where(eq(threads.id, input.threadId))
+        .returning()
+        .get();
+      return updated ?? null;
+    },
+    { behavior: "immediate" },
+  );
 }
 
 export interface SetThreadStartupContextInput {
@@ -2204,61 +2236,85 @@ export function deleteThread(
   notifier: DbNotifier,
   id: string,
 ) {
-  const existing = db.select().from(threads).where(eq(threads.id, id)).get();
-  if (!existing) return false;
-  if (
-    db
-      .select({ id: threads.id })
-      .from(threads)
-      .where(eq(threads.lifecycleOwnerThreadId, id))
-      .limit(1)
-      .get()
-  )
-    return false;
-  if (
-    db
-      .select({ id: agentTeamChatLaunches.id })
-      .from(agentTeamChatLaunches)
-      .where(
-        and(
-          eq(agentTeamChatLaunches.originThreadId, id),
-          isNull(agentTeamChatLaunches.settledAt),
-        ),
+  return db.transaction(
+    (tx) => {
+      if (
+        tx
+          .select({ id: agentTeamGraphScopes.id })
+          .from(agentTeamGraphScopes)
+          .where(
+            and(
+              eq(agentTeamGraphScopes.controlThreadId, id),
+              sql`${agentTeamGraphScopes.phase} <> 'closed'`,
+            ),
+          )
+          .get() !== undefined
       )
-      .limit(1)
-      .get()
-  )
-    return false;
-  if (
-    db
-      .select({ id: agentTeamTaskExecutions.id })
-      .from(agentTeamTaskExecutions)
-      .innerJoin(
-        agentTeamTasks,
-        eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+        return false;
+      const existing = tx
+        .select()
+        .from(threads)
+        .where(eq(threads.id, id))
+        .get();
+      if (!existing) return false;
+      if (
+        tx
+          .select({ id: threads.id })
+          .from(threads)
+          .where(eq(threads.lifecycleOwnerThreadId, id))
+          .limit(1)
+          .get()
       )
-      .innerJoin(
-        agentTeamChatLaunches,
-        eq(agentTeamChatLaunches.requestId, agentTeamTasks.requestId),
+        return false;
+      if (
+        tx
+          .select({ id: agentTeamChatLaunches.id })
+          .from(agentTeamChatLaunches)
+          .where(
+            and(
+              eq(agentTeamChatLaunches.originThreadId, id),
+              isNull(agentTeamChatLaunches.settledAt),
+            ),
+          )
+          .limit(1)
+          .get()
       )
-      .where(
-        and(
-          eq(agentTeamTaskExecutions.threadId, id),
-          isNull(agentTeamChatLaunches.settledAt),
-        ),
+        return false;
+      if (
+        tx
+          .select({ id: agentTeamTaskExecutions.id })
+          .from(agentTeamTaskExecutions)
+          .innerJoin(
+            agentTeamTasks,
+            eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+          )
+          .innerJoin(
+            agentTeamChatLaunches,
+            eq(agentTeamChatLaunches.requestId, agentTeamTasks.requestId),
+          )
+          .where(
+            and(
+              eq(agentTeamTaskExecutions.threadId, id),
+              isNull(agentTeamChatLaunches.settledAt),
+            ),
+          )
+          .get() !== undefined
       )
-      .get() !== undefined
-  )
-    return false;
-  db.delete(agentTeamChatLaunches)
-    .where(eq(agentTeamChatLaunches.originThreadId, id))
-    .run();
-  db.delete(threads).where(eq(threads.id, id)).run();
-  notifier.notifyThread(id, ["thread-deleted"], {
-    projectId: existing.projectId,
-  });
-  notifier.notifyProject(existing.projectId, ["threads-changed"]);
-  return true;
+        return false;
+      tx.delete(agentTeamChatLaunches)
+        .where(eq(agentTeamChatLaunches.originThreadId, id))
+        .run();
+      tx.delete(threads).where(eq(threads.id, id)).run();
+      afterCommit(tx, () => {
+        notifier.notifyThread(id, ["thread-deleted"], {
+          projectId: existing.projectId,
+        });
+        notifier.notifyProject(existing.projectId, ["threads-changed"]);
+      });
+      return true;
+    },
+    { behavior: "immediate" },
+  );
 }
 
 export function listThreadAncestors(

@@ -1,3 +1,5 @@
+import { requireAgentTeamChatExecutionSupported } from "./agent-team-chat-capabilities.js";
+import { getAgentTeamThreadOwner } from "./agent-team-thread-ownership.js";
 import { and, eq, isNull } from "drizzle-orm";
 import {
   AgentTeamStateError,
@@ -7,7 +9,6 @@ import {
   getAgentTeamChatLaunch,
   getThread,
   getAgentTeamExecutionByTask,
-  getAgentTeamExecutionByThread,
   getAgentTeamRequestByOriginKey,
   getEnvironment,
   getHost,
@@ -22,6 +23,7 @@ import {
 } from "@bb/db";
 import {
   DEFAULT_SERVICE_TIER,
+  getAgentTeamExecutionMode,
   agentTeamChatInputBudgetError,
 } from "@bb/domain";
 import { isCompatibleHostDaemonProtocolVersion } from "@bb/host-daemon-contract";
@@ -68,7 +70,7 @@ function requireLaunchOrigin(
       "stopped",
       "The originating conversation is unavailable",
     );
-  if (getAgentTeamExecutionByThread(tx, origin.id) !== null)
+  if (getAgentTeamThreadOwner(tx, origin.id) !== null)
     throw new AgentTeamStateError(
       "invalid",
       "A managed execution cannot bootstrap a root team request",
@@ -115,6 +117,8 @@ function requireLaunchOrigin(
 type LaunchOrigin = ReturnType<typeof requireLaunchOrigin>;
 
 function requireEntryRole(context: TaskContext) {
+  if (getAgentTeamExecutionMode(context.request.snapshot) === "graph-v1")
+    requireAgentTeamChatExecutionSupported(context.request.snapshot);
   const role = context.request.snapshot.roles.find(
     (entry) => entry.id === context.request.snapshot.entryRoleId,
   );
