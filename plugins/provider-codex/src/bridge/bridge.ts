@@ -3222,10 +3222,13 @@ type CodexGoalCommand = z.infer<typeof codexGoalCommandSchema>;
 function parseCodexGoalCommand(
   input: readonly PromptInput[],
 ): CodexGoalCommand | null {
-  const texts = input.flatMap((chunk) =>
+  const commandInput = input.filter(
+    (chunk) => chunk.type !== "text" || chunk.visibility !== "agent-only",
+  );
+  const texts = commandInput.flatMap((chunk) =>
     chunk.type === "text" ? [chunk.text] : [],
   );
-  if (texts.length !== input.length) {
+  if (texts.length === 0 || texts.length !== commandInput.length) {
     return null;
   }
   const match = /^\/goal\s+(\S+)$/u.exec(texts.join("").trim());

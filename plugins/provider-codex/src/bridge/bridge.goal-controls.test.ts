@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { experimental_createBridgeJsonRpcTestHarness as createBridgeJsonRpcTestHarness } from "@get-bb/plugin-sdk/provider-bridge/testing";
 import { z } from "zod";
+import type { PromptInput } from "@get-bb/plugin-sdk/provider-bridge";
 import { handleLine } from "./bridge.js";
 import {
   FULL_ACCESS_SESSION_OPTIONS,
@@ -115,13 +116,14 @@ function sendUserTurn(
   providerThreadId: string,
   requestId: number,
   clientRequestId: string,
-  text: string,
+  text: string | PromptInput[],
 ) {
   harness.sendRequest(requestId, "turn/start", {
     threadId: THREAD_ID,
     providerThreadId,
     clientRequestId,
-    input: [{ type: "text", text, mentions: [] }],
+    input:
+      typeof text === "string" ? [{ type: "text", text, mentions: [] }] : text,
     options: FULL_ACCESS_SESSION_OPTIONS,
   });
   return harness.waitForResponse(requestId);
@@ -270,3 +272,140 @@ it("sends other /goal text to Codex as a normal prompt", async () => {
     ),
   ).toBe(false);
 });
+
+const languageContext: PromptInput = {
+  type: "text",
+  visibility: "agent-only",
+  text: "[bb response language preference]\nUse Russian for user-facing explanations.\n[/bb response language preference]",
+  mentions: [],
+};
+
+const goalContext: PromptInput = {
+  type: "text",
+  visibility: "agent-only",
+  text: "[bb goal context]\nThe current Goal is paused.\n[/bb goal context]",
+  mentions: [],
+};
+
+function visibleText(text: string): PromptInput {
+  return { type: "text", text, mentions: [] };
+}
+
+it.each([
+  { command: "resume", initial: "paused", final: "active" },
+  { command: "pause", initial: "active", final: "paused" },
+  { command: "clear", initial: "paused", final: null },
+])(
+  "runs /goal $command with hidden language and goal context as a user control",
+  async ({ command, initial, final }) => {
+    const providerThreadId = await startThread(initial);
+
+    const response = await sendUserTurn(
+      providerThreadId,
+      2,
+      "creq_gactx222zz",
+      [languageContext, visibleText(`/goal ${command}`), goalContext],
+    );
+
+    expect(response.error).toBeUndefined();
+    const requests = recordedRequests();
+    expect(
+      requests
+        .filter((request) => request.method === "thread/goal/get")
+        .map((request) => request.params),
+    ).toContainEqual({ threadId: providerThreadId });
+    if (final === null) {
+      expect(
+        requests
+          .filter((request) => request.method === "thread/goal/clear")
+          .map((request) => request.params),
+      ).toEqual([{ threadId: providerThreadId }]);
+      expect(goalSetParams()).toEqual([]);
+    } else {
+      expect(goalSetParams()).toEqual([
+        { threadId: providerThreadId, origin: "user", status: final },
+      ]);
+    }
+    expect(requests.some((request) => request.method === "turn/start")).toBe(
+      false,
+    );
+  },
+);
+
+const ordinaryGoalPrompts: { name: string; input: PromptInput[] }[] = [
+  {
+    name: "an all-hidden command",
+    input: [{ ...visibleText("/goal resume"), visibility: "agent-only" }],
+  },
+  {
+    name: "a hidden command with visible ordinary text",
+    input: [
+      { ...visibleText("/goal resume"), visibility: "agent-only" },
+      visibleText("Explain the Goal"),
+    ],
+  },
+  {
+    name: "additional visible text",
+    input: [
+      languageContext,
+      visibleText("/goal resume"),
+      visibleText(" and explain the result"),
+    ],
+  },
+  {
+    name: "a visible language context tag",
+    input: [visibleText(languageContext.text), visibleText("/goal resume")],
+  },
+  {
+    name: "an attached file",
+    input: [
+      languageContext,
+      visibleText("/goal resume"),
+      { type: "localFile", path: "/tmp/goal-notes.txt" },
+    ],
+  },
+  {
+    name: "an attached image",
+    input: [
+      languageContext,
+      visibleText("/goal resume"),
+      { type: "image", url: "https://example.com/goal.png" },
+    ],
+  },
+  {
+    name: "a hidden attachment",
+    input: [
+      visibleText("/goal resume"),
+      {
+        type: "localFile",
+        path: "/tmp/goal-notes.txt",
+        visibility: "agent-only",
+      },
+    ],
+  },
+];
+
+it.each(ordinaryGoalPrompts)(
+  "keeps $name as an ordinary prompt",
+  async ({ input }) => {
+    const providerThreadId = await startThread("paused");
+    const requestsBeforeTurn = recordedRequests().length;
+
+    const response = await sendUserTurn(
+      providerThreadId,
+      2,
+      "creq_gaextra2zz",
+      input,
+    );
+
+    expect(response.error).toBeUndefined();
+    const requests = recordedRequests().slice(requestsBeforeTurn);
+    expect(requests.some((request) => request.method === "turn/start")).toBe(
+      true,
+    );
+    expect(
+      requests.some((request) => request.method.startsWith("thread/goal/")),
+    ).toBe(false);
+    expect(goalSetParams()).toEqual([]);
+  },
+);

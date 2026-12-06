@@ -1,0 +1,595 @@
+{
+  "checkedAt": "2026-12-07",
+  "scope": "Prototype provider groups, recorded runtime provider catalog and known additional ACP clients; not all products worldwide.",
+  "method": {
+    "officialPublicSourcesOnly": true,
+    "accountAccess": false,
+    "authenticatedRequests": false,
+    "inference": false,
+    "realResets": false,
+    "purchases": false,
+    "autoresetEnabled": false
+  },
+  "statusSemantics": {
+    "confirmed": "Documented feature for named route; does not establish this account's eligibility or balance.",
+    "unknown": "Not established by reviewed public evidence; not impossible or unsupported.",
+    "unknown_upstream": "The selected upstream issuer must be identified before deciding reset capability.",
+    "not_applicable_at_client_layer": "Only the routing/local layer has no owned cloud quota; upstream issuer may still offer resets."
+  },
+  "userConstraint": "Agents must not consume real reset grants or enable user autoreset during research, QA or M8. Synthetic reset tests only.",
+  "coverage": {
+    "codex": [
+      "codex-subscription"
+    ],
+    "claude": [
+      "claude-subscription-web-desktop-mobile-and-code",
+      "anthropic-api-console"
+    ],
+    "antigravity": [
+      "antigravity-personal"
+    ],
+    "qwen": [
+      "qwen-code-oauth",
+      "alibaba-coding-plan",
+      "alibaba-token-plan"
+    ],
+    "kimi": [
+      "kimi-membership-web-code"
+    ],
+    "acp-opencode": [
+      "opencode-go",
+      "opencode-console",
+      "opencode-byok"
+    ],
+    "openrouter": [
+      "openrouter-api"
+    ],
+    "claude-web": [
+      "claude-subscription-web-desktop-mobile-and-code"
+    ],
+    "kimi-web": [
+      "kimi-membership-web-code"
+    ],
+    "qwen-web": [
+      "qwen-studio-web"
+    ],
+    "deepseek-web": [
+      "deepseek-web"
+    ],
+    "ollama": [
+      "ollama-local",
+      "ollama-cloud-new",
+      "ollama-cloud-legacy"
+    ],
+    "claude-code": [
+      "claude-subscription-web-desktop-mobile-and-code",
+      "anthropic-api-console"
+    ],
+    "acp-antigravity-acp": [
+      "antigravity-personal"
+    ],
+    "acp-qwen-code": [
+      "qwen-code-oauth",
+      "alibaba-coding-plan",
+      "alibaba-token-plan"
+    ],
+    "acp-kimi-code": [
+      "kimi-membership-web-code"
+    ],
+    "pi": [
+      "pi-provider-and-local-routes"
+    ],
+    "acp-omp": [
+      "omp-provider-and-local-routes"
+    ],
+    "acp-cursor": [
+      "cursor-legacy-subscription",
+      "cursor-grok-build-x-subscription",
+      "grok-build-or-cursor-byok"
+    ],
+    "acp-hermes-agent": [
+      "hermes-direct-byok-and-external-oauth",
+      "hermes-nous-portal-subscription"
+    ],
+    "acp-grok": [
+      "cursor-grok-build-x-subscription",
+      "grok-build-or-cursor-byok"
+    ]
+  },
+  "runtimeRoster": [
+    {
+      "id": "codex",
+      "displayName": "Codex"
+    },
+    {
+      "id": "claude-code",
+      "displayName": "Claude Code"
+    },
+    {
+      "id": "acp-antigravity-acp",
+      "displayName": "Google Antigravity"
+    },
+    {
+      "id": "acp-kimi-code",
+      "displayName": "Kimi Code"
+    },
+    {
+      "id": "acp-qwen-code",
+      "displayName": "Qwen Code"
+    },
+    {
+      "id": "deepseek-web",
+      "displayName": "DeepSeek Web (experimental)"
+    },
+    {
+      "id": "pi",
+      "displayName": "Pi"
+    },
+    {
+      "id": "acp-cursor",
+      "displayName": "Cursor"
+    },
+    {
+      "id": "acp-hermes-agent",
+      "displayName": "Hermes Agent"
+    }
+  ],
+  "routes": [
+    {
+      "id": "codex-subscription",
+      "label": "Codex / ChatGPT",
+      "manualResetCapability": "confirmed",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "confirmed_documented_rpc",
+      "grantConsume": "confirmed_documented_rpc",
+      "findings": [
+        "Free promotional banked grants only; plan/offer controls coverage, eligibility and expiry. Paid instant resets and automatic/global resets are separate.",
+        "Existing documented machine adapter is version/account gated. This audit did not read an account or redeem a reset."
+      ],
+      "sources": [
+        "https://help.openai.com/en/articles/20001498-how-resets-work-in-codex",
+        "https://developers.openai.com/codex/app-server",
+        "https://help.openai.com/en/articles/20001507-paid-weekly-work-and-codex-rate-limit-resets"
+      ],
+      "baselineSourceDate": "2026-12-05",
+      "evidenceScope": "Existing documented baseline retained; no new Codex account inspection."
+    },
+    {
+      "id": "claude-subscription-web-desktop-mobile-and-code",
+      "label": "Claude Web / Claude Code",
+      "manualResetCapability": "confirmed",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "confirmed_ui_offer_not_account_balance",
+      "grantConsume": "unknown",
+      "findings": [
+        "Occasional eligible-plan offers restore five-hour, weekly, or Fable usage. Fable reset restores spent Fable weekly usage; any five-hour limit refills fully. Weekly schedule stays unchanged.",
+        "Can redeem before exhaustion. Redemption irreversible; expiry offer-specific; downgrade/cancel forfeits unused reset. No refund of billed overage and no change to usage-credit balance.",
+        "Settings > Usage > Limit resets > Reset for free; confirm. Official page says terminal/IDE button unavailable, shared restored usage still applies in Code.",
+        "Public documented API for listing grant IDs/count/expiry or redeeming not established. UI availability does not prove API absence. No private endpoint inference or account test."
+      ],
+      "sources": [
+        "https://support.claude.com/en/articles/17007452-what-is-a-limit-reset"
+      ]
+    },
+    {
+      "id": "anthropic-api-console",
+      "label": "Anthropic API / Console",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown_for_manual_reset",
+      "findings": [
+        "Console API route is separate from Claude plan limits. Monthly API credit claims are not limit resets; credits refresh each billing cycle, do not roll over, and do not increase Claude/Code limits.",
+        "Legacy Admin usage/cost reports provide historical API organization usage/cost; recommended replacement Usage and Cost Analytics API. This is not a consumer reset-grant counter or redeem endpoint. No account/API calls performed."
+      ],
+      "sources": [
+        "https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans",
+        "https://platform.claude.com/docs/en/manage-claude/usage-cost-api"
+      ]
+    },
+    {
+      "id": "cursor-legacy-subscription",
+      "label": "Cursor / Grok Build — старый тариф",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "Current official Cursor URL redirects into Grok Build docs. Legacy included usage resets monthly with billing cycle, unused included usage does not roll over. On-demand paid usage/upgrade are documented continuation options, not banked resets.",
+        "No public primary proof of a manually redeemable reset grant or API found in scoped search. Legacy route must remain separate from X Subscription and BYOK."
+      ],
+      "sources": [
+        "https://cursor.com/help/models-and-usage/usage-limits"
+      ]
+    },
+    {
+      "id": "cursor-grok-build-x-subscription",
+      "label": "Cursor / Grok Build — X Subscription",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown_reset_counter; confirmed_credit_grant_balance_ui",
+      "grantConsume": "unknown",
+      "findings": [
+        "New unified subscription has a shared weekly eligible first-party pool across supported Grok/Cursor surfaces. Third-party models are paid separately; no separate additive Build reset pool is established.",
+        "Paid top-ups fund prepaid balance; they are not resets. Promotional credit grants have remaining amount/expiry displayed in billing and apply automatically to eligible usage depending on grant. This confirms credit grants, not manual reset tokens.",
+        "Unswitched accounts retain existing billing behavior. No public reset-grant read/redeem API established."
+      ],
+      "sources": [
+        "https://cursor.com/help/models-and-usage/usage-limits",
+        "https://docs.grok.com/x-subscription/usage-limits",
+        "https://docs.grok.com/x-subscription/extra-usage",
+        "https://docs.grok.com/x-subscription/prepaid-balance",
+        "https://docs.grok.com/x-subscription/manage",
+        "https://docs.x.ai/build/overview"
+      ]
+    },
+    {
+      "id": "grok-consumer-website-apps",
+      "label": "Grok Web / приложения",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown_reset_counter",
+      "grantConsume": "unknown",
+      "findings": [
+        "Consumer route is not interchangeable with API key billing. Current X Subscription docs support weekly shared first-party usage; scope must be account-migration-specific.",
+        "Promo credit grants and paid extra usage do not prove manually redeemed resets. No account entitlement verified."
+      ],
+      "sources": [
+        "https://docs.grok.com/x-subscription/usage-limits",
+        "https://docs.grok.com/x-subscription/extra-usage",
+        "https://docs.grok.com/x-subscription/prepaid-balance"
+      ]
+    },
+    {
+      "id": "grok-build-or-cursor-byok",
+      "label": "Cursor / Grok Build — свой API-ключ",
+      "manualResetCapability": "unknown_upstream",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown_upstream",
+      "grantConsume": "unknown_reset_api",
+      "findings": [
+        "Grok Build official TUI supports browser login, device auth, and XAI_API_KEY. Keep API-key route separate from subscription.",
+        "Cursor individual BYOK model requests are billed directly by provider, outside included usage/prepaid credit.",
+        "Grok API limits are per API team/model RPS/TPM with cumulative-spend tiers; exceeding caps yields 429. Tier increases/requested capacity are not reset grants."
+      ],
+      "sources": [
+        "https://docs.x.ai/build/overview",
+        "https://cursor.com/help/models-and-usage/usage-limits",
+        "https://docs.grok.com/developers/rate-limits"
+      ]
+    },
+    {
+      "id": "pi-provider-and-local-routes",
+      "label": "Pi — внешние подключения",
+      "manualResetCapability": "not_applicable_at_client_layer",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "not_applicable_at_client_layer",
+      "grantConsume": "not_applicable_at_client_layer",
+      "findings": [
+        "Official Pi README documents existing provider subscriptions, API keys, custom providers and local llama.cpp. No Pi-owned inference subscription/grant is established by this client contract.",
+        "Upstream manual grants remain issuer-specific unknown unless separately proven; client context/session reset is unrelated."
+      ],
+      "sources": [
+        "https://github.com/earendil-works/pi/tree/main/packages/coding-agent"
+      ]
+    },
+    {
+      "id": "omp-provider-and-local-routes",
+      "label": "OMP — внешние подключения",
+      "manualResetCapability": "not_applicable_at_client_layer",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "not_applicable_at_client_layer",
+      "grantConsume": "not_applicable_at_client_layer",
+      "findings": [
+        "Official OMP README documents provider OAuth, coding-plan subscriptions, direct APIs/gateways and local runtimes. No OMP-owned inference grant established.",
+        "/fresh resets provider stream state, not quota. Provider fallback/backoff/credential rotation are not manual resets. Upstream grant availability must be assessed separately."
+      ],
+      "sources": [
+        "https://github.com/can1357/oh-my-pi"
+      ]
+    },
+    {
+      "id": "hermes-direct-byok-and-external-oauth",
+      "label": "Hermes — прямое подключение",
+      "manualResetCapability": "not_applicable_at_client_layer",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "not_applicable_at_client_layer",
+      "grantConsume": "not_applicable_at_client_layer",
+      "findings": [
+        "Hermes upstream docs distinguish direct BYOK/OAuth routes and Nous Portal. Do not assign Claude reset benefits to all Hermes traffic.",
+        "Route caveat from Hermes own docs: Anthropic OAuth requires Max plus purchased extra usage; base Max allowance is not consumed. This client-specific statement is not proof of Anthropic policy for all clients.",
+        "For xAI OAuth Hermes documents subscription quota explicitly for X Search; broader inference semantics are undocumented. No auth/CLI inference performed."
+      ],
+      "sources": [
+        "https://github.com/NousResearch/hermes-agent/blob/main/website/docs/integrations/providers.md"
+      ]
+    },
+    {
+      "id": "hermes-nous-portal-subscription",
+      "label": "Hermes — Nous Portal",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "Official Nous Portal pricing sells Hermes Agent Subscription with included daily/weekly/monthly limits. Therefore Hermes ecosystem cannot all be labelled pure-client/N/A.",
+        "Portal API keys always consume PAYG credits, not included usage. Exhaustion options documented: free model, wait for reset, or PAYG credits. Top-up is paid credit, not confirmed banked manual reset.",
+        "No official public proof of stored manual reset grants or count/read/redeem API established by scoped public docs."
+      ],
+      "sources": [
+        "https://portal.nousresearch.com/",
+        "https://portal.nousresearch.com/compare"
+      ]
+    },
+    {
+      "id": "antigravity-personal",
+      "label": "Google Antigravity",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "weekly baseline Free/Plus; Pro/Ultra five-hour refresh until weekly cap",
+        "purchased AI credits and one-time promotional credits for Pro/Ultra overages; not reset grants",
+        "confirmed display via /usage or /quota refresh"
+      ],
+      "sources": [
+        "https://antigravity.google/docs/plans",
+        "https://antigravity.google/docs/cli/commands/usage/"
+      ]
+    },
+    {
+      "id": "qwen-code-oauth",
+      "label": "Qwen Code — OAuth",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "Subscription quota exists; cadence not established for reset grants; legacy free OAuth allowance discontinued 2026-04-15",
+        "Qwen Plus/Pro subscription route, separate from Alibaba plans",
+        "quota.reset_at timestamp may be surfaced in quota errors; no public grant balance reader found"
+      ],
+      "sources": [
+        "https://github.com/QwenLM/qwen-code/blob/main/docs/design/qwen-subscription.md",
+        "https://github.com/QwenLM/qwen-code/blob/main/docs/users/support/tos-privacy.md"
+      ]
+    },
+    {
+      "id": "alibaba-coding-plan",
+      "label": "Alibaba Coding Plan",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown for grants; plan usage page shows quota usage",
+      "grantConsume": "unknown for grants; documented API key Reset is credential rotation only",
+      "findings": [
+        "five-hour rolling; weekly Monday 00:00 UTC+8; monthly subscription renewal date",
+        "standalone Coding Plan; not general Model Studio free trial; no automatic pay-as-you-go switch",
+        "confirmed console plan usage page"
+      ],
+      "sources": [
+        "https://www.alibabacloud.com/help/en/model-studio/coding-plan-faq",
+        "https://www.alibabacloud.com/help/en/model-studio/coding-plan"
+      ]
+    },
+    {
+      "id": "alibaba-token-plan",
+      "label": "Alibaba Token Plan",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown for grants; confirmed usage/plan quota console read",
+      "grantConsume": "unknown for free grants; paid usage packs available",
+      "findings": [
+        "monthly quota restored at next subscription month",
+        "paid usage packs; separate dedicated sk-sp- key from general sk- pay-as-you-go; distinct route from Coding Plan",
+        "confirmed total quota and used credits in console"
+      ],
+      "sources": [
+        "https://www.alibabacloud.com/help/en/model-studio/token-plan-usage-quota",
+        "https://www.alibabacloud.com/help/en/model-studio/token-plan-personal-overview"
+      ]
+    },
+    {
+      "id": "kimi-membership-web-code",
+      "label": "Kimi Web / Kimi Code",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown for grants; usage read in web/app and Code /usage/Console",
+      "grantConsume": "unknown",
+      "findings": [
+        "Code 5-hour rolling; weekly only for legacy membership; monthly membership credits refresh by subscription cycle",
+        "purchased Extra Usage balance explicitly shared between Kimi web and Kimi Code; not a reset grant",
+        "confirmed"
+      ],
+      "sources": [
+        "https://www.kimi.com/code/docs/en/kimi-code/membership.html"
+      ]
+    },
+    {
+      "id": "deepseek-web",
+      "label": "DeepSeek Web",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "unknown; do not infer absence or schedule from non-discovery",
+        "no confirmed web-to-API quota relation",
+        "unknown in public sources reviewed"
+      ],
+      "sources": [
+        "https://www.deepseek.com/"
+      ],
+      "evidenceScope": "Official landing identifies Web and API separately; targeted official-domain search did not establish Web reset grants, counter, action or cadence. Landing is not proof of absence."
+    },
+    {
+      "id": "deepseek-api",
+      "label": "DeepSeek API",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "account-level concurrency limits; exceeding gives HTTP 429; capacity expansion request is not a quota reset",
+        "API surface separate from web/app; balance semantics not concluded here",
+        "official docs describe rate/concurrency limits, not grant balance"
+      ],
+      "sources": [
+        "https://api-docs.deepseek.com/quick_start/rate_limit/"
+      ]
+    },
+    {
+      "id": "qwen-studio-web",
+      "label": "Qwen Web / Studio",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "Web/Studio is a separate surface from Code OAuth and Alibaba Model Studio. Official landing/terms identify the service; the targeted official-domain search did not establish saved manual reset grants, a balance reader, an activation API or a quota schedule. No absence or free-unlimited conclusion is justified."
+      ],
+      "sources": [
+        "https://qwen.ai/",
+        "https://qwen.ai/termsservice"
+      ],
+      "evidenceScope": "Search snippets identify Qwen Studio; direct open returned no readable lines. No authenticated settings examined."
+    },
+    {
+      "id": "opencode-go",
+      "label": "OpenCode Go",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "Scheduled rolling 5-hour, weekly, and monthly Go allowances. Console Extra Usage spends Console credits when enabled; it is a separate paid-balance route, not a reset grant. No official manual grant inventory or consume action located.",
+        "Official GET /inference/go/v1/usage exposes rolling/weekly/monthly status, percent and resetsAt. This reads scheduled windows, not stored reset grants. No Go key was used."
+      ],
+      "sources": [
+        "https://opencode.ai/docs/console/go/"
+      ],
+      "usageRead": "confirmed_documented_go_endpoint"
+    },
+    {
+      "id": "opencode-console",
+      "label": "OpenCode Console / Zen",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "Console is an optional paid API gateway. Credits and automatic recharge fund billable requests; monthly budgets cap spend. Neither is evidence of a free saved reset or its consume API."
+      ],
+      "sources": [
+        "https://opencode.ai/docs/zen/"
+      ],
+      "evidenceScope": "Legacy /docs/zen/ resolves to current Console model documentation; guessed /docs/console/zen/ returned 404."
+    },
+    {
+      "id": "opencode-byok",
+      "label": "OpenCode — внешнее подключение",
+      "manualResetCapability": "not_applicable_at_client_layer",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "OpenCode routes external provider credentials; the upstream issuer owns quota. No OpenCode-owned reset is implied, and issuer capability remains route-specific."
+      ],
+      "sources": [
+        "https://opencode.ai/docs/zen/"
+      ]
+    },
+    {
+      "id": "openrouter-api",
+      "label": "OpenRouter API",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "Official GET /api/v1/key distinguishes credits, per-key limits, guardrail/workspace budgets and effective_budget. reset_interval/resets_at describe spend-cap windows. Provider rate limits and OpenRouter free-model caps are separate; buying credits or raising a budget is not a saved reset grant. No key was used."
+      ],
+      "sources": [
+        "https://openrouter.ai/docs/api/reference/limits"
+      ],
+      "usageRead": "confirmed_documented_key_credit_budget_endpoint"
+    },
+    {
+      "id": "ollama-local",
+      "label": "Ollama — локально",
+      "manualResetCapability": "not_applicable_at_client_layer",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "Local model execution is not Ollama Cloud subscription quota. Do not invent a cloud reset counter for local hardware."
+      ],
+      "sources": [
+        "https://ollama.com/pricing"
+      ]
+    },
+    {
+      "id": "ollama-cloud-new",
+      "label": "Ollama Cloud — новый тариф",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "Current plans include a monthly refreshed usage pool and separate purchased credits. No public saved-grant count/consume API established. Switching from existing Pro/Max to a new plan immediately restores the new monthly allocation while preserving the original monthly date: this is a billing-plan transition, not a saved free reset. No plan changed."
+      ],
+      "sources": [
+        "https://ollama.com/blog/transparent-pricing",
+        "https://ollama.com/pricing"
+      ]
+    },
+    {
+      "id": "ollama-cloud-legacy",
+      "label": "Ollama Cloud — старый тариф",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "grantCountRead": "unknown",
+      "grantConsume": "unknown",
+      "findings": [
+        "Existing subscribers may retain legacy terms; session/weekly limits of old plans must not be assigned to current plans. Exact account plan and windows require account-bound observation. No manual saved-grant reader/action established."
+      ],
+      "sources": [
+        "https://ollama.com/blog/transparent-pricing"
+      ]
+    }
+  ],
+  "limitations": [
+    "No account entitlement/balance/expiry or authenticated API response inspected.",
+    "Qwen Web and DeepSeek Web manual reset inventory/API remain unconfirmed after targeted official search; no schedules inferred.",
+    "Tavily keyless hourly cap reached; public web search/open fallback used. No dependency installation/payment workaround.",
+    "Current Cursor URL redirects into Grok Build documentation; new and legacy routes explicitly separated.",
+    "Public documentation may lag private offers. Unknown is not zero or proof of impossibility.",
+    "Codex machine reset contract retained from prior dated baseline; no new live reset verification."
+  ]
+}
