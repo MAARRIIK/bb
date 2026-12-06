@@ -38,6 +38,7 @@ import {
   agentTeamRequests,
   agentTeamTaskExecutions,
   agentTeamTaskResults,
+  agentTeamTaskCancellations,
   agentTeamTasks,
   environments,
   hosts,
@@ -58,6 +59,9 @@ import {
   requireAgentTeamManagedInputRunInTransaction,
   hashAgentTeamQueuedExecution,
   requireAgentTeamRoleAccountBinding,
+  getAgentTeamReadyYieldOutcomes,
+  listReadyCancellationsForTasks,
+  enqueueAgentTeamContinuationInTransaction,
 } from "./agent-teams.js";
 import { hashAgentTeamGraphPayload } from "./agent-team-graph.js";
 import { bindThreadProviderAccountInTransaction } from "./provider-account-bindings.js";
@@ -824,7 +828,11 @@ export function recordAgentTeamControllerDispatchInTransaction(
   };
 }
 
-function threadQuiescent(db: DbQueryConnection, threadId: string): boolean {
+function threadQuiescent(
+  db: DbQueryConnection,
+  threadId: string,
+  admittedQueueId?: string,
+): boolean {
   const thread = getThread(db, threadId);
   return (
     thread !== null &&
@@ -832,7 +840,14 @@ function threadQuiescent(db: DbQueryConnection, threadId: string): boolean {
     db
       .select({ id: queuedThreadMessages.id })
       .from(queuedThreadMessages)
-      .where(eq(queuedThreadMessages.threadId, threadId))
+      .where(
+        and(
+          eq(queuedThreadMessages.threadId, threadId),
+          admittedQueueId === undefined
+            ? undefined
+            : sql`${queuedThreadMessages.id} <> ${admittedQueueId}`,
+        ),
+      )
       .get() === undefined &&
     db
       .select({ id: threadTurnRequests.requestId })
@@ -865,6 +880,9 @@ function threadQuiescent(db: DbQueryConnection, threadId: string): boolean {
       .where(
         and(
           eq(queuedTaskRuns.threadId, threadId),
+          admittedQueueId === undefined
+            ? undefined
+            : sql`${queuedTaskRuns.queuedMessageId} <> ${admittedQueueId}`,
           notInArray(queuedTaskRuns.state, [
             "succeeded",
             "failed",
@@ -1510,6 +1528,452 @@ export function bindAgentTeamGraphDecisionInTransaction(
   };
 }
 
+export function requireAgentTeamControllerStageTaskContext(
+  db: DbQueryConnection,
+  taskId: string,
+  now: number,
+) {
+  const task = getAgentTeamTask(db, taskId);
+  const request =
+    task === null ? null : getAgentTeamRequest(db, task.requestId);
+  if (task === null || request === null)
+    throw new AgentTeamStateError("not_found", "Graph task is unavailable");
+  if (!isAgentTeamControllerGraphDefinition(request.snapshot))
+    throw new AgentTeamStateError(
+      "invalid",
+      "Task has no controller stage authority",
+    );
+  const scope = db
+    .select()
+    .from(agentTeamGraphScopes)
+    .where(
+      and(
+        eq(agentTeamGraphScopes.requestId, request.id),
+        eq(agentTeamGraphScopes.requestGeneration, request.generation),
+        isNull(agentTeamGraphScopes.parentScopeId),
+      ),
+    )
+    .get();
+  if (scope === undefined)
+    throw new AgentTeamStateError("stopped", "Graph task scope is unavailable");
+  const context = requireScopeWork(db, scope.id, now);
+  const descendants: string[] = [];
+  let stage = task;
+  for (let depth = 0; stage.parentTaskId !== scope.ownerTaskId; depth++) {
+    if (
+      depth >= request.snapshot.limits.maxDepth ||
+      stage.parentTaskId === null ||
+      stage.id === scope.ownerTaskId
+    )
+      throw new AgentTeamStateError(
+        "invalid",
+        "Graph delegation requires a compiled worker stage ancestor",
+      );
+    descendants.unshift(stage.roleId);
+    const parent = getAgentTeamTask(db, stage.parentTaskId);
+    if (
+      parent === null ||
+      parent.requestId !== request.id ||
+      ["completed", "failed", "cancelled"].includes(parent.status)
+    )
+      throw new AgentTeamStateError(
+        "stopped",
+        "Graph delegation parent is unavailable",
+      );
+    stage = parent;
+  }
+  const decision = db
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.scopeId, scope.id),
+        eq(agentTeamGraphDecisions.targetTaskId, stage.id),
+        eq(agentTeamGraphDecisions.targetKind, "stage"),
+      ),
+    )
+    .get();
+  if (
+    decision === undefined ||
+    decision.targetNodeId === null ||
+    decision.targetInputId === null ||
+    decision.state !== "bound"
+  )
+    throw new AgentTeamStateError(
+      "invalid",
+      "Graph worker has no bound compiler stage",
+    );
+  requireAgentTeamControllerDecisionForMaterialization(db, {
+    decisionId: decision.id,
+    now,
+  });
+  if (
+    task.generation < 0 ||
+    ["completed", "failed", "cancelled"].includes(task.status)
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Graph worker task is no longer live",
+    );
+  const role = request.snapshot.roles.find(
+    (candidate) => candidate.id === task.roleId,
+  );
+  if (
+    role === undefined ||
+    role.permissionMode !== task.permissionCeiling ||
+    task.depth !== descendants.length + 1
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph worker differs from its accepted role path",
+    );
+  requireAgentTeamRoleAccountBinding(db, { request, roleId: task.roleId });
+  const instructions = buildAgentTeamControllerStageInstructions({
+    definition: context.definition,
+    requestPermissionCeiling: context.compiled.requestPermissionCeiling,
+    stageNodeId: decision.targetNodeId,
+    descendantRoleIds: descendants,
+  });
+  return {
+    ...context,
+    task,
+    stage,
+    decision,
+    descendantRoleIds: descendants,
+    instructions,
+  };
+}
+function requireFrozenYieldMembership(
+  db: DbQueryConnection,
+  source: typeof agentTeamManagedInputs.$inferSelect,
+  continuation: typeof agentTeamManagedInputs.$inferSelect,
+  execution: typeof agentTeamTaskExecutions.$inferSelect,
+): Array<typeof agentTeamTaskResults.$inferSelect> {
+  if (
+    source.awaitedTaskIds.length === 0 ||
+    source.awaitedTaskIds.length > 1000 ||
+    new Set(source.awaitedTaskIds).size !== source.awaitedTaskIds.length ||
+    new Set(continuation.resultIds).size !== continuation.resultIds.length ||
+    new Set(continuation.cancellationIds).size !==
+      continuation.cancellationIds.length
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph continuation membership is not a bounded unique child set",
+    );
+  const parentTask = getAgentTeamTask(db, execution.taskId);
+  if (parentTask === null)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph continuation parent task is unavailable",
+    );
+  const children = db
+    .select()
+    .from(agentTeamTasks)
+    .where(
+      and(
+        inArray(agentTeamTasks.id, source.awaitedTaskIds),
+        eq(agentTeamTasks.parentTaskId, execution.taskId),
+        eq(agentTeamTasks.requestId, parentTask.requestId),
+      ),
+    )
+    .all();
+  if (children.length !== source.awaitedTaskIds.length)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph continuation source has foreign child membership",
+    );
+  const childById = new Map(children.map((child) => [child.id, child]));
+  const results =
+    continuation.resultIds.length === 0
+      ? []
+      : db
+          .select()
+          .from(agentTeamTaskResults)
+          .where(inArray(agentTeamTaskResults.id, continuation.resultIds))
+          .all();
+  const cancellations = listReadyCancellationsForTasks(
+    db,
+    source.awaitedTaskIds,
+    source.requestGeneration,
+  ).filter((cancellation) =>
+    continuation.cancellationIds.includes(cancellation.id),
+  );
+  if (
+    results.length !== continuation.resultIds.length ||
+    cancellations.length !== continuation.cancellationIds.length
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph continuation membership has no persisted result or settled cancellation proof",
+    );
+  const represented = new Set(
+    cancellations.map((cancellation) => cancellation.taskId),
+  );
+  for (const result of results) {
+    const child = childById.get(result.taskId);
+    if (
+      child === undefined ||
+      result.requestGeneration !== source.requestGeneration
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Graph continuation has foreign raw result membership",
+      );
+    if (result.taskGeneration !== child.generation) {
+      const fence = db
+        .select({ id: agentTeamTaskCancellations.id })
+        .from(agentTeamTaskCancellations)
+        .where(
+          and(
+            eq(agentTeamTaskCancellations.taskId, child.id),
+            eq(
+              agentTeamTaskCancellations.taskGeneration,
+              result.taskGeneration,
+            ),
+            eq(
+              agentTeamTaskCancellations.cancelledGeneration,
+              child.generation,
+            ),
+            eq(
+              agentTeamTaskCancellations.requestGeneration,
+              source.requestGeneration,
+            ),
+          ),
+        )
+        .get();
+      if (fence === undefined)
+        throw new AgentTeamStateError(
+          "conflict",
+          "Graph continuation raw history has no exact generation fence",
+        );
+    }
+    represented.add(child.id);
+  }
+  if (children.some((child) => !represented.has(child.id)))
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph continuation omits an awaited child outcome",
+    );
+  return results;
+}
+export function requireAgentTeamControllerManagedInputChain(
+  db: DbQueryConnection,
+  inputId: string,
+) {
+  const input = getAgentTeamManagedInput(db, inputId);
+  const execution =
+    input === null
+      ? undefined
+      : db
+          .select()
+          .from(agentTeamTaskExecutions)
+          .where(eq(agentTeamTaskExecutions.id, input.executionId))
+          .get();
+  if (input === null || execution === undefined)
+    throw new AgentTeamStateError(
+      "not_found",
+      "Graph managed input is unavailable",
+    );
+  let current = input;
+  const seen = new Set<string>();
+  for (let depth = 0; depth < 1000; depth++) {
+    if (
+      seen.has(current.id) ||
+      current.executionId !== execution.id ||
+      current.taskGeneration !== execution.taskGeneration ||
+      current.requestGeneration !== execution.requestGeneration
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Graph continuation chain differs from its execution",
+      );
+    seen.add(current.id);
+    if (current.kind === "initial") {
+      if (
+        current.idempotencyKey !== "initial" ||
+        current.queuedMessageId !== execution.queuedMessageId ||
+        current.queuedContentHash !== execution.queuedContentHash ||
+        current.resultIds.length !== 0 ||
+        current.cancellationIds.length !== 0
+      )
+        throw new AgentTeamStateError(
+          "conflict",
+          "Graph initial binding receipt changed",
+        );
+      return { input, execution, initial: current };
+    }
+    if (!current.idempotencyKey.startsWith("yield:"))
+      throw new AgentTeamStateError(
+        "invalid",
+        "Graph continuation lacks an immutable yield link",
+      );
+    const source = getAgentTeamManagedInput(
+      db,
+      current.idempotencyKey.slice(6),
+    );
+    if (
+      source === null ||
+      source.executionId !== execution.id ||
+      source.yieldRequestedAt === null
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Graph continuation source is unavailable",
+      );
+    const parentTask = getAgentTeamTask(db, execution.taskId);
+    const request =
+      parentTask === null
+        ? null
+        : getAgentTeamRequest(db, parentTask.requestId);
+    const role = request?.snapshot.roles.find(
+      (candidate) => candidate.id === parentTask?.roleId,
+    );
+    const sourceRun = db
+      .select()
+      .from(queuedTaskRuns)
+      .where(eq(queuedTaskRuns.queuedMessageId, source.queuedMessageId))
+      .get();
+    if (
+      sourceRun === undefined ||
+      sourceRun.threadId !== execution.threadId ||
+      sourceRun.state !== "succeeded" ||
+      sourceRun.requestId === null ||
+      sourceRun.turnId === null ||
+      sourceRun.providerId === null ||
+      role === undefined ||
+      sourceRun.providerId !== role.providerId
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Graph continuation yield has no exact parent native terminal proof",
+      );
+    const frozenResults = requireFrozenYieldMembership(
+      db,
+      source,
+      current,
+      execution,
+    );
+    for (const member of frozenResults) {
+      const result = db
+        .select()
+        .from(agentTeamTaskResults)
+        .where(eq(agentTeamTaskResults.id, member.id))
+        .get();
+      const resultInput =
+        result === undefined
+          ? null
+          : getAgentTeamManagedInput(db, result.inputId);
+      const resultExecution =
+        resultInput === null
+          ? undefined
+          : db
+              .select()
+              .from(agentTeamTaskExecutions)
+              .where(eq(agentTeamTaskExecutions.id, resultInput.executionId))
+              .get();
+      const resultRun =
+        resultInput === null
+          ? undefined
+          : db
+              .select()
+              .from(queuedTaskRuns)
+              .where(
+                eq(queuedTaskRuns.queuedMessageId, resultInput.queuedMessageId),
+              )
+              .get();
+      if (
+        result === undefined ||
+        resultInput === null ||
+        resultExecution === undefined ||
+        resultRun === undefined ||
+        resultExecution.taskId !== result.taskId ||
+        resultExecution.taskGeneration !== resultInput.taskGeneration ||
+        resultExecution.requestGeneration !== resultInput.requestGeneration ||
+        resultRun.threadId !== resultExecution.threadId ||
+        result.taskGeneration !== resultInput.taskGeneration ||
+        result.requestGeneration !== resultInput.requestGeneration ||
+        result.actualRequestId !== resultRun.requestId ||
+        result.turnId !== resultRun.turnId ||
+        result.providerId !== resultRun.providerId ||
+        result.providerSessionId !== resultRun.providerSessionId ||
+        result.terminalState !== resultRun.state
+      )
+        throw new AgentTeamStateError(
+          "conflict",
+          "Graph continuation raw member has no exact native terminal proof",
+        );
+    }
+
+    current = source;
+  }
+  throw new AgentTeamStateError(
+    "limit",
+    "Graph continuation chain exceeds its bounded validation budget",
+  );
+}
+function requireGraphInputLeaf(
+  db: DbQueryConnection,
+  inputId: string,
+  executionId: string,
+): void {
+  if (
+    db
+      .select({ id: agentTeamManagedInputs.id })
+      .from(agentTeamManagedInputs)
+      .where(
+        and(
+          eq(agentTeamManagedInputs.executionId, executionId),
+          eq(agentTeamManagedInputs.idempotencyKey, "yield:" + inputId),
+        ),
+      )
+      .get() !== undefined
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Graph input has already yielded to its canonical continuation",
+    );
+}
+export function assertAgentTeamControllerYieldChildrenQuiescent(
+  db: DbQueryConnection,
+  inputId: string,
+  admittedQueueId?: string,
+): void {
+  const input = getAgentTeamManagedInput(db, inputId);
+  if (input === null)
+    throw new AgentTeamStateError("not_found", "Graph yield is unavailable");
+  const execution = db
+    .select()
+    .from(agentTeamTaskExecutions)
+    .where(eq(agentTeamTaskExecutions.id, input.executionId))
+    .get();
+  if (
+    execution === undefined ||
+    !threadQuiescent(db, execution.threadId, admittedQueueId)
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Graph yield parent transport is not quiescent",
+    );
+  const outcomes = getAgentTeamReadyYieldOutcomes(db, input);
+  if (outcomes === null)
+    throw new AgentTeamStateError(
+      "stopped",
+      "Graph yield outcomes are not ready",
+    );
+  for (const taskId of input.awaitedTaskIds) {
+    const child = db
+      .select()
+      .from(agentTeamTaskExecutions)
+      .where(eq(agentTeamTaskExecutions.taskId, taskId))
+      .get();
+    if (child !== undefined && !threadQuiescent(db, child.threadId))
+      throw new AgentTeamStateError(
+        "stopped",
+        "Graph child transport is not quiescent",
+      );
+  }
+}
 export function getAgentTeamGraphInputDisposition(
   db: DbQueryConnection,
   inputId: string,
@@ -1608,12 +2072,26 @@ export function getAgentTeamGraphInputDisposition(
         ),
       )
       .get();
-    if (stage !== undefined)
+    if (stage !== undefined) {
+      const chain = requireAgentTeamControllerManagedInputChain(db, input.id);
+      if (
+        ancestor.id === task.id &&
+        (chain.initial.id !== stage.targetInputId ||
+          chain.execution.threadId !== stage.targetThreadId)
+      )
+        throw new AgentTeamStateError(
+          "conflict",
+          "Stage continuation differs from its initial decision binding",
+        );
       return {
-        kind: "manual-descendant" as const,
+        kind:
+          ancestor.id === task.id
+            ? ("stage" as const)
+            : ("manual-descendant" as const),
         scopeId: scope.id,
         decisionId: stage.id,
       };
+    }
     if (
       ancestor.parentTaskId === null ||
       ancestor.parentTaskId === scope.ownerTaskId
@@ -1634,11 +2112,73 @@ export function assertAgentTeamControllerManagedInputInTransaction(
 ): void {
   const disposition = getAgentTeamGraphInputDisposition(tx, inputId);
   if (disposition === null) return;
-  if (disposition.kind === "manual-descendant")
-    throw new AgentTeamStateError(
-      "invalid",
-      "Controller manual descendants require the next delegated-input admission unit",
+  if (
+    disposition.kind === "stage" ||
+    disposition.kind === "manual-descendant"
+  ) {
+    const chain = requireAgentTeamControllerManagedInputChain(tx, inputId);
+    const context = requireAgentTeamControllerStageTaskContext(
+      tx,
+      chain.execution.taskId,
+      Date.now(),
     );
+    requireGraphInputLeaf(tx, inputId, chain.execution.id);
+    if (chain.execution.stopRequestedAt !== null)
+      throw new AgentTeamStateError(
+        "stopped",
+        "Graph worker execution has a Stop intent",
+      );
+    requireAgentTeamRoleAccountBinding(tx, {
+      request: context.request,
+      roleId: context.task.roleId,
+      threadId: chain.execution.threadId,
+    });
+    if (
+      disposition.kind === "stage" &&
+      context.decision.capacityState !== "held"
+    ) {
+      if (
+        chain.input.kind !== "child-results" ||
+        context.decision.capacityState !== "released"
+      )
+        throw new AgentTeamStateError(
+          "stopped",
+          "Graph stage has no current inference admission",
+        );
+      const sourceId = chain.input.idempotencyKey.slice(6);
+      assertAgentTeamControllerYieldChildrenQuiescent(
+        tx,
+        sourceId,
+        chain.input.queuedMessageId,
+      );
+      if (
+        tx
+          .select({ id: agentTeamGraphDecisions.id })
+          .from(agentTeamGraphDecisions)
+          .where(
+            and(
+              eq(agentTeamGraphDecisions.scopeId, context.scope.id),
+              eq(agentTeamGraphDecisions.capacityState, "held"),
+            ),
+          )
+          .get() !== undefined
+      )
+        throw new AgentTeamStateError(
+          "limit",
+          "Sequential graph already owns an inference reservation",
+        );
+      tx.update(agentTeamGraphDecisions)
+        .set({ capacityState: "held", updatedAt: Date.now() })
+        .where(
+          and(
+            eq(agentTeamGraphDecisions.id, context.decision.id),
+            eq(agentTeamGraphDecisions.capacityState, "released"),
+          ),
+        )
+        .run();
+    }
+    return;
+  }
   const context = requireAgentTeamControllerDecisionForMaterialization(tx, {
     decisionId: disposition.decisionId,
     now: Date.now(),
@@ -1663,6 +2203,16 @@ export function settleAgentTeamControllerStageTransportInTransaction(
   args: { inputId: string; now: number },
 ): boolean {
   requireNow(args.now);
+  const selectedInput = getAgentTeamManagedInput(tx, args.inputId);
+  const selectedExecution =
+    selectedInput === null
+      ? undefined
+      : tx
+          .select()
+          .from(agentTeamTaskExecutions)
+          .where(eq(agentTeamTaskExecutions.id, selectedInput.executionId))
+          .get();
+  if (selectedInput === null || selectedExecution === undefined) return false;
   const decision = tx
     .select({ decision: agentTeamGraphDecisions })
     .from(agentTeamGraphDecisions)
@@ -1674,7 +2224,8 @@ export function settleAgentTeamControllerStageTransportInTransaction(
       and(
         eq(agentTeamGraphScopes.graphVersion, 2),
         eq(agentTeamGraphDecisions.targetKind, "stage"),
-        eq(agentTeamGraphDecisions.targetInputId, args.inputId),
+        eq(agentTeamGraphDecisions.targetTaskId, selectedExecution.taskId),
+        eq(agentTeamGraphDecisions.targetThreadId, selectedExecution.threadId),
       ),
     )
     .get()?.decision;
@@ -1715,7 +2266,6 @@ export function settleAgentTeamControllerStageTransportInTransaction(
     execution.requestGeneration !== decision.requestGeneration ||
     input.taskGeneration !== decision.targetTaskGeneration ||
     input.requestGeneration !== decision.requestGeneration ||
-    input.queuedMessageId !== decision.targetQueuedMessageId ||
     run.threadId !== execution.threadId ||
     run.requestId === null ||
     run.providerId === null ||
@@ -1723,6 +2273,13 @@ export function settleAgentTeamControllerStageTransportInTransaction(
     !threadQuiescent(tx, execution.threadId)
   )
     return false;
+  const chain = requireAgentTeamControllerManagedInputChain(tx, input.id);
+  if (
+    chain.initial.id !== decision.targetInputId ||
+    chain.initial.queuedMessageId !== decision.targetQueuedMessageId
+  )
+    return false;
+  requireGraphInputLeaf(tx, input.id, execution.id);
   if (
     scope.phase === "cancel_pending" ||
     decision.state === "cancel_pending" ||
@@ -1738,6 +2295,25 @@ export function settleAgentTeamControllerStageTransportInTransaction(
       execution.stopProviderSessionId !== run.providerSessionId
     )
       return false;
+  } else if (input.yieldRequestedAt !== null && run.state === "succeeded") {
+    if (
+      input.awaitedTaskIds.length === 0 ||
+      input.awaitedTaskIds.length > 1000 ||
+      new Set(input.awaitedTaskIds).size !== input.awaitedTaskIds.length
+    )
+      return false;
+    const children = tx
+      .select({ id: agentTeamTasks.id })
+      .from(agentTeamTasks)
+      .where(
+        and(
+          inArray(agentTeamTasks.id, input.awaitedTaskIds),
+          eq(agentTeamTasks.parentTaskId, execution.taskId),
+          eq(agentTeamTasks.requestId, scope.requestId),
+        ),
+      )
+      .all();
+    if (children.length !== input.awaitedTaskIds.length) return false;
   } else {
     const result = tx
       .select()
@@ -1776,8 +2352,29 @@ export function reconcileAgentTeamControllerInputInTransaction(
 ): { handled: boolean; decisionIds: string[]; wakeThreadIds: string[] } {
   requireNow(args.now);
   const disposition = getAgentTeamGraphInputDisposition(tx, args.inputId);
-  if (disposition?.kind === "stage")
+  if (disposition?.kind === "stage") {
     settleAgentTeamControllerStageTransportInTransaction(tx, args);
+    const stageInput = getAgentTeamManagedInput(tx, args.inputId)!;
+    if (stageInput.yieldRequestedAt !== null) {
+      let wakeThreadIds: string[] = [];
+      if (getAgentTeamReadyYieldOutcomes(tx, stageInput) !== null) {
+        try {
+          const continuation = enqueueAgentTeamContinuationInTransaction(tx, {
+            yieldInputId: stageInput.id,
+          });
+          if (continuation !== null)
+            wakeThreadIds = [continuation.execution.threadId];
+        } catch (error) {
+          if (
+            !(error instanceof AgentTeamStateError) ||
+            !["stopped", "not_found"].includes(error.code)
+          )
+            throw error;
+        }
+      }
+      return { handled: true, decisionIds: [], wakeThreadIds };
+    }
+  }
   if (
     disposition === null ||
     disposition.kind === "stage" ||

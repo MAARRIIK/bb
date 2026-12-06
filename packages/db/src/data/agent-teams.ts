@@ -2,6 +2,9 @@ import {
   assertAgentTeamControllerManagedInputInTransaction,
   getAgentTeamControllerStageConcurrencyLimit,
   settleAgentTeamControllerStageTransportInTransaction,
+  requireAgentTeamControllerStageTaskContext,
+  requireAgentTeamControllerManagedInputChain,
+  assertAgentTeamControllerYieldChildrenQuiescent,
 } from "./agent-team-controller-graph.js";
 import { fenceCancelledAgentTeamGraphScopeInTransaction } from "./agent-team-graph.js";
 import { assertThreadIsNotAgentTeamGraphControl } from "./agent-team-graph.js";
@@ -28,6 +31,7 @@ import {
   isAgentTeamControllerGraphDefinition,
   assertAgentTeamDelegation,
   buildAgentTeamRoleInstructions,
+  buildAgentTeamControllerStageInstructions,
   permissionModeRank,
   promptInputSchema,
   providerAccountBindingSnapshotSchema,
@@ -39,10 +43,11 @@ import {
   type ProviderSessionSource,
   type ClientTurnRequestId,
 } from "@bb/domain";
-import type {
-  DbConnection,
-  DbQueryConnection,
-  DbTransaction,
+import {
+  rootConnectionOf,
+  type DbConnection,
+  type DbQueryConnection,
+  type DbTransaction,
 } from "../connection.js";
 import { getThread } from "./threads.js";
 import {
@@ -822,6 +827,15 @@ export function requireAgentTeamTaskExecutionContext(
   return context;
 }
 
+function graphWorkerContext(
+  db: DbQueryConnection,
+  task: typeof agentTeamTasks.$inferSelect,
+  request: NonNullable<ReturnType<typeof getAgentTeamRequest>>,
+) {
+  return isAgentTeamControllerGraphDefinition(request.snapshot)
+    ? requireAgentTeamControllerStageTaskContext(db, task.id, Date.now())
+    : null;
+}
 export function reserveAgentTeamChildTaskInTransaction(
   tx: DbTransaction,
   args: {
@@ -846,7 +860,9 @@ export function reserveAgentTeamChildTaskInTransaction(
     taskGeneration: args.parentGeneration,
     requestGeneration: args.requestGeneration,
   });
-  assertManualAgentTeamExecution(request.snapshot);
+  const graph = graphWorkerContext(tx, parent, request);
+  if (graph === null) assertManualAgentTeamExecution(request.snapshot);
+  else requireAgentTeamRoleAccountBinding(tx, { request, roleId: args.roleId });
   assertAgentTeamRequestAcceptsWork(tx, request.id);
   const delegationKey = JSON.stringify([parent.id, args.delegationKey]);
   const existing = tx
@@ -880,11 +896,19 @@ export function reserveAgentTeamChildTaskInTransaction(
       depth: parent.depth + 1,
       permissionCeiling: parent.permissionCeiling,
     });
-    buildAgentTeamRoleInstructions({
-      definition: request.snapshot,
-      roleId: args.roleId,
-      ancestorRoleIds: [...ancestorRoleIds, parent.roleId],
-    });
+    if (graph === null)
+      buildAgentTeamRoleInstructions({
+        definition: request.snapshot,
+        roleId: args.roleId,
+        ancestorRoleIds: [...ancestorRoleIds, parent.roleId],
+      });
+    else
+      buildAgentTeamControllerStageInstructions({
+        definition: graph.definition,
+        requestPermissionCeiling: graph.compiled.requestPermissionCeiling,
+        stageNodeId: graph.decision.targetNodeId!,
+        descendantRoleIds: [...graph.descendantRoleIds, args.roleId],
+      });
   } catch (error) {
     if (error instanceof Error && error.constructor === Error)
       throw new AgentTeamStateError("invalid", error.message);
@@ -1174,7 +1198,13 @@ export function enqueueAgentTeamTaskInTransaction(
   },
 ) {
   const { task, request } = requireLiveAgentTeamTask(tx, args);
-  assertManualAgentTeamExecution(request.snapshot);
+  const graph = graphWorkerContext(tx, task, request);
+  if (graph !== null && graph.stage.id === task.id)
+    throw new AgentTeamStateError(
+      "invalid",
+      "A compiler stage cannot be enqueued by generic delegation",
+    );
+  if (graph === null) assertManualAgentTeamExecution(request.snapshot);
   assertAgentTeamRequestAcceptsWork(tx, request.id);
   const accountBinding = requireAgentTeamRoleAccountBinding(tx, {
     request,
@@ -2462,7 +2492,7 @@ export function listAgentTeamCancellationsForInput(
     });
 }
 
-function readyYieldResults(
+export function getAgentTeamReadyYieldOutcomes(
   db: DbQueryConnection,
   input: typeof agentTeamManagedInputs.$inferSelect,
 ) {
@@ -2562,7 +2592,9 @@ export function enqueueAgentTeamContinuationInTransaction(
     task.parentTaskId === null
   )
     return null;
-  assertManualAgentTeamExecution(request.snapshot);
+  const graph = graphWorkerContext(tx, task, request);
+  if (graph === null) assertManualAgentTeamExecution(request.snapshot);
+  else requireAgentTeamControllerManagedInputChain(tx, yieldInput.id);
   assertAgentTeamRequestAcceptsWork(tx, request.id);
   requireAgentTeamRoleAccountBinding(tx, {
     request,
@@ -2581,8 +2613,16 @@ export function enqueueAgentTeamContinuationInTransaction(
     )
     .get();
   if (previous) return { input: previous, execution, created: false };
-  const outcomes = readyYieldResults(tx, yieldInput);
+  const outcomes = getAgentTeamReadyYieldOutcomes(tx, yieldInput);
   if (!outcomes) return null;
+  if (graph !== null) {
+    assertAgentTeamControllerYieldChildrenQuiescent(tx, yieldInput.id);
+    if (graph.stage.id === task.id)
+      settleAgentTeamControllerStageTransportInTransaction(tx, {
+        inputId: yieldInput.id,
+        now: Date.now(),
+      });
+  }
   const { results, cancellations, childCount } = outcomes;
   const thread = getThread(tx, execution.threadId);
   if (
@@ -2599,11 +2639,12 @@ export function enqueueAgentTeamContinuationInTransaction(
       "Parent execution is unavailable for continuation",
     );
   const id = "team_input_" + nanoid();
-  buildAgentTeamRoleInstructions({
-    definition: request.snapshot,
-    roleId: task.roleId,
-    ancestorRoleIds,
-  });
+  if (graph === null)
+    buildAgentTeamRoleInstructions({
+      definition: request.snapshot,
+      roleId: task.roleId,
+      ancestorRoleIds,
+    });
   const header = `Child result set ${id} covers ${childCount} awaited tasks and contains ${results.length} raw reports and ${cancellations.length} core cancellation observations. Cancellation takes precedence for cancelled tasks; preserved reports are historical and are not accepted automatically. Raw reports are not verified completion. Inspect every stored result before accepting it.\n`;
   const budget = 16_384 - header.length - 512;
   let excerpts = "";
@@ -2924,6 +2965,14 @@ export function listAgentTeamTerminalInputsForThread(
     .all();
 }
 
+type ManagedReconciliationPosition = { at: number; id: string };
+const managedReconciliationScans = new WeakMap<
+  DbQueryConnection,
+  {
+    after: ManagedReconciliationPosition | null;
+    through: ManagedReconciliationPosition;
+  }
+>();
 export function listAgentTeamInputsNeedingReconciliation(
   db: DbQueryConnection,
   args: { limit: number; excludeInputIds?: readonly string[] },
@@ -2933,62 +2982,118 @@ export function listAgentTeamInputsNeedingReconciliation(
       "invalid",
       "Invalid managed reconciliation limit",
     );
-  return managedTerminalRows(db)
-    .leftJoin(
-      events,
-      and(
-        eq(events.threadId, agentTeamTaskExecutions.threadId),
-        eq(events.turnId, queuedTaskRuns.turnId),
-        eq(events.scopeKind, "turn"),
-        eq(events.providerId, queuedTaskRuns.providerId),
-        sql`${events.providerSessionId} IS ${queuedTaskRuns.providerSessionId}`,
-        eq(events.type, "item/completed"),
-        eq(events.itemKind, "agentMessage"),
-        isNull(events.parentToolCallId),
-        eq(queuedTaskRuns.state, "succeeded"),
-        isNull(agentTeamManagedInputs.yieldRequestedAt),
-      ),
-    )
-    .where(
-      and(
-        managedTerminalWhere(),
-        sql`NOT EXISTS (SELECT 1 FROM agent_team_graph_decisions handled JOIN agent_team_graph_scopes scope ON scope.id = handled.scope_id WHERE scope.graph_version = 2 AND handled.target_kind = 'control' AND handled.state = 'bound' AND handled.capacity_state = 'released' AND handled.target_input_id = ${agentTeamManagedInputs.id} AND handled.target_task_id = ${agentTeamTasks.id} AND handled.target_task_generation = ${agentTeamManagedInputs.taskGeneration} AND handled.request_generation = ${agentTeamManagedInputs.requestGeneration} AND handled.target_thread_id = ${agentTeamTaskExecutions.threadId} AND handled.target_queued_message_id = ${agentTeamManagedInputs.queuedMessageId})`,
-        notInArray(agentTeamTasks.status, ["completed", "failed", "cancelled"]),
-        notInArray(agentTeamRequests.status, [
-          "completed",
-          "failed",
-          "cancelled",
-        ]),
-        args.excludeInputIds === undefined || args.excludeInputIds.length === 0
-          ? undefined
-          : notInArray(agentTeamManagedInputs.id, [...args.excludeInputIds]),
-        or(
-          sql`EXISTS (SELECT 1 FROM agent_team_graph_decisions held JOIN agent_team_graph_scopes scope ON scope.id = held.scope_id LEFT JOIN agent_team_task_results result ON result.input_id = held.target_input_id JOIN threads quiet ON quiet.id = held.target_thread_id WHERE scope.graph_version = 2 AND ((held.target_kind = 'control' AND held.kind = 'bootstrap') OR (held.target_kind = 'stage' AND result.input_id IS NOT NULL)) AND held.state = 'bound' AND held.capacity_state = 'held' AND held.target_input_id = ${agentTeamManagedInputs.id} AND quiet.status IN ('idle','pending') AND NOT EXISTS (SELECT 1 FROM queued_thread_messages queued WHERE queued.thread_id = quiet.id) AND NOT EXISTS (SELECT 1 FROM thread_turn_requests request WHERE request.thread_id = quiet.id) AND NOT EXISTS (SELECT 1 FROM thread_run_dispatches dispatch WHERE dispatch.thread_id = quiet.id AND dispatch.state = 'uncertain') AND NOT EXISTS (SELECT 1 FROM thread_run_states state WHERE state.thread_id = quiet.id AND (state.held_turn_id IS NOT NULL OR (state.stop_requested_at IS NOT NULL AND state.stop_acked_at IS NULL))) AND NOT EXISTS (SELECT 1 FROM queued_task_runs active WHERE active.thread_id = quiet.id AND active.state NOT IN ('succeeded','failed','cancelled')))`,
-          and(
-            or(
-              isNull(agentTeamManagedInputs.yieldRequestedAt),
-              inArray(queuedTaskRuns.state, ["failed", "cancelled"]),
+  const connection = rootConnectionOf(db) ?? db;
+  let range = managedReconciliationScans.get(connection);
+  const load = (
+    after: ManagedReconciliationPosition | null,
+    through: ManagedReconciliationPosition | null,
+    last: boolean,
+  ) =>
+    managedTerminalRows(db)
+      .leftJoin(
+        events,
+        and(
+          eq(events.threadId, agentTeamTaskExecutions.threadId),
+          eq(events.turnId, queuedTaskRuns.turnId),
+          eq(events.scopeKind, "turn"),
+          eq(events.providerId, queuedTaskRuns.providerId),
+          sql`${events.providerSessionId} IS ${queuedTaskRuns.providerSessionId}`,
+          eq(events.type, "item/completed"),
+          eq(events.itemKind, "agentMessage"),
+          isNull(events.parentToolCallId),
+          eq(queuedTaskRuns.state, "succeeded"),
+          isNull(agentTeamManagedInputs.yieldRequestedAt),
+        ),
+      )
+      .where(
+        and(
+          managedTerminalWhere(),
+          after === null
+            ? undefined
+            : sql`(${agentTeamManagedInputs.createdAt} > ${after.at} OR (${agentTeamManagedInputs.createdAt} = ${after.at} AND ${agentTeamManagedInputs.id} > ${after.id}))`,
+          through === null
+            ? undefined
+            : sql`(${agentTeamManagedInputs.createdAt} < ${through.at} OR (${agentTeamManagedInputs.createdAt} = ${through.at} AND ${agentTeamManagedInputs.id} <= ${through.id}))`,
+          sql`NOT EXISTS (SELECT 1 FROM agent_team_graph_decisions handled JOIN agent_team_graph_scopes scope ON scope.id = handled.scope_id WHERE scope.graph_version = 2 AND handled.target_kind = 'control' AND handled.state = 'bound' AND handled.capacity_state = 'released' AND handled.target_input_id = ${agentTeamManagedInputs.id} AND handled.target_task_id = ${agentTeamTasks.id} AND handled.target_task_generation = ${agentTeamManagedInputs.taskGeneration} AND handled.request_generation = ${agentTeamManagedInputs.requestGeneration} AND handled.target_thread_id = ${agentTeamTaskExecutions.threadId} AND handled.target_queued_message_id = ${agentTeamManagedInputs.queuedMessageId})`,
+          notInArray(agentTeamTasks.status, [
+            "completed",
+            "failed",
+            "cancelled",
+          ]),
+          notInArray(agentTeamRequests.status, [
+            "completed",
+            "failed",
+            "cancelled",
+          ]),
+          args.excludeInputIds === undefined ||
+            args.excludeInputIds.length === 0
+            ? undefined
+            : notInArray(agentTeamManagedInputs.id, [...args.excludeInputIds]),
+          or(
+            sql`EXISTS (SELECT 1 FROM agent_team_graph_decisions held JOIN agent_team_graph_scopes scope ON scope.id = held.scope_id LEFT JOIN agent_team_task_results result ON result.input_id = ${agentTeamManagedInputs.id} JOIN threads quiet ON quiet.id = held.target_thread_id WHERE scope.graph_version = 2 AND ((held.target_kind = 'control' AND held.kind = 'bootstrap') OR (held.target_kind = 'stage' AND (result.input_id IS NOT NULL OR ${agentTeamManagedInputs.yieldRequestedAt} IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM agent_team_managed_inputs next WHERE next.execution_id = ${agentTeamManagedInputs.executionId} AND next.idempotency_key = 'yield:' || ${agentTeamManagedInputs.id}))) AND held.state = 'bound' AND held.capacity_state = 'held' AND ((held.target_kind = 'control' AND held.target_input_id = ${agentTeamManagedInputs.id}) OR (held.target_kind = 'stage' AND held.target_task_id = ${agentTeamTaskExecutions.taskId} AND held.target_thread_id = ${agentTeamTaskExecutions.threadId})) AND quiet.status IN ('idle','pending') AND NOT EXISTS (SELECT 1 FROM queued_thread_messages queued WHERE queued.thread_id = quiet.id) AND NOT EXISTS (SELECT 1 FROM thread_turn_requests request WHERE request.thread_id = quiet.id) AND NOT EXISTS (SELECT 1 FROM thread_run_dispatches dispatch WHERE dispatch.thread_id = quiet.id AND dispatch.state = 'uncertain') AND NOT EXISTS (SELECT 1 FROM thread_run_states state WHERE state.thread_id = quiet.id AND (state.held_turn_id IS NOT NULL OR (state.stop_requested_at IS NOT NULL AND state.stop_acked_at IS NULL))) AND NOT EXISTS (SELECT 1 FROM queued_task_runs active WHERE active.thread_id = quiet.id AND active.state NOT IN ('succeeded','failed','cancelled')))`,
+            and(
+              or(
+                isNull(agentTeamManagedInputs.yieldRequestedAt),
+                inArray(queuedTaskRuns.state, ["failed", "cancelled"]),
+              ),
+              or(
+                inArray(queuedTaskRuns.state, ["failed", "cancelled"]),
+                isNotNull(events.id),
+              ),
+              sql`NOT EXISTS (SELECT 1 FROM agent_team_task_results result WHERE result.task_id = ${agentTeamTasks.id} AND result.task_generation = ${agentTeamManagedInputs.taskGeneration})`,
             ),
-            or(
-              inArray(queuedTaskRuns.state, ["failed", "cancelled"]),
-              isNotNull(events.id),
+            and(
+              isNotNull(agentTeamManagedInputs.yieldRequestedAt),
+              eq(queuedTaskRuns.state, "succeeded"),
+              sql`json_array_length(${agentTeamManagedInputs.awaitedTaskIds}) > 0`,
+              sql`NOT EXISTS (SELECT 1 FROM agent_team_managed_inputs continuation WHERE continuation.execution_id = ${agentTeamManagedInputs.executionId} AND continuation.idempotency_key = 'yield:' || ${agentTeamManagedInputs.id})`,
+              sql`NOT EXISTS (SELECT 1 FROM json_each(${agentTeamManagedInputs.awaitedTaskIds}) awaited WHERE NOT EXISTS (SELECT 1 FROM agent_team_task_results result JOIN agent_team_tasks child ON child.id = result.task_id WHERE result.task_id = awaited.value AND result.task_generation = child.generation AND result.request_generation = ${agentTeamManagedInputs.requestGeneration}) AND NOT EXISTS (SELECT 1 FROM agent_team_task_cancellations cancellation JOIN agent_team_tasks child ON child.id = cancellation.task_id LEFT JOIN agent_team_task_executions stopped ON stopped.id = cancellation.execution_id WHERE cancellation.task_id = awaited.value AND child.status = 'cancelled' AND cancellation.cancelled_generation = child.generation AND cancellation.request_generation = ${agentTeamManagedInputs.requestGeneration} AND (cancellation.admission_proof = 'not-admitted' OR (stopped.task_id = cancellation.task_id AND stopped.task_generation = cancellation.task_generation AND stopped.request_generation = cancellation.request_generation AND stopped.stop_requested_at = cancellation.stop_requested_at AND stopped.stop_settled_at IS NOT NULL AND stopped.stop_outcome IS NOT NULL))))`,
             ),
-            sql`NOT EXISTS (SELECT 1 FROM agent_team_task_results result WHERE result.task_id = ${agentTeamTasks.id} AND result.task_generation = ${agentTeamManagedInputs.taskGeneration})`,
-          ),
-          and(
-            isNotNull(agentTeamManagedInputs.yieldRequestedAt),
-            eq(queuedTaskRuns.state, "succeeded"),
-            sql`json_array_length(${agentTeamManagedInputs.awaitedTaskIds}) > 0`,
-            sql`NOT EXISTS (SELECT 1 FROM agent_team_managed_inputs continuation WHERE continuation.execution_id = ${agentTeamManagedInputs.executionId} AND continuation.idempotency_key = 'yield:' || ${agentTeamManagedInputs.id})`,
-            sql`NOT EXISTS (SELECT 1 FROM json_each(${agentTeamManagedInputs.awaitedTaskIds}) awaited WHERE NOT EXISTS (SELECT 1 FROM agent_team_task_results result JOIN agent_team_tasks child ON child.id = result.task_id WHERE result.task_id = awaited.value AND result.task_generation = child.generation AND result.request_generation = ${agentTeamManagedInputs.requestGeneration}) AND NOT EXISTS (SELECT 1 FROM agent_team_task_cancellations cancellation JOIN agent_team_tasks child ON child.id = cancellation.task_id LEFT JOIN agent_team_task_executions stopped ON stopped.id = cancellation.execution_id WHERE cancellation.task_id = awaited.value AND child.status = 'cancelled' AND cancellation.cancelled_generation = child.generation AND cancellation.request_generation = ${agentTeamManagedInputs.requestGeneration} AND (cancellation.admission_proof = 'not-admitted' OR (stopped.task_id = cancellation.task_id AND stopped.task_generation = cancellation.task_generation AND stopped.request_generation = cancellation.request_generation AND stopped.stop_requested_at = cancellation.stop_requested_at AND stopped.stop_settled_at IS NOT NULL AND stopped.stop_outcome IS NOT NULL))))`,
           ),
         ),
-      ),
-    )
-    .groupBy(agentTeamManagedInputs.id)
-    .orderBy(agentTeamManagedInputs.createdAt, agentTeamManagedInputs.id)
-    .limit(args.limit)
-    .all();
+      )
+      .groupBy(agentTeamManagedInputs.id)
+      .orderBy(
+        last
+          ? desc(agentTeamManagedInputs.createdAt)
+          : agentTeamManagedInputs.createdAt,
+        last ? desc(agentTeamManagedInputs.id) : agentTeamManagedInputs.id,
+      )
+      .limit(last ? 1 : args.limit)
+      .all();
+  const begin = () => {
+    const last = load(null, null, true)[0]?.input;
+    return last === undefined
+      ? undefined
+      : { after: null, through: { at: last.createdAt, id: last.id } };
+  };
+  range ??= begin();
+  if (range === undefined) {
+    managedReconciliationScans.delete(connection);
+    return [];
+  }
+  let rows = load(range.after, range.through, false);
+  if (rows.length === 0 && range.after !== null) {
+    range = begin();
+    if (range === undefined) {
+      managedReconciliationScans.delete(connection);
+      return [];
+    }
+    rows = load(null, range.through, false);
+  }
+  const last = rows.at(-1)?.input;
+  if (
+    last === undefined ||
+    rows.length < args.limit ||
+    (last.createdAt === range.through.at && last.id === range.through.id)
+  )
+    managedReconciliationScans.delete(connection);
+  else
+    managedReconciliationScans.set(connection, {
+      after: { at: last.createdAt, id: last.id },
+      through: range.through,
+    });
+  return rows;
 }
 
 export function getAgentTeamExecutionByThread(
