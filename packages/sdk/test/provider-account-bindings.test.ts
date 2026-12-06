@@ -194,3 +194,50 @@ it("reports profile failure once without creating or capturing a guessed replace
     "http://bb.test/api/v1/system/providers/codex/account-profiles/revoke",
   ]);
 });
+
+it("routes Codex owner sign-in only through explicit no-retry POST actions with limited payloads", async () => {
+  const requests: { url: string; method: string | undefined; body: unknown }[] =
+    [];
+  const sdk = createBbSdk({
+    transport: createHttpTransport({
+      baseUrl: "http://bb.test",
+      runtime: "node",
+      fetch: async (url, init) => {
+        requests.push({
+          url: String(url),
+          method: init?.method,
+          body: JSON.parse(String(init?.body)),
+        });
+        return Response.json({});
+      },
+    }),
+  });
+  const area = sdk.providers.experimental_accountProfiles.signIn;
+  await area.start({
+    environmentId: "env",
+    expectedHostId: "host",
+    profileId: "profile_00000000-0000-4000-8000-000000000001",
+    clientRequestId: "same-action",
+  });
+  await area.status({ runId: "same-run" });
+  await area.cancel({ runId: "same-run" });
+  await area.capture({ runId: "same-run" });
+  expect(requests.map((request) => new URL(request.url).pathname)).toEqual(
+    ["start", "status", "cancel", "capture"].map(
+      (operation) =>
+        "/api/v1/system/providers/codex/account-profiles/sign-in/" + operation,
+    ),
+  );
+  expect(requests.every((request) => request.method === "POST")).toBe(true);
+  expect(requests[0]?.body).toEqual({
+    environmentId: "env",
+    expectedHostId: "host",
+    profileId: "profile_00000000-0000-4000-8000-000000000001",
+    clientRequestId: "same-action",
+  });
+  expect(requests.slice(1).map((request) => request.body)).toEqual([
+    { runId: "same-run" },
+    { runId: "same-run" },
+    { runId: "same-run" },
+  ]);
+});

@@ -1,5 +1,5 @@
-import { getGateAuthKind } from "../request-context.js";
-import type { Hono } from "hono";
+import type { ProviderProfileSignInService } from "../services/providers/provider-profile-sign-in.js";
+import type { Context, Hono } from "hono";
 import {
   publicApiRoutes,
   typedRoutes,
@@ -21,7 +21,9 @@ type BindingRow = Awaited<
   ReturnType<typeof captureCurrentProviderAccountBinding>
 >["binding"];
 
-function publicBinding(binding: BindingRow): ProviderAccountBindingInfo {
+export function publicProviderAccountBinding(
+  binding: BindingRow,
+): ProviderAccountBindingInfo {
   return providerAccountBindingInfoSchema.parse({
     bindingId: binding.id,
     hostId: binding.hostId,
@@ -40,22 +42,55 @@ function publicBinding(binding: BindingRow): ProviderAccountBindingInfo {
 export function registerProviderAccountBindingRoutes(
   app: Hono,
   deps: LoggedWorkSessionDeps,
+  signIn: {
+    service: ProviderProfileSignInService;
+    ready?: () => Promise<void>;
+    requireOwner(context: Context): Promise<void>;
+  },
 ): void {
+  const ownerOnly = async (context: Context, next: () => Promise<void>) => {
+    context.header("cache-control", "no-store");
+    try {
+      await signIn.requireOwner(context);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403)
+        return context.json(error.body, 403, { "cache-control": "no-store" });
+      throw error;
+    }
+    await next();
+    context.header("cache-control", "no-store");
+  };
+  app.use("/system/providers/:id/account-profiles", ownerOnly);
+  app.use("/system/providers/:id/account-profiles/revoke", ownerOnly);
+  app.use(
+    "/system/providers/:id/account-bindings/capture",
+    async (context, next) => {
+      const payload: unknown = await context.req.raw
+        .clone()
+        .json()
+        .catch(() => undefined);
+      const profile =
+        payload !== null &&
+        typeof payload === "object" &&
+        "accountProfile" in payload
+          ? payload.accountProfile
+          : null;
+      if (
+        profile !== null &&
+        typeof profile === "object" &&
+        "kind" in profile &&
+        profile.kind === "registered"
+      )
+        return ownerOnly(context, next);
+      await next();
+    },
+  );
   const { get, post } = typedRoutes<PublicApiSchema>(app, {
     onValidationError: (message) =>
       new ApiError(400, "invalid_request", message),
   });
   const routes = publicApiRoutes.system;
-  const requireOwner = (context: Parameters<typeof getGateAuthKind>[0]) => {
-    if (getGateAuthKind(context) === "machine")
-      throw new ApiError(
-        403,
-        "forbidden",
-        "Machine credentials cannot manage registered account profiles",
-      );
-  };
   get(routes.providerAccountProfiles, async (context, query) => {
-    requireOwner(context);
     return context.json(
       await listProviderAccountProfiles(deps, {
         providerId: context.req.param("id"),
@@ -64,7 +99,6 @@ export function registerProviderAccountBindingRoutes(
     );
   });
   post(routes.providerAccountProfileCreate, async (context, payload) => {
-    requireOwner(context);
     return context.json(
       await createProviderAccountProfile(deps, {
         providerId: context.req.param("id"),
@@ -73,12 +107,15 @@ export function registerProviderAccountBindingRoutes(
     );
   });
   post(routes.providerAccountProfileRevoke, async (context, payload) => {
-    requireOwner(context);
     return context.json(
-      await revokeProviderAccountProfile(deps, {
-        ...payload,
-        providerId: context.req.param("id"),
-      }),
+      await revokeProviderAccountProfile(
+        deps,
+        {
+          ...payload,
+          providerId: context.req.param("id"),
+        },
+        signIn,
+      ),
     );
   });
   get(routes.providerAccountBindings, (context, query) => {
@@ -86,10 +123,9 @@ export function registerProviderAccountBindingRoutes(
       environmentId: query.environmentId,
       providerId: context.req.param("id"),
     });
-    return context.json(bindings.map(publicBinding));
+    return context.json(bindings.map(publicProviderAccountBinding));
   });
   post(routes.providerAccountBindingCapture, async (context, payload) => {
-    if (payload.accountProfile.kind === "registered") requireOwner(context);
     const result = await captureCurrentProviderAccountBinding(deps, {
       environmentId: payload.environmentId,
       providerId: context.req.param("id"),
@@ -98,7 +134,7 @@ export function registerProviderAccountBindingRoutes(
       expectedHostId: payload.expectedHostId,
     });
     return context.json({
-      binding: publicBinding(result.binding),
+      binding: publicProviderAccountBinding(result.binding),
       created: result.created,
     });
   });

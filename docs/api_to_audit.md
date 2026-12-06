@@ -5876,3 +5876,32 @@ separate gates before live use.
 ## Internal daemon profile sign-in runtime manager
 
 `internal_DO_NOT_USE_RuntimeAuthProviderProcessManager` from `@bb/agent-runtime` is private plumbing whose only core consumer is `apps/host-daemon/src/provider-profile-sign-in.ts`. The daemon supplies its actual enrollment host/session through a trusted constructor closure and captures an opaque process lease for each context/run operation. Status, cancellation and transport-abort cleanup target that captured live lease instead of ensuring or recreating a worker. The four versioned online RPC descriptors do not enable a public sign-in capability or generic plugin bridge access. Stabilization requires the server metadata admission/capture lock, exact session/run/quiescence proofs, complete prompt privacy and the actual end-to-end user-account setup; daemon-local fake proofs are not a complete sign-in feature.
+
+## Owner profile sign-in routes and SDK area
+
+`bb.sdk.providers.experimental_accountProfiles.signIn.start/status/cancel/capture`
+use the same owner-only HTTP routes as the CLI. Codex is fixed in the path;
+start accepts environmentId/expectedHostId/profileId/clientRequestId, and the
+other actions accept only runId. No home/env/epoch/generation/command override
+is accepted. Public start remains source-gated pending the complete owner,
+privacy and retirement/recovery gate; registration alone is not feature readiness.
+
+The server shares one process-owned auth-run service/epoch per runtime hub with
+its metadata sweep and revocation path. Startup adopts/quarantines old metadata
+in bounded batches; it never starts native login. A failed startup pass denies
+owner operations until a later bounded pass succeeds; readiness then recovers
+without replacing the epoch, service or frozen run. Disposal denies late callbacks
+and leaves unknown writers locked. Prompts occur only in transient no-store
+owner bodies and explicit CLI output, never replay rows/events/model tools.
+Explicit capture uses the existing immutable binding creator and returns its
+public metadata projection. A committed capture can be replayed offline.
+
+Verified owner-cookie authority is reused from server-owner-auth for sign-in
+and profile list/create/revoke/registered-capture before typed validation. The
+ordinary bindings read and current-profile capture retain their machine path. Machine and
+verified plugin credentials are rejected; caller-thread presence is only a deny
+signal, not spoof-proof authority. Auth-disabled local-owner behavior remains;
+this does not isolate a shell running as the same OS user. Stabilization requires
+actual owner/machine/plugin/no-store/privacy tests, immutable request replay,
+old-host revoke ordering/retry, and trusted retirement proof for epoch-loss
+capture recovery before enabling public start. Missing proof remains fail-closed.

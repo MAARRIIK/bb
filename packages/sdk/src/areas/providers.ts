@@ -1,5 +1,8 @@
 import type { ProviderAccountProfileSelector } from "@bb/domain";
 import type {
+  ProviderProfileSignInStartRequest,
+  ProviderProfileSignInRunRequest,
+  ProviderProfileSignInResponse,
   ProviderAccountBindingScope,
   ProviderAccountProfilesListResponse,
   ProviderAccountProfileCreateResponse,
@@ -73,7 +76,23 @@ export type ProviderCaptureAccountArgs = ProviderAccountBindingArgs &
       }
   );
 
+export interface ExperimentalProviderProfileSignInArea {
+  start(
+    args: ProviderProfileSignInStartRequest & { signal?: AbortSignal },
+  ): Promise<ProviderProfileSignInResponse>;
+  status(
+    args: ProviderProfileSignInRunRequest & { signal?: AbortSignal },
+  ): Promise<ProviderProfileSignInResponse>;
+  cancel(
+    args: ProviderProfileSignInRunRequest & { signal?: AbortSignal },
+  ): Promise<ProviderProfileSignInResponse>;
+  capture(
+    args: ProviderProfileSignInRunRequest & { signal?: AbortSignal },
+  ): Promise<ProviderAccountBindingCaptureResponse>;
+}
+
 export interface ExperimentalProviderAccountProfilesArea {
+  signIn: ExperimentalProviderProfileSignInArea;
   list(
     args: ProviderAccountBindingArgs,
   ): Promise<ProviderAccountProfilesListResponse>;
@@ -112,6 +131,52 @@ export function createProvidersArea(args: CreateSdkAreaArgs): ProvidersArea {
   const { transport } = args;
   return {
     experimental_accountProfiles: {
+      signIn: {
+        start({
+          environmentId,
+          expectedHostId,
+          profileId,
+          clientRequestId,
+          signal,
+        }) {
+          return transport.readJson(
+            transport.api.v1.system.providers.codex["account-profiles"][
+              "sign-in"
+            ].start.$post(
+              {
+                json: {
+                  environmentId,
+                  expectedHostId,
+                  profileId,
+                  clientRequestId,
+                },
+              },
+              ...signalRequestArgs(signal),
+            ),
+          );
+        },
+        status({ runId, signal }) {
+          return transport.readJson(
+            transport.api.v1.system.providers.codex["account-profiles"][
+              "sign-in"
+            ].status.$post({ json: { runId } }, ...signalRequestArgs(signal)),
+          );
+        },
+        cancel({ runId, signal }) {
+          return transport.readJson(
+            transport.api.v1.system.providers.codex["account-profiles"][
+              "sign-in"
+            ].cancel.$post({ json: { runId } }, ...signalRequestArgs(signal)),
+          );
+        },
+        capture({ runId, signal }) {
+          return transport.readJson(
+            transport.api.v1.system.providers.codex["account-profiles"][
+              "sign-in"
+            ].capture.$post({ json: { runId } }, ...signalRequestArgs(signal)),
+          );
+        },
+      },
       list({ providerId, environmentId, signal }) {
         return transport.readJson(
           transport.api.v1.system.providers[":id"]["account-profiles"].$get(

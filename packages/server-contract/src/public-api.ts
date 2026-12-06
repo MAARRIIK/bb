@@ -1,4 +1,11 @@
 import {
+  providerProfileSignInStartRequestSchema,
+  providerProfileSignInRunRequestSchema,
+  type ProviderProfileSignInStartRequest,
+  type ProviderProfileSignInRunRequest,
+  type ProviderProfileSignInResponse,
+} from "./api/provider-profile-sign-in.js";
+import {
   deleteQueuedMessageQuerySchema,
   type UpdateQueuedMessageResponse,
 } from "./api/threads.js";
@@ -2284,6 +2291,38 @@ export const publicApiRoutes = {
         ProviderAccountBindingCaptureRequest,
         typeof providerAccountBindingCaptureRequestSchema
       >(providerAccountBindingCaptureRequestSchema),
+      response: jsonResponse<ProviderAccountBindingCaptureResponse>(),
+    }),
+    providerProfileSignInStart: defineRoute({
+      path: "/system/providers/codex/account-profiles/sign-in/start",
+      method: "post",
+      request: jsonRequest<EmptyInput, ProviderProfileSignInStartRequest>(
+        providerProfileSignInStartRequestSchema,
+      ),
+      response: jsonResponse<ProviderProfileSignInResponse>(),
+    }),
+    providerProfileSignInStatus: defineRoute({
+      path: "/system/providers/codex/account-profiles/sign-in/status",
+      method: "post",
+      request: jsonRequest<EmptyInput, ProviderProfileSignInRunRequest>(
+        providerProfileSignInRunRequestSchema,
+      ),
+      response: jsonResponse<ProviderProfileSignInResponse>(),
+    }),
+    providerProfileSignInCancel: defineRoute({
+      path: "/system/providers/codex/account-profiles/sign-in/cancel",
+      method: "post",
+      request: jsonRequest<EmptyInput, ProviderProfileSignInRunRequest>(
+        providerProfileSignInRunRequestSchema,
+      ),
+      response: jsonResponse<ProviderProfileSignInResponse>(),
+    }),
+    providerProfileSignInCapture: defineRoute({
+      path: "/system/providers/codex/account-profiles/sign-in/capture",
+      method: "post",
+      request: jsonRequest<EmptyInput, ProviderProfileSignInRunRequest>(
+        providerProfileSignInRunRequestSchema,
+      ),
       response: jsonResponse<ProviderAccountBindingCaptureResponse>(),
     }),
     providerAccountProfiles: defineRoute({

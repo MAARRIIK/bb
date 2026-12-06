@@ -1,3 +1,9 @@
+import { getProviderProfileSignInLifetime } from "./services/providers/provider-profile-sign-in-lifecycle.js";
+import {
+  registerProviderProfileSignInRoutes,
+  providerProfileSignInNoStore,
+  PROVIDER_PROFILE_SIGN_IN_PATH,
+} from "./routes/provider-profile-sign-in.js";
 import { registerServerOwnerAuth } from "./services/server-owner-auth.js";
 import { createPluginUpdateJobs } from "./services/plugins/plugin-update-jobs.js";
 import { registerPluginUpdateJobRoutes } from "./routes/plugin-update-jobs.js";
@@ -465,6 +471,11 @@ export function createApp(
   options?: CreateAppOptions,
 ): ServerApp {
   const app = new Hono();
+  const providerProfileSignIn = getProviderProfileSignInLifetime(deps);
+  app.use(
+    "/api/v1" + PROVIDER_PROFILE_SIGN_IN_PATH,
+    providerProfileSignInNoStore,
+  );
   const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({
     app,
   });
@@ -924,7 +935,14 @@ export function createApp(
   registerThreadRoutes(publicApi, deps, pluginService);
   registerQueueRoutes(publicApi, deps);
   registerSystemRoutes(publicApi, deps, pluginService);
-  registerProviderAccountBindingRoutes(publicApi, deps);
+  registerProviderAccountBindingRoutes(publicApi, deps, {
+    ...providerProfileSignIn,
+    requireOwner: (context) => ownerAuth.requireOwner(context),
+  });
+  registerProviderProfileSignInRoutes(publicApi, {
+    ...providerProfileSignIn,
+    requireOwner: (context) => ownerAuth.requireOwner(context),
+  });
   registerUiPreferenceRoutes(publicApi, deps);
   const pluginInstallJobs = createPluginInstallJobs({
     notifyChanged: () => deps.hub.notifySystem(["plugin-install-jobs-changed"]),
@@ -1092,6 +1110,7 @@ export function createApp(
     app,
     closeWebSockets: () => {
       ownerAuth.dispose();
+      providerProfileSignIn.dispose();
       endDaemonSessionChannels(
         deps.hub,
         WEB_SOCKET_SHUTDOWN_CODE,

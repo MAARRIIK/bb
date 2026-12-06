@@ -1,7 +1,9 @@
+import type { ProviderProfileSignInService } from "./provider-profile-sign-in.js";
 import { isDeepStrictEqual } from "node:util";
 import {
   assertProviderAccountBindingCurrent,
   getProviderAccountProfileRevocation,
+  getLatestProviderAccountProfileAuthRun,
   getProviderAccountProfileAuthCaptureFence,
   listProviderAccountProfileRevocations,
   requestProviderAccountProfileRevocationInTransaction,
@@ -476,47 +478,99 @@ export async function createProviderAccountProfile(
 export async function revokeProviderAccountProfile(
   deps: LoggedWorkSessionDeps,
   args: ProviderAccountProfileRevokeRequest & { providerId: string },
+  signIn: {
+    service: ProviderProfileSignInService;
+    ready?: () => Promise<void>;
+  } | null = null,
 ): Promise<ProviderAccountProfileRevokeResponse> {
+  if (signIn?.ready !== undefined) await signIn.ready();
   const scope = {
     environmentId: args.environmentId,
     providerId: args.providerId,
     threadId: null,
   };
-  const context = requireProviderAccountBindingContext(
-    deps,
-    deps.db,
-    scope,
-    "profiles",
-  );
-  if (context.hostId !== args.expectedHostId)
-    throw new ApiError(
-      409,
-      "account_profile_host_changed",
-      "The selected environment no longer belongs to the expected host",
-    );
-  const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
+  const selected = {
+    hostId: args.expectedHostId,
+    providerId: args.providerId,
+    profileId: args.profileId,
+  };
   const requested = runBindingStateOperation(() =>
     deps.db.transaction(
       (tx) => {
-        requireSameProviderAccountBindingContext(
+        const request = requestProviderAccountProfileRevocationInTransaction(
+          tx,
+          { ...selected, now: Date.now() },
+        );
+        const latest = getLatestProviderAccountProfileAuthRun(tx, selected);
+        if (latest !== null && args.providerId === "codex") {
+          if (latest.environmentId !== args.environmentId)
+            throw new ApiError(
+              409,
+              "account_profile_host_changed",
+              "The profile does not match its original environment",
+            );
+          return { request, latest, context: null };
+        }
+        const context = requireProviderAccountBindingContext(
           deps,
           tx,
           scope,
-          context,
           "profiles",
         );
-        return requestProviderAccountProfileRevocationInTransaction(tx, {
-          hostId: context.hostId,
-          providerId: args.providerId,
-          profileId: args.profileId,
-          now: Date.now(),
-        });
+        if (context.hostId !== args.expectedHostId)
+          throw new ApiError(
+            409,
+            "account_profile_host_changed",
+            "The selected environment no longer belongs to the expected host",
+          );
+        return { request, latest: null, context };
       },
       { behavior: "immediate" },
     ),
   );
+  if (requested.latest !== null) {
+    if (requested.latest.releasedAt === null) {
+      if (signIn === null)
+        throw new ApiError(
+          409,
+          "account_profile_revoke_unavailable",
+          "Profile access is denied but sign-in cleanup is unconfirmed",
+        );
+      await signIn.service
+        .cancel({ runId: requested.latest.runId })
+        .catch(() => {
+          throw new ApiError(
+            409,
+            "account_profile_revoke_unavailable",
+            "Profile access is denied but sign-in cleanup is unconfirmed",
+          );
+        });
+    }
+    const proof = getLatestProviderAccountProfileAuthRun(deps.db, selected);
+    if (
+      proof === null ||
+      proof.runId !== requested.latest.runId ||
+      proof.quiescentAt === null ||
+      !(
+        proof.dispatchClaimedAt === null ||
+        proof.nativeState === "cancelled" ||
+        proof.nativeState === "expired" ||
+        proof.nativeState === "failed" ||
+        proof.nativeState === "awaiting_capture"
+      )
+    )
+      throw new ApiError(
+        409,
+        "account_profile_revoke_unavailable",
+        "Profile access is denied but sign-in cleanup is unconfirmed",
+      );
+  }
+  const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
   await callHostOnlineRpc(deps, {
-    hostId: context.hostId,
+    hostId: selected.hostId,
+    ...(requested.latest === null
+      ? {}
+      : { expectedSessionId: requested.latest.hostSessionId }),
     timeoutMs: 30_000,
     command: {
       type: "provider.account.profiles.revoke",
@@ -535,25 +589,24 @@ export async function revokeProviderAccountProfile(
     deps.db.transaction(
       (tx) =>
         acknowledgeProviderAccountProfileRevocationInTransaction(tx, {
-          hostId: context.hostId,
-          providerId: args.providerId,
-          profileId: args.profileId,
-          requestedAt: requested.revocation.requestedAt,
+          ...selected,
+          requestedAt: requested.request.revocation.requestedAt,
           now: Date.now(),
         }),
       { behavior: "immediate" },
     ),
   );
-  requireSameProviderAccountBindingContext(
-    deps,
-    deps.db,
-    scope,
-    context,
-    "profiles",
-  );
+  if (requested.context !== null)
+    requireSameProviderAccountBindingContext(
+      deps,
+      deps.db,
+      scope,
+      requested.context,
+      "profiles",
+    );
   return {
     ok: true,
-    hostId: context.hostId,
+    hostId: selected.hostId,
     providerId: args.providerId,
     profileId: args.profileId,
     state: "revoked",

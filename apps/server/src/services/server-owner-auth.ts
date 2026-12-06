@@ -1,3 +1,5 @@
+import { ApiError } from "../errors.js";
+import { CALLER_THREAD_HEADER_NAME } from "@bb/config/app-surface";
 import { getNonDestroyedHost, hasActiveAuthApiKeyForHost } from "@bb/db";
 import { isLoopbackHostname } from "@bb/config/loopback";
 import {
@@ -126,6 +128,7 @@ function isPluginAdministrationRequest(path: string, method: string): boolean {
 }
 
 interface ServerOwnerAuth {
+  requireOwner(context: Context): Promise<void>;
   guardWebSocket<T>(context: Context, events: WSEvents<T>): WSEvents<T>;
   dispose(): void;
 }
@@ -347,6 +350,33 @@ export function registerServerOwnerAuth(
     stopUnusedInterval();
   }
   return {
+    async requireOwner(context) {
+      const denied = () =>
+        new ApiError(
+          403,
+          "forbidden",
+          "Only the server owner can manage profile sign-in",
+        );
+      if (context.get("bbOwnerAuthenticatedMachine") !== undefined)
+        throw denied();
+      const caller = resolvePluginCaller(
+        context.req.header(PLUGIN_RPC_CALLER_HEADER),
+      );
+      if (caller.ok && caller.caller.kind === "plugin") throw denied();
+      if (context.req.header(CALLER_THREAD_HEADER_NAME) !== undefined)
+        throw denied();
+      if (enabled) {
+        if (!authenticated(context)) throw denied();
+        return;
+      }
+      const hostKey = context.req.header(HOST_API_AUTH_HEADER);
+      if (
+        hostKey !== undefined &&
+        hostKey.length <= 1024 &&
+        (await deps.machineAuth.verifyDaemonHostKey(hostKey)) !== null
+      )
+        throw denied();
+    },
     guardWebSocket(context, events) {
       const token = getCookie(context, SERVER_OWNER_COOKIE_NAME);
       const machine = context.get("bbOwnerAuthenticatedMachine");

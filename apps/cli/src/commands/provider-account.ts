@@ -1,8 +1,9 @@
+import type { ProviderProfileSignInResponse } from "@bb/server-contract";
 import { providerAccountProfileIdSchema } from "@bb/domain";
 import type { Command } from "commander";
 import { action } from "../action.js";
 import { createCliBbSdk } from "../client.js";
-import { outputJson } from "../command-result.js";
+import { outputJson, reportCommandResult } from "../command-result.js";
 import { columnWidths, printBorderlessTable } from "../table.js";
 
 interface AccountOptions {
@@ -199,4 +200,92 @@ export function registerProviderAccountCommands(
         },
       ),
     );
+  const signIn = profile
+    .command("sign-in")
+    .description(
+      "Explicit owner-only Codex profile sign-in; start awaits the security gate",
+    );
+  signIn
+    .command("start <profileId>")
+    .description(
+      "Start one Codex sign-in with a stable owner request ID; no automatic retry",
+    )
+    .requiredOption("--environment <id>", "Original ready environment ID")
+    .requiredOption("--expected-host <id>", "Exact host ID")
+    .requiredOption(
+      "--client-request <id>",
+      "Stable ID for replay of this owner action",
+    )
+    .option("--json", "Print the transient owner response")
+    .action(
+      action(
+        async (
+          value: string,
+          opts: {
+            environment: string;
+            expectedHost: string;
+            clientRequest: string;
+            json?: boolean;
+          },
+        ) => {
+          const result = await createCliBbSdk(
+            getUrl(),
+          ).providers.experimental_accountProfiles.signIn.start({
+            environmentId: opts.environment,
+            expectedHostId: opts.expectedHost,
+            profileId: providerAccountProfileIdSchema.parse(value),
+            clientRequestId: opts.clientRequest,
+          });
+          printSignIn(result, opts);
+        },
+      ),
+    );
+  for (const operation of ["status", "cancel", "capture"] as const)
+    signIn
+      .command(operation + " <runId>")
+      .description(
+        operation === "capture"
+          ? "Explicitly confirm a completed sign-in as an immutable binding"
+          : "Read or cancel the exact original sign-in without starting another",
+      )
+      .option("--json", "Print the transient owner response")
+      .action(
+        action(async (runId: string, opts: { json?: boolean }) => {
+          const result = await createCliBbSdk(
+            getUrl(),
+          ).providers.experimental_accountProfiles.signIn[operation]({ runId });
+          if ("binding" in result) {
+            if (!outputJson(opts, result))
+              console.log(
+                `Account binding confirmed: ${result.binding.bindingId}`,
+              );
+          } else printSignIn(result, opts);
+        }),
+      );
+}
+
+function printSignIn(
+  result: ProviderProfileSignInResponse,
+  opts: { json?: boolean },
+): void {
+  const failed =
+    result.state === "failed" ||
+    result.state === "expired" ||
+    result.state === "uncertain";
+  reportCommandResult(opts, result, {
+    text: () => {
+      console.log(`Profile sign-in ${result.runId}: ${result.state}`);
+      if (result.prompt !== undefined) {
+        console.log(result.prompt.verificationUrl);
+        console.log(result.prompt.userCode);
+      }
+    },
+    failure: failed
+      ? {
+          message: `Profile sign-in ${result.runId}: ${result.state}`,
+          code: "provider_profile_signin_" + result.state,
+          hint: "Inspect the exact run before an explicit owner recovery action.",
+        }
+      : null,
+  });
 }

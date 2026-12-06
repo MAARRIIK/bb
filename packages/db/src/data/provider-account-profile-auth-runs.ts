@@ -194,6 +194,27 @@ export function getProviderAccountProfileAuthRunByClientKey(
       .get() ?? null
   );
 }
+export function getLatestProviderAccountProfileAuthRun(
+  db: DbQueryConnection,
+  scope: z.infer<typeof scopeSchema>,
+): ProviderAccountProfileAuthRun | null {
+  const selected = parse(scopeSchema, scope);
+  return (
+    db
+      .select()
+      .from(providerAccountProfileAuthRuns)
+      .where(
+        and(
+          eq(providerAccountProfileAuthRuns.hostId, selected.hostId),
+          eq(providerAccountProfileAuthRuns.providerId, selected.providerId),
+          eq(providerAccountProfileAuthRuns.profileId, selected.profileId),
+        ),
+      )
+      .orderBy(desc(providerAccountProfileAuthRuns.generation))
+      .limit(1)
+      .get() ?? null
+  );
+}
 export function getActiveProviderAccountProfileAuthRun(
   db: DbQueryConnection,
   scope: z.infer<typeof scopeSchema>,

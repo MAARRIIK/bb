@@ -15,6 +15,9 @@ export type {
   ThreadStatus,
 } from "@bb/domain";
 export type {
+  ProviderProfileSignInStartRequest,
+  ProviderProfileSignInRunRequest,
+  ProviderProfileSignInResponse,
   ProviderAccountBindingInfo,
   ProviderAccountBindingCaptureRequest,
   ProviderAccountProfileInfo,

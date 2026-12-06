@@ -91,8 +91,8 @@ These experimental operations require owner access and an updated connected
 machine with registered-profile support. Profiles are isolated, host-local
 provider homes identified by opaque IDs. Create makes an empty profile; it does
 not authenticate, capture an account, or run inference. No home path, arbitrary
-environment or credentials are accepted or returned. Authentication setup and a
-public account-management screen are separate work.
+environment or credentials are accepted or returned. The owner sign-in commands below provide the explicit authentication path; a
+public account-management screen is separate work.
 
 List and create return the host ID with profile metadata. Registered capture
 and revoke first list once to freeze that host, then send the exact profile and
@@ -215,3 +215,35 @@ discovered yet, and known with an empty supportedReasoningEfforts list means it
 has no selectable reasoning levels. Sending never waits for discovery. When the
 cached catalog lists a model without the thread's reasoning level, BB leaves
 reasoning out of the provider request and the agent keeps its own setting.
+
+Codex owner sign-in
+
+bb provider account profile sign-in start <profileId> --environment <id> --expected-host <id> --client-request <id> [--json]
+bb provider account profile sign-in status <runId> [--json]
+bb provider account profile sign-in cancel <runId> [--json]
+bb provider account profile sign-in capture <runId> [--json]
+
+Public start remains source-gated while the owner/security/recovery gate is
+reviewed; there is no config or environment override. These routes require the
+server owner. Paired-machine and verified plugin credentials are rejected. Known
+agent CLI context is denied as a defense, without claiming isolation from another
+process running as the same OS user on an auth-disabled local server. No model
+tool is registered for sign-in.
+
+Start requires an existing empty Codex profile, the original host and a stable
+client request ID. Reuse that ID after a lost response: replay returns the same
+run metadata and never starts another login. Status may return the device URL
+and code only in its current owner response. Terminal and --json output are
+transient owner output; do not save them in conversations, debug traces or
+artifacts. There is no automatic polling, retry, capture or profile fallback.
+
+Successful native login waits for explicit capture. Capture confirms the exact
+registered profile identity through the existing immutable binding creator.
+Repeating a committed capture returns that binding without another credential
+probe. Status/cancel/capture accept only runId and retain the original host scope
+after an environment moves or disappears. Unknown writer retirement or a changed
+session remains action-required and keeps its lock; a new epoch does not prove
+that the old process stopped. Revoke denies access first, cancels the exact old
+sign-in and requires its quiescence before physical profile revocation. An
+unconfirmed physical response can be retried against the original frozen host.
+SDK: providers.experimental_accountProfiles.signIn.start/status/cancel/capture.

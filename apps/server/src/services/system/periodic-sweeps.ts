@@ -1,3 +1,4 @@
+import { providerProfileSignInRecoverySweep } from "../providers/provider-profile-sign-in-lifecycle.js";
 import { agentTeamGraphMaterializationRecoverySweep } from "../teams/agent-team-graph-materialize.js";
 import { agentTeamChatPreparationRecoverySweep } from "../agent-team-chat-preparation-recovery.js";
 import { agentTeamChatLaunchRecoverySweep } from "../teams/agent-team-launch.js";
@@ -792,6 +793,13 @@ export const PERIODIC_SWEEP_JOBS: readonly PeriodicSweepJob[] = [
     name: "agent-team-chat-settlement-recovery",
     background: true,
     sweep: agentTeamChatSettlementRecoverySweep,
+  },
+  {
+    cadenceMs: 1_000,
+    category: "maintenance",
+    name: "provider-profile-sign-in-recovery",
+    background: true,
+    sweep: providerProfileSignInRecoverySweep,
   },
   {
     cadenceMs: 1000,

@@ -7,6 +7,12 @@ import type { CarriesFailureState } from "../src/api/operation.js";
 import { publicApiRoutes } from "../src/public-api.js";
 
 const FAILURE_SHAPED_ROUTES = {
+  "post /system/providers/codex/account-profiles/sign-in/start":
+    "returns an owner sign-in run snapshot; failed, expired and uncertain are persistent outcomes requiring an explicit owner action",
+  "post /system/providers/codex/account-profiles/sign-in/status":
+    "returns the current owner sign-in run snapshot; failed and uncertain remain queryable metadata without starting another native login",
+  "post /system/providers/codex/account-profiles/sign-in/cancel":
+    "returns the owner sign-in run snapshot after an explicit cancel; uncertain means native quiescence has not been proved",
   "post /desktop-browsers/import-cookies":
     "the desktop import dialog renders the typed { ok: false, reason } outcome per reason; bb browser import-cookies exits non-zero on it",
   "post /server/move":

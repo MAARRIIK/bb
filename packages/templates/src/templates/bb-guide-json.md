@@ -5,6 +5,7 @@ summary: The --json contract for core bb commands, including output shapes and t
 intent: Let agents parse bb output on the first try instead of probing its shape.
 editingNotes: Every shape here must match real command output. The CLI help JSON lines come from apps/cli/src/json-shapes.ts, and a CLI test fails when that file and this chapter disagree.
 ---
+
 JSON output
 
 Every core command accepts --json except the plugin authoring tools (`bb plugin
@@ -16,7 +17,7 @@ Errors
 A failed command exits non-zero. With --json it prints this envelope on stdout
 and still prints the readable message on stderr:
 
-  {"ok": false, "error": {"code": "unknown_option", "message": "...", "hint": "..."}}
+{"ok": false, "error": {"code": "unknown_option", "message": "...", "hint": "..."}}
 
 `hint` is present only when bb knows the fix: the flag to add, the nearest
 command or option, or the usage line. Codes for mistakes in the invocation:
@@ -46,101 +47,112 @@ List commands do not share one wrapper. Most print a bare array; a few wrap it.
 Fields beyond those shown exist; these are the ones scripts use. The `--help` of
 the most-parsed commands ends with the same shape.
 
-  bb status --json
-    {project: {id, name} | null, thread: {id, status, title, parentThreadId, environment: {hostId, display} | null} | null, childThreads: [{id, status, title}] | null, pendingTodos, pluginsNeedingAttention: [{id, status}], dataDir}
+bb status --json
+{project: {id, name} | null, thread: {id, status, title, parentThreadId, environment: {hostId, display} | null} | null, childThreads: [{id, status, title}] | null, pendingTodos, pluginsNeedingAttention: [{id, status}], dataDir}
 
-  bb thread list --json
-    [{id, projectId, environmentId, providerId, title, status, parentThreadId, sectionId, visibility, archivedAt, pinnedAt, createdAt, updatedAt, activity}]    (bare array; title can be null)
+bb thread list --json
+[{id, projectId, environmentId, providerId, title, status, parentThreadId, sectionId, visibility, archivedAt, pinnedAt, createdAt, updatedAt, activity}] (bare array; title can be null)
 
-  bb thread show <id> --json
-    {thread: {id, status, archivedAt, title, projectId, environmentId, parentThreadId, ...}, environment: {id, hostId, path, branchName, ...} | null, pendingTodos}    (thread fields are under .thread; status is the run state, archivedAt is null unless the thread is archived)
+bb thread show <id> --json
+{thread: {id, status, archivedAt, title, projectId, environmentId, parentThreadId, ...}, environment: {id, hostId, path, branchName, ...} | null, pendingTodos} (thread fields are under .thread; status is the run state, archivedAt is null unless the thread is archived)
 
-  bb thread log <id> --json
-    [{id, seq, type, createdAt, threadId, scope, data}]    (bare array of raw events, oldest first; page with --after-seq <seq>); with --message: {message, before, after} of conversation rows
+bb thread log <id> --json
+[{id, seq, type, createdAt, threadId, scope, data}] (bare array of raw events, oldest first; page with --after-seq <seq>); with --message: {message, before, after} of conversation rows
 
-  bb thread output <id> --json
-    {output}
+bb thread output <id> --json
+{output}
 
-  bb thread archive <id> --json
-    {ok, threadId, alreadyArchived, archivedAt, archivedThreadIds}    (archivedThreadIds lists only threads this call archived)
+bb thread archive <id> --json
+{ok, threadId, alreadyArchived, archivedAt, archivedThreadIds} (archivedThreadIds lists only threads this call archived)
 
-  bb thread spawn ... --json
-    the created thread: {id, status, title, projectId, environmentId, ...}
+bb thread spawn ... --json
+the created thread: {id, status, title, projectId, environmentId, ...}
 
-  bb thread tell <id> ... --json
-    {threadId, ...delivery outcome}
+bb thread tell <id> ... --json
+{threadId, ...delivery outcome}
 
-  bb thread wait <id> --json
-    {threadId, matched: true, target}
+bb thread wait <id> --json
+{threadId, matched: true, target}
 
-  bb thread count --json
-    {total}
+bb thread count --json
+{total}
 
-  bb thread search <query> --json
-    {active: {total, totalCapped, results}, archived: {total, totalCapped, results}}    (total counts matching threads up to 100; totalCapped is true when more match)
+bb thread search <query> --json
+{active: {total, totalCapped, results}, archived: {total, totalCapped, results}} (total counts matching threads up to 100; totalCapped is true when more match)
 
-  bb prompt-history list --json
-    {entries: [{id, createdAt, input, projectId, threadId, scope}], nextCursor: string | null}
+bb prompt-history list --json
+{entries: [{id, createdAt, input, projectId, threadId, scope}], nextCursor: string | null}
 
-  bb thread section list --json
-    [{id, name, createdAt, updatedAt}]
+bb thread section list --json
+[{id, name, createdAt, updatedAt}]
 
-  bb thread queue list <id> --json, bb thread interactions list <id> --json, bb thread history <id> --json
-    bare arrays
+bb thread queue list <id> --json, bb thread interactions list <id> --json, bb thread history <id> --json
+bare arrays
 
-  bb project list --json
-    [{id, kind, name, gitRemoteUrl, sources: [{id, hostId, path, isDefault}]}]    (bare array)
+bb project list --json
+[{id, kind, name, gitRemoteUrl, sources: [{id, hostId, path, isDefault}]}] (bare array)
 
-  bb project show <id> --json
-    {id, kind, name, gitRemoteUrl, sources}
+bb project show <id> --json
+{id, kind, name, gitRemoteUrl, sources}
 
-  bb machine list --json
-    [{id, name, type, status, lifecycle, maxPermissionMode, lastSeenAt}]    (bare array)
+bb machine list --json
+[{id, name, type, status, lifecycle, maxPermissionMode, lastSeenAt}] (bare array)
 
-  bb provider list --json
-    [{id, displayName, available, capabilities, reasoningLevels, serviceTiers}]    (bare array)
+bb provider list --json
+[{id, displayName, available, capabilities, reasoningLevels, serviceTiers}] (bare array)
 
-  bb provider account list <providerId> --environment <id> --json
-    [{bindingId, hostId, providerId, revision, profileKind, createdAt, revokedAt}]    (up to 200 active bindings, newest first)
+bb provider account list <providerId> --environment <id> --json
+[{bindingId, hostId, providerId, revision, profileKind, createdAt, revokedAt}] (up to 200 active bindings, newest first)
 
-  bb provider account capture <providerId> --environment <id> --json
-    {binding: {bindingId, hostId, providerId, revision, profileKind, createdAt, revokedAt}, created}
+bb provider account capture <providerId> --environment <id> --json
+{binding: {bindingId, hostId, providerId, revision, profileKind, createdAt, revokedAt}, created}
 
-  bb provider models [providerId] --json
-    [{id, model, displayName, supportedReasoningEfforts, defaultReasoningEffort, supportedServiceTiers?, isDefault}]    (bare array)
+bb provider models [providerId] --json
+[{id, model, displayName, supportedReasoningEfforts, defaultReasoningEffort, supportedServiceTiers?, isDefault}] (bare array)
 
-  bb environment list --json
-    [{id, name, projectId, hostId, path, branchName, status, lifecycle}]    (bare array)
+bb environment list --json
+[{id, name, projectId, hostId, path, branchName, status, lifecycle}] (bare array)
 
-  bb environment show <id> --json
-    {id, name, projectId, hostId, path, branchName, baseBranch, status, lifecycle}
+bb environment show <id> --json
+{id, name, projectId, hostId, path, branchName, baseBranch, status, lifecycle}
 
-  bb terminal list --thread <id> --json
-    {sessions: [{id, title, status, exitCode, closeReason, cols, rows}]}    (wrapped in .sessions)
+bb terminal list --thread <id> --json
+{sessions: [{id, title, status, exitCode, closeReason, cols, rows}]} (wrapped in .sessions)
 
-  bb terminal output <terminalId> --json
-    {chunks: [{seq, dataBase64}], nextSeq, truncated, status, exitCode, closeReason}    (chunk data is base64; status is "exited" once the command has finished)
+bb terminal output <terminalId> --json
+{chunks: [{seq, dataBase64}], nextSeq, truncated, status, exitCode, closeReason} (chunk data is base64; status is "exited" once the command has finished)
 
-  bb terminal run --machine <id-or-name> --cwd <path> ... --json
-    {terminalId, hostId, environmentId, cwd, status, observation, exitCode, closeReason, output, truncated, nextSeq}    (observation is "exited", "matched", or "timed-out"; output is plain text with terminal escapes removed, or null once the machine no longer keeps it)
+bb terminal run --machine <id-or-name> --cwd <path> ... --json
+{terminalId, hostId, environmentId, cwd, status, observation, exitCode, closeReason, output, truncated, nextSeq} (observation is "exited", "matched", or "timed-out"; output is plain text with terminal escapes removed, or null once the machine no longer keeps it)
 
-  bb terminal wait <terminalId> ... --json
-    {terminalId, hostId, environmentId, cwd, status, observation, exitCode, closeReason, output, truncated, nextSeq}    (same shape as terminal run)
+bb terminal wait <terminalId> ... --json
+{terminalId, hostId, environmentId, cwd, status, observation, exitCode, closeReason, output, truncated, nextSeq} (same shape as terminal run)
 
-  bb plugin list --json
-    {plugins: [{id, version, enabled, status, source, rootDir}]}    (wrapped in .plugins)
+bb plugin list --json
+{plugins: [{id, version, enabled, status, source, rootDir}]} (wrapped in .plugins)
 
-  bb skill list --json
-    {skills: [{id, name, description, scope, providers, filePath}]}    (wrapped in .skills; providers lists every provider that reads the skill file, [] for bb skills)
+bb skill list --json
+{skills: [{id, name, description, scope, providers, filePath}]} (wrapped in .skills; providers lists every provider that reads the skill file, [] for bb skills)
 
-  bb marketplace list --json
-    bare array
+bb marketplace list --json
+bare array
 
-  bb settings show --json
-    one object keyed by settings area (generalSettings, serverAccess, keybindings, experiments, appearance, ...)
+bb settings show --json
+one object keyed by settings area (generalSettings, serverAccess, keybindings, experiments, appearance, ...)
 
-  bb guide commands [group] --json
-    {chapter, commands: [{path, aliases, arguments, options, description}]}
+bb guide commands [group] --json
+{chapter, commands: [{path, aliases, arguments, options, description}]}
 
 Commands contributed by plugins document their own JSON in `bb <command> --help`
 and the plugin's skill.
+
+Explicit owner-only Codex profile sign-in (public start remains source-gated):
+
+bb provider account profile sign-in start <profileId> --environment <id> --expected-host <id> --client-request <id> --json
+bb provider account profile sign-in status <runId> --json
+bb provider account profile sign-in cancel <runId> --json
+bb provider account profile sign-in capture <runId> --json
+
+Only an explicit start/status owner response can contain a transient device-code
+prompt. Do not retain that output in thread history or logs. Capture is separate
+and returns opaque binding metadata. Replays never automatically restart login.

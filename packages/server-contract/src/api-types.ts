@@ -18,3 +18,5 @@ export * from "./api/server-sweeps.js";
 
 export * from "./api/provider-switch.js";
 export * from "./api/provider-account-bindings.js";
+
+export * from "./api/provider-profile-sign-in.js";

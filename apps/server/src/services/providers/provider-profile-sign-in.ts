@@ -117,17 +117,26 @@ function metadata(
 
 export function createProviderProfileSignInService(
   deps: LoggedWorkSessionDeps,
-  options: { ownerServerEpoch: string; enabled?: boolean },
+  options: {
+    ownerServerEpoch: string;
+    enabled?: boolean;
+    allowStart?: boolean;
+    isActive?: () => boolean;
+  },
 ) {
   const ownerServerEpoch = parse(z.string().uuid(), options.ownerServerEpoch);
   const enabled = options.enabled === true;
+  const allowStart = options.allowStart ?? enabled;
+  const isActive = options.isActive ?? (() => true);
   const transaction = <T>(work: (tx: DbTransaction) => T): T =>
     deps.db.transaction(work, { behavior: "immediate" });
-  const ref = (run: ProviderAccountProfileAuthRun) =>
-    providerAccountProfileAuthRunRef(run, ownerServerEpoch);
+  const ref = (run: ProviderAccountProfileAuthRun) => {
+    if (!isActive()) throw new SignInFailure();
+    return providerAccountProfileAuthRunRef(run, ownerServerEpoch);
+  };
   const boundary = async <T>(work: () => T | Promise<T>): Promise<T> => {
     try {
-      if (!enabled) throw new SignInFailure();
+      if (!enabled || !isActive()) throw new SignInFailure();
       return await work();
     } catch (error) {
       if (error instanceof SignInFailure) throw error;
@@ -146,6 +155,7 @@ export function createProviderProfileSignInService(
     const host = getHost(deps.db, run.hostId);
     const session = getSessionById(deps.db, { sessionId: run.hostSessionId });
     if (
+      !isActive() ||
       host === null ||
       host.destroyedAt !== null ||
       (host.phase !== "active" && !(cleanup && host.phase === "removing")) ||
@@ -252,6 +262,7 @@ export function createProviderProfileSignInService(
   return {
     start: (input: StartArgs): Promise<ProviderProfileSignInResult> =>
       boundary(async () => {
+        if (!allowStart) throw new SignInFailure();
         const args = parse(startSchema, input);
         const replay = getProviderAccountProfileAuthRunByClientKey(deps.db, {
           hostId: args.expectedHostId,
@@ -370,6 +381,15 @@ export function createProviderProfileSignInService(
       boundary(async () => {
         const run = load(parse(runSchema, input).runId);
         if (
+          run.releasedAt === null &&
+          run.ownerServerEpoch !== ownerServerEpoch
+        )
+          return {
+            ...metadata(run),
+            state: "uncertain",
+            reason: "server_restart",
+          };
+        if (
           run.releasedAt !== null ||
           run.dispatchClaimedAt === null ||
           run.phase === "capturing"
@@ -381,6 +401,12 @@ export function createProviderProfileSignInService(
       boundary(async () => {
         let run = load(parse(runSchema, input).runId);
         if (run.releasedAt !== null) return metadata(run);
+        if (run.ownerServerEpoch !== ownerServerEpoch)
+          return {
+            ...metadata(run),
+            state: "uncertain",
+            reason: "server_restart",
+          };
         run = transaction((tx) =>
           requestProviderAccountProfileAuthCancellationInTransaction(tx, {
             run: ref(run),
@@ -501,3 +527,7 @@ export function createProviderProfileSignInService(
       ),
   };
 }
+
+export type ProviderProfileSignInService = ReturnType<
+  typeof createProviderProfileSignInService
+>;
