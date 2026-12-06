@@ -1,21 +1,20 @@
 # M3 — chat → project team: implementation draft
 
-**Status:** M3 (AIDE-13) is **in_progress**. M1 and M2a are verified source gates. Ordinary create/send/queue/Stop, project-team configuration, SDK/CLI and minimal composer/settings UI were published in source checkpoint2846d89; new M3/M2b changes are subsequent uncommitted WIP. This is not a completed M3 gate, a live-provider run or a shipped feature. All 41 AIDE-9 feature rows and M2b/M4/M5/M6/MW/M7 remain open.
+**Status:** M3 (AIDE-13) is **done only as the bounded source gate** by the coordinator decision after publication of `d6eb3df07b869830fc9b0f2dec87c75fac7ab5b8`. One role, one explicit account, reuse environment, actual synthetic native RPC, one origin delivery, replay/reopen and scoped Stop are proved. This is not live-provider or full-product acceptance. M2b and M4 are in_progress; all41 product rows and M5/M6/MW/M7 remain open.
 
-## Current WIP and remaining acceptance
+## Published source scope and next gates
 
-Published source checkpoint `2846d89bd93788340aacfaaa18dc4b478cde5bac` contains165 files. The coordinator confirmed a normal push to the same branch, matching remote/GitHub SHA and a clean tree at that publication. `team-implementation/m3-workflow-checks.json` records its named1057 DB/121 selected server/147 SDK and other checks; counts overlap and do not mean a full-server or all41-function pass. Current source is that commit plus new WIP, not the clean published tree.
+Published verified checkpoint `d6eb3df07b869830fc9b0f2dec87c75fac7ab5b8` contains92 files and supersedes2846d89 for this source cut. The coordinator confirmed normal push to the authorized branch, exact remote SHA and clean tree. The named checks below retain their exact recorded source scopes and overlapping counts; no full-server or all41-function pass is implied.
 
 Post-checkpoint pending-native-origin promotion now has scoped proof: `/tmp/m3-pending-status-final-tests.json`10/10, `/tmp/m3-pending-origin-regression-tests.json`83/83 and `/tmp/m3-readonly-server-typecheck-final.log` server types passed. `/tmp/m3-pending-origin-review-r4.json` has no open finding in the inspected conversion/admission/notification seams. Conversion/capture and buffered status notification commit together; stale native callbacks cannot admit native work after conversion. The separate public roundtrip proof below now covers the exercised whole flow; product acceptance remains open.
 
 Verified additions in the current WIP: recovery claims only never-started pending generation0; expired resolving claims become uncertain without replaying callbacks. Provider environment provisioning is proved through actual origin creation, environment completion and managed root launch; ready reuse remains native-idle. Provider→reuse rewrite reads the previous normalized startup from SQLite inside the immediate transaction, validates the actual provider selection, then commits the resolved pin and startup rewrite atomically. Substituted selection rolls both back. The separate post-checkpoint promotion proof above covers its inspected pending-origin seams; public roundtripr4 has now passed, while the coherent integration/publication gate remains open.
 
-Remaining M3 criteria and explicit limits:
+Bounded M3 is closed; the remaining product/next-stage limits are explicit:
 
-- Verify the final frozen source and publish a new checkpoint. Public roundtripr4 and all current registered named checks have passed; M3 remains in_progress until the new Git SHA is confirmed. This is a bounded source gate, not acceptance of all41 functions.
-
+- M4 foundations are in_progress in domain/data/server planning and implementation preparation. [Graph execution contract](agent-team-graph-execution.md) defines the next two-table unit and D0/D1/D2 safety gates; no M4 execution proof is claimed yet.
 - New-machine placement stays unsupported: HTTP409 `agent_team_placement_unsupported`.
-- M4 graph execution is not implemented. Binding a definition with edges or accepting fresh input against it returns HTTP409 `agent_team_graph_unsupported`; graph draft storage/read remains supported, effective destination is unconfigured, and exact replay of previously accepted work still returns its accepted result before mutable configuration checks. Do not claim success/error/rework/join execution from stored edges.
+- Public graph execution remains unsupported on bind/fresh input. Draft/read and accepted replay remain supported; adding graph-v1 schema must not bypass `agent_team_graph_unsupported` even with empty legacy edges. The future graph vertical and full M4 gate remain open.
 
 Published-checkpoint reports read under `$BB_THREAD_STORAGE/team-implementation`: full DB `m3-retry-db-final.json`1057/1057; selected server `m3-retry-server-final.json`121/121; post-guard public/entry/create `m3-graph-capabilities-r1.json`24/24; preparation recovery `m3-preparation-recovery-r1.json`33/33 and focused rerun `m3-preparation-recovery-r2.json`5/5; environment integration `m3-origin-env-r3-tests.json`3/3 including negative rollback; rewrite DB `m3-provider-rewrite-db-tests.json`46/46. Recovery counts overlap their broader suites.
 
@@ -27,7 +26,7 @@ Post-checkpoint whole-flow proof is green: `/tmp/m3-public-roundtrip-r4-tests.js
 
 New common checks: full DB1065/1065 (`m2b-integration-db-full-r2.json`); official no-drift generate (`m2b-integration-schema-drift.log`);34 type/lint tasks (`m2b-m3-integration-types-lint.log`);5 build tasks (`m2b-m3-integration-build.log`). The whole protocol rerun `m2b-integration-protocol-final-r2.json` succeeded:437 passed/0 failed/5 existing skipped (442 total), exit0. It supersedes the earlier partial/failed Pi-path runs. Latent Pi test-path references and five Codex Stop test-contract cases were corrected while retaining exact cancel/quiescence/late-answer checks; no production Stop change was made for those test fixes. Plugin Guide21/21 (`m2b-public-plugin-guide-final.json`) and SDK public types8/8 (`m2b-public-plugin-sdk-types-final.json`) passed. SDK official build:types and six further type/lint tasks passed; `m2b-public-guide-checks.json` records exact commands and logs. All current registered checks are green for their recorded frozen source; counts overlap and do not imply a full server or all41-function pass.
 
-M2b remains **in_progress**: registry/current/three homes/native fence/API/SDK/CLI/wire and protocol290 are WIP. Cold bound-maintenance P1 is closed in `/tmp/m2b-maintenance-independent-review.json` findings[]; full auth setup/sign-in, usage/reset conformance and UI remain incomplete. This status refresh does not resume the paused native goal or change workflow.
+M2b remains **in_progress**: its registry/current/three homes/native fence/API/SDK/CLI/wire source cut and protocol290 were published in d6eb3df; broader conformance is incomplete. Cold bound-maintenance P1 is closed in `/tmp/m2b-maintenance-independent-review.json` findings[]; full auth setup/sign-in, usage/reset conformance and UI remain incomplete. This status refresh does not resume the paused native goal or change workflow.
 
 M7 legacy upgrade boundary: the current-path fix does not auto-heal old immutable suppressed receipts or pre-fix closed launches. Safe repair requires persisted evidence distinguishing a mistaken historical closure from genuine Stop; genuine Stop/generation fences must never be overridden to redeliver. `/tmp/m3-delivery-independent-review.json` retains this as an explicit upgrade followup, not an already-run repair test.
 
@@ -59,7 +58,7 @@ Mutation receipts keep logical origin/intent IDs and an operation hash after har
 
 Evidence under `$BB_THREAD_STORAGE/team-implementation`: `m3-preparation-db-final.json` (1000/1000 full DB tests); `m3-preparation-upgrade-focused.json` (19 cases, included in the full total, with populated0183→0184 upgrade twice/reopen, unchanged rows/ledger/generation and post-upgrade purge); `m3-preparation-server-final.json` (98 selected team scenarios); `m3-preparation-attachments-final.json` (20 selected attachment scenarios); DB types/type-aware lint in `m3-preparation-upgrade-checks.log`; server types/lint/build in `m3-preparation-server-checks-final.log`; official no-drift generation in `m3-preparation-schema-drift.log`; independent static review in `m3-preparation-review-r2.json`. Historical test rewind helpers now remove the added tables before simulating an older schema; historical SQL and expectations were retained.
 
-At this preparation-primitives checkpoint, ordinary capture/admission adapters were not implemented. They now exist in M3 WIP; complete preparation/recovery/environment integration remains subject to the current pending acceptance above. These internal primitive checks do not close M3 or the 41-function goal.
+At this preparation-primitives checkpoint, ordinary capture/admission adapters were not implemented. They were subsequently implemented and included in the published bounded M3 gate. These historical primitive checks alone did not close M3 and do not close the41-function goal.
 
 ## Captured queue and preparation service
 
@@ -73,7 +72,7 @@ Focused evidence under `$BB_THREAD_STORAGE/team-implementation`: `m3-capture-int
 
 The full DB gate passed1020/1020 in `m3-capture-db-final2.json`. The populated0184→0185 migration test and19 capture tests are included in that total. `m3-capture-server-regression.json` records75 passing queue/provider-switch/Stop/reconnect cases, including the same19 preparation cases; `m3-capture-team-regression.json` records98 team lifecycle cases. The64-case resolver report overlaps those19 preparation cases; these totals are not independent counts. Historical rewind fixtures restore the actual source queue schema before0185 replay and preserve their original native-data and ledger assertions; the production migration is unchanged.
 
-## Review findings to resolve before implementation
+## Historical review requirements before M3 integration
 
 The first independent source review accepted the product direction and identified these required contract details. They are open implementation work, not an external blocker or a reason to pause the goal.
 
@@ -136,7 +135,7 @@ Generated migration0182 adds nullable source input and frozen execution hash to 
 3. Inspect root prompt limits and create path: reuse `promptInputSchema`, existing provider/context/file/image budgets and attachment upload/authorization checks; inspect `thread-create.ts` native catalog/model resolution and existing provider initialization assumptions. Team origins must bypass only the native catalog requirement; root task still receives precisely the accepted prompt/attachments and must not receive the origin transcript or spend on duplicate inference.
 4. Inspect the event append/event pruning/fork-history and projection contracts before choosing exact persisted event fields; verify `system/team/status` transitions can be idempotently reconstructed after pruning from durable request/task/result state.
 
-Main unresolved implementation scope: whether queue rows need a dedicated team-intent payload and team request FK, how per-origin request order reuses the existing queue order and cross-thread group/dependency semantics, exact `auto` behavior when an active team request exists, and how existing composer optimistic cache types present `completed-but-unverified` distinctly from verified success. These are required M3 design answers, not deferrable implementation details.
+Historical unresolved implementation scope at that review checkpoint (subsequently resolved for the bounded M3 gate): whether queue rows need a dedicated team-intent payload and team request FK, how per-origin request order reuses the existing queue order and cross-thread group/dependency semantics, exact `auto` behavior when an active team request exists, and how existing composer optimistic cache types present `completed-but-unverified` distinctly from verified success. These are required M3 design answers, not deferrable implementation details.
 
 Suggested focused checks:
 

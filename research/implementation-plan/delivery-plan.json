@@ -67,7 +67,7 @@
       "title": "Early chat to team vertical slice",
       "dependsOn": ["M1", "M2a"],
       "gate": "One role on one explicit account returns status/result to origin; instruction identity/restore/history/budget guards and scoped Stop pass; full M2b is not prerequisite",
-      "status": "in_progress",
+      "status": "done",
       "features": [
         "F01",
         "F03",
@@ -85,17 +85,14 @@
       ],
       "taskKey": "AIDE-13",
       "progress": {
-        "sourceHead": "2846d89bd93788340aacfaaa18dc4b478cde5bac",
-        "sourceState": "Published verified2846d89 checkpoint plus subsequent uncommitted M3/M2b WIP; later changes are not covered by the published checkpoint",
+        "sourceHead": "d6eb3df07b869830fc9b0f2dec87c75fac7ab5b8",
+        "sourceState": "Published verified d6eb3df, exact remote SHA and clean tree confirmed; M4 foundations begin under a design contract, no M4 execution capability claimed",
         "implementedWip": [
           "ordinary create/send/queue/Stop through shared server paths",
           "project-team configuration with SDK/CLI and minimal settings/composer UI",
           "stable mutations, frozen destination and origin status/result correlation"
         ],
-        "pendingAcceptance": [
-          "final verification of frozen source and new Git SHA confirmation; all current registered named checks now passed",
-          "publish a new source checkpoint for post2846d89 WIP; M3 remains in_progress until the coordinator decision"
-        ],
+        "pendingAcceptance": [],
         "explicitUnsupported": [
           {
             "scenario": "new machine target",
@@ -208,7 +205,7 @@
             "result": "3/3 server+SDK+app build tasks passed after the later cache fix"
           }
         ],
-        "evidenceLimits": "Read existing reports only; no new tests executed. Published2846d89 and new WIP have separate source states and overlapping counts. Public roundtrip1/1/order49/49 now pass; cold maintenance originalP1 closed. Whole protocol final-r2 SUCCESStrue437pass/0fail/5existingSKIP (442total) now supersedes earlier partial/failing runs. Guide21/21, SDKpublictypes8/8 and official SDK build:types plus6type/lint followups passed. M3 is ready for final source verification/publication but remainsin_progress until new SHA is confirmed. No all41 acceptance/live/install claim; status docs do not resume paused native Goal.",
+        "evidenceLimits": "Published d6eb3df bounded source proof and coordinator gate decision; named suites overlap and do not claim a full server or all41-function pass. M3 done bounded, M2b/M4 in_progress. M4 tests/implementation are not inferred from this contract. No live/install or Goal/workflow changes.",
         "allFeatureRowsRemainOpen": true,
         "liveCallsPerformed": false,
         "workingIdeInstallationPerformed": false,
@@ -228,11 +225,10 @@
           }
         ],
         "publicationCheckpoint": {
-          "commit": "2846d89bd93788340aacfaaa18dc4b478cde5bac",
-          "files": 165,
-          "branch": "feat/ide-design-and-agent-tooling",
-          "publication": "normal push; matching remote/GitHub SHA and clean tree confirmed by coordinator at publication",
-          "evidence": "team-implementation/m3-workflow-checks.json; recorded checks overlap, no full-server or all41-function claim"
+          "commit": "d6eb3df07b869830fc9b0f2dec87c75fac7ab5b8",
+          "files": 92,
+          "publication": "normal push to authorized existing branch; exact remote SHA and clean tree confirmed by coordinator",
+          "scope": "M3 bounded source gate done; M2b native-profile source slice published but whole milestone remains in_progress"
         },
         "postCheckpointProof": [
           {
@@ -312,7 +308,7 @@
           "status": "in_progress",
           "implementedWip": "three-home registry, domain/DB migration0189, public/CLI and wire paths",
           "hostDaemonProtocol": 290,
-          "remaining": "auth setup/sign-in, usage/reset conformance, full UI, coherent checks/review and new publication remain open; maintenance originalP1 closed by independent review findings[]",
+          "remaining": "native-profile source slice published in d6eb3df; auth setup/sign-in, usage/reset conformance and full UI remain open",
           "evidence": [
             "team-implementation/m2b-bridge-verification-current.json",
             "team-implementation/m2b-public-cli-guide-final.json",
@@ -320,7 +316,36 @@
             "/tmp/m2b-maintenance-independent-review.json"
           ]
         },
-        "legacyDeliveryUpgradeBoundary": "Current delivery-order fix does not auto-heal immutable old suppressed receipts or pre-fix closed launches. M7 safe upgrade repair needs persisted proof distinguishing premature closure from genuine Stop; never override genuine Stop/generation fences to redeliver."
+        "legacyDeliveryUpgradeBoundary": "Current delivery-order fix does not auto-heal immutable old suppressed receipts or pre-fix closed launches. M7 safe upgrade repair needs persisted proof distinguishing premature closure from genuine Stop; never override genuine Stop/generation fences to redeliver.",
+        "m3BoundedSourceGate": {
+          "status": "done",
+          "scope": [
+            "one role",
+            "one explicit account",
+            "reuse environment",
+            "actual synthetic native RPC",
+            "same origin exactly-once delivery",
+            "public replay and SQLite reopen",
+            "scoped Stop and immutable source context"
+          ],
+          "limits": [
+            "not live auth/inference/install",
+            "not all41 product acceptance",
+            "new-machine and public graph execution unsupported"
+          ],
+          "decision": "coordinator after verified d6eb3df publication"
+        },
+        "currentM4": {
+          "status": "in_progress",
+          "contract": "docs/plans/agent-team-graph-execution.md",
+          "nextUnit": "domain/data/server foundations; graph_scopes and graph_decisions only, existing execution core reused",
+          "safetyGates": [
+            "D0 explicit graph capability fail-closed with immutable legacy bytes",
+            "D1 exact prospective thread claims and parked chief0 slots",
+            "D2 persisted control ownership before first execution and atomic purge guards"
+          ],
+          "implementationProof": "not claimed; public graph unsupported until actual vertical and capability checks"
+        }
       }
     },
     {
@@ -328,7 +353,7 @@
       "title": "Full graph lifecycle and recovery",
       "dependsOn": ["M3"],
       "gate": "Fanout/join/rework, bounded cycles, concurrent stop/retry and restart do not duplicate work",
-      "status": "planned",
+      "status": "in_progress",
       "features": [
         "F08",
         "F09",
