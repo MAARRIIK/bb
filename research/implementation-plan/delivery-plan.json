@@ -164,7 +164,7 @@
       "title": "Automations, usage and reset",
       "dependsOn": ["M2b", "M4"],
       "earlyIndependentPart": "Single explicit binding quota reading may start after M2a",
-      "gate": "Schedule occurrences and consumption operations are idempotent, account bound and capability gated; manual/auto share a durable exhaustion decision with no repeat spending. Per account show independent 5-hour and weekly windows with provider-reported duration/resource/scope/account, separate remaining/resetsAt/source/freshness, and explicit unknown/unsupported. Consume only an explicitly supported scope; never infer support or require both windows at 100%; do not double-count shared quotas.",
+      "gate": "Schedule occurrences and consumption operations are idempotent, account bound and capability gated; manual/auto share a durable exhaustion decision with no repeat spending. Both Models and accounts and Usage and limits show identical per-account 5-hour and weekly windows from the same observation, with provider-reported duration/resource/scope/account, separate remaining/resetsAt/source/freshness, and explicit unknown/unsupported. Consume only an explicitly supported scope; never infer support or require both windows at 100%; do not double-count shared quotas.",
       "status": "planned",
       "features": ["F07", "F31", "F32", "F33", "F34", "F40", "F41"],
       "taskKey": "AIDE-16"
@@ -1172,13 +1172,13 @@
       "feature": "Расход, лимиты, refresh",
       "milestones": ["M2a", "M2b", "M6"],
       "existingService": "provider-usage discovery/normalization/RPC; source plugins implement real reads; sdk system.usageLimits — прежняя aggregated surface.",
-      "implementationWork": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. Для каждого account показывать независимые окна «За 5 часов» и «За неделю» с отдельными remaining/resetsAt/source/observedAt. Provider сообщает windowDuration/resource/scope/account; не угадывать по provider name/тарифу. Unknown/unsupported/stale/error явны; shared quota не дублировать и не суммировать.",
-      "remainingGap": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. Для каждого account показывать независимые окна «За 5 часов» и «За неделю» с отдельными remaining/resetsAt/source/observedAt. Provider сообщает windowDuration/resource/scope/account; не угадывать по provider name/тарифу. Unknown/unsupported/stale/error явны; shared quota не дублировать и не суммировать.",
+      "implementationWork": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. На экранах «Модели и аккаунты» и «Расход и лимиты» показывать одинаковые независимые окна account «За 5 часов» и «За неделю» из общего наблюдения, с отдельными remaining/resetsAt/source/observedAt. Provider сообщает windowDuration/resource/scope/account; не угадывать по provider name/тарифу. Unknown/unsupported/stale/error явны; shared quota не дублировать и не суммировать.",
+      "remainingGap": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. На экранах «Модели и аккаунты» и «Расход и лимиты» показывать одинаковые независимые окна account «За 5 часов» и «За неделю» из общего наблюдения, с отдельными remaining/resetsAt/source/observedAt. Provider сообщает windowDuration/resource/scope/account; не угадывать по provider name/тарифу. Unknown/unsupported/stale/error явны; shared quota не дублировать и не суммировать.",
       "acceptanceTests": [
         "Недоступный source сохраняет last observation/freshness и error отдельно.",
         "Refresh одной строки не читает другие аккаунты.",
         "Timezone/exact reset, overage>100 и null denominators отображаются корректно.",
-        "5-hour and weekly windows retain independent remaining/reset/source/freshness; deadline or refresh of one never mutates the other.",
+        "Models/accounts and Usage/limits show the same scoped observation for both windows; each retains independent remaining/reset/source/freshness and refresh/deadline of one never mutates the other.",
         "Provider-reported windowDuration/resource/scope/account drive the display; unknown/unsupported/stale/error are explicit and never inferred from provider or plan name.",
         "Shared account/resource windows are not counted twice; UI, SDK, CLI expose the same scoped observations."
       ],

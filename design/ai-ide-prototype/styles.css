@@ -5,3 +5,6 @@
 .usage-provider-cell{display:flex;align-items:center;gap:12px}.stats-table .usage-provider-logo{display:block;width:24px;height:24px;object-fit:contain;filter:invert(.85);flex-shrink:0}.usage-provider-cell>.icon{width:24px;height:24px;color:var(--text);flex-shrink:0}.usage-provider-cell b{font-weight:550;display:block}.usage-provider-cell small{display:block;margin-top:5px;font-size:11px;color:var(--muted)}
 
 .stats-table.usage-table .usage-window-reset{display:block;margin-top:3px;color:var(--muted);font-size:11px;white-space:nowrap}
+
+.providers-layout>.stack{min-width:0}.account-table-scroll{max-width:100%;overflow-x:auto}.account-table{min-width:520px}.account-table .account-window{white-space:nowrap;min-width:115px}.account-table .account-window small{white-space:nowrap}
+@media(max-width:800px){.providers-layout .provider-nav{display:flex;overflow-x:auto}.provider-nav .provider-family{flex:0 0 auto}.provider-nav .provider-item{flex:0 0 auto;white-space:nowrap}}
