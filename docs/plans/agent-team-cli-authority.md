@@ -87,4 +87,3 @@ Real platform proofs must later run controlled canary fixtures, never real user 
 Until both protocol/application and real platform proofs pass, the current verified native-tool slice can be reported accurately, but the execution-scoped CLI principal gate stays OPEN before production exposure.
 
 Source anchors: [host key persistence](../../apps/host-daemon/src/auth-state.ts#L32), [global proxy launch](../../apps/host-daemon/src/start-host-daemon.ts#L136), [shell control URL](../../apps/host-daemon/src/runtime-shell-env.ts#L400), [owner-auth fallback](../../apps/server/src/services/server-owner-auth.ts#L178), [public thread create](../../apps/server/src/routes/threads/base.ts#L398), [CLI caller hints](../../apps/cli/src/client.ts#L24), [local status disclosure](../../apps/host-daemon/src/local-api.ts#L280), [current ephemeral caller claims](../../apps/server/src/services/teams/agent-team-caller.ts#L14).
-

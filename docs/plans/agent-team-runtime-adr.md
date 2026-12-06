@@ -45,4 +45,3 @@ M3 owns public chat entry, common UI/SDK/CLI launch and user-dialog result prese
 Strict execution authority and enforced read-only permissions are production-exposure gates. Native callback provenance is implemented, while the ambient CLI/same-UID boundary remains open as described in agent-team-cli-authority.md. Tokens or proxy headers alone are not OS isolation.
 
 The complete41-function AIDE-9 objective remains unchanged. No live login, inference, API spending, quota reset or working-IDE installation was used.
-
