@@ -1,5 +1,9 @@
 import { requireProviderTransitionSettled } from "./provider-transition-guard.js";
-import { getEnvironment, getThread } from "@bb/db";
+import {
+  getEnvironment,
+  getThread,
+  getAgentTeamExecutionByThread,
+} from "@bb/db";
 import type { DbConnection, DbTransaction, EnvironmentRow } from "@bb/db";
 import type {
   ClientTurnRequestId,
@@ -557,6 +561,8 @@ async function sendThreadMessageWithoutContextClear(
   args: SendThreadMessageArgs,
 ): Promise<number> {
   const { environment, payload, thread } = args;
+  const managedExecution =
+    getAgentTeamExecutionByThread(deps.db, thread.id) !== null;
   ensureThreadIsWritable(thread);
   if (args.trigger === "user") {
     ensureThreadIsNotAwaitingUserInteraction(deps, thread.id);
@@ -589,10 +595,11 @@ async function sendThreadMessageWithoutContextClear(
             senderThreadId,
           })
         : payload.input;
-  ({ input, inputGroups } = await appendPluginMentionContext({
-    input,
-    ...(inputGroups !== undefined ? { inputGroups } : {}),
-  }));
+  if (!managedExecution)
+    ({ input, inputGroups } = await appendPluginMentionContext({
+      input,
+      ...(inputGroups !== undefined ? { inputGroups } : {}),
+    }));
   const deferredFirstTurnContext =
     args.retryOf === undefined
       ? resolveDeferredFirstTurnContext(deps.db, thread.id)
@@ -613,13 +620,15 @@ async function sendThreadMessageWithoutContextClear(
       });
     }
   };
-  const resolvedInput = await resolvePromptAttachmentReferences({
-    db: deps.db,
-    dataDir: deps.config.dataDir,
-    input,
-    projectId: thread.projectId,
-    hostId: threadTargetHostId(deps, thread),
-  });
+  const resolvedInput = managedExecution
+    ? input
+    : await resolvePromptAttachmentReferences({
+        db: deps.db,
+        dataDir: deps.config.dataDir,
+        input,
+        projectId: thread.projectId,
+        hostId: threadTargetHostId(deps, thread),
+      });
   const resolvedByInput = new Map(
     input.map((item, index) => [item, resolvedInput[index]!]),
   );

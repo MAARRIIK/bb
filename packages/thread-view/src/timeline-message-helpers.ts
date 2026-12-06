@@ -12,7 +12,7 @@ function isTimelineSummaryGroupableSteerMessage(
 ): boolean {
   return (
     message.kind === "user" &&
-    message.turnRequest.kind === "steer" &&
+    message.turnRequest?.kind === "steer" &&
     (message.initiator === "agent" || message.initiator === "system")
   );
 }

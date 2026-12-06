@@ -920,7 +920,7 @@ const ConversationRowContent = memo(function ConversationRowContent({
       ? rowSlotActions
       : [...(rowSlotActions ?? []), ...rowConsumerActions];
   const isSettledMessage =
-    row.role === "user" ? row.turnRequest.status !== "pending" : !streaming;
+    row.role === "user" ? row.turnRequest?.status !== "pending" : !streaming;
   const onCopyLink =
     projectId === undefined || !isSettledMessage
       ? undefined
@@ -954,6 +954,7 @@ const ConversationRowContent = memo(function ConversationRowContent({
     const canEditMessage =
       onEditMessage !== undefined &&
       row.initiator === "user" &&
+      row.turnRequest !== null &&
       !row.turnRequest.isGrouped &&
       row.turnRequest.kind === "message" &&
       row.turnRequest.status === "accepted" &&
@@ -2037,7 +2038,7 @@ function isReadingResumeRow({
   return (
     row.kind === "conversation" &&
     row.role === "user" &&
-    row.turnRequest.kind !== "steer"
+    row.turnRequest?.kind !== "steer"
   );
 }
 

@@ -1275,6 +1275,13 @@
       "when": 1796560719033,
       "tag": "0181_far_satana",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "6",
+      "when": 1796565892109,
+      "tag": "0182_crazy_silver_samurai",
+      "breakpoints": true
     }
   ]
 }

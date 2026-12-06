@@ -4,7 +4,7 @@ import { cn } from "@bb/shared-ui/lib/utils";
 import { turnRequestLabel } from "@bb/client-core";
 
 interface TurnRequestLabelProps {
-  turnRequest: TimelineConversationTurnRequest;
+  turnRequest: TimelineConversationTurnRequest | null;
   icon?: IconName;
 }
 
@@ -17,7 +17,7 @@ export function TurnRequestLabel({
     return null;
   }
   const isPendingSteer =
-    turnRequest.kind === "steer" && turnRequest.status === "pending";
+    turnRequest?.kind === "steer" && turnRequest.status === "pending";
   return (
     <span
       className={cn(

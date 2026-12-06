@@ -4,6 +4,8 @@ import type { ThreadEventType } from "./provider-event.js";
 export const systemEventTypeValues = [
   "client/thread/start",
   "client/turn/requested",
+  "client/team/requested",
+  "system/team/status",
   "client/turn/rejected",
   "client/turn/start",
   "system/error",

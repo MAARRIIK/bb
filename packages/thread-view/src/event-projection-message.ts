@@ -1,4 +1,6 @@
 import type {
+  AgentTeamChatRequestedEventData,
+  AgentTeamChatStatusEventData,
   BackgroundTaskStatus,
   BackgroundTaskUsage,
   ExtensionKind,
@@ -105,7 +107,8 @@ export interface EventProjectionUserMessage extends EventProjectionMessageBase {
   senderThreadId: string | null;
   systemMessageKind: SystemMessageKind;
   systemMessageSubject: SystemMessageSubject | null;
-  turnRequest: EventProjectionTurnRequest;
+  turnRequest: EventProjectionTurnRequest | null;
+  teamRequest?: Omit<AgentTeamChatRequestedEventData, "input">;
   text: string;
   mentions: PromptTextMention[];
   attachments?: {
@@ -399,6 +402,7 @@ export interface EventProjectionOperationMessage extends EventProjectionMessageB
     "pending" | "completed" | "error" | "interrupted"
   >;
   completedAt: number | null;
+  teamStatus?: AgentTeamChatStatusEventData;
   provisioning?: EventProjectionProvisioningMetadata;
   threadOperation?: EventProjectionThreadOperationMetadata;
 }

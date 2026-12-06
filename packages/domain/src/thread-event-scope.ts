@@ -172,6 +172,16 @@ const threadEventScopeDefinitionByType = {
     rationale:
       "Outbound client lifecycle event; it requests thread creation before any turn exists.",
   },
+  "client/team/requested": {
+    policy: "thread",
+    rationale:
+      "A server-owned team routing intent records a user message before any native turn exists.",
+  },
+  "system/team/status": {
+    policy: "thread",
+    rationale:
+      "Server-owned team progress belongs to its durable origin intent across managed executions.",
+  },
   "client/turn/requested": {
     policy: "thread",
     rationale:

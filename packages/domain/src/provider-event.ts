@@ -1,6 +1,9 @@
+import { agentTeamChatIdentifierSchema } from "./agent-team-chat.js";
 import { contextSnapshotSchema } from "./context-snapshot.js";
 import { z } from "zod";
 import {
+  agentTeamChatRequestedEventDataSchema,
+  agentTeamChatStatusEventDataSchema,
   systemErrorEventDataSchema,
   systemInteractionLifecycleEventDataSchema,
   systemPermissionGrantLifecycleEventDataSchema,
@@ -804,8 +807,21 @@ const unscopedSystemEventSchema = z.discriminatedUnion("type", [
 ]);
 const systemEventSchema = unscopedSystemEventSchema.and(scopedEventDataSchema);
 
+const teamChatEventSchema = z.discriminatedUnion("type", [
+  agentTeamChatRequestedEventDataSchema.safeExtend({
+    type: z.literal("client/team/requested"),
+    threadId: agentTeamChatIdentifierSchema,
+    scope: threadEventScopeSchema,
+  }),
+  agentTeamChatStatusEventDataSchema.safeExtend({
+    type: z.literal("system/team/status"),
+    threadId: agentTeamChatIdentifierSchema,
+    scope: threadEventScopeSchema,
+  }),
+]);
+
 export const threadEventSchema = z
-  .union([providerEventSchema, systemEventSchema])
+  .union([providerEventSchema, systemEventSchema, teamChatEventSchema])
   .superRefine((event, ctx) => {
     const result = validateThreadEventScope({
       type: event.type,

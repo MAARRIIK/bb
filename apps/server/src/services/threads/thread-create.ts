@@ -892,9 +892,10 @@ export async function createThreadFromRequest(
         null,
     ),
   };
-  requestInput.input = (
-    await appendPluginMentionContext({ input: requestInput.input })
-  ).input;
+  if (options.managedTask === undefined)
+    requestInput.input = (
+      await appendPluginMentionContext({ input: requestInput.input })
+    ).input;
   assertProjectWorkspaceCompatibility(project, requestInput);
   const originKind = requestInput.originKind ?? null;
   const sourceThreadId =
@@ -1167,13 +1168,14 @@ export async function createThreadFromRequest(
       projectId: request.projectId,
       requestedEnvironment: request.environment,
     });
-  request.input = await resolvePromptAttachmentReferences({
-    db: deps.db,
-    dataDir: deps.config.dataDir,
-    input: request.input,
-    projectId: request.projectId,
-    hostId: hostIdForEnvironmentIntent(deps, environmentIntent),
-  });
+  if (options.managedTask === undefined)
+    request.input = await resolvePromptAttachmentReferences({
+      db: deps.db,
+      dataDir: deps.config.dataDir,
+      input: request.input,
+      projectId: request.projectId,
+      hostId: hostIdForEnvironmentIntent(deps, environmentIntent),
+    });
 
   const fork = resolveForkPoint(deps, {
     originKind: request.originKind ?? null,

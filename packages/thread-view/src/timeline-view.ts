@@ -41,8 +41,7 @@ type TimelineViewLeafWorkRow = Exclude<
 };
 
 export type TimelineViewWorkRow =
-  | TimelineViewLeafWorkRow
-  | TimelineViewDelegationWorkRow;
+  TimelineViewLeafWorkRow | TimelineViewDelegationWorkRow;
 
 export type TimelineQuestionViewWorkRow = Extract<
   TimelineViewWorkRow,
@@ -54,9 +53,7 @@ export type TimelineViewWorkflowWorkRow = Extract<
 >;
 
 type TimelineViewSourceRow =
-  | TimelineConversationRow
-  | TimelineViewWorkRow
-  | TimelineSystemRow;
+  TimelineConversationRow | TimelineViewWorkRow | TimelineSystemRow;
 
 type TimelineReasoningSummaryChild = Extract<
   TimelineSystemRow,
@@ -67,8 +64,7 @@ type TimelineReasoningSummaryChild = Extract<
 };
 
 export type TimelineWorkSummaryChild =
-  | TimelineViewWorkRow
-  | TimelineReasoningSummaryChild;
+  TimelineViewWorkRow | TimelineReasoningSummaryChild;
 
 export interface TimelineStepSummaryRow extends TimelineRowBase {
   kind: "step-summary";
@@ -83,17 +79,14 @@ export interface TimelineBundleSummaryRow extends TimelineRowBase {
 }
 
 export type TimelineWorkSummaryRow =
-  | TimelineStepSummaryRow
-  | TimelineBundleSummaryRow;
+  TimelineStepSummaryRow | TimelineBundleSummaryRow;
 
 export interface TimelineViewTurnRow extends Omit<TimelineTurnRow, "children"> {
   children: ThreadTimelineViewRow[] | null;
 }
 
 export type ThreadTimelineViewRow =
-  | TimelineViewSourceRow
-  | TimelineWorkSummaryRow
-  | TimelineViewTurnRow;
+  TimelineViewSourceRow | TimelineWorkSummaryRow | TimelineViewTurnRow;
 
 type TimelineExplorationKind = "files" | "searches" | "lists";
 
@@ -752,7 +745,7 @@ function isSummarizableActivityRow(
 
 function isTimelineStepBoundary(row: ThreadTimelineViewRow): boolean {
   if (row.kind !== "conversation") return false;
-  if (row.role === "user" && row.turnRequest.status === "pending") {
+  if (row.role === "user" && row.turnRequest?.status === "pending") {
     return false;
   }
   return true;

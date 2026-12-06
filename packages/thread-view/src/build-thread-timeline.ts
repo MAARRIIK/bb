@@ -286,6 +286,9 @@ function buildGenericOperationSystemRow({
     detail: buildTimelineOperationDetail(message),
     status: message.status ?? null,
     completedAt: message.completedAt,
+    ...(message.teamStatus === undefined
+      ? {}
+      : { teamStatus: message.teamStatus }),
   };
 }
 
@@ -549,6 +552,9 @@ function convertMessage(
           systemMessageKind: message.systemMessageKind,
           systemMessageSubject: message.systemMessageSubject,
           turnRequest: message.turnRequest,
+          ...(message.teamRequest === undefined
+            ? {}
+            : { teamRequest: message.teamRequest }),
         },
       ];
     case "assistant-text":
@@ -902,7 +908,7 @@ function convertSteerMessage(
   message: EventProjectionMessage,
   rowIdPrefix: string,
 ): TimelineUserConversationRow {
-  if (message.kind !== "user" || message.turnRequest.kind !== "steer") {
+  if (message.kind !== "user" || message.turnRequest?.kind !== "steer") {
     throw new Error(`Expected steer message, received ${message.kind}`);
   }
   return {
@@ -1235,7 +1241,7 @@ export function buildThreadTimelineFromProjection(
       summarizeShellCommands: args.options.summarizeShellCommands,
       workspaceRoot: args.options.workspaceRoot,
     },
-    steerRows.filter((row) => row.turnRequest.status !== "pending"),
+    steerRows.filter((row) => row.turnRequest?.status !== "pending"),
   );
 
   return {
@@ -1277,7 +1283,7 @@ export function buildThreadTimelineFromProjection(
       ? null
       : extractThreadTimelineModelFallback(args.events),
     pendingSteers: steerRows.filter(
-      (row) => row.turnRequest.status === "pending",
+      (row) => row.turnRequest?.status === "pending",
     ),
     pendingTodos: !args.options.isLatestPage
       ? null

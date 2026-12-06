@@ -1,9 +1,9 @@
 import type { TimelineConversationTurnRequest } from "@bb/server-contract";
 
 export function turnRequestLabel(
-  turnRequest: TimelineConversationTurnRequest,
+  turnRequest: TimelineConversationTurnRequest | null,
 ): string | null {
-  if (turnRequest.kind !== "steer") {
+  if (turnRequest?.kind !== "steer") {
     return null;
   }
   if (turnRequest.status === "pending") return "Steer pending";

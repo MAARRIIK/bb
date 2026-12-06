@@ -4,6 +4,7 @@ import {
   acceptAgentTeamRequestInTransaction,
   getAgentTeamExecutionByTask,
   getAgentTeamExecutionByThread,
+  getAgentTeamRequestByOriginKey,
   getEnvironment,
   getHost,
   getSessionById,
@@ -12,7 +13,10 @@ import {
   threads,
   type DbTransaction,
 } from "@bb/db";
-import { DEFAULT_SERVICE_TIER } from "@bb/domain";
+import {
+  DEFAULT_SERVICE_TIER,
+  agentTeamChatInputBudgetError,
+} from "@bb/domain";
 import { isCompatibleHostDaemonProtocolVersion } from "@bb/host-daemon-contract";
 import { ApiError } from "../../errors.js";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
@@ -198,10 +202,18 @@ export async function startAgentTeamRequest(
   deps: LaunchDeps,
   args: StartAgentTeamRequestArgs,
 ): Promise<StartAgentTeamRequestResult> {
+  const previous = getAgentTeamRequestByOriginKey(deps.db, args);
+  const needsPreparation = args.input.some(
+    (item) => item.type !== "text" || item.mentions.length > 0,
+  );
+  const acceptedArgs =
+    args.executionInput !== undefined || needsPreparation || previous !== null
+      ? args
+      : { ...args, executionInput: args.input };
   const prepared = deps.db.transaction(
     (tx) => {
       const origin = requireLaunchOrigin(deps, tx, args);
-      const accepted = acceptAgentTeamRequestInTransaction(tx, args);
+      const accepted = acceptAgentTeamRequestInTransaction(tx, acceptedArgs);
       const context = requireAgentTeamTaskExecutionContext(tx, {
         taskId: accepted.task.id,
         taskGeneration: accepted.task.generation,
@@ -209,11 +221,27 @@ export async function startAgentTeamRequest(
       });
       const role = requireEntryRole(context);
       const existing = getAgentTeamExecutionByTask(tx, context.task.id);
+      const unprepared =
+        context.request.executionHash === null &&
+        (needsPreparation ||
+          agentTeamChatInputBudgetError(context.request.input) !== null);
+      if (unprepared && existing === null)
+        throw new ApiError(
+          409,
+          "agent_team_input_preparation_required",
+          "Resolve the team execution input once before accepting this request",
+        );
       const legacy =
         context.request.originEnvironmentId === null &&
         context.request.originHostId === null;
       if (!legacy || existing === null) requirePinnedOrigin(context, origin);
-      return { context, role, origin, existing, dispatchAllowed: !legacy };
+      return {
+        context,
+        role,
+        origin,
+        existing,
+        dispatchAllowed: !legacy && !unprepared,
+      };
     },
     { behavior: "immediate" },
   );

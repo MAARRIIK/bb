@@ -219,6 +219,13 @@ function resolveProviderIdentifiers(event: HostDaemonEventEnvelope["event"]): {
   providerThreadId: string | null;
 } {
   switch (event.type) {
+    case "client/team/requested":
+    case "system/team/status":
+      throw new ApiError(
+        400,
+        "server_owned_event",
+        "Team chat events can only be appended by the server",
+      );
     case "thread/started":
     case "client/thread/start":
     case "client/turn/requested":
@@ -854,6 +861,18 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
         throw error;
       }
       const events = ungroupHostDaemonEvents(payload.eventGroups);
+      if (
+        events.some(
+          (entry) =>
+            entry.event.type === "client/team/requested" ||
+            entry.event.type === "system/team/status",
+        )
+      )
+        throw new ApiError(
+          400,
+          "server_owned_event",
+          "Team chat events can only be appended by the server",
+        );
       const { entries: ownedEntries, rejectedEvents } =
         resolvePostableEventBatchEntries(deps, {
           hostId: session.hostId,

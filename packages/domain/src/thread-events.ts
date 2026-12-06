@@ -21,6 +21,11 @@ import {
   systemThreadInterruptedReasonSchema,
 } from "./system-message.js";
 
+export {
+  agentTeamChatRequestedEventDataSchema,
+  agentTeamChatStatusEventDataSchema,
+} from "./agent-team-chat.js";
+
 export { systemEventTypeValues } from "./thread-event-types.js";
 
 const threadTurnInitiatorValues = ["user", "agent", "system"] as const;

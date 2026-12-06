@@ -21,6 +21,7 @@ import {
   permissionModeRank,
   promptInputSchema,
   providerAccountBindingSnapshotSchema,
+  agentTeamChatInputBudgetError,
   type AgentTeamDefinition,
   type PermissionMode,
   type PromptInput,
@@ -93,16 +94,49 @@ export function getAgentTeamRequest(db: DbQueryConnection, id: string) {
     .from(agentTeamRequests)
     .where(eq(agentTeamRequests.id, id))
     .get();
+  if (row !== undefined && row.executionHash !== null) {
+    const execution = row.input.map((item) => promptInputSchema.parse(item));
+    if (row.sourceInput === null || inputHash(execution) !== row.executionHash)
+      throw new AgentTeamStateError(
+        "invalid",
+        "The frozen team input is inconsistent",
+      );
+  }
   return row
     ? {
         ...row,
         snapshot: agentTeamDefinitionSchema.parse(row.snapshot),
+        sourceInput:
+          row.sourceInput === null
+            ? null
+            : row.sourceInput.map((item) => promptInputSchema.parse(item)),
         roleAccountBindings:
           row.roleAccountBindings === null
             ? null
             : parseRoleAccountBindings(row.roleAccountBindings),
       }
     : null;
+}
+
+function inputHash(input: readonly PromptInput[]) {
+  return createHash("sha256").update(JSON.stringify(input)).digest("hex");
+}
+
+export function getAgentTeamRequestByOriginKey(
+  db: DbQueryConnection,
+  args: { originThreadId: string; idempotencyKey: string },
+) {
+  const row = db
+    .select({ id: agentTeamRequests.id })
+    .from(agentTeamRequests)
+    .where(
+      and(
+        eq(agentTeamRequests.originThreadId, args.originThreadId),
+        eq(agentTeamRequests.idempotencyKey, args.idempotencyKey),
+      ),
+    )
+    .get();
+  return row === undefined ? null : getAgentTeamRequest(db, row.id);
 }
 
 function parseRoleAccountBindings(value: Record<string, unknown>) {
@@ -312,12 +346,16 @@ export function acceptAgentTeamRequestInTransaction(
     originRequestId: string;
     idempotencyKey: string;
     input: PromptInput[];
+    executionInput?: PromptInput[];
     permissionCeiling: PermissionMode;
   },
 ) {
   requireToken(args.originRequestId);
   requireToken(args.idempotencyKey);
   const input = args.input.map((item) => promptInputSchema.parse(item));
+  const executionInput = args.executionInput?.map((item) =>
+    promptInputSchema.parse(item),
+  );
   if (input.length === 0)
     throw new AgentTeamStateError("invalid", "A team request needs input");
   const origin = tx
@@ -376,6 +414,15 @@ export function acceptAgentTeamRequestInTransaction(
     }
     const request = getAgentTeamRequest(tx, previous[0]!.id)!;
     if (
+      executionInput !== undefined &&
+      (request.executionHash === null ||
+        request.executionHash !== inputHash(executionInput))
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "The accepted execution input cannot be replaced",
+      );
+    if (
       request.originEnvironmentId !== null &&
       (request.originEnvironmentId !== originEnvironmentId ||
         request.originHostId !== originHostId)
@@ -398,6 +445,15 @@ export function acceptAgentTeamRequestInTransaction(
       throw new AgentTeamStateError("conflict", "The root task is missing");
     return { request, task, created: false };
   }
+  if (
+    agentTeamChatInputBudgetError(input) !== null ||
+    (executionInput !== undefined &&
+      agentTeamChatInputBudgetError(executionInput) !== null)
+  )
+    throw new AgentTeamStateError(
+      "invalid",
+      "The team input exceeds the supported input budget",
+    );
   const binding = tx
     .select()
     .from(projectAgentTeamBindings)
@@ -454,7 +510,10 @@ export function acceptAgentTeamRequestInTransaction(
       originHostId,
       originRequestId: args.originRequestId,
       idempotencyKey: args.idempotencyKey,
-      input,
+      input: executionInput ?? input,
+      sourceInput: executionInput === undefined ? null : input,
+      executionHash:
+        executionInput === undefined ? null : inputHash(executionInput),
       payloadHash,
       snapshot,
       roleAccountBindings,

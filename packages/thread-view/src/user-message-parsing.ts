@@ -150,7 +150,7 @@ export function shouldPreservePendingMessages(
   }
 }
 
-function buildAttachments(
+export function buildAttachments(
   parsed: NonNullable<ReturnType<typeof parsePromptInput>>,
 ): EventProjectionUserMessage["attachments"] {
   return {

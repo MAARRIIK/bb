@@ -383,7 +383,7 @@ function formatTurnTitle(
 function formatConversationRequestLabel(
   row: TimelineConversationViewRow,
 ): string | null {
-  if (row.role !== "user" || row.turnRequest.kind !== "steer") {
+  if (row.role !== "user" || row.turnRequest?.kind !== "steer") {
     return null;
   }
   if (row.turnRequest.status === "pending") return "steer pending";

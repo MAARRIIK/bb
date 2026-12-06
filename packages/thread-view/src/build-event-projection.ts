@@ -1,3 +1,7 @@
+import {
+  parseTeamChatUserMessage,
+  upsertTeamChatStatus,
+} from "./team-chat-projection.js";
 import type { ThreadEvent } from "@bb/domain";
 import {
   isBackgroundAgentTaskType,
@@ -531,6 +535,15 @@ function foldProjectionEvent(
     rejectedClientRequestIds,
     selectedStartedTurnIds,
   } = lookups;
+  if (decoded.type === "client/team/requested") {
+    const user = parseTeamChatUserMessage(decoded, meta);
+    if (user !== null) appendProjectedUserMessage(state, user);
+    return;
+  }
+  if (decoded.type === "system/team/status") {
+    upsertTeamChatStatus(state, decoded, meta);
+    return;
+  }
   const eventType = decoded.type;
   const eventTurnId = getEventTurnId(decoded);
   const isAcceptedRootClientTurn =

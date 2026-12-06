@@ -527,7 +527,7 @@ describe("timeline CLI rendering snapshots", () => {
       ): row is Extract<TimelineRow, { kind: "conversation"; role: "user" }> =>
         row.kind === "conversation" &&
         row.role === "user" &&
-        row.turnRequest.status === "pending",
+        row.turnRequest?.status === "pending",
     );
     expect(pendingSteerRow?.sourceSeqStart).toBe(3);
     expect(pendingSteerRow?.turnRequest).toEqual({
@@ -601,7 +601,7 @@ describe("timeline CLI rendering snapshots", () => {
       ): row is Extract<TimelineRow, { kind: "conversation"; role: "user" }> =>
         row.kind === "conversation" && row.role === "user",
     );
-    expect(legacySteerRow?.turnRequest.status).toBe("rejected");
+    expect(legacySteerRow?.turnRequest?.status).toBe("rejected");
     expect(timeline.text).toContain("steer failed");
     expect(timeline.text).not.toContain("steer pending");
   });
@@ -688,7 +688,7 @@ describe("timeline CLI rendering snapshots", () => {
         (row) =>
           row.kind === "conversation" &&
           row.role === "user" &&
-          row.turnRequest.status === "pending",
+          row.turnRequest?.status === "pending",
       ),
     ).toHaveLength(0);
     const steerRow = timeline.rows.find(

@@ -1,5 +1,6 @@
 export * from "./context-snapshot.js";
 export * from "./agent-team.js";
+export * from "./agent-team-chat.js";
 export * from "./provider-account-binding.js";
 export * from "./active-thinking.js";
 export * from "./acp-cli.js";

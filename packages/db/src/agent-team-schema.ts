@@ -77,6 +77,8 @@ export const agentTeamRequests = sqliteTable(
     originRequestId: text("origin_request_id").notNull(),
     idempotencyKey: text("idempotency_key").notNull(),
     input: text("input", { mode: "json" }).$type<PromptInput[]>().notNull(),
+    sourceInput: text("source_input", { mode: "json" }).$type<PromptInput[]>(),
+    executionHash: text("execution_hash"),
     payloadHash: text("payload_hash").notNull(),
     roleAccountBindings: text("role_account_bindings", { mode: "json" }).$type<
       Record<string, ProviderAccountBindingSnapshot>
@@ -111,6 +113,10 @@ export const agentTeamRequests = sqliteTable(
       sql.raw('("origin_environment_id" IS NULL) = ("origin_host_id" IS NULL)'),
     ),
     check("agent_team_requests_generation_check", sql.raw('"generation" >= 0')),
+    check(
+      "agent_team_requests_prepared_input_check",
+      sql.raw('(\"source_input\" IS NULL) = (\"execution_hash\" IS NULL)'),
+    ),
     check(
       "agent_team_requests_status_check",
       sql.raw(

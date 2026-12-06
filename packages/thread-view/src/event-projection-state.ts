@@ -1,3 +1,4 @@
+import type { TeamChatProjectionState } from "./team-chat-projection.js";
 import type { ThreadEvent } from "@bb/domain";
 import { createItemRecordStore, type ItemRecordStore } from "./item-records.js";
 import type {
@@ -54,7 +55,8 @@ interface ThreadInterruptedArgs {
   threadId: string;
 }
 
-export interface ProjectionState extends OperationProjectionState {
+export interface ProjectionState
+  extends OperationProjectionState, TeamChatProjectionState {
   items: ItemRecordStore;
   seenUserKeys: Set<string>;
   openTurnIds: Set<string>;
@@ -70,6 +72,7 @@ export function createProjectionState(): ProjectionState {
   return {
     ...createOperationProjectionState(messages),
     seenUserKeys: new Set(),
+    teamStatusesByIntent: new Map(),
     openTurnIds: new Set(),
     closedTurnIds: new Set(),
     pendingFinalizationByTurnId: new Map(),
@@ -191,7 +194,8 @@ function finalizePendingMessages(args: FinalizeProjectionMessagesArgs): void {
   }
 
   for (const message of args.state.messages) {
-    if (message.kind !== "operation") continue;
+    if (message.kind !== "operation" || message.teamStatus !== undefined)
+      continue;
     if (
       args.options?.threadStatus === "idle" &&
       message.opType === "compaction" &&

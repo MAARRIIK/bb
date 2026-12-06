@@ -50,6 +50,8 @@ export function getEventParentToolCallId(
     case "thread/extensionState/updated":
     case "client/thread/start":
     case "client/turn/requested":
+    case "client/team/requested":
+    case "system/team/status":
     case "client/turn/rejected":
     case "client/turn/start":
     case "system/error":

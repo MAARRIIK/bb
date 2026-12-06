@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  agentTeamChatRequestedEventDataSchema,
+  agentTeamChatStatusEventDataSchema,
   backgroundTaskStatusSchema,
   backgroundTaskUsageSchema,
   extensionKindSchema,
@@ -121,15 +123,33 @@ const timelineConversationRowBaseSchema = timelineRowBaseSchema.extend({
 });
 
 export const timelineUserConversationRowSchema =
-  timelineConversationRowBaseSchema.extend({
-    role: z.literal("user"),
-    initiator: threadTurnInitiatorSchema,
-    senderThreadId: z.string().nullable(),
-    systemMessageKind: systemMessageKindSchema,
-    systemMessageSubject: systemMessageSubjectSchema.nullable(),
-    turnRequest: timelineConversationTurnRequestSchema,
-    mentions: z.array(promptTextMentionSchema),
-  });
+  timelineConversationRowBaseSchema
+    .extend({
+      role: z.literal("user"),
+      initiator: threadTurnInitiatorSchema,
+      senderThreadId: z.string().nullable(),
+      systemMessageKind: systemMessageKindSchema,
+      systemMessageSubject: systemMessageSubjectSchema.nullable(),
+      turnRequest: timelineConversationTurnRequestSchema.nullable(),
+      teamRequest: agentTeamChatRequestedEventDataSchema
+        .omit({ input: true })
+        .optional(),
+      mentions: z.array(promptTextMentionSchema),
+    })
+    .superRefine((row, ctx) => {
+      if ((row.turnRequest === null) !== (row.teamRequest !== undefined))
+        ctx.addIssue({
+          code: "custom",
+          path: ["turnRequest"],
+          message: "A team request has no native turn request",
+        });
+      if (row.teamRequest !== undefined && row.turnId !== null)
+        ctx.addIssue({
+          code: "custom",
+          path: ["turnId"],
+          message: "A team request is scoped to its origin conversation",
+        });
+    });
 export type TimelineUserConversationRow = z.infer<
   typeof timelineUserConversationRowSchema
 >;
@@ -211,6 +231,7 @@ export const timelineGenericOperationSystemRowSchema =
     systemKind: z.literal("operation"),
     operationKind: timelineGenericSystemOperationKindSchema,
     reasoningId: z.string().optional(),
+    teamStatus: agentTeamChatStatusEventDataSchema.optional(),
     completedAt: z.number().nullable(),
     ...timelineContentDeferredField,
   });

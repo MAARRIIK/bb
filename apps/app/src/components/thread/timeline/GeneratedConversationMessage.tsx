@@ -540,7 +540,9 @@ export const GeneratedConversationMessage = memo(
     );
     const requestLabel = turnRequestLabel(turnRequest);
     const titleRequestLabel =
-      sourceKind === "automation" && turnRequest.status !== "accepted"
+      sourceKind === "automation" &&
+      turnRequest !== null &&
+      turnRequest.status !== "accepted"
         ? requestLabel
         : null;
     const bodyRequestLabel = titleRequestLabel === null ? requestLabel : null;
