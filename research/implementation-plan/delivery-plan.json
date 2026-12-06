@@ -60,7 +60,12 @@
       "gate": "Three Codex homes and multiple hosts stay isolated through profile changes, restart, usage and reset",
       "status": "in_progress",
       "features": ["F16", "F19", "F20", "F31", "F40"],
-      "taskKey": "AIDE-12"
+      "taskKey": "AIDE-12",
+      "sourceCheckpoint": {
+        "commit": "767007d55845db843484bee494e88993c228861c",
+        "verifiedScope": "Private native sign-in wire291, isolated worker, durable auth192/capture fencing and internal owner service; full DB1129 and auth119 scoped checks.",
+        "remaining": "Public owner routes/SDK/CLI/UI, revoke/restart retirement recovery, three actual accounts and full conformance; capability OFF."
+      }
     },
     {
       "id": "M3",
@@ -432,7 +437,12 @@
         "F39",
         "F40"
       ],
-      "taskKey": "AIDE-14"
+      "taskKey": "AIDE-14",
+      "sourceCheckpoint": {
+        "commit": "767007d55845db843484bee494e88993c228861c",
+        "verifiedScope": "One actual chief planning/dispatch/yield to D, immutable native raw result, exact capacity release and crash recovery; internal11 plus applicable56 regressions.",
+        "remaining": "Managed S, canonical D continuation, same-chief review/F/final/origin, public controller Stop; then rework/cycles/fanout/join before public graph or complete M4."
+      }
     },
     {
       "id": "M5",
@@ -449,7 +459,7 @@
         "F30 team memory links/scopes on existing store",
         "F36 typed bounded search aggregation and stale-response cancellation"
       ],
-      "status": "planned",
+      "status": "in_progress",
       "features": [
         "F01",
         "F02",
@@ -484,7 +494,12 @@
         "F39",
         "F40"
       ],
-      "taskKey": "AIDE-15"
+      "taskKey": "AIDE-15",
+      "sourceCheckpoint": {
+        "commit": "767007d55845db843484bee494e88993c228861c",
+        "verifiedScope": "Existing-team name/rules and role systemPrompt/rules editor through shared SDK save, retained responsive drawer and conflict/pending handling.",
+        "remaining": "Team creation/account selection, graphical editor and all remaining UI/work-panel acceptance; no full M5 claim."
+      }
     },
     {
       "id": "M6",
@@ -492,9 +507,14 @@
       "dependsOn": ["M2b", "M4"],
       "earlyIndependentPart": "Single explicit binding quota reading may start after M2a",
       "gate": "Schedule occurrences and consumption operations are idempotent, account bound and capability gated; manual/auto share a durable exhaustion decision with no repeat spending. Both Models and accounts and Usage and limits show identical per-account 5-hour and weekly windows from the same observation, with provider-reported duration/resource/scope/account, separate remaining/resetsAt/source/freshness, and explicit unknown/unsupported. Consume only an explicitly supported scope; never infer support or require both windows at 100%; do not double-count shared quotas.",
-      "status": "planned",
+      "status": "in_progress",
       "features": ["F07", "F31", "F32", "F33", "F34", "F40", "F41"],
-      "taskKey": "AIDE-16"
+      "taskKey": "AIDE-16",
+      "sourceCheckpoint": {
+        "commit": "767007d55845db843484bee494e88993c228861c",
+        "verifiedScope": "Duration/kind usage transport and version/account-gated Codex banked-reset adapter with fake-only tests; other-provider capability research.",
+        "remaining": "Shared durable manual/auto ledger, scheduler and UI/SDK/CLI. Agents must not redeem real grants or enable user autoreset, including QA/M8."
+      }
     },
     {
       "id": "MW",

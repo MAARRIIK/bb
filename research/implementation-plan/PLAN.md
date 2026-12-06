@@ -2,6 +2,16 @@
 
 Статус: макет tag15 проверен, M0 завершён. Полная карта41 функций, архитектура revision3, зависимости и критерии приёмки подготовлены и прошли независимую проверку документов. [Фиксация макета и доказательства](../../design/assets/verification/final14/source-manifest.json). Архитектурный gate M1 и минимальный account gate M2a проверены на существующем core. M3 bounded source gate завершён; следующий implementation stage — M4 foundations. OpenRouter/OpenCode отдельно интегрированы в исходники. По явному разрешению пользователя исходный снимок опубликован в публичную [ветку MAARRIIK/bb](https://github.com/MAARRIIK/bb/tree/feat/ide-design-and-agent-tooling); GitHub подтвердил первоначальный снимок95cc17fee514a39496e40719f5b5bfaf918d8022.
 
+## Текущий проверенный source checkpoint — 07.12.2026
+
+Код опубликован в `767007d5` (102 файла), remote SHA и чистое дерево подтверждены. Внутренний M4 unit выполняет один настоящий chief planning → typed dispatch/yield → D; проверены raw result, освобождение слота и crash recovery, включая отозванный аккаунт D. M2b содержит private sign-in wire291, отдельный worker, durable auth192/capture fence и внутренний сервис. Начаты M5 editor инструкций существующей команды и M6 banked-reset adapter.
+
+Текущие проверки: DB1129; internal graph11 и ранее применимые56 регрессий; auth/capture/session119; protocol460 с5 прежними skips, host contract101, Codex861; daemon952 с13 skips, runtime378 с1 skip; типы/lint и5builds прошли, server пересобран после последнего DB fix. Наборы перекрываются. Evidence: `team-implementation/m4-auth-verified-checks.json`, immutable archive manifest `m4-auth-verified-source-manifest.json`.
+
+Это не завершение M4 или всех41 функций. Public graph/sign-in остаются OFF. Следующее: D→managed S→D continuation→тот же chief review→F/final→origin, public controller Stop; затем обязательные rework/cycles/fanout/join. В M2b остаются публичный owner flow, revoke/restart recovery и фактическая multi-account приёмка. M5 creation/account picker/graph/all panels, M6 central manual/auto service/scheduler, MW, M7 и M8 сохраняются. Реальные сбросы агентами запрещены по последнему уточнению пользователя.
+
+Ниже сохранены исходные этапы и исторические source gates; прежние количества проверок не заменяют текущие evidence.
+
 ## Видимые этапы
 
 M1 завершён как ограниченный архитектурный этап: выбран существующий core, проверены root→worker→reviewer, shared admission, scoped Stop, инструкции, raw results/verification и доставка результата в исходный диалог без нового inference. Матрица crash/restart/Stop проверена на сохранённой SQLite с новыми серверными службами. Последние проверки: 951 DB, 365 выбранных серверных сценариев и 13 проверок проекции; focused-наборы входят в эти числа. Полный backend всех41 функций не объявлен готовым. Минимальный M2a gate также проверен: закреплённый аккаунт и effective nativeDirect route проходят start/queue/models/resume/restart; дальнейшая пользовательская вертикаль относится к M3. [Реализация и доказательства](../../docs/plans/agent-team-runtime.md), [принятый ADR](../../docs/plans/agent-team-runtime-adr.md).

@@ -186,6 +186,8 @@ Default-team project setting, normal Enter acceptance, snapshot, существ�
 
 ### M4 — полный graph execution и recovery
 
+Текущий source checkpoint `767007d5`: внутренний chief→dispatch/yield→D, точный transport settlement/recovery и миграции191/192 проверены; public graph OFF. Следующий unit добавляет managed S, canonical D continuation и review/final input того же chief execution, F и публичный Stop всей заявки. Последующие rework/cycles/fanout/join обязательны до закрытия gate; новых store/executor не вводить. Подробный read-only seam plan сохранён в `team-implementation/m4-auth-checkpoint-evidence/m4-unit2-controller-review-plan.md`.
+
 Team CRUD/role instructions/edge semantics; fanout/join/cycle bounds, exact route ledger, per-task retry/stop, pause/resume, reconcile daemon/plugin/server restart. Graph rendering подписан на persisted events и actual task identity. Gate: success/error/rework, concurrent stop/retry/late callback, no replay of completed inference, output delivery restart-safe. Зависит от M3.
 
 ### M5 — полный интерфейс и существующие рабочие панели
