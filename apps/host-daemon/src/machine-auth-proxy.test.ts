@@ -548,4 +548,132 @@ describe("startMachineAuthProxy", () => {
       }),
     ).rejects.toMatchObject({ code: "EADDRINUSE" });
   });
+  it.each(["configured daemon bearer", "incoming daemon bearer"])(
+    "blocks native callback aliases over HTTP and upgrades with %s",
+    async (authentication) => {
+      let forwarded = 0;
+      const upstream = http.createServer((_request, response) => {
+        forwarded += 1;
+        response.end("forwarded");
+      });
+      upstream.on("upgrade", (_request, socket) => {
+        forwarded += 1;
+        socket.end("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+      });
+      const port = await listen(upstream);
+      const proxy = await startMachineAuthProxy({
+        getHostKey: () => "host-key",
+        serverUrl: `http://127.0.0.1:${port}`,
+        serverHeaders:
+          authentication === "configured daemon bearer"
+            ? { authorization: "Bearer host-key" }
+            : {},
+      });
+      proxies.push(proxy);
+      const proxyUrl = new URL(proxy.serverUrl);
+      const paths = [
+        "/internal/session/tool-call",
+        "/internal/session/tool-call/",
+        "/internal/session/tool-call///?ignored=1",
+        "/internal//session///tool-call",
+        "/api/../internal/session/./tool-call",
+        "/api/%2e%2e/internal/session/tool-call",
+        "/%69nternal/session/tool-call",
+        "/internal%2fsession%2ftool-call",
+        "/internal%252fsession%252ftool-call",
+        "/internal/session/tool%2dcall",
+        "/internal/session/tool-call%3fignored=1",
+        "/internal/session/tool-call%23ignored",
+        "/internal\\session\\tool-call",
+        "/internal%5csession%5ctool-call",
+        "/internal/session/tool-call/child/..",
+        "/internal/session/tool-call%2f",
+      ];
+      let deeplyEncoded = "/internal/session/tool-call";
+      for (let depth = 0; depth < 10; depth += 1)
+        deeplyEncoded = encodeURIComponent(deeplyEncoded);
+      paths.push("/" + deeplyEncoded);
+      for (const path of paths) {
+        for (const upgrade of [false, true]) {
+          const status = await new Promise<number | undefined>(
+            (resolve, reject) => {
+              const request = http.request(
+                {
+                  host: proxyUrl.hostname,
+                  port: proxyUrl.port,
+                  path,
+                  method: upgrade ? "GET" : "POST",
+                  headers: {
+                    authorization:
+                      authentication === "incoming daemon bearer"
+                        ? "Bearer host-key"
+                        : "Bearer forged",
+                    "x-bb-host-key": "forged",
+                    ...(upgrade
+                      ? { connection: "Upgrade", upgrade: "websocket" }
+                      : {}),
+                  },
+                },
+                (response) => {
+                  response.resume();
+                  resolve(response.statusCode);
+                },
+              );
+              request.once("error", reject);
+              request.once("upgrade", (_response, socket) => {
+                socket.destroy();
+                reject(
+                  new Error("Native callback reached an upstream upgrade"),
+                );
+              });
+              request.end();
+            },
+          );
+          expect(status, `${path}; upgrade=${upgrade}`).toBe(
+            path === paths.at(-1) ? 400 : 403,
+          );
+        }
+      }
+      expect(forwarded).toBe(0);
+      const direct = await fetch(
+        `http://127.0.0.1:${port}/internal/session/tool-call`,
+        {
+          method: "POST",
+          headers: { authorization: "Bearer host-key" },
+        },
+      );
+      expect(direct.status).toBe(200);
+      await direct.text();
+      expect(forwarded).toBe(1);
+    },
+  );
+
+  it("preserves public outer auth, enrollment and non-callback routes", async () => {
+    const paths = [
+      "/api/v1/threads",
+      "/api/v1/threads?next=/internal/session/tool-call",
+      "/internal/hosts/enroll",
+      "/internal/session/tool-call-status",
+    ];
+    const seen: string[] = [];
+    const upstream = http.createServer((request, response) => {
+      seen.push(request.url!);
+      expect(request.headers.authorization).toBe("Bearer outer-auth");
+      expect(request.headers["x-bb-host-key"]).toBe("host-key");
+      response.end("allowed");
+    });
+    const port = await listen(upstream);
+    const proxy = await startMachineAuthProxy({
+      getHostKey: () => "host-key",
+      serverUrl: `http://127.0.0.1:${port}`,
+      serverHeaders: { authorization: "Bearer outer-auth" },
+    });
+    proxies.push(proxy);
+    for (const path of paths) {
+      const response = await fetch(proxy.serverUrl + path, { method: "POST" });
+      expect(response.status).toBe(200);
+      await expect(response.text()).resolves.toBe("allowed");
+    }
+    expect(seen).toEqual(paths);
+  });
 });

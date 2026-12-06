@@ -6,6 +6,7 @@ import {
   getAgentTeamTurnFinalMessage,
   listAgentTeamInputsNeedingReconciliation,
   listAgentTeamTerminalInputsForThread,
+  listAgentTeamYieldsWaitingForTask,
   normalizeAgentTeamResultOutput,
   recordAgentTeamResultInTransaction,
   type DbTransaction,
@@ -22,8 +23,59 @@ import { requestQueuedMessageDispatch } from "../threads/queued-message-dispatch
 type TerminalInput = ReturnType<
   typeof listAgentTeamTerminalInputsForThread
 >[number];
+type ReconciliationMode = "event" | "recovery";
 
-function reconcileInput(tx: DbTransaction, entry: TerminalInput): string[] {
+export function reconcileAgentTeamYieldsInTransaction(
+  tx: DbTransaction,
+  yieldInputIds: readonly string[],
+  mode: ReconciliationMode,
+): string[] {
+  const wake = new Set<string>();
+  for (const yieldInputId of new Set(yieldInputIds)) {
+    try {
+      const continuation = enqueueAgentTeamContinuationInTransaction(tx, {
+        yieldInputId,
+      });
+      if (continuation !== null) wake.add(continuation.execution.threadId);
+    } catch (error) {
+      if (
+        mode === "event" &&
+        error instanceof AgentTeamStateError &&
+        (error.code === "stopped" || error.code === "not_found")
+      )
+        continue;
+      throw error;
+    }
+  }
+  return [...wake];
+}
+
+export function reconcileAgentTeamTaskCancellationsInTransaction(
+  tx: DbTransaction,
+  taskIds: readonly string[],
+): string[] {
+  return reconcileAgentTeamYieldsInTransaction(
+    tx,
+    taskIds.flatMap((taskId) => listAgentTeamYieldsWaitingForTask(tx, taskId)),
+    "event",
+  );
+}
+
+export function dispatchAgentTeamContinuations(
+  deps: LoggedPendingInteractionWorkSessionDeps,
+  threadIds: readonly string[],
+): void {
+  for (const threadId of new Set(threadIds)) {
+    deps.hub.notifyThread(threadId, ["queue-changed"]);
+    requestQueuedMessageDispatch(deps, { kind: "thread-ready", threadId });
+  }
+}
+
+function reconcileInput(
+  tx: DbTransaction,
+  entry: TerminalInput,
+  mode: ReconciliationMode,
+): string[] {
   const { input, run } = entry;
   if (getAgentTeamResultByInput(tx, input.id) !== null) return [];
   if (
@@ -72,14 +124,11 @@ function reconcileInput(tx: DbTransaction, entry: TerminalInput): string[] {
     outputEventSequence: message?.sequence ?? null,
     ...normalizeAgentTeamResultOutput(output),
   });
-  const wake = new Set<string>();
-  for (const yieldInputId of recorded.affectedYieldInputIds) {
-    const continuation = enqueueAgentTeamContinuationInTransaction(tx, {
-      yieldInputId,
-    });
-    if (continuation !== null) wake.add(continuation.execution.threadId);
-  }
-  return [...wake];
+  return reconcileAgentTeamYieldsInTransaction(
+    tx,
+    recorded.affectedYieldInputIds,
+    recorded.result === null ? mode : "event",
+  );
 }
 
 function reconcileCurrentInput(
@@ -87,7 +136,7 @@ function reconcileCurrentInput(
   entry: TerminalInput,
 ): string[] {
   try {
-    return reconcileInput(tx, entry);
+    return reconcileInput(tx, entry, "event");
   } catch (error) {
     if (
       error instanceof AgentTeamStateError &&
@@ -125,13 +174,10 @@ export function agentTeamResultRecoverySweep(
     key: (entry) => entry.input.id,
     process: (entry) => {
       const wake = deps.db.transaction(
-        (tx) => reconcileCurrentInput(tx, entry),
+        (tx) => reconcileInput(tx, entry, "recovery"),
         { behavior: "immediate" },
       );
-      for (const threadId of wake) {
-        deps.hub.notifyThread(threadId, ["queue-changed"]);
-        requestQueuedMessageDispatch(deps, { kind: "thread-ready", threadId });
-      }
+      dispatchAgentTeamContinuations(deps, wake);
     },
   });
 }

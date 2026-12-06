@@ -730,6 +730,7 @@ describe("thread runtime config", () => {
       expect(codex.options.providerOptions).toEqual({
         memoryEnabled: true,
         providerSubagentsEnabled: true,
+        maxConcurrentSubagents: 64,
       });
       expect(codex.options.promptMode).toBeUndefined();
       expect(codex.options).not.toHaveProperty("memoryEnabled");
@@ -745,6 +746,7 @@ describe("thread runtime config", () => {
         memoryEnabled: true,
         providerSubagentsEnabled: true,
         sandboxEnabled: true,
+        maxConcurrentSubagents: 64,
         workflowsEnabled: true,
       });
 

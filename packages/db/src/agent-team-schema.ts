@@ -238,6 +238,9 @@ export const agentTeamManagedInputs = sqliteTable(
       .$type<string[]>()
       .notNull(),
     resultIds: text("result_ids", { mode: "json" }).$type<string[]>().notNull(),
+    cancellationIds: text("cancellation_ids", { mode: "json" })
+      .$type<string[]>()
+      .notNull(),
     yieldRequestedAt: integer("yield_requested_at"),
     createdAt: integer("created_at").notNull(),
   },
@@ -261,7 +264,7 @@ export const agentTeamManagedInputs = sqliteTable(
     check(
       "agent_team_managed_inputs_wait_check",
       sql.raw(
-        'json_valid("awaited_task_ids") AND json_type("awaited_task_ids") = \'array\' AND json_valid("result_ids") AND json_type("result_ids") = \'array\' AND ("yield_requested_at" IS NULL OR "yield_requested_at" >= 0)',
+        'json_valid("awaited_task_ids") AND json_type("awaited_task_ids") = \'array\' AND json_valid("result_ids") AND json_type("result_ids") = \'array\' AND json_valid("cancellation_ids") AND json_type("cancellation_ids") = \'array\' AND ("yield_requested_at" IS NULL OR "yield_requested_at" >= 0)',
       ),
     ),
   ],
@@ -324,6 +327,46 @@ export const agentTeamTaskResults = sqliteTable(
       "agent_team_task_results_verdict_check",
       sql.raw(
         '"verdict" IN (\'unverified\',\'accepted\',\'rejected\') AND ("verdict" = \'unverified\') = ("verified_at" IS NULL) AND ("verdict" = \'unverified\') = ("evidence" IS NULL) AND ("verdict" = \'unverified\') = ("verifier_kind" IS NULL) AND ("verifier_kind" IS NULL OR "verifier_kind" IN (\'owner\',\'managed-input\')) AND ("verifier_kind" IS \'managed-input\') = ("verifier_input_id" IS NOT NULL)',
+      ),
+    ),
+  ],
+);
+
+export const agentTeamTaskCancellations = sqliteTable(
+  "agent_team_task_cancellations",
+  {
+    id: text("id").primaryKey(),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => agentTeamTasks.id, { onDelete: "cascade" }),
+    taskGeneration: integer("task_generation").notNull(),
+    cancelledGeneration: integer("cancelled_generation").notNull(),
+    requestGeneration: integer("request_generation").notNull(),
+    executionId: text("execution_id").references(
+      () => agentTeamTaskExecutions.id,
+      { onDelete: "no action" },
+    ),
+    stopRequestedAt: integer("stop_requested_at"),
+    admissionProof: text("admission_proof", {
+      enum: ["not-admitted", "requires-stop"],
+    }).notNull(),
+    requestedAt: integer("requested_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("agent_team_task_cancellations_generation_idx").on(
+      t.taskId,
+      t.cancelledGeneration,
+    ),
+    check(
+      "agent_team_task_cancellations_generation_check",
+      sql.raw(
+        '"task_generation" >= 0 AND "cancelled_generation" = "task_generation" + 1 AND "request_generation" >= 0 AND "requested_at" >= 0',
+      ),
+    ),
+    check(
+      "agent_team_task_cancellations_admission_check",
+      sql.raw(
+        `"admission_proof" IN ('not-admitted','requires-stop') AND ("execution_id" IS NOT NULL OR "stop_requested_at" IS NULL) AND ("stop_requested_at" IS NULL OR "stop_requested_at" >= 0) AND ("admission_proof" <> 'requires-stop' OR ("execution_id" IS NOT NULL AND "stop_requested_at" IS NOT NULL))`,
       ),
     ),
   ],

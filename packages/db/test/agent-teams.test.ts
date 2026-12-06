@@ -23,6 +23,7 @@ import {
   agentTeamTaskExecutions,
   agentTeamManagedInputs,
   agentTeamTaskResults,
+  agentTeamTaskCancellations,
   events,
   bindQueuedTaskRunsToTurnInTransaction,
   settleQueuedTaskRunsForTurnInTransaction,
@@ -41,6 +42,9 @@ import {
   agentTeamCapacityWaitInTransaction,
   cancelAgentTeamTaskTree,
   getAgentTeamRequest,
+  getAgentTeamRuntimeContext,
+  getAgentTeamTaskCancellation,
+  listAgentTeamCancellationsForInput,
   getAgentTeamTask,
   getAgentTeamExecutionStop,
   getAgentTeamExecutionStopByThread,
@@ -860,7 +864,7 @@ describe("core-owned team persistence", () => {
     const root = accept(db, origin.id);
     const bound = queueTask(db, root.task.id, origin.id);
     db.$client.exec(
-      "DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs; DROP TABLE agent_team_task_executions; DROP TABLE agent_team_tasks; DROP TABLE agent_team_requests; DROP TABLE project_agent_team_bindings; DROP TABLE agent_teams",
+      "DROP TABLE agent_team_task_cancellations; DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs; DROP TABLE agent_team_task_executions; DROP TABLE agent_team_tasks; DROP TABLE agent_team_requests; DROP TABLE project_agent_team_bindings; DROP TABLE agent_teams",
     );
     db.$client
       .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
@@ -1376,7 +1380,7 @@ it("upgrades a populated 0175 execution to 0176 without changing identity or aut
     );
   expect(oldStatements).toHaveLength(4);
   db.$client.exec(
-    "DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs; DROP TABLE agent_team_task_executions",
+    "DROP TABLE agent_team_task_cancellations; DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs; DROP TABLE agent_team_task_executions",
   );
   for (const statement of oldStatements) db.$client.exec(statement);
   db.$client
@@ -2373,7 +2377,7 @@ it("backfills populated 0176 executions as immutable initial inputs", () => {
     .where(eq(agentTeamTaskExecutions.id, bound.execution.id))
     .get()!;
   db.$client.exec(
-    "DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs",
+    "DROP TABLE agent_team_task_cancellations; DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs",
   );
   const migration = readMigrationFiles({
     migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url)),
@@ -2412,5 +2416,654 @@ it("backfills populated 0176 executions as immutable initial inputs", () => {
   });
   expect(db.select().from(agentTeamManagedInputs).all()).toHaveLength(1);
   expect(db.select().from(agentTeamTaskResults).all()).toEqual([]);
+  expect(db.$client.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+});
+
+it("returns parsed managed runtime context and fails closed on stopped, stale or dead-ancestor receipts", () => {
+  const { db, origin } = setup();
+  expect(getAgentTeamRuntimeContext(db, origin.id)).toBeNull();
+  const root = accept(db, origin.id);
+  const parent = queueTask(db, root.task.id, origin.id);
+  const worker = child(db, root.task.id, "runtime-worker");
+  const bound = queueTask(db, worker.id, parent.thread.id);
+  const context = getAgentTeamRuntimeContext(db, bound.thread.id)!;
+  expect(context.ancestorRoleIds).toEqual(["lead"]);
+  expect(context.request.snapshot).toEqual(root.request.snapshot);
+  expect(Object.isFrozen(context.request.snapshot)).toBe(true);
+  db.update(agentTeamTaskExecutions)
+    .set({ taskGeneration: 1 })
+    .where(eq(agentTeamTaskExecutions.id, bound.execution.id))
+    .run();
+  expect(() => getAgentTeamRuntimeContext(db, bound.thread.id)).toThrow(
+    "no longer available",
+  );
+  db.update(agentTeamTaskExecutions)
+    .set({ taskGeneration: 0 })
+    .where(eq(agentTeamTaskExecutions.id, bound.execution.id))
+    .run();
+  db.update(agentTeamTasks)
+    .set({ status: "failed" })
+    .where(eq(agentTeamTasks.id, root.task.id))
+    .run();
+  expect(() => getAgentTeamRuntimeContext(db, bound.thread.id)).toThrow(
+    "parent task",
+  );
+  db.update(agentTeamTasks)
+    .set({ status: "queued" })
+    .where(eq(agentTeamTasks.id, root.task.id))
+    .run();
+  db.update(agentTeamTaskExecutions)
+    .set({ stopRequestedAt: Date.now(), stopProviderId: "codex" })
+    .where(eq(agentTeamTaskExecutions.id, bound.execution.id))
+    .run();
+  expect(() => getAgentTeamRuntimeContext(db, bound.thread.id)).toThrow(
+    "Stop intent",
+  );
+});
+
+function cancellationWait(boundChild: boolean, value: number) {
+  const { db, origin } = setup();
+  const root = accept(db, origin.id);
+  const parent = queueTask(db, root.task.id, origin.id);
+  const worker = child(db, root.task.id, "cancel-wait");
+  const bound = boundChild ? queueTask(db, worker.id, parent.thread.id) : null;
+  const yielded = yieldManaged(db, parent.queue.id, [worker.id], value);
+  completeYield(db, yielded.run);
+  return { db, origin, root, parent, worker, bound, yielded };
+}
+
+function settleCancellationStop(
+  db: DbConnection,
+  executionId: string,
+  outcome: "never-started" | "runtime-ack" | "runtime-gone",
+) {
+  const stop = getAgentTeamExecutionStop(db, executionId)!;
+  return db.transaction((tx) =>
+    settleAgentTeamExecutionStopInTransaction(tx, {
+      executionId,
+      stopRequestedAt: stop.stopRequestedAt,
+      providerId: stop.stopProviderId,
+      providerSessionId: stop.stopProviderSessionId,
+      outcome,
+      settledAt: stop.stopRequestedAt + 1,
+    }),
+  );
+}
+
+describe("core cancellation observations for awaited child tasks", () => {
+  it("resumes a parent after a reserved child cancellation without inventing a provider receipt", () => {
+    const { db, root, parent, worker, yielded } = cancellationWait(false, 3000);
+    const sibling = child(db, root.task.id, "untouched");
+    const cancelled = cancelAgentTeamTaskTree(db, {
+      taskId: worker.id,
+      expectedGeneration: 0,
+    });
+    expect(cancelled.cancellationIds).toHaveLength(1);
+    expect(cancelled.affectedYieldInputIds).toContain(yielded.input.id);
+    const fact = getAgentTeamTaskCancellation(
+      db,
+      cancelled.cancellationIds[0]!,
+    )!;
+    expect(fact).toMatchObject({
+      taskId: worker.id,
+      taskGeneration: 0,
+      cancelledGeneration: 1,
+      requestGeneration: 0,
+      executionId: null,
+      stopRequestedAt: null,
+      admissionProof: "not-admitted",
+    });
+    const continuation = db.transaction((tx) =>
+      enqueueAgentTeamContinuationInTransaction(tx, {
+        yieldInputId: yielded.input.id,
+      }),
+    )!;
+    expect(continuation.execution.id).toBe(parent.execution.id);
+    expect(continuation.input.resultIds).toEqual([]);
+    expect(continuation.input.cancellationIds).toEqual(
+      cancelled.cancellationIds,
+    );
+    expect(getAgentTeamTask(db, worker.id)?.status).toBe("cancelled");
+    expect(getAgentTeamTask(db, sibling.id)?.status).toBe("accepted");
+    const [observation] = listAgentTeamCancellationsForInput(db, {
+      inputId: continuation.input.id,
+      limit: 1,
+    });
+    expect(observation?.delivery).toEqual({ kind: "not-admitted" });
+    expect(observation).not.toHaveProperty("providerId");
+    expect(observation).not.toHaveProperty("actualRequestId");
+    expect(db.select().from(agentTeamTaskResults).all()).toEqual([]);
+    expect(db.select().from(agentTeamTaskExecutions).all()).toHaveLength(1);
+    expect(
+      listAgentTeamCancellationsForInput(db, {
+        inputId: continuation.input.id,
+        afterCancellationId: observation!.id,
+        limit: 1,
+      }),
+    ).toEqual([]);
+    expect(
+      listAgentTeamCancellationsForInput(db, {
+        inputId: yielded.input.id,
+        limit: 10,
+      }),
+    ).toEqual([]);
+  });
+
+  it("preserves queued never-admitted source absence and sibling queue rows while runtime Stop remains separate", () => {
+    const { db, root, parent, worker, bound, yielded } = cancellationWait(
+      true,
+      3001,
+    );
+    const sibling = child(db, root.task.id, "queued-sibling");
+    const siblingBound = queueTask(db, sibling.id, parent.thread.id);
+    const cancelled = cancelAgentTeamTaskTree(db, {
+      taskId: worker.id,
+      expectedGeneration: 0,
+    });
+    const fact = getAgentTeamTaskCancellation(
+      db,
+      cancelled.cancellationIds[0]!,
+    )!;
+    expect(fact).toMatchObject({
+      executionId: bound!.execution.id,
+      admissionProof: "not-admitted",
+    });
+    expect(
+      getAgentTeamExecutionStop(db, bound!.execution.id)?.stopSettledAt,
+    ).toBeNull();
+    expect(
+      db
+        .select()
+        .from(queuedTaskRuns)
+        .where(eq(queuedTaskRuns.queuedMessageId, bound!.queue.id))
+        .get(),
+    ).toMatchObject({
+      state: "cancelled",
+      requestId: null,
+      originalRequestId: null,
+      providerId: null,
+      providerSessionId: null,
+      turnId: null,
+    });
+    expect(getQueuedThreadMessage(db, bound!.queue.id)).toBeNull();
+    expect(getQueuedThreadMessage(db, siblingBound.queue.id)).not.toBeNull();
+    const continuation = db.transaction((tx) =>
+      enqueueAgentTeamContinuationInTransaction(tx, {
+        yieldInputId: yielded.input.id,
+      }),
+    )!;
+    expect(
+      listAgentTeamCancellationsForInput(db, {
+        inputId: continuation.input.id,
+        limit: 10,
+      })[0]?.delivery.kind,
+    ).toBe("not-admitted");
+  });
+
+  it("recovers cancellation delivery once after restart and rejects impossible repeated cancellation generations", () => {
+    const { db, parent, worker, yielded } = cancellationWait(false, 3002);
+    const first = cancelAgentTeamTaskTree(db, {
+      taskId: worker.id,
+      expectedGeneration: 0,
+    });
+    for (const expectedGeneration of [0, 1])
+      expect(
+        cancelAgentTeamTaskTree(db, { taskId: worker.id, expectedGeneration })
+          .cancellationIds,
+      ).toEqual(first.cancellationIds);
+    expect(() =>
+      cancelAgentTeamTaskTree(db, {
+        taskId: worker.id,
+        expectedGeneration: 999,
+      }),
+    ).toThrow("generation changed");
+    const reopened = createConnection(db.$client.serialize());
+    opened.push(reopened);
+    expect(
+      listAgentTeamInputsNeedingReconciliation(reopened, { limit: 1 }).map(
+        (row) => row.input.id,
+      ),
+    ).toEqual([yielded.input.id]);
+    const continuation = reopened.transaction((tx) =>
+      enqueueAgentTeamContinuationInTransaction(tx, {
+        yieldInputId: yielded.input.id,
+      }),
+    )!;
+    expect(continuation.execution.id).toBe(parent.execution.id);
+    expect(
+      reopened.transaction((tx) =>
+        enqueueAgentTeamContinuationInTransaction(tx, {
+          yieldInputId: yielded.input.id,
+        }),
+      )?.created,
+    ).toBe(false);
+    expect(
+      reopened.select().from(agentTeamTaskCancellations).all(),
+    ).toHaveLength(1);
+    expect(
+      listAgentTeamInputsNeedingReconciliation(reopened, { limit: 1 }),
+    ).toEqual([]);
+  });
+
+  it.each(["active", "missing-history"] as const)(
+    "requires captured Stop settlement for %s instead of assuming never admitted",
+    (state) => {
+      const { db, worker, bound, yielded } = cancellationWait(
+        true,
+        state === "active" ? 3003 : 3004,
+      );
+      if (state === "active") admitManaged(db, bound!.queue.id, 3005);
+      else
+        db.delete(queuedTaskRuns)
+          .where(eq(queuedTaskRuns.queuedMessageId, bound!.queue.id))
+          .run();
+      const cancelled = cancelAgentTeamTaskTree(db, {
+        taskId: worker.id,
+        expectedGeneration: 0,
+      });
+      const fact = getAgentTeamTaskCancellation(
+        db,
+        cancelled.cancellationIds[0]!,
+      )!;
+      expect(fact.admissionProof).toBe("requires-stop");
+      const continuation = () =>
+        db.transaction((tx) =>
+          enqueueAgentTeamContinuationInTransaction(tx, {
+            yieldInputId: yielded.input.id,
+          }),
+        );
+      expect(continuation()).toBeNull();
+      expect(
+        listAgentTeamInputsNeedingReconciliation(db, { limit: 1 }),
+      ).toEqual([]);
+      if (state === "active")
+        expect(
+          db
+            .select()
+            .from(queuedTaskRuns)
+            .where(eq(queuedTaskRuns.queuedMessageId, bound!.queue.id))
+            .get()?.state,
+        ).toBe("running");
+      const stop = getAgentTeamExecutionStop(db, bound!.execution.id)!;
+      expect(
+        db.transaction((tx) =>
+          settleAgentTeamExecutionStopInTransaction(tx, {
+            executionId: stop.id,
+            stopRequestedAt: stop.stopRequestedAt,
+            providerId: "wrong",
+            providerSessionId: null,
+            outcome: "runtime-ack",
+            settledAt: stop.stopRequestedAt + 1,
+          }),
+        ),
+      ).toBe(false);
+      expect(continuation()).toBeNull();
+      expect(
+        settleCancellationStop(
+          db,
+          stop.id,
+          state === "active" ? "runtime-ack" : "never-started",
+        ),
+      ).toBe(true);
+      const resumed = continuation()!;
+      expect(
+        listAgentTeamCancellationsForInput(db, {
+          inputId: resumed.input.id,
+          limit: 10,
+        })[0]?.delivery,
+      ).toMatchObject({
+        kind: "stop-settled",
+        executionId: stop.id,
+        stopRequestedAt: stop.stopRequestedAt,
+        outcome: state === "active" ? "runtime-ack" : "never-started",
+      });
+    },
+  );
+
+  it("requires matching execution generations for never-admitted proof and captured Stop readiness", () => {
+    const { db, root, worker, bound, yielded } = cancellationWait(true, 3011);
+    const sibling = child(db, root.task.id, "ledger-mismatch-sibling");
+    db.update(agentTeamTaskExecutions)
+      .set({ taskGeneration: 1 })
+      .where(eq(agentTeamTaskExecutions.id, bound!.execution.id))
+      .run();
+    const cancelled = cancelAgentTeamTaskTree(db, {
+      taskId: worker.id,
+      expectedGeneration: 0,
+    });
+    expect(
+      getAgentTeamTaskCancellation(db, cancelled.cancellationIds[0]!)
+        ?.admissionProof,
+    ).toBe("requires-stop");
+    settleCancellationStop(db, bound!.execution.id, "never-started");
+    const resume = () =>
+      db.transaction((tx) =>
+        enqueueAgentTeamContinuationInTransaction(tx, {
+          yieldInputId: yielded.input.id,
+        }),
+      );
+    expect(resume()).toBeNull();
+    db.update(agentTeamTaskExecutions)
+      .set({ taskGeneration: 0, requestGeneration: 1 })
+      .where(eq(agentTeamTaskExecutions.id, bound!.execution.id))
+      .run();
+    expect(resume()).toBeNull();
+    db.update(agentTeamTaskExecutions)
+      .set({ requestGeneration: 0, taskId: sibling.id })
+      .where(eq(agentTeamTaskExecutions.id, bound!.execution.id))
+      .run();
+    expect(resume()).toBeNull();
+    db.update(agentTeamTaskExecutions)
+      .set({ taskId: worker.id })
+      .where(eq(agentTeamTaskExecutions.id, bound!.execution.id))
+      .run();
+    const continuation = resume()!;
+    expect(continuation.input.cancellationIds).toEqual(
+      cancelled.cancellationIds,
+    );
+    db.update(agentTeamTaskExecutions)
+      .set({ requestGeneration: 1 })
+      .where(eq(agentTeamTaskExecutions.id, bound!.execution.id))
+      .run();
+    expect(
+      listAgentTeamCancellationsForInput(db, {
+        inputId: continuation.input.id,
+        limit: 10,
+      }),
+    ).toEqual([]);
+  });
+
+  it("keeps from-generation raw reports historical with cancellation precedence and no automatic verdict", () => {
+    const { db, worker, bound, yielded } = cancellationWait(true, 3006);
+    const report = finishManaged(db, bound!.queue.id, 3007, "Preserved report")
+      .received.result!;
+    const cancelled = cancelAgentTeamTaskTree(db, {
+      taskId: worker.id,
+      expectedGeneration: 0,
+    });
+    expect(
+      db.transaction((tx) =>
+        enqueueAgentTeamContinuationInTransaction(tx, {
+          yieldInputId: yielded.input.id,
+        }),
+      ),
+    ).toBeNull();
+    settleCancellationStop(db, bound!.execution.id, "runtime-gone");
+    const resumed = db.transaction((tx) =>
+      enqueueAgentTeamContinuationInTransaction(tx, {
+        yieldInputId: yielded.input.id,
+      }),
+    )!;
+    expect(resumed.input.resultIds).toEqual([report.id]);
+    expect(resumed.input.cancellationIds).toEqual(cancelled.cancellationIds);
+    expect(getAgentTeamResultByInput(db, report.inputId)).toEqual(report);
+    expect(getAgentTeamTask(db, worker.id)?.status).toBe("cancelled");
+    expect(() =>
+      db.transaction((tx) =>
+        verifyAgentTeamResultInTransaction(tx, {
+          resultId: report.id,
+          verdict: "accepted",
+          evidence: { summary: "Cannot revive", references: ["report"] },
+          verifier: { kind: "owner" },
+        }),
+      ),
+    ).toThrow("no longer available");
+  });
+
+  it("does not resurrect a stopped parent and preserves the pre-cancel request generation", () => {
+    const { db, root, worker, yielded } = cancellationWait(false, 3008);
+    const childCancellation = cancelAgentTeamTaskTree(db, {
+      taskId: worker.id,
+      expectedGeneration: 0,
+    });
+    const all = cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+    expect(getAgentTeamRequest(db, root.request.id)?.generation).toBe(1);
+    expect(
+      getAgentTeamTaskCancellation(db, childCancellation.cancellationIds[0]!)
+        ?.requestGeneration,
+    ).toBe(0);
+    expect(
+      all.cancellationIds.map(
+        (id) => getAgentTeamTaskCancellation(db, id)?.requestGeneration,
+      ),
+    ).toEqual([0, 0]);
+    expect(() =>
+      db.transaction((tx) =>
+        enqueueAgentTeamContinuationInTransaction(tx, {
+          yieldInputId: yielded.input.id,
+        }),
+      ),
+    ).toThrow("no longer available");
+    expect(listAgentTeamInputsNeedingReconciliation(db, { limit: 10 })).toEqual(
+      [],
+    );
+  });
+
+  it("rolls cancellation observations back with queue cleanup and Stop capture when the callback fails", () => {
+    const { db, worker, bound } = cancellationWait(true, 3009);
+    expect(() =>
+      cancelAgentTeamTaskTree(db, {
+        taskId: worker.id,
+        expectedGeneration: 0,
+        beforeCommit: () => {
+          throw new Error("rollback cancellation");
+        },
+      }),
+    ).toThrow("rollback cancellation");
+    expect(db.select().from(agentTeamTaskCancellations).all()).toEqual([]);
+    expect(getAgentTeamTask(db, worker.id)).toMatchObject({
+      generation: 0,
+      status: "queued",
+    });
+    expect(getQueuedThreadMessage(db, bound!.queue.id)).not.toBeNull();
+    expect(getAgentTeamExecutionStop(db, bound!.execution.id)).toBeNull();
+  });
+
+  it("deduplicates ready waits before limits and purges cancellation proof foreign keys cleanly", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const parent = queueTask(db, root.task.id, origin.id);
+    const first = child(db, root.task.id, "cancel-first");
+    const second = child(db, root.task.id, "cancel-second");
+    const yielded = yieldManaged(
+      db,
+      parent.queue.id,
+      [first.id, second.id],
+      3010,
+    );
+    completeYield(db, yielded.run);
+    cancelAgentTeamTaskTree(db, { taskId: first.id, expectedGeneration: 0 });
+    expect(listAgentTeamInputsNeedingReconciliation(db, { limit: 1 })).toEqual(
+      [],
+    );
+    cancelAgentTeamTaskTree(db, { taskId: second.id, expectedGeneration: 0 });
+    expect(
+      listAgentTeamInputsNeedingReconciliation(db, { limit: 10 }).map(
+        (row) => row.input.id,
+      ),
+    ).toEqual([yielded.input.id]);
+    const continuation = db.transaction((tx) =>
+      enqueueAgentTeamContinuationInTransaction(tx, {
+        yieldInputId: yielded.input.id,
+      }),
+    )!;
+    expect(
+      listAgentTeamCancellationsForInput(db, {
+        inputId: continuation.input.id,
+        limit: 1,
+      }),
+    ).toHaveLength(1);
+    db.delete(projects).where(eq(projects.id, PERSONAL_PROJECT_ID)).run();
+    expect(db.select().from(agentTeamTaskCancellations).all()).toEqual([]);
+    expect(db.$client.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+});
+
+it("upgrades populated 0177 inputs and only provable cancellation observations without rewriting reports", () => {
+  const { db, origin } = setup();
+  const root = accept(db, origin.id);
+  const parent = queueTask(db, root.task.id, origin.id);
+  const reserved = child(db, root.task.id, "legacy-reserved");
+  const reporter = child(db, root.task.id, "legacy-reporter");
+  const reporterBound = queueTask(db, reporter.id, parent.thread.id);
+  const ambiguous = child(db, root.task.id, "legacy-ambiguous");
+  const ambiguousBound = queueTask(db, ambiguous.id, parent.thread.id);
+  const yielded = yieldManaged(
+    db,
+    parent.queue.id,
+    [reserved.id, reporter.id, ambiguous.id],
+    3020,
+  );
+  completeYield(db, yielded.run);
+  const report = finishManaged(
+    db,
+    reporterBound.queue.id,
+    3021,
+    "Legacy report",
+  ).received.result!;
+  admitManaged(db, ambiguousBound.queue.id, 3022);
+  db.delete(queuedTaskRuns)
+    .where(eq(queuedTaskRuns.queuedMessageId, ambiguousBound.queue.id))
+    .run();
+  cancelAgentTeamTaskTree(db, { taskId: reserved.id, expectedGeneration: 0 });
+  cancelAgentTeamTaskTree(db, { taskId: ambiguous.id, expectedGeneration: 0 });
+  const stoppedRoot = accept(db, origin.id, "legacy-stopped-root");
+  const stoppedChild = child(db, stoppedRoot.task.id, "legacy-stopped-child");
+  cancelAgentTeamTaskTree(db, {
+    taskId: stoppedRoot.task.id,
+    expectedGeneration: 0,
+  });
+  const verifiedRoot = accept(db, origin.id, "legacy-verified-request");
+  const verifiedParent = queueTask(db, verifiedRoot.task.id, origin.id);
+  const verifiedChild = child(
+    db,
+    verifiedRoot.task.id,
+    "legacy-verified-child",
+  );
+  const verifiedBound = queueTask(
+    db,
+    verifiedChild.id,
+    verifiedParent.thread.id,
+  );
+  const verifiedYield = yieldManaged(
+    db,
+    verifiedParent.queue.id,
+    [verifiedChild.id],
+    3023,
+  );
+  completeYield(db, verifiedYield.run);
+  const verifiedReport = finishManaged(
+    db,
+    verifiedBound.queue.id,
+    3024,
+    "Verified legacy report",
+  ).received.result!;
+  const verifierInput = db.transaction((tx) =>
+    enqueueAgentTeamContinuationInTransaction(tx, {
+      yieldInputId: verifiedYield.input.id,
+    }),
+  )!.input;
+  admitManaged(db, verifierInput.queuedMessageId, 3025);
+  const verifiedReceipt = db.transaction((tx) =>
+    verifyAgentTeamResultInTransaction(tx, {
+      resultId: verifiedReport.id,
+      verdict: "accepted",
+      evidence: {
+        summary: "Checked before upgrade",
+        references: ["event:3024"],
+      },
+      verifier: { kind: "managed-input", inputId: verifierInput.id },
+    }),
+  );
+  const inputsBefore = db.select().from(agentTeamManagedInputs).all();
+  const executionsBefore = db.select().from(agentTeamTaskExecutions).all();
+  const oldInputStatements = readFileSync(
+    new URL("../drizzle/0177_fluffy_the_hunter.sql", import.meta.url),
+    "utf8",
+  )
+    .split("--> statement-breakpoint")
+    .filter(
+      (statement) =>
+        statement.includes("CREATE TABLE `agent_team_managed_inputs`") ||
+        statement.includes("CREATE UNIQUE INDEX `agent_team_managed_inputs_") ||
+        statement.includes("CREATE INDEX `agent_team_managed_inputs_"),
+    );
+  expect(oldInputStatements).toHaveLength(4);
+  db.$client.pragma("foreign_keys = OFF");
+  db.$client.exec(
+    "DROP TABLE agent_team_task_cancellations; CREATE TEMP TABLE legacy_inputs AS SELECT id, execution_id, queued_message_id, kind, idempotency_key, task_generation, request_generation, queued_content_hash, awaited_task_ids, result_ids, yield_requested_at, created_at FROM agent_team_managed_inputs; DROP TABLE agent_team_managed_inputs",
+  );
+  for (const statement of oldInputStatements) db.$client.exec(statement);
+  db.$client.exec(
+    "INSERT INTO agent_team_managed_inputs SELECT * FROM legacy_inputs; DROP TABLE legacy_inputs",
+  );
+  db.$client.pragma("foreign_keys = ON");
+  const migration = readMigrationFiles({
+    migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url)),
+  }).find((entry) =>
+    entry.sql.some((statement) =>
+      statement.includes("CREATE TABLE `agent_team_task_cancellations`"),
+    ),
+  );
+  if (!migration)
+    throw new Error("Cancellation observation migration not found");
+  db.$client
+    .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
+    .run(migration.folderMillis);
+  migrate(db);
+  migrate(db);
+  expect(db.select().from(agentTeamManagedInputs).all()).toEqual(
+    inputsBefore.map((input) => ({ ...input, cancellationIds: [] })),
+  );
+  expect(db.select().from(agentTeamTaskExecutions).all()).toEqual(
+    executionsBefore,
+  );
+  expect(getAgentTeamResultByInput(db, report.inputId)).toEqual(report);
+  expect(getAgentTeamResultByInput(db, verifiedReport.inputId)).toEqual(
+    verifiedReceipt,
+  );
+  expect(
+    getAgentTeamManagedInputByQueue(db, verifierInput.queuedMessageId),
+  ).toMatchObject({
+    id: verifierInput.id,
+    resultIds: [verifiedReport.id],
+    cancellationIds: [],
+  });
+  const observations = db.select().from(agentTeamTaskCancellations).all();
+  expect(observations).toHaveLength(2);
+  expect(observations.find((row) => row.taskId === reserved.id)).toMatchObject({
+    taskGeneration: 0,
+    cancelledGeneration: 1,
+    requestGeneration: 0,
+    admissionProof: "not-admitted",
+    executionId: null,
+    stopRequestedAt: null,
+  });
+  expect(observations.find((row) => row.taskId === ambiguous.id)).toMatchObject(
+    {
+      taskGeneration: 0,
+      cancelledGeneration: 1,
+      requestGeneration: 0,
+      admissionProof: "requires-stop",
+      executionId: ambiguousBound.execution.id,
+    },
+  );
+  expect(observations.some((row) => row.taskId === stoppedChild.id)).toBe(
+    false,
+  );
+  expect(listAgentTeamInputsNeedingReconciliation(db, { limit: 10 })).toEqual(
+    [],
+  );
+  settleCancellationStop(db, ambiguousBound.execution.id, "runtime-gone");
+  const continuation = db.transaction((tx) =>
+    enqueueAgentTeamContinuationInTransaction(tx, {
+      yieldInputId: yielded.input.id,
+    }),
+  )!;
+  expect(continuation.input.resultIds).toEqual([report.id]);
+  expect(continuation.input.cancellationIds).toHaveLength(2);
   expect(db.$client.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 });

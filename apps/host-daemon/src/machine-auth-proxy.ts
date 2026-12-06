@@ -83,6 +83,31 @@ function isOriginFormTarget(target: string | undefined): target is string {
   );
 }
 
+function nativeToolCallbackStatus(
+  target: string,
+): Extract<RejectedSocketStatus, 400 | 403> | null {
+  let path = target.split(/[?#]/u, 1)[0]!;
+  for (let depth = 0; depth < 8; depth += 1) {
+    const decoded = path.replace(/%([a-f\d]{2})/giu, (_match, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    );
+    if (decoded !== path) {
+      path = decoded.split(/[?#]/u, 1)[0]!;
+      continue;
+    }
+    const segments: string[] = [];
+    for (const segment of path.replaceAll("\\", "/").split("/")) {
+      if (segment === "" || segment === ".") continue;
+      if (segment === "..") segments.pop();
+      else segments.push(segment);
+    }
+    return "/" + segments.join("/") === "/internal/session/tool-call"
+      ? 403
+      : null;
+  }
+  return 400;
+}
+
 function writeRejectedSocket(
   socket: Duplex,
   status: RejectedSocketStatus,
@@ -106,7 +131,7 @@ function rejectedProxyStatus(
   if (!isOriginFormTarget(request.url)) {
     return 400;
   }
-  return null;
+  return nativeToolCallbackStatus(request.url);
 }
 
 function openUpstreamRequest(

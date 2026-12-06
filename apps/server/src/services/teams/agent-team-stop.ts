@@ -17,6 +17,10 @@ import {
   stopThreadForCurrentState,
 } from "../threads/thread-lifecycle.js";
 import { isCurrentProviderSession } from "../../internal/provider-session.js";
+import {
+  dispatchAgentTeamContinuations,
+  reconcileAgentTeamTaskCancellationsInTransaction,
+} from "./agent-team-results.js";
 
 type StopDeps = LoggedPendingInteractionWorkSessionDeps;
 type StopReceipt = ReturnType<
@@ -64,7 +68,10 @@ function prepareStop(
   return requestThreadStopInTransaction(scoped, thread.id);
 }
 
-async function attemptStop(deps: StopDeps, executionId: string): Promise<void> {
+async function attemptRuntimeStop(
+  deps: StopDeps,
+  executionId: string,
+): Promise<void> {
   const receipt = getAgentTeamExecutionStop(deps.db, executionId);
   if (
     receipt === null ||
@@ -145,6 +152,31 @@ async function attemptStop(deps: StopDeps, executionId: string): Promise<void> {
   }
 }
 
+function resumeAfterCancellation(
+  deps: StopDeps,
+  taskIds: readonly string[],
+): void {
+  try {
+    const wake = deps.db.transaction(
+      (tx) => reconcileAgentTeamTaskCancellationsInTransaction(tx, taskIds),
+      { behavior: "immediate" },
+    );
+    dispatchAgentTeamContinuations(deps, wake);
+  } catch {
+    deps.logger.warn(
+      { taskIds },
+      "Team cancellation continuation needs persisted recovery",
+    );
+  }
+}
+
+async function attemptStop(deps: StopDeps, executionId: string): Promise<void> {
+  await attemptRuntimeStop(deps, executionId);
+  const receipt = getAgentTeamExecutionStop(deps.db, executionId);
+  if (receipt?.stopSettledAt != null)
+    resumeAfterCancellation(deps, [receipt.taskId]);
+}
+
 function describeStop(deps: Pick<StopDeps, "db">, executionId: string) {
   const receipt = getAgentTeamExecutionStop(deps.db, executionId);
   if (receipt === null)
@@ -195,6 +227,7 @@ export async function stopAgentTeamTaskTree(
   notifications.flushInto(deps.hub);
   for (const execution of cancelled.executions)
     deps.hub.notifyThread(execution.threadId, ["queue-changed"]);
+  resumeAfterCancellation(deps, cancelled.taskIds);
   for (const entry of prepared)
     await finishThreadStopRequest(deps, { ...entry, skipSendStop: true });
   const pending = cancelled.executions.values();

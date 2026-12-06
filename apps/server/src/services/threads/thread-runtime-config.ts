@@ -40,6 +40,7 @@ import { renderWorkspaceFolderInstructions } from "./workspace-folder-instructio
 import { resolveDeprecatedWorkspaceProvisionType } from "../environments/environment-response.js";
 import { markTurnTraceSpan } from "../system/turn-trace.js";
 import { sliceUtf16Head } from "@bb/text-utils";
+import { resolveAgentTeamRoleInstructions } from "../teams/agent-team-runtime-context.js";
 
 const UPDATE_ENVIRONMENT_DIRECTORY_INSTRUCTIONS =
   "If the user asks you to move this thread to another checkout, worktree, or directory, make sure the target directory exists, then call `update_environment_directory` with its absolute path. After it succeeds, end the current turn; bb starts the next turn in the updated environment automatically so you can continue there.";
@@ -278,11 +279,15 @@ export async function resolveThreadRuntimeCommandConfig(
       workspaceAgentContext.agentInstructions,
     );
   }
-  const instructions = instructionSections.join("\n\n");
   const threadStoragePath = await requireLiveThreadStoragePath(deps, {
     hostId: args.environment.hostId,
     threadId: args.thread.id,
   });
+  const teamInstructions = resolveAgentTeamRoleInstructions(
+    deps.db,
+    args.thread.id,
+  );
+  if (teamInstructions !== null) instructionSections.unshift(teamInstructions);
   markTurnTraceSpan("runtimeConfig.built");
   return {
     additionalWorkspaceFolders,
@@ -290,7 +295,7 @@ export async function resolveThreadRuntimeCommandConfig(
     dynamicTools,
     injectedSkillSources,
     instructionMode: "append",
-    instructions,
+    instructions: instructionSections.join("\n\n"),
     projectId: args.thread.projectId,
     providerId: args.thread.providerId,
     providerSessionId,
