@@ -80,4 +80,3 @@ Suggested focused checks:
 - Status semantics: final raw result is displayed as awaiting verification until verdict; Stop/cancel and failure have distinct persisted states; repeated recovery/notifications do not duplicate status or result rows.
 - Public contract parity: UI, SDK, CLI send/create/queue paths produce equivalent accepted/replayed/queued/error results and use the same stable identity semantics.
 - Existing single-agent regression and server/DB/thread-view type, lint, migration, and build checks after changes.
-
