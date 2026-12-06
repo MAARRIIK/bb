@@ -44,6 +44,10 @@
     "Explicit user retry creates a new TeamRequest; transport replay reuses idempotency key; provider retry creates execution attempt",
     "A runtime session resumes only under its exact persisted host/provider/account binding",
     "Unknown quota is not zero; reset outcomes are reread, never optimistically fabricated",
+    "Five-hour and weekly quota windows are independent provider-reported observations with distinct remaining, resetsAt, resource/scope/account, source and freshness",
+    "Unknown, unsupported, stale and error are explicit per window; duration/scope/account are never inferred from provider/plan names or elapsed local time",
+    "Shared quota resources are not double-counted; UI/SDK/CLI use one scoped usage contract",
+    "Manual/auto consume targets one explicitly supported account/resource/window/coverage and never requires both windows to be 100%; affected windows are reread",
     "Auto-reset is disabled by default and never purchases credits or rotates accounts",
     "Draining is a UI exit-animation phase, not a backend execution state",
     "User role instructions do not carry a false guarantee of higher AGENTS priority; transport hierarchy is documented and policy enforcement remains outside prompt text"
@@ -327,7 +331,7 @@
   },
   "autoReset": {
     "defaultEnabled": false,
-    "scope": "effective account + quota resource + coverage/window",
+    "scope": "effective account + explicitly supported quota resource + coverage/window; shared resource is claimed once",
     "trigger": "authoritative remainingQuota === 0, not rounded UI or arbitrary429",
     "decisionIdentity": "durable exhaustion epoch reset only by observed recovery/new official window",
     "sharedLedger": "manual and automatic consume share unique exhaustion decision and provider idempotencyKey",
@@ -336,14 +340,21 @@
       "fresh capability/coverage/expiry",
       "binding and routeMode unchanged",
       "policy revision current before consume",
-      "unknown outcome retains fence until reconciliation"
+      "unknown outcome retains fence until reconciliation",
+      "provider-reported windowDuration, resource/scope and account identity match exact observation",
+      "never gate consume on both five-hour and weekly windows simultaneously reaching 100%",
+      "reread each affected quota window after consume; no optimistic cross-window update"
     ],
     "tests": [
       "duplicate zero event",
       "restart",
       "manual-auto race",
       "new credit observation at same exhaustion",
-      "second real exhaustion after observed recovery"
+      "second real exhaustion after observed recovery",
+      "independent five-hour/weekly resetsAt and freshness; one deadline does not mutate the other",
+      "unknown/unsupported/stale/rolling/time-skew states stay explicit without guessed duration or busy loop",
+      "shared resource is not double-counted; one supported-scope consume refreshes all affected windows",
+      "UI/SDK/CLI return same scoped window states"
     ],
     "never": [
       "purchases",
@@ -351,6 +362,15 @@
       "account rotation",
       "optimistic quota100"
     ]
+  },
+  "usageWindows": {
+    "presentation": ["five-hour", "weekly"],
+    "fieldsPerWindow": ["remaining", "limit", "windowDuration", "resetsAt", "quotaResourceId", "scope/coverage", "accountIdentity", "source", "observedAt/freshness"],
+    "unsupportedState": "explicit; never infer support from provider name or plan",
+    "unknownStates": ["unknown", "unsupported", "stale", "error"],
+    "sharedResource": "one observation/identity; never sum or double-count",
+    "refresh": "source reread per window; expiry/time alone never restores quota",
+    "consumerParity": ["UI", "SDK", "CLI use one shared scoped service/DTO"]
   },
   "coverageMatrix": "research/implementation-plan/delivery-plan.json"
 }

@@ -1114,7 +1114,7 @@
       "domain": "usage",
       "feature": "Расход, лимиты, refresh",
       "status": "backend-ready",
-      "uiScenario": "Usage table по provider/account/host/window, freshness, known/unknown/error; refresh и детали reset time.",
+      "uiScenario": "Usage table по provider/account/host/window, freshness, known/unknown/error; refresh и детали reset time. На аккаунт два независимых окна: 5 часов и неделя; у каждого свой остаток, resetsAt, source и freshness.",
       "existingBackend": "provider-usage discovery/normalization/RPC; source plugins implement real reads; sdk system.usageLimits — прежняя aggregated surface.",
       "evidence": [
         {
@@ -1143,11 +1143,13 @@
           "code": "async usageLimits(input = {}) {"
         }
       ],
-      "gap": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. Не суммировать общие resource windows как независимые остатки.",
+      "gap": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. Для каждого аккаунта показывать отдельные 5-hour/weekly remaining, resetsAt, source и freshness. Provider сообщает фактические windowDuration/resource/scope/account; не выводить их из provider name/плана. Unknown/unsupported/stale/error явны; shared quotas не дублировать. UI/SDK/CLI используют общий scoped contract.",
       "acceptanceTests": [
         "Недоступный source сохраняет last observation/freshness и error отдельно.",
         "Refresh одной строки не читает другие аккаунты.",
-        "Timezone/exact reset, overage>100 и null denominators отображаются корректно."
+        "Timezone/exact reset, overage>100 и null denominators отображаются корректно.",
+        "Five-hour and weekly windows have independent remaining/reset/source/freshness; refresh or deadline of one never mutates the other.",
+        "Provider-reported duration/resource/scope/account only; explicit unknown/unsupported/stale/error; shared quota not double-counted; UI/SDK/CLI parity."
       ]
     },
     {
@@ -1155,7 +1157,7 @@
       "domain": "usage",
       "feature": "Плановое восстановление окон",
       "status": "partial",
-      "uiScenario": "Показать время штатного reset окна; обновить источник после дедлайна; quota-driven retry по policy. Это не расход banked resets.",
+      "uiScenario": "Независимо показать и обновлять штатные 5-hour и weekly окна, каждое со своим resetsAt/source/freshness; quota-driven retry по policy. Это не расход banked resets.",
       "existingBackend": "Usage resetsAt fields/formatting; provider-retry reads availability/retryAt. Это чтение и ожидание, не искусственное пополнение quota.",
       "evidence": [
         {
@@ -1174,11 +1176,13 @@
           "code": "if (availability.kind === \"blocked\") resetAt = availability.retryAt;"
         }
       ],
-      "gap": "Не ставить quota=100 по clock UI; перечитать provider data, обработать rolling windows/time skew/stale auth и retry cancellation.",
+      "gap": "Каждое окно привязать к provider-reported windowDuration/resource/scope/account; не угадывать по provider name/плану и не считать прошедшее время восстановлением. Не ставить quota=100 по clock UI; обрабатывать rolling windows/time skew/stale auth/unsupported/retry cancellation без busy loop.",
       "acceptanceTests": [
         "Истёкшее resetsAt без свежих данных остаётся unknown/stale.",
         "Time skew/rolling window не создают busy retry loop.",
-        "Retry по reset только в разрешённом max wait и для исходной failed request."
+        "Retry по reset только в разрешённом max wait и для исходной failed request.",
+        "Deadline/refresh of one window does not alter the other; re-read independently and preserve explicit unknown/unsupported/stale/error.",
+        "UI/SDK/CLI expose the same account/resource/window observations and avoid shared-quota double-counting."
       ]
     },
     {

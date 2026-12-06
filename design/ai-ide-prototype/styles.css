@@ -3,3 +3,5 @@
 
 .no-motion .beam-overlay{display:none}@media(prefers-reduced-motion:reduce){.beam-overlay{display:none}}
 .usage-provider-cell{display:flex;align-items:center;gap:12px}.stats-table .usage-provider-logo{display:block;width:24px;height:24px;object-fit:contain;filter:invert(.85);flex-shrink:0}.usage-provider-cell>.icon{width:24px;height:24px;color:var(--text);flex-shrink:0}.usage-provider-cell b{font-weight:550;display:block}.usage-provider-cell small{display:block;margin-top:5px;font-size:11px;color:var(--muted)}
+
+.stats-table.usage-table .usage-window-reset{display:block;margin-top:3px;color:var(--muted);font-size:11px;white-space:nowrap}

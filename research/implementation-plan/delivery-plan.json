@@ -164,7 +164,7 @@
       "title": "Automations, usage and reset",
       "dependsOn": ["M2b", "M4"],
       "earlyIndependentPart": "Single explicit binding quota reading may start after M2a",
-      "gate": "Schedule occurrences and consumption operations are idempotent, account bound and capability gated; manual/auto share a durable exhaustion decision with no repeat spending",
+      "gate": "Schedule occurrences and consumption operations are idempotent, account bound and capability gated; manual/auto share a durable exhaustion decision with no repeat spending. Per account show independent 5-hour and weekly windows with provider-reported duration/resource/scope/account, separate remaining/resetsAt/source/freshness, and explicit unknown/unsupported. Consume only an explicitly supported scope; never infer support or require both windows at 100%; do not double-count shared quotas.",
       "status": "planned",
       "features": ["F07", "F31", "F32", "F33", "F34", "F40", "F41"],
       "taskKey": "AIDE-16"
@@ -1172,12 +1172,15 @@
       "feature": "Расход, лимиты, refresh",
       "milestones": ["M2a", "M2b", "M6"],
       "existingService": "provider-usage discovery/normalization/RPC; source plugins implement real reads; sdk system.usageLimits — прежняя aggregated surface.",
-      "implementationWork": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. Не суммировать общие resource windows как независимые остатки.",
-      "remainingGap": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. Не суммировать общие resource windows как независимые остатки.",
+      "implementationWork": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. Для каждого account показывать независимые окна «За 5 часов» и «За неделю» с отдельными remaining/resetsAt/source/observedAt. Provider сообщает windowDuration/resource/scope/account; не угадывать по provider name/тарифу. Unknown/unsupported/stale/error явны; shared quota не дублировать и не суммировать.",
+      "remainingGap": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. Для каждого account показывать независимые окна «За 5 часов» и «За неделю» с отдельными remaining/resetsAt/source/observedAt. Provider сообщает windowDuration/resource/scope/account; не угадывать по provider name/тарифу. Unknown/unsupported/stale/error явны; shared quota не дублировать и не суммировать.",
       "acceptanceTests": [
         "Недоступный source сохраняет last observation/freshness и error отдельно.",
         "Refresh одной строки не читает другие аккаунты.",
-        "Timezone/exact reset, overage>100 и null denominators отображаются корректно."
+        "Timezone/exact reset, overage>100 и null denominators отображаются корректно.",
+        "5-hour and weekly windows retain independent remaining/reset/source/freshness; deadline or refresh of one never mutates the other.",
+        "Provider-reported windowDuration/resource/scope/account drive the display; unknown/unsupported/stale/error are explicit and never inferred from provider or plan name.",
+        "Shared account/resource windows are not counted twice; UI, SDK, CLI expose the same scoped observations."
       ],
       "sourceRefs": [
         {
@@ -1208,12 +1211,14 @@
       "feature": "Плановое восстановление окон",
       "milestones": ["M6"],
       "existingService": "Usage resetsAt fields/formatting; provider-retry reads availability/retryAt. Это чтение и ожидание, не искусственное пополнение quota.",
-      "implementationWork": "Не ставить quota=100 по clock UI; перечитать provider data, обработать rolling windows/time skew/stale auth и retry cancellation.",
-      "remainingGap": "Не ставить quota=100 по clock UI; перечитать provider data, обработать rolling windows/time skew/stale auth и retry cancellation.",
+      "implementationWork": "Независимо отображать и обновлять подтверждённые 5-hour и weekly windows по provider-reported windowDuration/resource/scope/account; у каждого свой resetsAt/source/freshness. Не ставить quota=100 по clock UI; обработать rolling windows/time skew/stale auth/unsupported и retry cancellation без busy loop.",
+      "remainingGap": "Независимо отображать и обновлять подтверждённые 5-hour и weekly windows по provider-reported windowDuration/resource/scope/account; у каждого свой resetsAt/source/freshness. Не ставить quota=100 по clock UI; обработать rolling windows/time skew/stale auth/unsupported и retry cancellation без busy loop.",
       "acceptanceTests": [
         "Истёкшее resetsAt без свежих данных остаётся unknown/stale.",
         "Time skew/rolling window не создают busy retry loop.",
-        "Retry по reset только в разрешённом max wait и для исходной failed request."
+        "Retry по reset только в разрешённом max wait и для исходной failed request.",
+        "Elapsed resetsAt in one window never restores the other; independently reread both windows, with rolling/time-skew/unsupported/stale states explicit and no busy loop.",
+        "UI, SDK and CLI preserve the same per-account window/resource/scope and unknown/unsupported/freshness state."
       ],
       "sourceRefs": [
         {
@@ -1237,7 +1242,7 @@
       "milestones": ["M6"],
       "existingService": "По уже выполненному root официальному исследованию подтверждён version-gated Codex App Server read rateLimitResetCredits и consume RPC. В baseline production reset adapter не реализован; локальный макет меняет quota/count. Account-specific наличие capability/count/срока остаётся неизвестным до свежего чтения.",
       "implementationWork": "Подтверждённый version-gated Codex RPC с durable consume operation/idempotencyKey и fresh read; unsupported/unknown capability не подменяется нулём или доступным reset.",
-      "remainingGap": "Реализовать capability/read/consume service и конкретный version-gated Codex adapter с stable accountRef, idempotencyKey, серверной validation и authoritative reread. Unknown account capability/count — runtime state; это не unknown официального Codex RPC. Claude UI-only/прочие неизвестные adapters не превращать в универсальную reset кнопку; no optimistic quota=100.",
+      "remainingGap": "Реализовать capability/read/consume service и конкретный version-gated Codex adapter с stable accountRef, idempotencyKey, серверной validation и authoritative reread. Unknown account capability/count — runtime state; это не unknown официального Codex RPC. Claude UI-only/прочие неизвестные adapters не превращать в универсальную reset кнопку; no optimistic quota=100. Consume разрешён только для exact explicitly supported account/resource/window/coverage; не требовать одновременных 100% обоих окон, не double-count shared quota и перечитать все затронутые окна.",
       "acceptanceTests": [
         "Version gate различает unsupported installed version и supported RPC при unknown/failed account observation.",
         "Unknown count показан —, не 0; disabled/expired/full/noCredit не расходуют reset.",
@@ -1522,7 +1527,7 @@
       "milestones": ["M6"],
       "existingService": "Переиспользуются provider usage observations, accountRef, durable storage и подтверждённый root version-gated Codex reset RPC. Production manual/auto reset adapter/service ещё не реализован; provider-retry — ожидание/повтор, не расход reset credits.",
       "implementationWork": "Per-account OFF default, enable в standby при quota100; только authoritative quota===0. Общий manual/auto ledger, durable exhaustion epoch, one decision/key; unknown outcome удерживает fence.",
-      "remainingGap": "Новый общий per-account reset service для manual и auto: persisted opt-in OFF, capability+fresh known availableCredit>0+fresh authoritative remainingQuota=0, expiry/scope/version/account validation, durable decision/operation identity, atomic claim/lock, one idempotencyKey на logical consume, reread и audit. Auto не подменять UI clock/quota recovery. Disable/Stop/new account binding отменяют ещё не начатые операции; начатая операция reconciled без дубликата. Ограничить повтор в одном exhausted epoch после transient/repeated события.",
+      "remainingGap": "Новый общий per-account reset service для manual и auto: persisted opt-in OFF, capability+fresh known availableCredit>0+fresh authoritative remainingQuota=0, expiry/scope/version/account validation, durable decision/operation identity, atomic claim/lock, one idempotencyKey на logical consume, reread и audit. Auto не подменять UI clock/quota recovery. Disable/Stop/new account binding отменяют ещё не начатые операции; начатая операция reconciled без дубликата. Ограничить повтор в одном exhausted epoch после transient/repeated события. Consume разрешён только для exact explicitly supported account/resource/window/coverage; не требовать одновременных 100% обоих окон, не double-count shared quota и перечитать все затронутые окна.",
       "acceptanceTests": [
         "Новый/мигрированный аккаунт OFF; включение аккаунта A не включает B и не меняет global/provider defaults.",
         "Автооперация возможна только при поддержанном version/capability, известном свежем credit>0 и quota remaining ровно 0; unknown/stale/error/expired/full/credit0 дают no consume с диагностируемой причиной.",
