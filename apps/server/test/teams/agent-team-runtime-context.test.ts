@@ -9,6 +9,8 @@ import {
   saveAgentTeamDefinition,
   setProjectAgentTeam,
   updateThread,
+  environments,
+  getThread,
 } from "@bb/db";
 import {
   agentTeamDefinitionSchema,
@@ -33,6 +35,8 @@ import { textInput } from "../helpers/prompt-input.js";
 import { withTestHarness, type TestAppHarness } from "../helpers/test-app.js";
 import { resolveThreadRuntimeCommandConfig } from "../../src/services/threads/thread-runtime-config.js";
 import { AGENT_TEAM_TOOL_NAMES } from "../../src/services/teams/agent-team-tool-definitions.js";
+import { handleUpdateEnvironmentDirectoryToolCall } from "../../src/services/threads/thread-environment-directory.js";
+import { listQueuedCommands } from "../helpers/commands.js";
 
 async function fixture(harness: TestAppHarness, emptyInstructions = false) {
   const workspacePath = join(harness.config.dataDir, "role-workspace");
@@ -265,7 +269,44 @@ describe("accepted team role instructions on runtime commands", () => {
           "Accepted team role instructions:",
         );
         expect(config.instructions).toContain("WORKSPACE_RULE_FIXTURE");
+        expect(
+          config.dynamicTools.some(
+            (tool) => tool.name === "update_environment_directory",
+          ),
+        ).toBe(thread.id === data.origin.id);
       }
+    });
+  });
+
+  it("rejects a managed directory change before provisioning or changing persisted execution context", async () => {
+    await withTestHarness(async (harness) => {
+      const data = await fixture(harness);
+      const beforeEnvironments = harness.db.select().from(environments).all();
+      const beforeThread = getThread(harness.db, data.worker.id);
+      const beforeCommands = listQueuedCommands(harness, "environment.attach");
+      const result = await handleUpdateEnvironmentDirectoryToolCall(
+        harness.deps,
+        {
+          currentEnvironment: data.environment,
+          thread: data.worker,
+          turnId: "managed-directory-change",
+          input: { path: join(harness.config.dataDir, "another-workspace") },
+        },
+      );
+      expect(result.success).toBe(false);
+      expect(result.contentItems).toEqual([
+        {
+          type: "inputText",
+          text: expect.stringContaining("original environment"),
+        },
+      ]);
+      expect(harness.db.select().from(environments).all()).toEqual(
+        beforeEnvironments,
+      );
+      expect(getThread(harness.db, data.worker.id)).toEqual(beforeThread);
+      expect(listQueuedCommands(harness, "environment.attach")).toEqual(
+        beforeCommands,
+      );
     });
   });
 

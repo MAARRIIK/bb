@@ -9,6 +9,7 @@ import {
   getEnvironment,
   getThread,
   updateThread,
+  getAgentTeamExecutionByThread,
 } from "@bb/db";
 import {
   canonicalizeHostPath,
@@ -31,6 +32,9 @@ export const ENVIRONMENT_DIRECTORY_UPDATE_OPERATION =
   "environment_directory_update";
 
 const UPDATE_ENVIRONMENT_DIRECTORY_TIMEOUT_MS = 5 * 60 * 1000;
+
+const MANAGED_DIRECTORY_REFUSAL =
+  "An accepted team execution must keep its original environment. Start a new team request to use another directory.";
 
 const updateEnvironmentDirectoryInputSchema = z
   .object({
@@ -167,6 +171,12 @@ function attachReadyEnvironment(
       }
 
       const writableFailure = threadWritableFailure(latestThread);
+      if (getAgentTeamExecutionByThread(tx, latestThread.id) !== null) {
+        return {
+          kind: "thread_unavailable",
+          message: MANAGED_DIRECTORY_REFUSAL,
+        };
+      }
       if (writableFailure) {
         return { kind: "thread_unavailable", message: writableFailure };
       }
@@ -282,6 +292,9 @@ export async function handleUpdateEnvironmentDirectoryToolCall(
   }
 
   const writableFailure = threadWritableFailure(args.thread);
+  if (getAgentTeamExecutionByThread(deps.db, args.thread.id) !== null) {
+    return toolCallFailure(MANAGED_DIRECTORY_REFUSAL);
+  }
   if (writableFailure) {
     return toolCallFailure(writableFailure);
   }

@@ -1,0 +1,29 @@
+PRAGMA foreign_keys=OFF;
+CREATE TABLE `__old_agent_team_requests` (
+	`id` text PRIMARY KEY NOT NULL,
+	`project_id` text NOT NULL,
+	`team_id` text NOT NULL,
+	`origin_thread_id` text NOT NULL,
+	`origin_request_id` text NOT NULL,
+	`idempotency_key` text NOT NULL,
+	`input` text NOT NULL,
+	`payload_hash` text NOT NULL,
+	`snapshot` text NOT NULL,
+	`status` text NOT NULL,
+	`generation` integer NOT NULL,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL,
+	FOREIGN KEY (`project_id`) REFERENCES `projects`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`team_id`) REFERENCES `agent_teams`(`id`) ON UPDATE no action ON DELETE no action,
+	FOREIGN KEY (`origin_thread_id`) REFERENCES `threads`(`id`) ON UPDATE no action ON DELETE cascade,
+	CONSTRAINT "agent_team_requests_generation_check" CHECK("generation" >= 0),
+	CONSTRAINT "agent_team_requests_status_check" CHECK("status" IN ('accepted','running','completed','failed','cancelled'))
+);
+INSERT INTO `__old_agent_team_requests` (`id`, `project_id`, `team_id`, `origin_thread_id`, `origin_request_id`, `idempotency_key`, `input`, `payload_hash`, `snapshot`, `status`, `generation`, `created_at`, `updated_at`) SELECT `id`, `project_id`, `team_id`, `origin_thread_id`, `origin_request_id`, `idempotency_key`, `input`, `payload_hash`, `snapshot`, `status`, `generation`, `created_at`, `updated_at` FROM `agent_team_requests`;
+DROP TABLE `agent_team_requests`;
+ALTER TABLE `__old_agent_team_requests` RENAME TO `agent_team_requests`;
+CREATE UNIQUE INDEX `agent_team_requests_idempotency_idx` ON `agent_team_requests` (`origin_thread_id`,`idempotency_key`);
+CREATE UNIQUE INDEX `agent_team_requests_origin_idx` ON `agent_team_requests` (`origin_thread_id`,`origin_request_id`);
+CREATE INDEX `agent_team_requests_project_status_idx` ON `agent_team_requests` (`project_id`,`status`,`id`);
+CREATE INDEX `agent_team_requests_team_idx` ON `agent_team_requests` (`team_id`,`id`);
+PRAGMA foreign_keys=ON;

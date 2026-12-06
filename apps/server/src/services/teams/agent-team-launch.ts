@@ -1,0 +1,300 @@
+import { and, eq, isNull } from "drizzle-orm";
+import {
+  AgentTeamStateError,
+  acceptAgentTeamRequestInTransaction,
+  getAgentTeamExecutionByTask,
+  getAgentTeamExecutionByThread,
+  getEnvironment,
+  getHost,
+  getSessionById,
+  projects,
+  requireAgentTeamTaskExecutionContext,
+  threads,
+  type DbTransaction,
+} from "@bb/db";
+import { DEFAULT_SERVICE_TIER } from "@bb/domain";
+import { isCompatibleHostDaemonProtocolVersion } from "@bb/host-daemon-contract";
+import { ApiError } from "../../errors.js";
+import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
+import { createThreadFromRequest } from "../threads/thread-create.js";
+import { requestQueuedMessageDispatch } from "../threads/queued-message-dispatch.js";
+
+type LaunchDeps = LoggedPendingInteractionWorkSessionDeps;
+export type StartAgentTeamRequestArgs = Parameters<
+  typeof acceptAgentTeamRequestInTransaction
+>[1];
+type TaskContext = ReturnType<typeof requireAgentTeamTaskExecutionContext>;
+type Execution = NonNullable<ReturnType<typeof getAgentTeamExecutionByTask>>;
+
+function requireLaunchOrigin(
+  deps: Pick<LaunchDeps, "hub">,
+  tx: DbTransaction,
+  args: Pick<StartAgentTeamRequestArgs, "projectId" | "originThreadId">,
+) {
+  const origin = tx
+    .select({ thread: threads })
+    .from(threads)
+    .innerJoin(projects, eq(projects.id, threads.projectId))
+    .where(
+      and(
+        eq(threads.id, args.originThreadId),
+        eq(threads.projectId, args.projectId),
+        isNull(threads.deletedAt),
+        isNull(threads.archivedAt),
+        isNull(projects.deletedAt),
+      ),
+    )
+    .get()?.thread;
+  if (origin === undefined || origin.status === "stopping")
+    throw new AgentTeamStateError(
+      "stopped",
+      "The originating conversation is unavailable",
+    );
+  if (getAgentTeamExecutionByThread(tx, origin.id) !== null)
+    throw new AgentTeamStateError(
+      "invalid",
+      "A managed execution cannot bootstrap a root team request",
+    );
+  const environment =
+    origin.environmentId === null
+      ? null
+      : getEnvironment(tx, origin.environmentId);
+  if (
+    environment === null ||
+    environment.projectId !== args.projectId ||
+    environment.status !== "ready" ||
+    !environment.path ||
+    environment.teardownStatus !== null
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "The originating environment is not ready",
+    );
+  const host = getHost(tx, environment.hostId);
+  const sessionId = deps.hub.getDaemonSessionIdForHost(environment.hostId);
+  const session = sessionId === null ? null : getSessionById(tx, { sessionId });
+  if (
+    host === null ||
+    host.destroyedAt !== null ||
+    host.phase !== "active" ||
+    session === null ||
+    session.status !== "active" ||
+    session.hostId !== host.id
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "The originating host is not currently available",
+    );
+  if (!isCompatibleHostDaemonProtocolVersion(session.protocolVersion))
+    throw new ApiError(
+      409,
+      "agent_team_daemon_unsupported",
+      "Managed team execution requires an updated host daemon",
+    );
+  return { origin, environment, host };
+}
+
+type LaunchOrigin = ReturnType<typeof requireLaunchOrigin>;
+
+function requireEntryRole(context: TaskContext) {
+  const role = context.request.snapshot.roles.find(
+    (entry) => entry.id === context.request.snapshot.entryRoleId,
+  );
+  if (
+    role === undefined ||
+    context.task.requestId !== context.request.id ||
+    context.task.parentTaskId !== null ||
+    context.task.depth !== 0 ||
+    context.task.roleId !== role.id
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "The accepted request does not own its root role",
+    );
+  if (role.accountBindingId !== null)
+    throw new ApiError(
+      409,
+      "agent_team_account_binding_unsupported",
+      "Explicit team account bindings require the account selection capability",
+    );
+  return role;
+}
+
+function requirePinnedOrigin(context: TaskContext, origin: LaunchOrigin): void {
+  if (
+    context.request.originEnvironmentId === null ||
+    context.request.originHostId === null
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "The accepted request has no durable origin environment binding",
+    );
+  if (
+    context.request.originEnvironmentId !== origin.environment.id ||
+    context.request.originHostId !== origin.host.id
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "The originating environment no longer matches the accepted request",
+    );
+}
+
+function requireAcceptedContext(tx: DbTransaction, original: TaskContext) {
+  const current = requireAgentTeamTaskExecutionContext(tx, {
+    taskId: original.task.id,
+    taskGeneration: original.task.generation,
+    requestGeneration: original.request.generation,
+  });
+  if (
+    current.request.id !== original.request.id ||
+    current.request.projectId !== original.request.projectId ||
+    current.request.originThreadId !== original.request.originThreadId ||
+    current.request.payloadHash !== original.request.payloadHash ||
+    current.request.originEnvironmentId !==
+      original.request.originEnvironmentId ||
+    current.request.originHostId !== original.request.originHostId
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "The accepted root request identity changed",
+    );
+  requireEntryRole(current);
+  return current;
+}
+
+function rootLaunchResult(
+  context: TaskContext,
+  execution: Execution,
+  replayed: boolean,
+) {
+  if (
+    execution.taskId !== context.task.id ||
+    execution.taskGeneration !== context.task.generation ||
+    execution.requestGeneration !== context.request.generation ||
+    execution.stopRequestedAt !== null
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "The root execution does not match the live accepted request",
+    );
+  return {
+    requestId: context.request.id,
+    taskId: context.task.id,
+    executionId: execution.id,
+    threadId: execution.threadId,
+    queuedMessageId: execution.queuedMessageId,
+    replayed,
+  };
+}
+
+export type StartAgentTeamRequestResult = ReturnType<typeof rootLaunchResult>;
+
+function wakeRootExecution(
+  deps: LaunchDeps,
+  result: StartAgentTeamRequestResult,
+): void {
+  deps.hub.notifyThread(result.threadId, ["queue-changed"]);
+  requestQueuedMessageDispatch(deps, {
+    kind: "thread-ready",
+    threadId: result.threadId,
+  });
+}
+
+export async function startAgentTeamRequest(
+  deps: LaunchDeps,
+  args: StartAgentTeamRequestArgs,
+): Promise<StartAgentTeamRequestResult> {
+  const prepared = deps.db.transaction(
+    (tx) => {
+      const origin = requireLaunchOrigin(deps, tx, args);
+      const accepted = acceptAgentTeamRequestInTransaction(tx, args);
+      const context = requireAgentTeamTaskExecutionContext(tx, {
+        taskId: accepted.task.id,
+        taskGeneration: accepted.task.generation,
+        requestGeneration: accepted.request.generation,
+      });
+      const role = requireEntryRole(context);
+      const existing = getAgentTeamExecutionByTask(tx, context.task.id);
+      const legacy =
+        context.request.originEnvironmentId === null &&
+        context.request.originHostId === null;
+      if (!legacy || existing === null) requirePinnedOrigin(context, origin);
+      return { context, role, origin, existing, dispatchAllowed: !legacy };
+    },
+    { behavior: "immediate" },
+  );
+  if (prepared.existing !== null) {
+    const result = rootLaunchResult(prepared.context, prepared.existing, true);
+    if (prepared.dispatchAllowed) wakeRootExecution(deps, result);
+    return result;
+  }
+  try {
+    await createThreadFromRequest(
+      deps,
+      {
+        projectId: prepared.context.request.projectId,
+        parentThreadId: prepared.context.request.originThreadId,
+        parentNotifications: "off",
+        environment: {
+          type: "reuse",
+          environmentId: prepared.origin.environment.id,
+        },
+        providerId: prepared.role.providerId,
+        model: prepared.role.model,
+        reasoningLevel: prepared.role.reasoningLevel,
+        permissionMode: prepared.role.permissionMode,
+        serviceTier: DEFAULT_SERVICE_TIER,
+        input: prepared.context.request.input,
+        origin: null,
+        startedOnBehalfOf: null,
+      },
+      {
+        managedTask: {
+          taskId: prepared.context.task.id,
+          taskGeneration: prepared.context.task.generation,
+          requestGeneration: prepared.context.request.generation,
+          beforeCommit: (tx) => {
+            const current = requireAcceptedContext(tx, prepared.context);
+            const origin = requireLaunchOrigin(deps, tx, current.request);
+            requirePinnedOrigin(current, origin);
+          },
+        },
+      },
+    );
+  } catch (error) {
+    const replay = deps.db.transaction(
+      (tx) => {
+        const current = requireAcceptedContext(tx, prepared.context);
+        const origin = requireLaunchOrigin(deps, tx, current.request);
+        requirePinnedOrigin(current, origin);
+        const execution = getAgentTeamExecutionByTask(tx, current.task.id);
+        return execution === null
+          ? null
+          : rootLaunchResult(current, execution, true);
+      },
+      { behavior: "immediate" },
+    );
+    if (replay !== null) {
+      wakeRootExecution(deps, replay);
+      return replay;
+    }
+    throw error;
+  }
+  const result = deps.db.transaction(
+    (tx) => {
+      const current = requireAcceptedContext(tx, prepared.context);
+      const origin = requireLaunchOrigin(deps, tx, current.request);
+      requirePinnedOrigin(current, origin);
+      const execution = getAgentTeamExecutionByTask(tx, current.task.id);
+      if (execution === null)
+        throw new AgentTeamStateError(
+          "conflict",
+          "The accepted root execution was not committed",
+        );
+      return rootLaunchResult(current, execution, false);
+    },
+    { behavior: "immediate" },
+  );
+  wakeRootExecution(deps, result);
+  return result;
+}

@@ -43,6 +43,7 @@ import {
   agentTeamTaskResults,
   agentTeamTaskCancellations,
   events,
+  environments,
   projects,
   threads,
   queuedTaskRuns,
@@ -243,6 +244,7 @@ export function acceptAgentTeamRequestInTransaction(
     .select()
     .from(threads)
     .innerJoin(projects, eq(projects.id, threads.projectId))
+    .leftJoin(environments, eq(environments.id, threads.environmentId))
     .where(
       and(
         eq(threads.id, args.originThreadId),
@@ -255,6 +257,8 @@ export function acceptAgentTeamRequestInTransaction(
     .get();
   if (!origin)
     throw new AgentTeamStateError("not_found", "Origin conversation not found");
+  const originEnvironmentId = origin.environments?.id ?? null;
+  const originHostId = origin.environments?.hostId ?? null;
   const payloadHash = createHash("sha256")
     .update(
       JSON.stringify([
@@ -291,6 +295,15 @@ export function acceptAgentTeamRequestInTransaction(
       );
     }
     const request = getAgentTeamRequest(tx, previous[0]!.id)!;
+    if (
+      request.originEnvironmentId !== null &&
+      (request.originEnvironmentId !== originEnvironmentId ||
+        request.originHostId !== originHostId)
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "The accepted team request origin placement has changed",
+      );
     const task = tx
       .select()
       .from(agentTeamTasks)
@@ -343,6 +356,8 @@ export function acceptAgentTeamRequestInTransaction(
       projectId: args.projectId,
       teamId: team.id,
       originThreadId: args.originThreadId,
+      originEnvironmentId,
+      originHostId,
       originRequestId: args.originRequestId,
       idempotencyKey: args.idempotencyKey,
       input,
@@ -421,6 +436,17 @@ function requireLiveAgentTeamTask(
     parentId = parent.parentTaskId;
   }
   return { request, task, ancestorRoleIds: ancestors };
+}
+
+export function requireAgentTeamTaskExecutionContext(
+  db: DbQueryConnection,
+  args: {
+    taskId: string;
+    taskGeneration: number;
+    requestGeneration: number;
+  },
+) {
+  return requireLiveAgentTeamTask(db, args);
 }
 
 export function reserveAgentTeamChildTaskInTransaction(
@@ -571,6 +597,7 @@ export function assertAgentTeamTaskQueueInTransaction(
     .select()
     .from(queuedThreadMessages)
     .innerJoin(threads, eq(threads.id, queuedThreadMessages.threadId))
+    .leftJoin(environments, eq(environments.id, threads.environmentId))
     .innerJoin(
       queuedTaskRuns,
       eq(queuedTaskRuns.queuedMessageId, queuedThreadMessages.id),
@@ -595,6 +622,10 @@ export function assertAgentTeamTaskQueueInTransaction(
       "The queued execution does not match the task snapshot",
     );
   }
+  assertAgentTeamExecutionPlacement(request, {
+    environmentId: queue.threads.environmentId,
+    hostId: queue.environments?.hostId ?? null,
+  });
   const content = zodQueueContent(queue.queued_thread_messages.content);
   const hash = queuedExecutionHash({
     ...queue.queued_thread_messages,
@@ -2461,6 +2492,24 @@ export function getAgentTeamExecutionByThread(
   );
 }
 
+function assertAgentTeamExecutionPlacement(
+  request: Pick<
+    typeof agentTeamRequests.$inferSelect,
+    "originEnvironmentId" | "originHostId"
+  >,
+  placement: { environmentId: string | null; hostId: string | null } | undefined,
+) {
+  if (
+    request.originEnvironmentId !== null &&
+    (placement?.environmentId !== request.originEnvironmentId ||
+      placement?.hostId !== request.originHostId)
+  )
+    throw new AgentTeamStateError(
+      "invalid",
+      "The team execution moved from the accepted origin placement",
+    );
+}
+
 export function getAgentTeamRuntimeContext(
   db: DbQueryConnection,
   threadId: string,
@@ -2477,6 +2526,18 @@ export function getAgentTeamRuntimeContext(
     taskGeneration: execution.taskGeneration,
     requestGeneration: execution.requestGeneration,
   });
+  if (context.request.originEnvironmentId !== null) {
+    const placement = db
+      .select({
+        environmentId: threads.environmentId,
+        hostId: environments.hostId,
+      })
+      .from(threads)
+      .leftJoin(environments, eq(environments.id, threads.environmentId))
+      .where(eq(threads.id, execution.threadId))
+      .get();
+    assertAgentTeamExecutionPlacement(context.request, placement);
+  }
   return { execution, ...context };
 }
 

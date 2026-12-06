@@ -71,6 +71,8 @@ export const agentTeamRequests = sqliteTable(
     originThreadId: text("origin_thread_id")
       .notNull()
       .references(() => threads.id, { onDelete: "cascade" }),
+    originEnvironmentId: text("origin_environment_id"),
+    originHostId: text("origin_host_id"),
     originRequestId: text("origin_request_id").notNull(),
     idempotencyKey: text("idempotency_key").notNull(),
     input: text("input", { mode: "json" }).$type<PromptInput[]>().notNull(),
@@ -100,6 +102,10 @@ export const agentTeamRequests = sqliteTable(
       t.id,
     ),
     index("agent_team_requests_team_idx").on(t.teamId, t.id),
+    check(
+      "agent_team_requests_origin_placement_check",
+      sql.raw('("origin_environment_id" IS NULL) = ("origin_host_id" IS NULL)'),
+    ),
     check("agent_team_requests_generation_check", sql.raw('"generation" >= 0')),
     check(
       "agent_team_requests_status_check",

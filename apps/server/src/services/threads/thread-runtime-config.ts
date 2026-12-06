@@ -8,6 +8,7 @@ import {
   getProject,
   getThread,
   getAgentTeamRuntimeContext,
+  getAgentTeamExecutionByThread,
 } from "@bb/db";
 import { PLUGIN_DYNAMIC_INSTRUCTIONS_MAX_CHARS } from "@get-bb/plugin-sdk/internal/host-policy";
 import type {
@@ -104,6 +105,7 @@ interface DynamicToolContribution {
 
 function resolveDynamicTools(
   pluginTools: ReturnType<typeof listPluginAgentTools>,
+  includeDirectoryTool: boolean,
 ): DynamicToolContribution[] {
   if (
     pluginTools.some(
@@ -118,11 +120,15 @@ function resolveDynamicTools(
     );
   }
   return [
-    {
-      tool: UPDATE_ENVIRONMENT_DIRECTORY_TOOL,
-      instructions: UPDATE_ENVIRONMENT_DIRECTORY_INSTRUCTIONS,
-      pluginId: null,
-    },
+    ...(includeDirectoryTool
+      ? [
+          {
+            tool: UPDATE_ENVIRONMENT_DIRECTORY_TOOL,
+            instructions: UPDATE_ENVIRONMENT_DIRECTORY_INSTRUCTIONS,
+            pluginId: null,
+          },
+        ]
+      : []),
     ...pluginTools.map((contribution) => ({
       tool: contribution.tool,
       instructions: contribution.instructions,
@@ -249,6 +255,7 @@ export async function resolveThreadRuntimeCommandConfig(
   );
   const dynamicToolContributions = resolveDynamicTools(
     conditionalConfiguration.tools,
+    getAgentTeamExecutionByThread(deps.db, args.thread.id) === null,
   );
   const dynamicTools = dynamicToolContributions.map(
     (contribution) => contribution.tool,

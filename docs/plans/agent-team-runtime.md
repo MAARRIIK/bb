@@ -1,6 +1,6 @@
 # Agent team runtime: M1 implementation
 
-Status: foundation, queue admission, durable scoped Stop, managed hierarchy/results, child cancellation delivery, accepted role instructions, authenticated managed actions and strict Codex adapter policy are implemented and tested internally. M1 remains open for recursive authenticated provisioning and ambient CLI mutation authority before production exposure. This is not a shipped team execution feature. Existing prototype and prepared planning artifacts remain historical specifications. The 41-function acceptance map is in agent-team-acceptance-map.md.
+Status: foundation, common root launch, queue admission, durable scoped Stop, authenticated nested hierarchy/results, accepted role instructions and strict Codex adapter policy are implemented and tested internally. M1 remains open for the complete bounded crash matrix and final ownership ADR. Production account/CLI/sandbox/public-surface gates remain separate. This is not a shipped team execution feature. The 41-function acceptance map is in agent-team-acceptance-map.md; the provisional decision and remaining crash cells are in agent-team-runtime-adr.md.
 
 ## Ownership decision
 
@@ -142,3 +142,25 @@ Evidence under thread-storage/thr_7ajygdhekk/team-implementation:
 - m1-legacy-cancel/repro-summary.json and repro-fixed.log: the original missing-observation scenario now resumes its parent after a captured-source acknowledgement.
 
 These suites overlap and must not be added as unique coverage. Independent scoped review closed the policy-error, undiscoverable-role and parent-depth findings. The endpoint fixture admits its root internally; recursive specialist-to-grandchild authenticated launch, ambient public CLI mutation authority, public UI/SDK/CLI launch parity and exact account binding remain separate gates. M1 and the full41-function AIDE-9 objective remain active. No live provider authentication, inference, API spending, real quota reset or IDE installation was performed.
+
+## Common root launch and immutable origin placement
+
+The internal startAgentTeamRequest service now accepts a root request and creates its pending owned execution through the same thread-creation service as managed delegation. The application service rejects a managed execution as a new root origin, requires a live ready origin on a compatible current host, uses the accepted entry role and structured request input, and keeps account binding unsupported until M2a. Every post-preparation commit revalidates the live task/request, original placement and hierarchy depth. Identical concurrent launches converge on one execution; Stop, archive and origin moves during preparation do not commit a new execution.
+
+Migration0179_worthless_martin_li records immutable originEnvironmentId/originHostId on new accepted requests. Opaque IDs retain historical placement after environment/host deletion. A pair constraint prevents half-bound rows. Existing rows receive NULL/NULL rather than a guessed current origin. The official generated SQL copy was corrected to NULL for these new columns; snapshots and journal are tool-generated. Populated0178 upgrade preserves request hashes/snapshots, tasks, executions, inputs, raw results, verifier evidence, queue runs and queue rows; repeated migration and foreign-key checks pass.
+
+Known placement is checked at queue admission and runtime/caller resolution, including after the first queue was consumed. Moving the original user dialog does not relocate an already bound execution. A legacy unbound request with unknown placement cannot start; a known execution receipt with legacy NULL placement can be read without dispatch wake. The current supported internal vertical uses one common pinned environment; per-role worktree policy remains future graph work.
+
+The native directory-change tool is omitted for managed executions. Its handler also rejects managed ownership before any provision/attach effect and rechecks inside the attach transaction. Ordinary dialogs retain their established directory-change behavior.
+
+Seven new launch scenarios prove common root creation, authenticated orchestrator→worker→reviewer under one shared slot, exact request/source/turn identity, same-parent result verification, concurrent replay, real SQLite backup/reopen, preparation races and both legacy paths. Cold fake-provider starts emit the actual thread/identity event. Reopen tests follow durable queued-task-run receipts rather than assuming a physical queue row remains after dispatch, and await the actual dispatcher before closing their connection.
+
+Final evidence in thread-storage/thr_7ajygdhekk/team-implementation:
+
+- m1-placement/all-tests.json: full DB package925/925 across75 files.
+- m1-placement/focused-tests.json:177 focused/migration cases, overlapping the full DB run; DB types/lint and official generated schema drift passed.
+- m1-root-launch/server-regression.json:344/344 selected server cases across23 files, including all team suites, ordinary creation/queue/recovery, directory changes and native callbacks.
+- m1-root-launch/server-types-lint-final.log and server-build.log: server typecheck/type-aware lint/build passed. Turbo cache I/O warnings do not indicate check failure.
+- m1-root-launch/launch-legacy.json:7/7 launch cases, included in344. The earlier179 environment-guard cases overlap the final server set.
+
+Read-only scoped review found no new defect in launch, placement or directory refusal. The bounded M1 decision and explicit remaining crash-matrix cells are recorded in agent-team-runtime-adr.md. Execution-scoped CLI isolation remains an open production-exposure gate in agent-team-cli-authority.md. These reports do not prove live inference, selected account routing, complete graph policy, public chat→team or installed UI/SDK/CLI behavior. The full41-function objective remains in progress.

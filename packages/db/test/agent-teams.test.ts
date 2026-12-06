@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,6 +14,10 @@ import {
   createConnection,
   migrate,
   createThread,
+  createEnvironment,
+  upsertHost,
+  environments,
+  hosts,
   createQueuedThreadMessageInTransaction,
   getQueuedThreadMessage,
   recordQueuedTaskRunsAdmittedInTransaction,
@@ -45,6 +50,7 @@ import {
   getAgentTeamRequest,
   getAgentTeamExecutionByTask,
   getAgentTeamRuntimeContext,
+  requireAgentTeamTaskExecutionContext,
   getAgentTeamTaskCancellation,
   listAgentTeamCancellationsForInput,
   getAgentTeamTask,
@@ -182,9 +188,15 @@ function child(
 }
 
 function queueTask(db: DbConnection, taskId: string, parentThreadId: string) {
+  const parent = db
+    .select()
+    .from(threads)
+    .where(eq(threads.id, parentThreadId))
+    .get();
   const thread = createThread(db, noopNotifier, {
     projectId: PERSONAL_PROJECT_ID,
     providerId: "codex",
+    environmentId: parent?.environmentId ?? null,
     parentThreadId,
     status: "pending",
   });
@@ -3433,5 +3445,345 @@ describe("delegation policy errors remain typed at the DAL boundary", () => {
       expect(rejection).toMatchObject({ code: "invalid", message });
       expect(db.select().from(agentTeamTasks).all()).toHaveLength(1);
     },
+  );
+});
+
+function originPlacement(
+  db: DbConnection,
+  originThreadId: string,
+  hostId = "placement-host",
+) {
+  const host = upsertHost(db, noopNotifier, { id: hostId, name: hostId });
+  const environment = createEnvironment(db, noopNotifier, {
+    projectId: PERSONAL_PROJECT_ID,
+    hostId: host.id,
+    path: "/placement/" + randomUUID(),
+    status: "ready",
+    providerOwnsPath: false,
+  });
+  db.update(threads)
+    .set({ environmentId: environment.id })
+    .where(eq(threads.id, originThreadId))
+    .run();
+  return { host, environment };
+}
+
+describe("immutable accepted origin placement", () => {
+  it("captures environment and host atomically and preserves them with the accepted snapshot after config edits", () => {
+    const { db, origin } = setup();
+    const placement = originPlacement(db, origin.id);
+    const first = accept(db, origin.id);
+    expect(first.request).toMatchObject({
+      originEnvironmentId: placement.environment.id,
+      originHostId: placement.host.id,
+    });
+    saveAgentTeamDefinition(db, {
+      definition: definition(2),
+      expectedRevision: 1,
+    });
+    const replay = accept(db, origin.id);
+    expect(replay.created).toBe(false);
+    expect(replay.request).toEqual(first.request);
+    expect(replay.task.id).toBe(first.task.id);
+  });
+
+  it.each(["environment", "host"] as const)(
+    "rejects accepting the same identity after the origin %s moves",
+    (kind) => {
+      const { db, origin } = setup();
+      const placement = originPlacement(db, origin.id);
+      const first = accept(db, origin.id);
+      if (kind === "environment")
+        originPlacement(db, origin.id, placement.host.id);
+      else {
+        const next = upsertHost(db, noopNotifier, {
+          id: "placement-other-host",
+          name: "Other",
+        });
+        db.update(environments)
+          .set({ hostId: next.id })
+          .where(eq(environments.id, placement.environment.id))
+          .run();
+      }
+      expect(() => accept(db, origin.id)).toThrow(
+        "origin placement has changed",
+      );
+      expect(getAgentTeamRequest(db, first.request.id)).toEqual(first.request);
+      expect(db.select().from(agentTeamTasks).all()).toHaveLength(1);
+    },
+  );
+
+  it.each(["environment", "host"] as const)(
+    "rejects a known-pin queued execution whose %s changes",
+    (kind) => {
+      const { db, origin } = setup();
+      const placement = originPlacement(db, origin.id);
+      const root = accept(db, origin.id);
+      const bound = queueTask(db, root.task.id, origin.id);
+      expect(
+        db.transaction((tx) =>
+          assertAgentTeamTaskQueueInTransaction(tx, bound.queue.id),
+        )?.request.id,
+      ).toBe(root.request.id);
+      if (kind === "environment") {
+        const next = createEnvironment(db, noopNotifier, {
+          projectId: PERSONAL_PROJECT_ID,
+          hostId: placement.host.id,
+          path: "/elsewhere",
+          status: "ready",
+          providerOwnsPath: false,
+        });
+        db.update(threads)
+          .set({ environmentId: next.id })
+          .where(eq(threads.id, bound.thread.id))
+          .run();
+      } else {
+        const next = upsertHost(db, noopNotifier, {
+          id: "placement-queue-other-host",
+          name: "Other",
+        });
+        db.update(environments)
+          .set({ hostId: next.id })
+          .where(eq(environments.id, placement.environment.id))
+          .run();
+      }
+      expect(() =>
+        db.transaction((tx) =>
+          assertAgentTeamDispatchInTransaction(tx, {
+            threadId: bound.thread.id,
+            queuedMessageIds: [bound.queue.id],
+          }),
+        ),
+      ).toThrow("accepted origin placement");
+      expect(getAgentTeamExecutionByTask(db, root.task.id)).toEqual(
+        bound.execution,
+      );
+    },
+  );
+
+  it.each(["environment", "host", "missing-environment"] as const)(
+    "blocks runtime tools and current input when the admitted execution %s moves",
+    (kind) => {
+      const { db, origin } = setup();
+      const placement = originPlacement(db, origin.id);
+      const root = accept(db, origin.id);
+      const bound = queueTask(db, root.task.id, origin.id);
+      admitManaged(db, bound.queue.id, 700);
+      expect(
+        getAgentTeamRuntimeContext(db, bound.thread.id)?.execution.id,
+      ).toBe(bound.execution.id);
+      if (kind === "environment") {
+        originPlacement(db, bound.thread.id, placement.host.id);
+      } else if (kind === "host") {
+        const next = upsertHost(db, noopNotifier, {
+          id: "runtime-other-host",
+          name: "Other runtime host",
+        });
+        db.update(environments)
+          .set({ hostId: next.id })
+          .where(eq(environments.id, placement.environment.id))
+          .run();
+      } else {
+        db.delete(environments)
+          .where(eq(environments.id, placement.environment.id))
+          .run();
+      }
+      expect(() => getAgentTeamRuntimeContext(db, bound.thread.id)).toThrow(
+        "accepted origin placement",
+      );
+      expect(getAgentTeamRequest(db, root.request.id)).toEqual(root.request);
+      expect(getAgentTeamExecutionByTask(db, root.task.id)).toEqual(
+        bound.execution,
+      );
+    },
+  );
+
+  it("keeps an existing execution in its accepted place when only the origin moves", () => {
+    const { db, origin } = setup();
+    const placement = originPlacement(db, origin.id);
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    originPlacement(db, origin.id, placement.host.id);
+    expect(
+      db.transaction((tx) =>
+        assertAgentTeamTaskQueueInTransaction(tx, bound.queue.id),
+      )?.execution.id,
+    ).toBe(bound.execution.id);
+    expect(getAgentTeamRequest(db, root.request.id)?.originEnvironmentId).toBe(
+      placement.environment.id,
+    );
+    expect(getAgentTeamExecutionByTask(db, root.task.id)).toEqual(
+      bound.execution,
+    );
+    expect(getAgentTeamRuntimeContext(db, bound.thread.id)?.execution.id).toBe(
+      bound.execution.id,
+    );
+  });
+
+  it("retains opaque pins after environment and host deletion and rejects half-pinned records", () => {
+    const { db, origin } = setup();
+    const placement = originPlacement(db, origin.id);
+    const root = accept(db, origin.id);
+    expect(() =>
+      db
+        .update(agentTeamRequests)
+        .set({ originHostId: null })
+        .where(eq(agentTeamRequests.id, root.request.id))
+        .run(),
+    ).toThrow();
+    db.delete(environments)
+      .where(eq(environments.id, placement.environment.id))
+      .run();
+    db.delete(hosts).where(eq(hosts.id, placement.host.id)).run();
+    expect(getAgentTeamRequest(db, root.request.id)).toEqual(root.request);
+    expect(() => accept(db, origin.id)).toThrow("origin placement has changed");
+    expect(db.$client.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+
+  it("keeps unknown foundation pins unknown on replay after a place becomes available", () => {
+    const { db, origin } = setup();
+    const unknown = accept(db, origin.id);
+    expect(unknown.request).toMatchObject({
+      originEnvironmentId: null,
+      originHostId: null,
+    });
+    const placement = originPlacement(db, origin.id);
+    const replay = accept(db, origin.id);
+    expect(replay.request).toEqual(unknown.request);
+    const next = accept(db, origin.id, "new-explicit-placement");
+    expect(next.request).toMatchObject({
+      originEnvironmentId: placement.environment.id,
+      originHostId: placement.host.id,
+    });
+    expect(getAgentTeamExecutionByTask(db, unknown.task.id)).toBeNull();
+  });
+
+  it("preserves placement on stopped-root replay without creating another root", () => {
+    const { db, origin } = setup();
+    const placement = originPlacement(db, origin.id);
+    const root = accept(db, origin.id);
+    cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+    const replay = accept(db, origin.id);
+    expect(replay.request).toMatchObject({
+      originEnvironmentId: placement.environment.id,
+      originHostId: placement.host.id,
+      status: "cancelled",
+      generation: 1,
+    });
+    expect(replay.task.id).toBe(root.task.id);
+    expect(() =>
+      requireAgentTeamTaskExecutionContext(db, {
+        taskId: root.task.id,
+        taskGeneration: 0,
+        requestGeneration: 0,
+      }),
+    ).toThrow("no longer available");
+    expect(db.select().from(agentTeamTasks).all()).toHaveLength(1);
+  });
+});
+
+it("upgrades populated 0178 requests with unknown pins without rewriting hashes, snapshots, executions, results or verifier evidence", () => {
+  const { db, origin } = setup();
+  const placement = originPlacement(db, origin.id);
+  const root = accept(db, origin.id);
+  const parent = queueTask(db, root.task.id, origin.id);
+  const worker = child(db, root.task.id, "placement-upgrade-worker");
+  const bound = queueTask(db, worker.id, parent.thread.id);
+  const yielded = yieldManaged(db, parent.queue.id, [worker.id], 710);
+  completeYield(db, yielded.run);
+  const result = finishManaged(
+    db,
+    bound.queue.id,
+    711,
+    "Preserved legacy report",
+  ).received.result!;
+  const continuation = db.transaction((tx) =>
+    enqueueAgentTeamContinuationInTransaction(tx, {
+      yieldInputId: yielded.input.id,
+    }),
+  )!;
+  admitManaged(db, continuation.input.queuedMessageId, 712);
+  db.transaction((tx) =>
+    verifyAgentTeamResultInTransaction(tx, {
+      resultId: result.id,
+      verdict: "accepted",
+      evidence: {
+        summary: "Checked before placement upgrade",
+        references: ["event:711"],
+      },
+      verifier: { kind: "managed-input", inputId: continuation.input.id },
+    }),
+  );
+  const requestsBefore = db.select().from(agentTeamRequests).all();
+  const tasksBefore = db.select().from(agentTeamTasks).all();
+  const executionsBefore = db.select().from(agentTeamTaskExecutions).all();
+  const inputsBefore = db.select().from(agentTeamManagedInputs).all();
+  const resultsBefore = db.select().from(agentTeamTaskResults).all();
+  const runsBefore = db.select().from(queuedTaskRuns).all();
+  const queuesBefore = db.select().from(queuedThreadMessages).all();
+  db.$client.exec(
+    readFileSync(
+      new URL("./fixtures/0178_agent_team_requests.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  expect(
+    db.$client
+      .prepare("SELECT COUNT(*) AS count FROM agent_team_requests")
+      .get(),
+  ).toEqual({ count: 1 });
+  expect(() =>
+    db.$client.prepare("SELECT origin_environment_id FROM agent_team_requests"),
+  ).toThrow();
+  const migration = readMigrationFiles({
+    migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url)),
+  }).find((entry) =>
+    entry.sql.some((statement) =>
+      statement.includes("agent_team_requests_origin_placement_check"),
+    ),
+  );
+  if (!migration) throw new Error("Origin placement migration not found");
+  db.$client
+    .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
+    .run(migration.folderMillis);
+  migrate(db);
+  migrate(db);
+  expect(db.select().from(agentTeamRequests).all()).toEqual(
+    requestsBefore.map((request) => ({
+      ...request,
+      originEnvironmentId: null,
+      originHostId: null,
+    })),
+  );
+  expect(db.select().from(agentTeamTasks).all()).toEqual(tasksBefore);
+  expect(db.select().from(agentTeamTaskExecutions).all()).toEqual(
+    executionsBefore,
+  );
+  expect(db.select().from(agentTeamManagedInputs).all()).toEqual(inputsBefore);
+  expect(db.select().from(agentTeamTaskResults).all()).toEqual(resultsBefore);
+  expect(db.select().from(queuedTaskRuns).all()).toEqual(runsBefore);
+  expect(db.select().from(queuedThreadMessages).all()).toEqual(queuesBefore);
+  expect(db.$client.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  expect(
+    getAgentTeamRuntimeContext(db, parent.thread.id)?.request,
+  ).toMatchObject({
+    originEnvironmentId: null,
+    originHostId: null,
+  });
+  originPlacement(db, origin.id, placement.host.id);
+  const replay = accept(db, origin.id);
+  expect(replay.created).toBe(false);
+  expect(replay.request).toMatchObject({
+    originEnvironmentId: null,
+    originHostId: null,
+    payloadHash: root.request.payloadHash,
+    snapshot: root.request.snapshot,
+  });
+  expect(replay.task.id).toBe(root.task.id);
+  expect(db.select().from(agentTeamTaskExecutions).all()).toEqual(
+    executionsBefore,
   );
 });
