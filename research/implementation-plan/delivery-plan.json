@@ -3,7 +3,7 @@
   "status": "implementation-in-progress",
   "prototypeTag": "prototype-final-20261206-15",
   "prototypeEvidence": "design/assets/verification/final14/source-manifest.json",
-  "updatedOn": "2026-12-06",
+  "updatedOn": "2026-12-07",
   "goalTask": "AIDE-1",
   "planningStages": [
     "AIDE-2",
@@ -524,6 +524,74 @@
         "F40"
       ],
       "taskKey": "AIDE-18"
+    },
+    {
+      "id": "M8",
+      "title": "Update the existing local IDE and verify all implemented functions before DMG/DEB/EXE readiness",
+      "dependsOn": [
+        "M7"
+      ],
+      "status": "planned",
+      "taskKey": "AIDE-20",
+      "features": [
+        "F01",
+        "F02",
+        "F03",
+        "F04",
+        "F05",
+        "F06",
+        "F07",
+        "F08",
+        "F09",
+        "F10",
+        "F11",
+        "F12",
+        "F13",
+        "F14",
+        "F15",
+        "F16",
+        "F17",
+        "F18",
+        "F19",
+        "F20",
+        "F21",
+        "F22",
+        "F23",
+        "F24",
+        "F25",
+        "F26",
+        "F27",
+        "F28",
+        "F29",
+        "F30",
+        "F31",
+        "F32",
+        "F33",
+        "F34",
+        "F35",
+        "F36",
+        "F37",
+        "F38",
+        "F39",
+        "F40",
+        "F41"
+      ],
+      "authorizedScope": "Existing local IDE integration/update, real configured sign-in and functional operations are authorized; no blanket separate-permission gate. Product confirmations and account/scope/safety guards remain.",
+      "workPackages": [
+        "Inventory actual installed source/build SHA, server/daemon/plugins/profile, PID/ports and data directories; create private installation/profile/data backup and verify a recovery path preserving projects/history/settings/skills/MCP/plugins/connections/secrets.",
+        "Review code for all41 functions across UI, shared server/SDK/CLI, daemon/providers, SQLite/migrations, auth and journals; fix defects and verify concurrency, Stop/retry/restart/recovery and no duplicate work or spending.",
+        "Build the agreed branch, update the existing user IDE, restart through its normal lifecycle and prove the actual running new version; retain rollback and in-flight work/queue/ledger provenance rather than substituting a demo or parallel test server.",
+        "Run full implemented-function UI/SDK/CLI/runtime/fault/live-configured matrix in that updated IDE: chat/team/chief/workers/subagents/result, instructions/permissions/graph/rework/motion, accounts/OpenCode/OpenRouter/WEB, quota windows/manual+auto resets/scheduler. Record unavailable external conditions separately without inventing success.",
+        "Prepare DMG/DEB/EXE platform/build/test readiness with full current distributable profile/assets/plugins, source-to-installed provenance, fresh install/populated upgrade/restart/rollback; run available platform checks via normal pipeline and mark untested platforms/signing/notarization/dependencies."
+      ],
+      "acceptanceTests": [
+        "The actual existing local user IDE runs the expected source/build/server/daemon/plugin/profile versions after update; old PID/port cannot impersonate the new build.",
+        "Private backup and tested recovery preserve user data, connections and secrets; no secrets enter Git, reports or distributable artifacts.",
+        "All41 code-review and functional matrix rows have exact evidence or an explicit external-condition limitation marked blocked/untested rather than passed; implemented flows use common UI/SDK/CLI/runtime paths, fault/restart/cancel tests remain required.",
+        "Live configured operations honor product confirmations and exact bound account; consumption ledger/idempotency prevents duplicate inference or reset spending; irreversible external outcomes are retained across rollback.",
+        "DMG/DEB/EXE readiness records actual per-platform runs and gaps; no claim that all3 installers/platforms passed without their respective evidence."
+      ],
+      "gate": "Verified update of the actual existing user IDE, all41 implemented-function code/functional matrix with fixes/regressions/evidence, retained backup/recovery and explicit DMG/DEB/EXE readiness/gaps. M8 does not replace incomplete M2b/M4/M5/M6/MW/M7 gates."
     }
   ],
   "features": [
@@ -1895,5 +1963,22 @@
   "executionPerformed": false,
   "liveCallsPerformed": false,
   "implementationTask": "AIDE-9",
-  "planningTask": "AIDE-1"
+  "planningTask": "AIDE-1",
+  "authorizedDeliveryScope": {
+    "taskKey": "AIDE-20",
+    "milestone": "M8",
+    "scopeOnly": true,
+    "existingLocalIdeUpdateAuthorized": true,
+    "liveConfiguredFunctionalVerificationAuthorized": true,
+    "blanketExtraPermissionRestrictionRemoved": true,
+    "preserved": [
+      "product confirmations",
+      "interactive sign-in steps",
+      "exact account/scope/capability policy",
+      "secret isolation",
+      "Stop and idempotent consumption fences",
+      "fake-provider unit/fault/restart checks"
+    ],
+    "historicalProofMeaning": "Existing no-live/no-install evidence describes prior runs, not a future prohibition; authorization does not claim that M8 already ran."
+  }
 }
