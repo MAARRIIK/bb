@@ -8,6 +8,7 @@ import {
   noopNotifier,
 } from "../src/index.js";
 import { createMigratedConnection } from "../src/testing.js";
+import { dropAgentTeamTables } from "./helpers/rewind.js";
 
 describe("queued task dependencies migration", () => {
   it("keeps existing queue assignments and schedules with an empty dependency list", () => {
@@ -71,13 +72,9 @@ describe("queued task dependencies migration", () => {
         )
         .join(", ");
       const names = columns.map((column) => `"${column.name}"`).join(", ");
+      dropAgentTeamTables(db);
       db.$client.exec(`
         DROP INDEX events_thread_type_provider_session_sequence_idx;
-        DROP TABLE agent_team_task_executions;
-        DROP TABLE agent_team_tasks;
-        DROP TABLE agent_team_requests;
-        DROP TABLE project_agent_team_bindings;
-        DROP TABLE agent_teams;
         DROP TABLE thread_run_dispatches;
         DROP TABLE queued_task_runs;
         CREATE TABLE __old_queued_thread_messages (${definitions});

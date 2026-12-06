@@ -16,6 +16,7 @@ import {
   threadRunStates,
 } from "../../src/index.js";
 import { createMigratedConnection } from "../../src/testing.js";
+import { dropAgentTeamTables } from "../helpers/rewind.js";
 
 function fixture() {
   const db = createMigratedConnection();
@@ -99,8 +100,9 @@ it("admits proven not-started work and fences late receipts from its previous ex
 it("migrates existing unanswered intents conservatively without changing stop state", () => {
   const { db, intent } = fixture();
   try {
+    dropAgentTeamTables(db);
     db.$client.exec(
-      "DROP TABLE thread_run_dispatches; DELETE FROM __drizzle_migrations WHERE created_at = (SELECT MAX(created_at) FROM __drizzle_migrations)",
+      "DROP TABLE thread_run_dispatches; DELETE FROM __drizzle_migrations WHERE created_at >= 1796492620727",
     );
     db.insert(threadTurnRequests)
       .values({

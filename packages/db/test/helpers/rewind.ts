@@ -1,5 +1,11 @@
 import type { DbConnection } from "../../src/index.js";
 
+export function dropAgentTeamTables(db: DbConnection): void {
+  db.$client.exec(
+    "DROP TABLE IF EXISTS agent_team_task_executions; DROP TABLE IF EXISTS agent_team_tasks; DROP TABLE IF EXISTS agent_team_requests; DROP TABLE IF EXISTS project_agent_team_bindings; DROP TABLE IF EXISTS agent_teams",
+  );
+}
+
 export function dropProviderProvenanceColumns(db: DbConnection): void {
   dropQueuedTaskDependencies(db);
   db.$client.exec("DROP TABLE IF EXISTS thread_provider_transitions");
@@ -255,6 +261,7 @@ export function restoreDiffViewedFilesTable(db: DbConnection): void {
 }
 
 export function dropQueuedTaskDependencies(db: DbConnection): void {
+  dropAgentTeamTables(db);
   db.$client.exec("DROP TABLE IF EXISTS thread_run_dispatches");
   db.$client.exec(
     "DROP INDEX IF EXISTS events_thread_type_provider_session_sequence_idx",
