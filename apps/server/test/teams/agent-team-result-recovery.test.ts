@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import {
   acceptAgentTeamRequestInTransaction,
@@ -6,6 +7,7 @@ import {
   archiveThread,
   bindQueuedTaskRunsToTurnInTransaction,
   cancelAgentTeamTaskTree,
+  createConnection,
   enqueueAgentTeamTaskInTransaction,
   events,
   getAgentTeamManagedInputByQueue,
@@ -16,6 +18,7 @@ import {
   queuedTaskRuns,
   queuedThreadMessages,
   recordManagedYieldInTransaction,
+  recordAgentTeamResultInTransaction,
   recordQueuedTaskRunsAdmittedInTransaction,
   reserveAgentTeamChildTaskInTransaction,
   saveAgentTeamDefinition,
@@ -40,7 +43,11 @@ import {
   seedTurnStarted,
 } from "../helpers/seed.js";
 import { textInput } from "../helpers/prompt-input.js";
-import { withTestHarness, type TestAppHarness } from "../helpers/test-app.js";
+import {
+  createTestAppHarness,
+  withTestHarness,
+  type TestAppHarness,
+} from "../helpers/test-app.js";
 
 const source = { providerId: "codex", providerSessionId: null } as const;
 
@@ -234,6 +241,117 @@ function continuations(harness: TestAppHarness) {
 }
 
 describe("agent team result recovery fairness", () => {
+  it.each([false, true])(
+    "restores a committed child result before handoff with Stop=%s",
+    async (stopped) => {
+      await withTestHarness(async (harness) => {
+        const data = fixture(harness);
+        const parent = waitingParent(harness, data, 300, Date.now(), false);
+        const child = bindAndAdmit(
+          harness,
+          data,
+          parent.child.id,
+          parent.thread.id,
+          6000,
+        );
+        const result = harness.db.transaction((tx) => {
+          settleQueuedTaskRunsForTurnInTransaction(tx, {
+            threadId: child.thread.id,
+            turnId: child.turnId,
+            source,
+            state: "succeeded",
+            failureReason: null,
+          });
+          tx.update(threads)
+            .set({ status: "idle" })
+            .where(eq(threads.id, child.thread.id))
+            .run();
+          tx.insert(events)
+            .values({
+              id: "crash-child-message",
+              threadId: child.thread.id,
+              environmentId: data.environment.id,
+              scopeKind: "turn",
+              turnId: child.turnId,
+              providerId: source.providerId,
+              providerSessionId: source.providerSessionId,
+              sequence: 3,
+              type: "item/completed",
+              itemKind: "agentMessage",
+              itemId: "crash-child-message",
+              parentToolCallId: null,
+              data: JSON.stringify({
+                providerThreadId: `native-${child.thread.id}`,
+                item: {
+                  type: "agentMessage",
+                  id: "crash-child-message",
+                  text: "Durable child result before handoff",
+                },
+              }),
+              createdAt: Date.now(),
+            })
+            .run();
+          return recordAgentTeamResultInTransaction(tx, {
+            queuedMessageId: child.queue.id,
+            requestId: child.requestId,
+            turnId: child.turnId,
+            source,
+            terminalState: "succeeded",
+            output: "Durable child result before handoff",
+            outputEventSequence: 3,
+            outputTruncated: false,
+          }).result!;
+        });
+        expect(continuations(harness)).toEqual([]);
+        const dbPath = join(harness.config.dataDir, "child-handoff.db");
+        await harness.db.$client.backup(dbPath);
+        const reopened = createConnection(dbPath);
+        const restored = await createTestAppHarness({ database: reopened });
+        try {
+          expect(restored.hub).not.toBe(harness.hub);
+          expect(restored.deps.lifecycleDedupers).not.toBe(
+            harness.deps.lifecycleDedupers,
+          );
+          if (stopped)
+            cancelAgentTeamTaskTree(restored.db, {
+              taskId: parent.accepted.task.id,
+              expectedGeneration: 0,
+            });
+          const sweep = agentTeamResultRecoverySweep(restored.deps);
+          await sweep.run(restored.deps, Date.now());
+          await sweep.run(restored.deps, Date.now());
+          const resumed = continuations(restored);
+          if (stopped) expect(resumed).toEqual([]);
+          else {
+            expect(resumed).toHaveLength(1);
+            expect(resumed[0]).toMatchObject({
+              executionId: parent.execution.id,
+              resultIds: [result.id],
+            });
+            expect(
+              getAgentTeamManagedInputByQueue(restored.db, parent.queue.id)
+                ?.awaitedTaskIds,
+            ).toEqual([parent.child.id]);
+            expect(
+              getQueuedThreadMessage(restored.db, resumed[0]!.queuedMessageId),
+            ).toMatchObject({ threadId: parent.thread.id });
+          }
+          expect(
+            getAgentTeamResultByInput(restored.db, child.input.id),
+          ).toEqual(result);
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          await restored.deps.lifecycleDedupers.queuedMessageDispatch.run(
+            parent.thread.id,
+            async () => {},
+          );
+        } finally {
+          await restored.cleanup();
+          reopened.$client.close();
+        }
+      });
+    },
+  );
+
   it("backs off 128 archived yields and reaches the next healthy wait while late events remain harmless", async () => {
     await withTestHarness(async (harness) => {
       const data = fixture(harness);
@@ -263,7 +381,11 @@ describe("agent team result recovery fairness", () => {
       ).toEqual(blockedIds);
       expect(
         harness.db.transaction((tx) =>
-          reconcileAgentTeamThreadInTransaction(tx, blocked[0]!.thread.id),
+          reconcileAgentTeamThreadInTransaction(
+            tx,
+            blocked[0]!.thread.id,
+            null,
+          ),
         ),
       ).toEqual([]);
       expect(continuations(harness)).toEqual([]);

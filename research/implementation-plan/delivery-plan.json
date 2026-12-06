@@ -31,7 +31,7 @@
         "M0"
       ],
       "gate": "Select persistence/runtime ownership from three candidates using crash evidence and existing lifecycle reuse",
-      "status": "in_progress",
+      "status": "done",
       "features": [
         "F23",
         "F24",
@@ -51,7 +51,7 @@
         "M1"
       ],
       "gate": "One selected host account is bound through start/queue/model list/resume/restart; mismatch is rejected; enabled pool and inherited proxy cannot change effective account or permit fallback",
-      "status": "planned",
+      "status": "in_progress",
       "features": [
         "F02",
         "F05",

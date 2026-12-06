@@ -377,3 +377,36 @@ export const agentTeamTaskCancellations = sqliteTable(
     ),
   ],
 );
+
+export const agentTeamOriginDeliveries = sqliteTable(
+  "agent_team_origin_deliveries",
+  {
+    resultId: text("result_id")
+      .primaryKey()
+      .references(() => agentTeamTaskResults.id, { onDelete: "cascade" }),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => agentTeamRequests.id, { onDelete: "cascade" }),
+    originThreadId: text("origin_thread_id")
+      .notNull()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    eventSequence: integer("event_sequence"),
+    status: text("status", { enum: ["delivered", "suppressed"] }).notNull(),
+    reason: text("reason"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("agent_team_origin_deliveries_request_idx").on(t.requestId),
+    index("agent_team_origin_deliveries_origin_idx").on(t.originThreadId),
+    check(
+      "agent_team_origin_deliveries_status_check",
+      sql.raw(
+        `("status" = 'delivered' AND "event_sequence" IS NOT NULL AND "event_sequence" > 0 AND "reason" IS NULL) OR ("status" = 'suppressed' AND "event_sequence" IS NULL AND "reason" IS NOT NULL AND length("reason") > 0)`,
+      ),
+    ),
+    check(
+      "agent_team_origin_deliveries_created_check",
+      sql.raw('"created_at" >= 0'),
+    ),
+  ],
+);

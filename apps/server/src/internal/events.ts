@@ -961,6 +961,7 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
                 for (const resumedThreadId of reconcileAgentTeamThreadInTransaction(
                   tx,
                   threadId,
+                  deps.hub,
                 )) {
                   queuedTaskChanges.add(resumedThreadId);
                 }

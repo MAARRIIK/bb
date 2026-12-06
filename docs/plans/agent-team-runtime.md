@@ -1,10 +1,18 @@
 # Agent team runtime: M1 implementation
 
-Status: foundation, common root launch, queue admission, durable scoped Stop, authenticated nested hierarchy/results, accepted role instructions and strict Codex adapter policy are implemented and tested internally. M1 remains open for the complete bounded crash matrix and final ownership ADR. Production account/CLI/sandbox/public-surface gates remain separate. This is not a shipped team execution feature. The 41-function acceptance map is in agent-team-acceptance-map.md; the provisional decision and remaining crash cells are in agent-team-runtime-adr.md.
+Status: the bounded M1 architecture gate is verified. Foundation, common root launch, queue admission, durable scoped Stop, authenticated nested hierarchy/results, accepted role instructions, Codex adapter policy and durable origin-report delivery are implemented and tested internally. Production account/CLI/sandbox/public-surface gates remain separate. This is not a shipped team execution feature. The 41-function acceptance map is in agent-team-acceptance-map.md; the accepted ownership decision and bounded crash evidence are in agent-team-runtime-adr.md.
 
 ## Ownership decision
 
-The current candidate is a core-owned team domain on the existing SQLite connection, thread lifecycle and queue. A second scheduler, provider runtime or workflow database has not been introduced. The workflow adapter remains an alternative only if the direct spike shows a concrete missing guarantee. Final selection requires the dispatch/recovery evidence below.
+The selected implementation is a core-owned team domain on the existing SQLite connection, thread lifecycle and queue. A second scheduler, provider runtime or workflow database has not been introduced. The direct spike and bounded crash matrix support this decision; see agent-team-runtime-adr.md for compared alternatives and exact proof limits.
+
+## Durable origin delivery
+
+Root raw reports produce one thread-scope system/operation event in the accepted origin dialog. The receipt and event commit together; notifications run after commit. Delivery does not enqueue a prompt, invoke the origin provider or accept a result. Exact task/request/input/execution generations and Stop/archive/project fences suppress stale delivery durably. A delivered event is historical and remains after later Stop; suppressed delivery does not replay when a fence changes.
+
+Startup and periodic item sweeps recover a committed result without a receipt. Server-only terminal appends that lack a notification bus leave delivery pending for that sweep; native event reconciliation can deliver within its transaction and notify immediately after commit. Event pruning does not remove the receipt or permit a second event. The existing generic timeline distinguishes received delivery from a still-unverified report; M3 owns the richer chat result surface and public UI/SDK/CLI launch.
+
+The latest evidence is under thread-storage/thr_7ajygdhekk/team-implementation/m1-origin-delivery: DB951, selected server365, timeline13, crash6, origin4 and child-handoff4. Focused sets overlap the broad totals. Crash restores use real SQLite and new server services; fake native providers do not spend live quotas. Full graph, account isolation and actual OS enforcement are not claimed.
 
 The server owns configuration, accepted request snapshots, delegation policy, result acceptance and cancellation intent. The daemon owns processes, sessions and host-local execution. Provider plugins translate provider events. UI, SDK and CLI must call the same application service when the public feature is exposed.
 

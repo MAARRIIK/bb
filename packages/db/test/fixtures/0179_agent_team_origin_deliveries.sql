@@ -1,0 +1,1 @@
+DROP TABLE agent_team_origin_deliveries;

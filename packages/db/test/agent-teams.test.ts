@@ -878,7 +878,7 @@ describe("core-owned team persistence", () => {
     const root = accept(db, origin.id);
     const bound = queueTask(db, root.task.id, origin.id);
     db.$client.exec(
-      "DROP TABLE agent_team_task_cancellations; DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs; DROP TABLE agent_team_task_executions; DROP TABLE agent_team_tasks; DROP TABLE agent_team_requests; DROP TABLE project_agent_team_bindings; DROP TABLE agent_teams",
+      "DROP TABLE agent_team_origin_deliveries; DROP TABLE agent_team_task_cancellations; DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs; DROP TABLE agent_team_task_executions; DROP TABLE agent_team_tasks; DROP TABLE agent_team_requests; DROP TABLE project_agent_team_bindings; DROP TABLE agent_teams",
     );
     db.$client
       .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
@@ -1394,7 +1394,7 @@ it("upgrades a populated 0175 execution to 0176 without changing identity or aut
     );
   expect(oldStatements).toHaveLength(4);
   db.$client.exec(
-    "DROP TABLE agent_team_task_cancellations; DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs; DROP TABLE agent_team_task_executions",
+    "DROP TABLE agent_team_origin_deliveries; DROP TABLE agent_team_task_cancellations; DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs; DROP TABLE agent_team_task_executions",
   );
   for (const statement of oldStatements) db.$client.exec(statement);
   db.$client
@@ -2391,7 +2391,7 @@ it("backfills populated 0176 executions as immutable initial inputs", () => {
     .where(eq(agentTeamTaskExecutions.id, bound.execution.id))
     .get()!;
   db.$client.exec(
-    "DROP TABLE agent_team_task_cancellations; DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs",
+    "DROP TABLE agent_team_origin_deliveries; DROP TABLE agent_team_task_cancellations; DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs",
   );
   const migration = readMigrationFiles({
     migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url)),
@@ -3008,7 +3008,7 @@ it("upgrades populated 0177 inputs and only provable cancellation observations w
   expect(oldInputStatements).toHaveLength(4);
   db.$client.pragma("foreign_keys = OFF");
   db.$client.exec(
-    "DROP TABLE agent_team_task_cancellations; CREATE TEMP TABLE legacy_inputs AS SELECT id, execution_id, queued_message_id, kind, idempotency_key, task_generation, request_generation, queued_content_hash, awaited_task_ids, result_ids, yield_requested_at, created_at FROM agent_team_managed_inputs; DROP TABLE agent_team_managed_inputs",
+    "DROP TABLE agent_team_origin_deliveries; DROP TABLE agent_team_task_cancellations; CREATE TEMP TABLE legacy_inputs AS SELECT id, execution_id, queued_message_id, kind, idempotency_key, task_generation, request_generation, queued_content_hash, awaited_task_ids, result_ids, yield_requested_at, created_at FROM agent_team_managed_inputs; DROP TABLE agent_team_managed_inputs",
   );
   for (const statement of oldInputStatements) db.$client.exec(statement);
   db.$client.exec(
@@ -3724,6 +3724,7 @@ it("upgrades populated 0178 requests with unknown pins without rewriting hashes,
   const resultsBefore = db.select().from(agentTeamTaskResults).all();
   const runsBefore = db.select().from(queuedTaskRuns).all();
   const queuesBefore = db.select().from(queuedThreadMessages).all();
+  db.$client.exec("DROP TABLE agent_team_origin_deliveries");
   db.$client.exec(
     readFileSync(
       new URL("./fixtures/0178_agent_team_requests.sql", import.meta.url),

@@ -1,6 +1,9 @@
 import { providerTransitionRecoverySweep } from "../threads/provider-transitions.js";
 import { agentTeamStopRecoverySweep } from "../teams/agent-team-stop.js";
-import { agentTeamResultRecoverySweep } from "../teams/agent-team-results.js";
+import {
+  agentTeamOriginDeliveryRecoverySweep,
+  agentTeamResultRecoverySweep,
+} from "../teams/agent-team-results.js";
 import {
   threadPruningSweep,
   THREAD_PRUNING_SWEEP_LIMITS,
@@ -780,6 +783,13 @@ export const PERIODIC_SWEEP_JOBS: readonly PeriodicSweepJob[] = [
     sweep: agentTeamResultRecoverySweep,
   },
   {
+    cadenceMs: 1000,
+    category: "durable-intent-retry",
+    name: "agent-team-origin-delivery-recovery",
+    background: true,
+    sweep: agentTeamOriginDeliveryRecoverySweep,
+  },
+  {
     cadenceMs: 0,
     category: "durable-intent-retry",
     name: "queued-message-auto-send",
@@ -931,6 +941,11 @@ export async function runStartupRecoverySweep(
   );
   await runStartupRecoveryStep(deps, "agent-team-result-recovery", () =>
     agentTeamResultRecoverySweep(deps).run(deps, Date.now()),
+  );
+  await runStartupRecoveryStep(
+    deps,
+    "agent-team-origin-delivery-recovery",
+    () => agentTeamOriginDeliveryRecoverySweep(deps).run(deps, Date.now()),
   );
   await runStartupRecoveryStep(deps, "environment-provisioning", () =>
     runEnvironmentProvisioningSweep(deps),

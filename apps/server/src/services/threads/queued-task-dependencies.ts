@@ -224,6 +224,6 @@ export function applyQueuedTaskServerEventInTransaction(
   }
   if (changed.length > 0) {
     refreshQueuedTaskDependencyWaitsInTransaction(tx, event.threadId);
-    reconcileAgentTeamThreadInTransaction(tx, event.threadId);
+    reconcileAgentTeamThreadInTransaction(tx, event.threadId, null);
   }
 }

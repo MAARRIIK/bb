@@ -9,6 +9,7 @@ import type {
   UserQuestionInteractionLifecycle,
 } from "@bb/domain";
 import {
+  AGENT_TEAM_RESULT_OPERATION,
   THREAD_CONTEXT_CLEAR_OPERATION,
   THREAD_CONTEXT_CLEARED_DETAIL,
   isApprovalInteractionLifecycle,
@@ -95,7 +96,11 @@ function createThreadOperationMetadata(
   const operation = normalizeThreadOperationKind(decoded.operation);
   const base = {
     rawOperation: decoded.operation,
-    status: normalizeThreadOperationStatus(decoded.status),
+    status:
+      decoded.operation === AGENT_TEAM_RESULT_OPERATION &&
+      decoded.status === "received"
+        ? "completed"
+        : normalizeThreadOperationStatus(decoded.status),
     rawStatus: decoded.status,
     operationId: decoded.operationId,
   };
@@ -198,6 +203,11 @@ function threadOperationTitle(
     case "ownership_change":
       return ownershipChangeOperationTitle(meta, threadName);
     case "other":
+      if (
+        meta.rawOperation === AGENT_TEAM_RESULT_OPERATION &&
+        meta.rawStatus === "received"
+      )
+        return "Team report received — awaiting verification";
       if (
         meta.rawOperation === THREAD_CONTEXT_CLEAR_OPERATION &&
         meta.status === "completed"

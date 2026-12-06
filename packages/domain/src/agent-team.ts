@@ -6,6 +6,8 @@ import {
   type PermissionMode,
 } from "./shared-types.js";
 
+export const AGENT_TEAM_RESULT_OPERATION = "agent_team_result";
+
 const identifierSchema = z
   .string()
   .min(1)

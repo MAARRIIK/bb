@@ -76,6 +76,40 @@ function ownershipTitle(
 }
 
 describe("parseOperationMessage operation titles", () => {
+  it("finishes report delivery without marking the raw team result as verified", () => {
+    const row = factory().systemOperation({
+      operation: "agent_team_result",
+      status: "received",
+      message: "Unverified raw report\n\nReport body",
+      metadata: { resultId: "team_result_one", verdict: "unverified" },
+    });
+    const { event, meta } = decodeThreadEventRow(row);
+    expect(
+      parseOperationMessage(event, meta, { threadName: THREAD_NAME }),
+    ).toMatchObject({
+      kind: "operation",
+      title: "Team report received — awaiting verification",
+      detail: "Unverified raw report\n\nReport body",
+      status: "completed",
+      threadOperation: {
+        rawStatus: "received",
+        metadata: { resultId: "team_result_one", verdict: "unverified" },
+      },
+    });
+  });
+
+  it("keeps unrelated unknown received operations pending", () => {
+    const row = factory().systemOperation({
+      operation: "another_operation",
+      status: "received",
+      message: "Pending provider operation",
+    });
+    const { event, meta } = decodeThreadEventRow(row);
+    expect(parseOperationMessage(event, meta)).toMatchObject({
+      status: "pending",
+    });
+  });
+
   it("renders provider environment provenance without revealing masked values", () => {
     const event: ThreadEvent = {
       type: "provider.env-resolved",
@@ -281,5 +315,7 @@ describe("parseOperationMessage operation titles", () => {
 });
 
 it("explains an intentional machine removal without suggesting a daemon failure", () => {
-  expect(interruptedTitle("host-removed", THREAD_NAME)).toBe("Stopped because the machine was removed");
+  expect(interruptedTitle("host-removed", THREAD_NAME)).toBe(
+    "Stopped because the machine was removed",
+  );
 });

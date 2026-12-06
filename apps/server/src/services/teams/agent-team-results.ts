@@ -1,15 +1,19 @@
 import { z } from "zod";
 import {
   AgentTeamStateError,
+  afterCommit,
+  deliverAgentTeamResultToOriginInTransaction,
   enqueueAgentTeamContinuationInTransaction,
   getAgentTeamResultByInput,
   getAgentTeamTurnFinalMessage,
   listAgentTeamInputsNeedingReconciliation,
+  listAgentTeamResultsNeedingOriginDelivery,
   listAgentTeamTerminalInputsForThread,
   listAgentTeamYieldsWaitingForTask,
   normalizeAgentTeamResultOutput,
   recordAgentTeamResultInTransaction,
   type DbTransaction,
+  type DbNotifier,
 } from "@bb/db";
 import {
   clientTurnRequestIdSchema,
@@ -24,6 +28,29 @@ type TerminalInput = ReturnType<
   typeof listAgentTeamTerminalInputsForThread
 >[number];
 type ReconciliationMode = "event" | "recovery";
+
+function deliverOriginResult(
+  tx: DbTransaction,
+  resultId: string,
+  notifier: DbNotifier,
+): void {
+  const { receipt, created } = deliverAgentTeamResultToOriginInTransaction(tx, {
+    resultId,
+  });
+  if (
+    !created ||
+    receipt.status !== "delivered" ||
+    receipt.eventSequence === null
+  )
+    return;
+  const sequence = receipt.eventSequence;
+  afterCommit(tx, () => {
+    notifier.notifyThread(receipt.originThreadId, ["events-appended"], {
+      eventTypes: ["system/operation"],
+      timelineSequence: sequence,
+    });
+  });
+}
 
 export function reconcileAgentTeamYieldsInTransaction(
   tx: DbTransaction,
@@ -75,9 +102,15 @@ function reconcileInput(
   tx: DbTransaction,
   entry: TerminalInput,
   mode: ReconciliationMode,
+  originNotifier: DbNotifier | null,
 ): string[] {
   const { input, run } = entry;
-  if (getAgentTeamResultByInput(tx, input.id) !== null) return [];
+  const existingResult = getAgentTeamResultByInput(tx, input.id);
+  if (existingResult !== null) {
+    if (entry.task.parentTaskId === null && originNotifier !== null)
+      deliverOriginResult(tx, existingResult.id, originNotifier);
+    return [];
+  }
   if (
     run.requestId === null ||
     run.providerId === null ||
@@ -124,6 +157,12 @@ function reconcileInput(
     outputEventSequence: message?.sequence ?? null,
     ...normalizeAgentTeamResultOutput(output),
   });
+  if (
+    recorded.result !== null &&
+    entry.task.parentTaskId === null &&
+    originNotifier !== null
+  )
+    deliverOriginResult(tx, recorded.result.id, originNotifier);
   return reconcileAgentTeamYieldsInTransaction(
     tx,
     recorded.affectedYieldInputIds,
@@ -134,9 +173,10 @@ function reconcileInput(
 function reconcileCurrentInput(
   tx: DbTransaction,
   entry: TerminalInput,
+  originNotifier: DbNotifier | null,
 ): string[] {
   try {
-    return reconcileInput(tx, entry, "event");
+    return reconcileInput(tx, entry, "event", originNotifier);
   } catch (error) {
     if (
       error instanceof AgentTeamStateError &&
@@ -150,11 +190,12 @@ function reconcileCurrentInput(
 export function reconcileAgentTeamThreadInTransaction(
   tx: DbTransaction,
   threadId: string,
+  originNotifier: DbNotifier | null,
 ): string[] {
   return [
     ...new Set(
       listAgentTeamTerminalInputsForThread(tx, { threadId }).flatMap((entry) =>
-        reconcileCurrentInput(tx, entry),
+        reconcileCurrentInput(tx, entry, originNotifier),
       ),
     ),
   ];
@@ -174,10 +215,31 @@ export function agentTeamResultRecoverySweep(
     key: (entry) => entry.input.id,
     process: (entry) => {
       const wake = deps.db.transaction(
-        (tx) => reconcileInput(tx, entry, "recovery"),
+        (tx) => reconcileInput(tx, entry, "recovery", deps.hub),
         { behavior: "immediate" },
       );
       dispatchAgentTeamContinuations(deps, wake);
+    },
+  });
+}
+
+export function agentTeamOriginDeliveryRecoverySweep(
+  deps: LoggedPendingInteractionWorkSessionDeps,
+) {
+  return defineItemSweep({
+    name: "agent-team-origin-delivery-recovery",
+    concurrency: 1,
+    list: ({ excludedKeys }) =>
+      listAgentTeamResultsNeedingOriginDelivery(deps.db, {
+        limit: 128,
+        excludeResultIds: [...excludedKeys],
+      }),
+    key: (entry) => entry.resultId,
+    process: (entry) => {
+      deps.db.transaction(
+        (tx) => deliverOriginResult(tx, entry.resultId, deps.hub),
+        { behavior: "immediate" },
+      );
     },
   });
 }
