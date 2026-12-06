@@ -20,6 +20,16 @@ Before queue insertion can accept unresolved cross-project/legacy attachments, c
 
 The existing environment startup intent schema is now shared by domain and server without changing persisted defaults. Environment-only startup uses the existing seeded provisioning branch and produces no native inference. Canonical team event append validates a whole batch before sibling effects, stores null provider/session/thread provenance, and indexes only visible source text. Selected checks: `m3-neutral-final.json` (108 DB cases), `m3-neutral-shared-checks-final.log` (six type/lint tasks), and `m3-intent/` (eight intent-schema and21 provisioning tests). These do not prove the subsequent capture/admission implementation.
 
+## Verified preparation primitives
+
+Migrations0183/0184 and the DB preparation primitives now provide frozen intent/source/route integrity, single-winner preparation claims, immutable private completion, explicit retry receipts and interruption fencing. An expired unresolved attempt cannot automatically acquire a new claim. Logical source-project/path pins prevent ready and unready attachment collection before copying, including files inventoried after the pin; cancellation releases that protection. Capture must still reject a file already claimed for deletion and enforce source-project access. No cross-project thread ownership link was introduced.
+
+Mutation receipts keep logical origin/intent IDs and an operation hash after hard purge, while private source/execution payloads and attachment pins cascade away. A retained team receipt without its purged intent returns typed not_found after hash/operation validation; it cannot fall back to a new acceptance. A provider receipt with intent:null is an existing acceptance object, not an absent mutation. The future generic create path must preserve these distinctions.
+
+Evidence under `$BB_THREAD_STORAGE/team-implementation`: `m3-preparation-db-final.json` (1000/1000 full DB tests); `m3-preparation-upgrade-focused.json` (19 cases, included in the full total, with populated0183→0184 upgrade twice/reopen, unchanged rows/ledger/generation and post-upgrade purge); `m3-preparation-server-final.json` (98 selected team scenarios); `m3-preparation-attachments-final.json` (20 selected attachment scenarios); DB types/type-aware lint in `m3-preparation-upgrade-checks.log`; server types/lint/build in `m3-preparation-server-checks-final.log`; official no-drift generation in `m3-preparation-schema-drift.log`; independent static review in `m3-preparation-review-r2.json`. Historical test rewind helpers now remove the added tables before simulating an older schema; historical SQL and expectations were retained.
+
+Initial capture during ordinary create/send/queue, attachment pin creation/access validation, typed preparation queue waits, compatible grouped admission, launch-ready recovery and actual default routing remain unimplemented. These tested primitives are prerequisites, not completion of M3 or of the 41-function goal.
+
 ## Review findings to resolve before implementation
 
 The first independent source review accepted the product direction and identified these required contract details. They are open implementation work, not an external blocker or a reason to pause the goal.

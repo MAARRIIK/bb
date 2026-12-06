@@ -1,3 +1,4 @@
+import { dropAgentTeamChatSchema } from "./helpers/rewind.js";
 import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -505,6 +506,7 @@ describe("provider account bindings", () => {
         permissionCeiling: "full",
       }),
     );
+    dropAgentTeamChatSchema(db);
     db.$client.exec(
       readFileSync(
         new URL(

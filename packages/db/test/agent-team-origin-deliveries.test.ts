@@ -1,3 +1,4 @@
+import { dropAgentTeamChatSchema } from "./helpers/rewind.js";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -913,6 +914,7 @@ describe("durable root result origin delivery", () => {
       results: db.select().from(agentTeamTaskResults).all(),
       events: db.select().from(events).all(),
     };
+    dropAgentTeamChatSchema(db);
     db.$client.exec(
       readFileSync(
         new URL(

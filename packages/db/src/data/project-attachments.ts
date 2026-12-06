@@ -6,6 +6,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  ne,
   notExists,
   sql,
 } from "drizzle-orm";
@@ -15,6 +16,8 @@ import {
 } from "@bb/domain";
 import type { DbConnection, DbQueryConnection } from "../connection.js";
 import {
+  agentTeamChatIntents,
+  agentTeamChatSourceAttachmentRefs,
   projectAttachments,
   projectAttachmentThreads,
   projectAttachmentBackfills,
@@ -123,6 +126,25 @@ export function copyProjectAttachmentOwnership(
     SELECT attachment_id, ${targetThreadId} FROM project_attachment_threads WHERE thread_id = ${sourceThreadId}`);
 }
 
+function noActiveSourceReference(db: DbQueryConnection) {
+  return notExists(
+    db
+      .select({ intentId: agentTeamChatSourceAttachmentRefs.intentId })
+      .from(agentTeamChatSourceAttachmentRefs)
+      .innerJoin(
+        agentTeamChatIntents,
+        eq(agentTeamChatIntents.id, agentTeamChatSourceAttachmentRefs.intentId),
+      )
+      .where(
+        and(
+          eq(agentTeamChatSourceAttachmentRefs.sourceProjectId, projectAttachments.projectId),
+          eq(agentTeamChatSourceAttachmentRefs.storedPath, projectAttachments.storedPath),
+          ne(agentTeamChatIntents.state, "cancelled"),
+        ),
+      ),
+  );
+}
+
 export function claimProjectAttachments(
   db: DbConnection,
   projectId: string,
@@ -158,6 +180,7 @@ export function claimProjectAttachments(
             lt(projectAttachments.createdAt, now - PROJECT_ATTACHMENT_GRACE_MS),
             isNull(projectAttachments.deletionClaimedAt),
             unowned,
+            noActiveSourceReference(tx),
           ),
         )
         .orderBy(asc(projectAttachments.createdAt))
@@ -175,6 +198,7 @@ export function claimProjectAttachments(
           and(
             eq(projectAttachments.projectId, projectId),
             sql`${projectAttachments.deletionClaimedAt} IS NOT NULL`,
+            noActiveSourceReference(tx),
           ),
         )
         .orderBy(
@@ -214,6 +238,7 @@ export function claimUnreadyProjectAttachmentDeletion(
       and(
         eq(projectAttachments.id, args.attachmentId),
         isNull(projectAttachments.readyAt),
+        noActiveSourceReference(db),
       ),
     )
     .run();

@@ -57,6 +57,7 @@ import type {
 } from "@bb/domain";
 import type { RetainedEventOutputPath } from "./retained-event-output.js";
 export * from "./agent-team-schema.js";
+export * from "./agent-team-chat-schema.js";
 export * from "./provider-account-bindings-schema.js";
 
 export const authUsers = sqliteTable(

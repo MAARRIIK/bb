@@ -1,6 +1,13 @@
 import type { DbConnection } from "../../src/index.js";
 
+export function dropAgentTeamChatSchema(db: DbConnection): void {
+  db.$client.exec(
+    "DROP TABLE IF EXISTS thread_message_mutations; DROP TABLE IF EXISTS agent_team_chat_source_attachment_refs; DROP TABLE IF EXISTS agent_team_chat_intents",
+  );
+}
+
 export function dropProviderAccountBindingSchema(db: DbConnection): void {
+  dropAgentTeamChatSchema(db);
   db.$client.exec(
     "DROP TABLE IF EXISTS thread_provider_account_bindings; DROP TABLE IF EXISTS provider_account_bindings",
   );

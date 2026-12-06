@@ -1,3 +1,4 @@
+import { dropAgentTeamChatSchema } from "./helpers/rewind.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -337,6 +338,7 @@ describe("frozen prepared team input", () => {
     };
     expect(before.results).toHaveLength(1);
     expect(before.queue).toHaveLength(1);
+    dropAgentTeamChatSchema(data.db);
     data.db.$client.exec(
       readFileSync(
         new URL(
