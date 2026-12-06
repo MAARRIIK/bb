@@ -1,0 +1,746 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import {
+  PERSONAL_PROJECT_ID,
+  encodeClientTurnRequestIdNumber,
+  agentTeamDefinitionSchema,
+  type PromptInput,
+} from "@bb/domain";
+import {
+  createConnection,
+  migrate,
+  createThread,
+  createQueuedThreadMessageInTransaction,
+  getQueuedThreadMessage,
+  recordQueuedTaskRunsAdmittedInTransaction,
+  queuedTaskRuns,
+  noopNotifier,
+  agentTeamRequests,
+  agentTeamTasks,
+  agentTeamTaskExecutions,
+  queuedThreadMessages,
+  projects,
+  threads,
+  type DbConnection,
+} from "../src/index.js";
+import {
+  acceptAgentTeamRequestInTransaction,
+  enqueueAgentTeamTaskInTransaction,
+  assertAgentTeamTaskQueueInTransaction,
+  cancelAgentTeamTaskTree,
+  getAgentTeamRequest,
+  getAgentTeamTask,
+  reserveAgentTeamChildTaskInTransaction,
+  saveAgentTeamDefinition,
+  setProjectAgentTeam,
+} from "../src/data/agent-teams.js";
+import { createMigratedConnection } from "../src/testing.js";
+
+const opened: DbConnection[] = [];
+afterEach(() => {
+  for (const db of opened.splice(0)) db.$client.close();
+});
+
+function definition(revision = 1, maxTasks = 20) {
+  const role = (
+    id: string,
+    kind: "orchestrator" | "worker",
+    allowed: string[],
+    permissionMode: "full" | "accept-edits",
+  ) => ({
+    id,
+    name: id,
+    kind,
+    providerId: "codex",
+    model: "selected-model",
+    reasoningLevel: "high",
+    permissionMode,
+    accountBindingId: null,
+    instructions: {
+      systemPrompt: id + " prompt",
+      rules: id + " rules",
+      revision: 0,
+    },
+    delegation: {
+      enabled: allowed.length > 0,
+      allowedRoleIds: allowed,
+      maxChildren: allowed.length ? 6 : 0,
+      maxConcurrentChildren: allowed.length ? 1 : 0,
+    },
+  });
+  return agentTeamDefinitionSchema.parse({
+    id: "team",
+    projectId: PERSONAL_PROJECT_ID,
+    name: "Team",
+    revision,
+    entryRoleId: "lead",
+    instructions: {
+      rules: revision === 1 ? "Original team rules" : "Changed team rules",
+      revision,
+    },
+    limits: { maxConcurrentExecutions: 1, maxTasks, maxDepth: 3 },
+    roles: [
+      role("lead", "orchestrator", ["worker"], "full"),
+      role("worker", "worker", ["reviewer"], "accept-edits"),
+      role("reviewer", "worker", [], "accept-edits"),
+    ],
+    edges: [],
+  });
+}
+
+function setup() {
+  const db = createMigratedConnection();
+  opened.push(db);
+  const origin = createThread(db, noopNotifier, {
+    projectId: PERSONAL_PROJECT_ID,
+    providerId: "codex",
+    status: "idle",
+  });
+  saveAgentTeamDefinition(db, {
+    definition: definition(),
+    expectedRevision: null,
+  });
+  setProjectAgentTeam(db, {
+    projectId: PERSONAL_PROJECT_ID,
+    teamId: "team",
+    expectedRevision: null,
+  });
+  return { db, origin };
+}
+
+function accept(
+  db: DbConnection,
+  originThreadId: string,
+  key = "request",
+  text = "Implement the change",
+) {
+  return db.transaction(
+    (tx) =>
+      acceptAgentTeamRequestInTransaction(tx, {
+        projectId: PERSONAL_PROJECT_ID,
+        originThreadId,
+        originRequestId: key,
+        idempotencyKey: key,
+        input: [{ type: "text", text, mentions: [] }],
+        permissionCeiling: "full",
+      }),
+    { behavior: "immediate" },
+  );
+}
+
+function child(
+  db: DbConnection,
+  parentTaskId: string,
+  key: string,
+  roleId = "worker",
+) {
+  return db.transaction(
+    (tx) =>
+      reserveAgentTeamChildTaskInTransaction(tx, {
+        parentTaskId,
+        parentGeneration: 0,
+        requestGeneration: 0,
+        delegationKey: key,
+        roleId,
+        prompt: "Delegated " + key,
+      }),
+    { behavior: "immediate" },
+  );
+}
+
+function queueTask(db: DbConnection, taskId: string, parentThreadId: string) {
+  const thread = createThread(db, noopNotifier, {
+    projectId: PERSONAL_PROJECT_ID,
+    providerId: "codex",
+    parentThreadId,
+    status: "pending",
+  });
+  const execution = db.transaction(
+    (tx) =>
+      enqueueAgentTeamTaskInTransaction(tx, {
+        taskId,
+        taskGeneration: 0,
+        requestGeneration: 0,
+        threadId: thread.id,
+      }),
+    { behavior: "immediate" },
+  );
+  return {
+    thread,
+    execution,
+    queue: getQueuedThreadMessage(db, execution.queuedMessageId)!,
+  };
+}
+
+describe("core-owned team persistence", () => {
+  it("rolls request, snapshot and root back together when message acceptance fails", () => {
+    const { db, origin } = setup();
+    expect(() =>
+      db.transaction((tx) => {
+        acceptAgentTeamRequestInTransaction(tx, {
+          projectId: PERSONAL_PROJECT_ID,
+          originThreadId: origin.id,
+          originRequestId: "atomic",
+          idempotencyKey: "atomic",
+          input: [{ type: "text", text: "Work", mentions: [] }],
+          permissionCeiling: "full",
+        });
+        throw new Error("message append failed");
+      }),
+    ).toThrow("message append failed");
+    expect(db.select().from(agentTeamRequests).all()).toEqual([]);
+    expect(db.select().from(agentTeamTasks).all()).toEqual([]);
+  });
+
+  it("replays one accepted root after edits and restart without replacing its snapshot", () => {
+    const { db, origin } = setup();
+    const first = accept(db, origin.id);
+    saveAgentTeamDefinition(db, {
+      definition: definition(2),
+      expectedRevision: 1,
+    });
+    const reopened = createConnection(db.$client.serialize());
+    opened.push(reopened);
+    const replay = accept(reopened, origin.id);
+    expect(replay.created).toBe(false);
+    expect(replay.request.id).toBe(first.request.id);
+    expect(replay.task.id).toBe(first.task.id);
+    expect(replay.request.snapshot.instructions.rules).toBe(
+      "Original team rules",
+    );
+    expect(replay.request.snapshot.revision).toBe(1);
+    expect(
+      Object.isFrozen(replay.request.snapshot.roles[0]!.instructions),
+    ).toBe(true);
+    expect(reopened.select().from(agentTeamTasks).all()).toHaveLength(1);
+  });
+
+  it("rejects reused input identity and does not create another request", () => {
+    const { db, origin } = setup();
+    accept(db, origin.id);
+    expect(() => accept(db, origin.id, "request", "Different task")).toThrow(
+      "already been used",
+    );
+    expect(db.select().from(agentTeamRequests).all()).toHaveLength(1);
+  });
+
+  it("rejects stale configuration and binding revisions", () => {
+    const { db } = setup();
+    expect(() =>
+      saveAgentTeamDefinition(db, {
+        definition: definition(2),
+        expectedRevision: 0,
+      }),
+    ).toThrow("revision changed");
+    expect(() =>
+      setProjectAgentTeam(db, {
+        projectId: PERSONAL_PROJECT_ID,
+        teamId: "team",
+        expectedRevision: null,
+      }),
+    ).toThrow("binding changed");
+  });
+
+  it("does not bind another project's team or accept from a foreign origin", () => {
+    const { db, origin } = setup();
+    db.insert(projects)
+      .values({
+        id: "other-project",
+        name: "Other",
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    expect(() =>
+      setProjectAgentTeam(db, {
+        projectId: "other-project",
+        teamId: "team",
+        expectedRevision: null,
+      }),
+    ).toThrow("not available");
+    expect(() =>
+      db.transaction((tx) =>
+        acceptAgentTeamRequestInTransaction(tx, {
+          projectId: "other-project",
+          originThreadId: origin.id,
+          originRequestId: "foreign",
+          idempotencyKey: "foreign",
+          input: [{ type: "text", text: "Work", mentions: [] }],
+          permissionCeiling: "full",
+        }),
+      ),
+    ).toThrow("Origin conversation not found");
+  });
+
+  it("keeps origin inputs and role snapshots independent from caller changes", () => {
+    const { db, origin } = setup();
+    const input: PromptInput[] = [
+      { type: "text", text: "Original", mentions: [] },
+    ];
+    const first = db.transaction((tx) =>
+      acceptAgentTeamRequestInTransaction(tx, {
+        projectId: PERSONAL_PROJECT_ID,
+        originThreadId: origin.id,
+        originRequestId: "input",
+        idempotencyKey: "input",
+        input,
+        permissionCeiling: "full",
+      }),
+    );
+    input[0] = { type: "text", text: "Changed", mentions: [] };
+    expect(getAgentTeamRequest(db, first.request.id)?.input).toEqual([
+      { type: "text", text: "Original", mentions: [] },
+    ]);
+  });
+
+  it("reserves root → specialist → subagent using the accepted rules and idempotent child identity", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const worker = child(db, root.task.id, "implementation");
+    const reviewer = child(db, worker.id, "tests", "reviewer");
+    expect(worker.depth).toBe(1);
+    expect(reviewer.depth).toBe(2);
+    expect(reviewer.requestId).toBe(root.request.id);
+    expect(child(db, root.task.id, "implementation").id).toBe(worker.id);
+    expect(db.select().from(agentTeamTasks).all()).toHaveLength(3);
+    expect(() =>
+      db.transaction((tx) =>
+        reserveAgentTeamChildTaskInTransaction(tx, {
+          parentTaskId: root.task.id,
+          parentGeneration: 0,
+          requestGeneration: 0,
+          delegationKey: "implementation",
+          roleId: "worker",
+          prompt: "Changed payload",
+        }),
+      ),
+    ).toThrow("identity has already been used");
+  });
+
+  it("prevents unknown roles, forbidden delegation and permission widening", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    expect(() => child(db, root.task.id, "unknown", "missing")).toThrow(
+      "Unknown team role",
+    );
+    expect(() => child(db, root.task.id, "skip", "reviewer")).toThrow(
+      "does not allow",
+    );
+    expect(() =>
+      db.transaction((tx) =>
+        acceptAgentTeamRequestInTransaction(tx, {
+          projectId: PERSONAL_PROJECT_ID,
+          originThreadId: origin.id,
+          originRequestId: "lower",
+          idempotencyKey: "lower",
+          input: [{ type: "text", text: "Work", mentions: [] }],
+          permissionCeiling: "accept-edits",
+        }),
+      ),
+    ).toThrow("permission ceiling");
+    expect(db.select().from(agentTeamTasks).all()).toHaveLength(1);
+  });
+
+  it("consumes task capacity once and never uses edited limits for an accepted request", () => {
+    const { db, origin } = setup();
+    const limited = agentTeamDefinitionSchema.parse({
+      ...definition(2),
+      limits: { maxConcurrentExecutions: 1, maxTasks: 2, maxDepth: 3 },
+      roles: definition().roles.map((role) => ({
+        ...role,
+        delegation: role.delegation.enabled
+          ? { ...role.delegation, maxChildren: 1 }
+          : role.delegation,
+      })),
+    });
+    saveAgentTeamDefinition(db, { definition: limited, expectedRevision: 1 });
+    const root = accept(db, origin.id);
+    const worker = child(db, root.task.id, "one");
+    saveAgentTeamDefinition(db, {
+      definition: definition(3),
+      expectedRevision: 2,
+    });
+    expect(child(db, root.task.id, "one").id).toBe(worker.id);
+    expect(() => child(db, root.task.id, "two")).toThrow("capacity");
+    expect(() => child(db, worker.id, "grandchild", "reviewer")).toThrow(
+      "capacity",
+    );
+  });
+
+  it("binds the existing durable queue receipt exactly once before dispatch", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const boundRoot = queueTask(db, root.task.id, origin.id);
+    const worker = child(db, root.task.id, "one");
+    const boundWorker = queueTask(db, worker.id, boundRoot.thread.id);
+    const replay = db.transaction((tx) =>
+      enqueueAgentTeamTaskInTransaction(tx, {
+        taskId: worker.id,
+        taskGeneration: 0,
+        requestGeneration: 0,
+        threadId: boundWorker.thread.id,
+      }),
+    );
+    expect(replay.id).toBe(boundWorker.execution.id);
+    expect(getAgentTeamTask(db, worker.id)?.status).toBe("queued");
+    expect(db.select().from(agentTeamTaskExecutions).all()).toHaveLength(2);
+  });
+
+  it("rolls a mismatched queued execution back instead of orphaning a queue assignment", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const wrong = createThread(db, noopNotifier, {
+      projectId: PERSONAL_PROJECT_ID,
+      providerId: "pi",
+      parentThreadId: origin.id,
+      status: "pending",
+    });
+    expect(() =>
+      db.transaction((tx) =>
+        enqueueAgentTeamTaskInTransaction(tx, {
+          taskId: root.task.id,
+          taskGeneration: 0,
+          requestGeneration: 0,
+          threadId: wrong.id,
+        }),
+      ),
+    ).toThrow("unstarted child");
+    expect(db.select().from(agentTeamTaskExecutions).all()).toEqual([]);
+    expect(getAgentTeamTask(db, root.task.id)?.status).toBe("accepted");
+  });
+
+  it("rejects a child attached to a sibling's conversation", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    queueTask(db, root.task.id, origin.id);
+    const worker = child(db, root.task.id, "one");
+    expect(() => queueTask(db, worker.id, origin.id)).toThrow(
+      "unstarted child",
+    );
+  });
+
+  it("cancels a specialist subtree and returns its execution IDs while preserving siblings", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const boundRoot = queueTask(db, root.task.id, origin.id);
+    const worker = child(db, root.task.id, "one");
+    const sibling = child(db, root.task.id, "two");
+    const boundWorker = queueTask(db, worker.id, boundRoot.thread.id);
+    const grandchild = child(db, worker.id, "nested", "reviewer");
+    const boundGrandchild = queueTask(db, grandchild.id, boundWorker.thread.id);
+    const cancelled = cancelAgentTeamTaskTree(db, {
+      taskId: worker.id,
+      expectedGeneration: 0,
+    });
+    expect(new Set(cancelled.taskIds)).toEqual(
+      new Set([worker.id, grandchild.id]),
+    );
+    expect(new Set(cancelled.threadIds)).toEqual(
+      new Set([boundWorker.thread.id, boundGrandchild.thread.id]),
+    );
+    expect(getAgentTeamTask(db, sibling.id)?.status).toBe("accepted");
+    expect(getAgentTeamTask(db, root.task.id)?.status).toBe("queued");
+    expect(getAgentTeamRequest(db, root.request.id)?.status).toBe("accepted");
+    expect(() => child(db, grandchild.id, "late", "reviewer")).toThrow(
+      "no longer available",
+    );
+    expect(
+      cancelAgentTeamTaskTree(db, { taskId: worker.id, expectedGeneration: 0 })
+        .threadIds,
+    ).toEqual(cancelled.threadIds);
+  });
+
+  it("fences an entire request once across repeated Stop and restart", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    child(db, root.task.id, "one");
+    cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+    cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+    expect(getAgentTeamRequest(db, root.request.id)?.generation).toBe(1);
+    const reopened = createConnection(db.$client.serialize());
+    opened.push(reopened);
+    expect(() => child(reopened, root.task.id, "late")).toThrow(
+      "no longer available",
+    );
+    expect(
+      reopened
+        .select()
+        .from(agentTeamTasks)
+        .all()
+        .every((task) => task.status === "cancelled"),
+    ).toBe(true);
+  });
+
+  it("does not accept an origin after it was archived", () => {
+    const { db, origin } = setup();
+    db.update(threads)
+      .set({ archivedAt: Date.now() })
+      .where(eq(threads.id, origin.id))
+      .run();
+    expect(() => accept(db, origin.id)).toThrow(
+      "Origin conversation not found",
+    );
+    expect(db.select().from(agentTeamRequests).all()).toHaveLength(0);
+  });
+
+  it("keeps completed results and does not convert cancellation into success", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const worker = child(db, root.task.id, "done");
+    db.update(agentTeamTasks)
+      .set({ status: "completed", result: "Verified" })
+      .where(eq(agentTeamTasks.id, worker.id))
+      .run();
+    cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+    expect(getAgentTeamTask(db, worker.id)?.result).toBe("Verified");
+    expect(getAgentTeamTask(db, worker.id)?.status).toBe("completed");
+    expect(getAgentTeamTask(db, root.task.id)?.status).toBe("cancelled");
+  });
+  it("writes the exact accepted input and refuses another task's queued conversation", () => {
+    const { db, origin } = setup();
+    const first = accept(db, origin.id, "first", "First input");
+    const second = accept(db, origin.id, "second", "Second input");
+    const bound = queueTask(db, first.task.id, origin.id);
+    expect(JSON.parse(bound.queue.content)).toEqual([
+      { type: "text", text: "First input", mentions: [] },
+    ]);
+    expect(() =>
+      db.transaction((tx) =>
+        enqueueAgentTeamTaskInTransaction(tx, {
+          taskId: second.task.id,
+          taskGeneration: 0,
+          requestGeneration: 0,
+          threadId: bound.thread.id,
+        }),
+      ),
+    ).toThrow("unstarted child");
+    expect(getAgentTeamTask(db, second.task.id)?.status).toBe("accepted");
+  });
+
+  it("rejects edited queue input both on replay and on pre-admission validation", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    db.update(queuedThreadMessages)
+      .set({
+        content: JSON.stringify([
+          { type: "text", text: "Different input", mentions: [] },
+        ]),
+      })
+      .where(eq(queuedThreadMessages.id, bound.queue.id))
+      .run();
+    expect(() =>
+      db.transaction((tx) =>
+        enqueueAgentTeamTaskInTransaction(tx, {
+          taskId: root.task.id,
+          taskGeneration: 0,
+          requestGeneration: 0,
+          threadId: bound.thread.id,
+        }),
+      ),
+    ).toThrow("was modified");
+    expect(() =>
+      db.transaction((tx) =>
+        assertAgentTeamTaskQueueInTransaction(tx, bound.queue.id),
+      ),
+    ).toThrow("was modified");
+  });
+
+  it("preserves an immutable execution tombstone when its child conversation is purged", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    db.delete(threads).where(eq(threads.id, bound.thread.id)).run();
+    expect(db.select().from(agentTeamTaskExecutions).all()).toHaveLength(1);
+    expect(() => queueTask(db, root.task.id, origin.id)).toThrow(
+      "already has an execution",
+    );
+    expect(db.$client.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+
+  it("rejects changing the binding of a soft-deleted project", () => {
+    const { db } = setup();
+    db.update(projects)
+      .set({ deletedAt: Date.now() })
+      .where(eq(projects.id, PERSONAL_PROJECT_ID))
+      .run();
+    expect(() =>
+      setProjectAgentTeam(db, {
+        projectId: PERSONAL_PROJECT_ID,
+        teamId: "team",
+        expectedRevision: 1,
+      }),
+    ).toThrow("Project not found");
+  });
+
+  it("does not adopt an unrelated pre-existing queued message", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const thread = createThread(db, noopNotifier, {
+      projectId: PERSONAL_PROJECT_ID,
+      providerId: "codex",
+      parentThreadId: origin.id,
+      status: "pending",
+    });
+    db.transaction((tx) =>
+      createQueuedThreadMessageInTransaction(tx, {
+        threadId: thread.id,
+        providerId: "codex",
+        providerSessionId: null,
+        providerSwitchPolicy: "manual",
+        dependsOnQueuedMessageIds: [],
+        content: [{ type: "text", text: "Another request", mentions: [] }],
+        model: "selected-model",
+        reasoningLevel: "high",
+        permissionMode: "full",
+        serviceTier: "default",
+        waitingOn: null,
+        sendAt: null,
+        payload: { kind: "inline" },
+        systemNotice: null,
+      }),
+    );
+    expect(() =>
+      db.transaction((tx) =>
+        enqueueAgentTeamTaskInTransaction(tx, {
+          taskId: root.task.id,
+          taskGeneration: 0,
+          requestGeneration: 0,
+          threadId: thread.id,
+        }),
+      ),
+    ).toThrow("unstarted child");
+    expect(db.select().from(agentTeamTaskExecutions).all()).toHaveLength(0);
+  });
+
+  it("upgrades an existing conversation and queue without inventing a default team", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    db.$client.exec(
+      "DROP TABLE agent_team_task_executions; DROP TABLE agent_team_tasks; DROP TABLE agent_team_requests; DROP TABLE project_agent_team_bindings; DROP TABLE agent_teams",
+    );
+    db.$client
+      .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
+      .run(1796544709541);
+    migrate(db);
+    migrate(db);
+    expect(getQueuedThreadMessage(db, bound.queue.id)?.content).toBe(
+      bound.queue.content,
+    );
+    expect(db.select().from(agentTeamRequests).all()).toEqual([]);
+    expect(db.select().from(agentTeamTasks).all()).toEqual([]);
+    expect(() => accept(db, origin.id, "after-upgrade")).toThrow(
+      "No team is attached",
+    );
+    expect(db.$client.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+
+  it("allows normal project purge without leaving cross-project request rows", () => {
+    const { db } = setup();
+    const id = "purge-project";
+    db.insert(projects)
+      .values({ id, name: "Purge", createdAt: 1, updatedAt: 1 })
+      .run();
+    const origin = createThread(db, noopNotifier, {
+      projectId: id,
+      providerId: "codex",
+      status: "idle",
+    });
+    saveAgentTeamDefinition(db, {
+      definition: agentTeamDefinitionSchema.parse({
+        ...definition(),
+        id: "purge-team",
+        projectId: id,
+      }),
+      expectedRevision: null,
+    });
+    setProjectAgentTeam(db, {
+      projectId: id,
+      teamId: "purge-team",
+      expectedRevision: null,
+    });
+    db.transaction((tx) =>
+      acceptAgentTeamRequestInTransaction(tx, {
+        projectId: id,
+        originThreadId: origin.id,
+        originRequestId: "purge",
+        idempotencyKey: "purge",
+        input: [{ type: "text", text: "Purge test", mentions: [] }],
+        permissionCeiling: "full",
+      }),
+    );
+    db.delete(projects).where(eq(projects.id, id)).run();
+    expect(
+      db
+        .select()
+        .from(agentTeamRequests)
+        .where(eq(agentTeamRequests.projectId, id))
+        .all(),
+    ).toEqual([]);
+    expect(db.$client.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+
+  it("replays an admitted execution from its durable receipt after queue consumption", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    db.transaction((tx) => {
+      recordQueuedTaskRunsAdmittedInTransaction(tx, {
+        queuedMessages: [bound.queue],
+        requestId: encodeClientTurnRequestIdNumber({ value: 1 }),
+        source: { providerId: "codex", providerSessionId: null },
+        threadId: bound.thread.id,
+      });
+      tx.delete(queuedThreadMessages)
+        .where(eq(queuedThreadMessages.id, bound.queue.id))
+        .run();
+      tx.update(threads)
+        .set({ status: "starting" })
+        .where(eq(threads.id, bound.thread.id))
+        .run();
+    });
+    const replay = db.transaction((tx) =>
+      enqueueAgentTeamTaskInTransaction(tx, {
+        taskId: root.task.id,
+        taskGeneration: 0,
+        requestGeneration: 0,
+        threadId: bound.thread.id,
+      }),
+    );
+    expect(replay.id).toBe(bound.execution.id);
+    expect(db.select().from(queuedThreadMessages).all()).toHaveLength(0);
+    expect(db.select().from(agentTeamTaskExecutions).all()).toHaveLength(1);
+    expect(db.select().from(queuedTaskRuns).get()?.state).toBe("running");
+  });
+
+  it("does not recreate a consumed queue when its durable receipt is still unaccepted", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    db.delete(queuedThreadMessages)
+      .where(eq(queuedThreadMessages.id, bound.queue.id))
+      .run();
+    expect(() =>
+      db.transaction((tx) =>
+        enqueueAgentTeamTaskInTransaction(tx, {
+          taskId: root.task.id,
+          taskGeneration: 0,
+          requestGeneration: 0,
+          threadId: bound.thread.id,
+        }),
+      ),
+    ).toThrow("needs reconciliation");
+    expect(db.select().from(queuedThreadMessages).all()).toHaveLength(0);
+    expect(db.select().from(agentTeamTaskExecutions).all()).toHaveLength(1);
+  });
+});

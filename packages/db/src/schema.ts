@@ -56,6 +56,7 @@ import type {
   ProjectKind,
 } from "@bb/domain";
 import type { RetainedEventOutputPath } from "./retained-event-output.js";
+export * from "./agent-team-schema.js";
 
 export const authUsers = sqliteTable(
   "user",

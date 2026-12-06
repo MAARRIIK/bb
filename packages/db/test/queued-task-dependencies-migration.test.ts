@@ -73,6 +73,12 @@ describe("queued task dependencies migration", () => {
       const names = columns.map((column) => `"${column.name}"`).join(", ");
       db.$client.exec(`
         DROP INDEX events_thread_type_provider_session_sequence_idx;
+        DROP TABLE agent_team_task_executions;
+        DROP TABLE agent_team_tasks;
+        DROP TABLE agent_team_requests;
+        DROP TABLE project_agent_team_bindings;
+        DROP TABLE agent_teams;
+        DROP TABLE thread_run_dispatches;
         DROP TABLE queued_task_runs;
         CREATE TABLE __old_queued_thread_messages (${definitions});
         INSERT INTO __old_queued_thread_messages (${names}) SELECT ${names} FROM queued_thread_messages;

@@ -1,4 +1,5 @@
 export * from "./app-settings.js";
+export * from "./agent-teams.js";
 export * from "./app-theme.js";
 export * from "./auth-api-keys.js";
 export * from "./environment-hook-operations.js";

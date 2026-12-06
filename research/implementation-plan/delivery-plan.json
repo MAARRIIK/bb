@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "reviewed-ready-for-implementation",
+  "status": "implementation-in-progress",
   "prototypeTag": "prototype-final-20261206-15",
   "prototypeEvidence": "design/assets/verification/final14/source-manifest.json",
   "updatedOn": "2026-12-06",
@@ -31,7 +31,7 @@
         "M0"
       ],
       "gate": "Select persistence/runtime ownership from three candidates using crash evidence and existing lifecycle reuse",
-      "status": "planned",
+      "status": "in_progress",
       "features": [
         "F23",
         "F24",

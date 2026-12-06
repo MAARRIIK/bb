@@ -1,0 +1,202 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+  type AnySQLiteColumn,
+} from "drizzle-orm/sqlite-core";
+import type {
+  AgentTeamDefinition,
+  PermissionMode,
+  PromptInput,
+} from "@bb/domain";
+import { projects, threads } from "./schema.js";
+
+export const agentTeams = sqliteTable(
+  "agent_teams",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+    name: text("name").notNull(),
+    definition: text("definition", { mode: "json" })
+      .$type<AgentTeamDefinition>()
+      .notNull(),
+    archivedAt: integer("archived_at"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("agent_teams_project_idx").on(t.projectId, t.archivedAt, t.id),
+    check("agent_teams_revision_check", sql.raw('"revision" > 0')),
+  ],
+);
+
+export const projectAgentTeamBindings = sqliteTable(
+  "project_agent_team_bindings",
+  {
+    projectId: text("project_id")
+      .primaryKey()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => agentTeams.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("project_agent_team_bindings_team_idx").on(t.teamId),
+    check(
+      "project_agent_team_bindings_revision_check",
+      sql.raw('"revision" > 0'),
+    ),
+  ],
+);
+
+export const agentTeamRequests = sqliteTable(
+  "agent_team_requests",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => agentTeams.id, { onDelete: "no action" }),
+    originThreadId: text("origin_thread_id")
+      .notNull()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    originRequestId: text("origin_request_id").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    input: text("input", { mode: "json" }).$type<PromptInput[]>().notNull(),
+    payloadHash: text("payload_hash").notNull(),
+    snapshot: text("snapshot", { mode: "json" })
+      .$type<AgentTeamDefinition>()
+      .notNull(),
+    status: text("status", {
+      enum: ["accepted", "running", "completed", "failed", "cancelled"],
+    }).notNull(),
+    generation: integer("generation").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("agent_team_requests_idempotency_idx").on(
+      t.originThreadId,
+      t.idempotencyKey,
+    ),
+    uniqueIndex("agent_team_requests_origin_idx").on(
+      t.originThreadId,
+      t.originRequestId,
+    ),
+    index("agent_team_requests_project_status_idx").on(
+      t.projectId,
+      t.status,
+      t.id,
+    ),
+    index("agent_team_requests_team_idx").on(t.teamId, t.id),
+    check("agent_team_requests_generation_check", sql.raw('"generation" >= 0')),
+    check(
+      "agent_team_requests_status_check",
+      sql.raw(
+        "\"status\" IN ('accepted','running','completed','failed','cancelled')",
+      ),
+    ),
+  ],
+);
+
+export const agentTeamTasks = sqliteTable(
+  "agent_team_tasks",
+  {
+    id: text("id").primaryKey(),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => agentTeamRequests.id, { onDelete: "cascade" }),
+    parentTaskId: text("parent_task_id").references(
+      (): AnySQLiteColumn => agentTeamTasks.id,
+      { onDelete: "cascade" },
+    ),
+    roleId: text("role_id").notNull(),
+    delegationKey: text("delegation_key").notNull(),
+    prompt: text("prompt").notNull(),
+    depth: integer("depth").notNull(),
+    permissionCeiling: text("permission_ceiling")
+      .$type<PermissionMode>()
+      .notNull(),
+    status: text("status", {
+      enum: [
+        "accepted",
+        "queued",
+        "running",
+        "awaiting_review",
+        "completed",
+        "failed",
+        "cancelled",
+      ],
+    }).notNull(),
+    generation: integer("generation").notNull(),
+    result: text("result"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("agent_team_tasks_delegation_idx").on(
+      t.requestId,
+      t.delegationKey,
+    ),
+    uniqueIndex("agent_team_tasks_root_idx")
+      .on(t.requestId)
+      .where(sql.raw('"parent_task_id" IS NULL')),
+    index("agent_team_tasks_parent_idx").on(t.parentTaskId, t.status, t.id),
+    index("agent_team_tasks_request_idx").on(t.requestId, t.status, t.id),
+    check(
+      "agent_team_tasks_depth_check",
+      sql.raw(
+        '"depth" BETWEEN 0 AND 3 AND ("parent_task_id" IS NULL) = ("depth" = 0)',
+      ),
+    ),
+    check("agent_team_tasks_generation_check", sql.raw('"generation" >= 0')),
+    check(
+      "agent_team_tasks_status_check",
+      sql.raw(
+        "\"status\" IN ('accepted','queued','running','awaiting_review','completed','failed','cancelled')",
+      ),
+    ),
+  ],
+);
+
+export const agentTeamTaskExecutions = sqliteTable(
+  "agent_team_task_executions",
+  {
+    id: text("id").primaryKey(),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => agentTeamTasks.id, { onDelete: "cascade" }),
+    attempt: integer("attempt").notNull(),
+    taskGeneration: integer("task_generation").notNull(),
+    requestGeneration: integer("request_generation").notNull(),
+    threadId: text("thread_id").notNull(),
+    queuedMessageId: text("queued_message_id").notNull(),
+    queuedContentHash: text("queued_content_hash").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("agent_team_task_executions_attempt_idx").on(
+      t.taskId,
+      t.attempt,
+    ),
+    uniqueIndex("agent_team_task_executions_queue_idx").on(t.queuedMessageId),
+    uniqueIndex("agent_team_task_executions_thread_idx").on(t.threadId),
+    check(
+      "agent_team_task_executions_attempt_check",
+      sql.raw(
+        '"attempt" > 0 AND "task_generation" >= 0 AND "request_generation" >= 0',
+      ),
+    ),
+  ],
+);
