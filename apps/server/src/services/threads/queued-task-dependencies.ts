@@ -1,4 +1,5 @@
 import { createQueuedMessageClaimLostError } from "./queue-waits.js";
+import { reconcileAgentTeamThreadInTransaction } from "../teams/agent-team-results.js";
 import { z } from "zod";
 import {
   bindQueuedTaskRunsToTurnInTransaction,
@@ -221,6 +222,8 @@ export function applyQueuedTaskServerEventInTransaction(
       source,
     );
   }
-  if (changed.length > 0)
+  if (changed.length > 0) {
     refreshQueuedTaskDependencyWaitsInTransaction(tx, event.threadId);
+    reconcileAgentTeamThreadInTransaction(tx, event.threadId);
+  }
 }

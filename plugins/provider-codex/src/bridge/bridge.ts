@@ -545,6 +545,7 @@ const codexProviderOptionsSchema = z
   .object({
     memoryEnabled: z.boolean().optional(),
     providerSubagentsEnabled: z.boolean().optional(),
+    managedNativeSubagentsDisabled: z.literal(true).optional(),
     maxConcurrentSubagents: maxConcurrentSubagentsSchema.optional(),
     additionalWorkspaceWriteRoots: z.array(z.string()).optional(),
   })
@@ -570,6 +571,12 @@ function decodeCodexOptions(
         : {}),
       ...(decoded.providerSubagentsEnabled !== undefined
         ? { providerSubagentsEnabled: decoded.providerSubagentsEnabled }
+        : {}),
+      ...(decoded.managedNativeSubagentsDisabled !== undefined
+        ? {
+            managedNativeSubagentsDisabled:
+              decoded.managedNativeSubagentsDisabled,
+          }
         : {}),
       ...(decoded.maxConcurrentSubagents !== undefined
         ? { maxConcurrentSubagents: decoded.maxConcurrentSubagents }
@@ -604,6 +611,8 @@ function constructionSignature(
     reasoningLevel: sessionOptions.reasoningLevel ?? null,
     memoryEnabled: sessionOptions.memoryEnabled ?? null,
     providerSubagentsEnabled: sessionOptions.providerSubagentsEnabled ?? null,
+    managedNativeSubagentsDisabled:
+      sessionOptions.managedNativeSubagentsDisabled ?? null,
     maxConcurrentSubagents: sessionOptions.maxConcurrentSubagents ?? null,
     envHash,
   });

@@ -27,6 +27,7 @@ export type CodexSessionOptions = {
   reasoningLevel?: ReasoningLevel;
   memoryEnabled?: boolean;
   providerSubagentsEnabled?: boolean;
+  managedNativeSubagentsDisabled?: true;
   maxConcurrentSubagents?: number;
   instructions?: string;
   envVars?: Record<string, string>;
@@ -634,6 +635,13 @@ function buildShellEnvironmentPolicyConfig(
 export function buildCodexConfig(
   args: BuildCodexConfigArgs,
 ): { [key in string]?: JsonValue } | undefined {
+  if (
+    args.options?.managedNativeSubagentsDisabled &&
+    !args.supportsAgentsEnabled
+  )
+    throw new Error(
+      "Managed team execution requires Codex with native subagent isolation support",
+    );
   const config: { [key in string]?: JsonValue } = {};
   if (args.threadId) {
     config["shell_environment_policy.set.BB_THREAD_ID"] = args.threadId;
@@ -649,7 +657,10 @@ export function buildCodexConfig(
       args.options.reasoningLevel,
     );
   }
-  if (args.options?.providerSubagentsEnabled === false) {
+  if (
+    args.options?.managedNativeSubagentsDisabled ||
+    args.options?.providerSubagentsEnabled === false
+  ) {
     if (args.supportsAgentsEnabled) {
       config["agents.enabled"] = false;
       config["features.multi_agent_v2"] = false;

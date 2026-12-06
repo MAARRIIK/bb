@@ -1,6 +1,8 @@
 import type { DbConnection } from "../../src/index.js";
 
 export function dropAgentTeamTables(db: DbConnection): void {
+  db.$client.exec("DROP TABLE IF EXISTS agent_team_task_results");
+  db.$client.exec("DROP TABLE IF EXISTS agent_team_managed_inputs");
   db.$client.exec(
     "DROP TABLE IF EXISTS agent_team_task_executions; DROP TABLE IF EXISTS agent_team_tasks; DROP TABLE IF EXISTS agent_team_requests; DROP TABLE IF EXISTS project_agent_team_bindings; DROP TABLE IF EXISTS agent_teams",
   );

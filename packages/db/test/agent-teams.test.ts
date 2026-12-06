@@ -21,6 +21,11 @@ import {
   agentTeamRequests,
   agentTeamTasks,
   agentTeamTaskExecutions,
+  agentTeamManagedInputs,
+  agentTeamTaskResults,
+  events,
+  bindQueuedTaskRunsToTurnInTransaction,
+  settleQueuedTaskRunsForTurnInTransaction,
   queuedThreadMessages,
   projects,
   threads,
@@ -44,6 +49,17 @@ import {
   reserveAgentTeamChildTaskInTransaction,
   saveAgentTeamDefinition,
   setProjectAgentTeam,
+  getAgentTeamManagedInputByQueue,
+  getAgentTeamResultByInput,
+  recordManagedYieldInTransaction,
+  recordAgentTeamResultInTransaction,
+  normalizeAgentTeamResultOutput,
+  enqueueAgentTeamContinuationInTransaction,
+  verifyAgentTeamResultInTransaction,
+  listAgentTeamTerminalInputsForThread,
+  listAgentTeamInputsNeedingReconciliation,
+  getAgentTeamTurnFinalMessage,
+  listAgentTeamResultsForInput,
 } from "../src/data/agent-teams.js";
 import { createMigratedConnection } from "../src/testing.js";
 
@@ -844,7 +860,7 @@ describe("core-owned team persistence", () => {
     const root = accept(db, origin.id);
     const bound = queueTask(db, root.task.id, origin.id);
     db.$client.exec(
-      "DROP TABLE agent_team_task_executions; DROP TABLE agent_team_tasks; DROP TABLE agent_team_requests; DROP TABLE project_agent_team_bindings; DROP TABLE agent_teams",
+      "DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs; DROP TABLE agent_team_task_executions; DROP TABLE agent_team_tasks; DROP TABLE agent_team_requests; DROP TABLE project_agent_team_bindings; DROP TABLE agent_teams",
     );
     db.$client
       .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
@@ -1359,7 +1375,9 @@ it("upgrades a populated 0175 execution to 0176 without changing identity or aut
         statement.includes("CREATE UNIQUE INDEX `agent_team_task_executions_"),
     );
   expect(oldStatements).toHaveLength(4);
-  db.$client.exec("DROP TABLE agent_team_task_executions");
+  db.$client.exec(
+    "DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs; DROP TABLE agent_team_task_executions",
+  );
   for (const statement of oldStatements) db.$client.exec(statement);
   db.$client
     .prepare(
@@ -1406,5 +1424,993 @@ it("upgrades a populated 0175 execution to 0176 without changing identity or aut
     bound.queue.content,
   );
   expect(getAgentTeamExecutionStop(db, original.id)).toBeNull();
+  expect(db.$client.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+});
+
+function admitManaged(
+  db: DbConnection,
+  queuedMessageId: string,
+  value: number,
+) {
+  const queue = getQueuedThreadMessage(db, queuedMessageId)!;
+  const requestId = encodeClientTurnRequestIdNumber({ value });
+  const turnId = "managed-turn-" + value;
+  const source = { providerId: "codex", providerSessionId: null };
+  db.transaction((tx) => {
+    recordQueuedTaskRunsAdmittedInTransaction(tx, {
+      queuedMessages: [queue],
+      requestId,
+      threadId: queue.threadId,
+      source,
+    });
+    tx.delete(queuedThreadMessages)
+      .where(eq(queuedThreadMessages.id, queue.id))
+      .run();
+    bindQueuedTaskRunsToTurnInTransaction(tx, {
+      threadId: queue.threadId,
+      requestId,
+      turnId,
+      source,
+    });
+    tx.update(threads)
+      .set({ status: "active" })
+      .where(eq(threads.id, queue.threadId))
+      .run();
+  });
+  return { queue, requestId, turnId, source };
+}
+
+function finishManaged(
+  db: DbConnection,
+  queuedMessageId: string,
+  value: number,
+  output = "Raw report",
+) {
+  const run = admitManaged(db, queuedMessageId, value);
+  db.transaction((tx) => {
+    tx.insert(events)
+      .values({
+        id: "managed-message-" + value,
+        threadId: run.queue.threadId,
+        scopeKind: "turn",
+        turnId: run.turnId,
+        providerId: "codex",
+        providerSessionId: null,
+        sequence: value,
+        type: "item/completed",
+        itemKind: "agentMessage",
+        itemId: "message-" + value,
+        parentToolCallId: null,
+        data: JSON.stringify({
+          item: {
+            type: "agentMessage",
+            id: "message-" + value,
+            text: output,
+            status: "completed",
+          },
+        }),
+        createdAt: Date.now(),
+      })
+      .run();
+    settleQueuedTaskRunsForTurnInTransaction(tx, {
+      threadId: run.queue.threadId,
+      turnId: run.turnId,
+      source: run.source,
+      state: "succeeded",
+      failureReason: null,
+    });
+    tx.update(threads)
+      .set({ status: "idle" })
+      .where(eq(threads.id, run.queue.threadId))
+      .run();
+  });
+  const args = {
+    queuedMessageId,
+    requestId: run.requestId,
+    turnId: run.turnId,
+    source: run.source,
+    terminalState: "succeeded" as const,
+    output,
+    outputEventSequence: value,
+    outputTruncated: false,
+  };
+  return {
+    run,
+    args,
+    received: db.transaction((tx) =>
+      recordAgentTeamResultInTransaction(tx, args),
+    ),
+  };
+}
+
+function yieldManaged(
+  db: DbConnection,
+  queuedMessageId: string,
+  awaitedTaskIds: string[],
+  value: number,
+) {
+  const run = admitManaged(db, queuedMessageId, value);
+  const input = getAgentTeamManagedInputByQueue(db, queuedMessageId)!;
+  db.transaction((tx) =>
+    recordManagedYieldInTransaction(tx, {
+      inputId: input.id,
+      requestId: run.requestId,
+      turnId: run.turnId,
+      source: run.source,
+      awaitedTaskIds,
+    }),
+  );
+  return { run, input };
+}
+
+function completeYield(db: DbConnection, run: ReturnType<typeof admitManaged>) {
+  db.transaction((tx) => {
+    settleQueuedTaskRunsForTurnInTransaction(tx, {
+      threadId: run.queue.threadId,
+      turnId: run.turnId,
+      source: run.source,
+      state: "succeeded",
+      failureReason: null,
+    });
+    tx.update(threads)
+      .set({ status: "idle" })
+      .where(eq(threads.id, run.queue.threadId))
+      .run();
+  });
+}
+
+describe("owned managed turns and unverified results", () => {
+  it("creates an initial input with the exact accepted hash and generations", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    expect(getAgentTeamManagedInputByQueue(db, bound.queue.id)).toMatchObject({
+      executionId: bound.execution.id,
+      kind: "initial",
+      taskGeneration: 0,
+      requestGeneration: 0,
+      queuedContentHash: bound.execution.queuedContentHash,
+      awaitedTaskIds: [],
+      resultIds: [],
+    });
+  });
+
+  it("returns grandchild results through the same worker and root threads without new executions", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const boundRoot = queueTask(db, root.task.id, origin.id);
+    const worker = child(db, root.task.id, "worker");
+    const boundWorker = queueTask(db, worker.id, boundRoot.thread.id);
+    const rootYield = yieldManaged(db, boundRoot.queue.id, [worker.id], 1001);
+    completeYield(db, rootYield.run);
+    const nested = child(db, worker.id, "nested", "reviewer");
+    const boundNested = queueTask(db, nested.id, boundWorker.thread.id);
+    const workerYield = yieldManaged(
+      db,
+      boundWorker.queue.id,
+      [nested.id],
+      1002,
+    );
+    completeYield(db, workerYield.run);
+    const nestedResult = finishManaged(db, boundNested.queue.id, 1003).received
+      .result!;
+    expect(nestedResult.verdict).toBe("unverified");
+    expect(getAgentTeamTask(db, nested.id)?.status).toBe("awaiting_review");
+    const continuation = db.transaction((tx) =>
+      enqueueAgentTeamContinuationInTransaction(tx, {
+        yieldInputId: workerYield.input.id,
+      }),
+    )!;
+    expect(continuation.execution.id).toBe(boundWorker.execution.id);
+    expect(
+      getQueuedThreadMessage(db, continuation.input.queuedMessageId)?.threadId,
+    ).toBe(boundWorker.thread.id);
+    expect(
+      db.transaction((tx) =>
+        enqueueAgentTeamContinuationInTransaction(tx, {
+          yieldInputId: workerYield.input.id,
+        }),
+      )?.created,
+    ).toBe(false);
+    expect(
+      db.transaction((tx) =>
+        assertAgentTeamDispatchInTransaction(tx, {
+          threadId: boundWorker.thread.id,
+          queuedMessageIds: [continuation.input.queuedMessageId],
+        }),
+      )?.input.id,
+    ).toBe(continuation.input.id);
+    const workerTurn = admitManaged(
+      db,
+      continuation.input.queuedMessageId,
+      1004,
+    );
+    db.transaction((tx) =>
+      verifyAgentTeamResultInTransaction(tx, {
+        resultId: nestedResult.id,
+        verdict: "accepted",
+        evidence: { summary: "Checked", references: ["event:1003"] },
+        verifier: { kind: "managed-input", inputId: continuation.input.id },
+      }),
+    );
+    expect(getAgentTeamTask(db, nested.id)?.status).toBe("completed");
+    completeYield(db, workerTurn);
+    const workerResult = db.transaction((tx) =>
+      recordAgentTeamResultInTransaction(tx, {
+        queuedMessageId: continuation.input.queuedMessageId,
+        requestId: workerTurn.requestId,
+        turnId: workerTurn.turnId,
+        source: workerTurn.source,
+        terminalState: "succeeded",
+        output: "",
+        outputEventSequence: null,
+        outputTruncated: false,
+      }),
+    ).result!;
+    const rootContinuation = db.transaction((tx) =>
+      enqueueAgentTeamContinuationInTransaction(tx, {
+        yieldInputId: rootYield.input.id,
+      }),
+    )!;
+    expect(rootContinuation.execution.id).toBe(boundRoot.execution.id);
+    expect(rootContinuation.input.resultIds).toEqual([workerResult.id]);
+    expect(
+      getQueuedThreadMessage(db, rootContinuation.input.queuedMessageId)
+        ?.threadId,
+    ).toBe(boundRoot.thread.id);
+    expect(db.select().from(agentTeamTaskExecutions).all()).toHaveLength(3);
+    expect(getAgentTeamResultByInput(db, rootYield.input.id)).toBeNull();
+    expect(getAgentTeamResultByInput(db, workerYield.input.id)).toBeNull();
+  });
+
+  it("purges a verified child result and its parent verifier input atomically", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const parent = queueTask(db, root.task.id, origin.id);
+    const worker = child(db, root.task.id, "worker");
+    const bound = queueTask(db, worker.id, parent.thread.id);
+    const yielded = yieldManaged(db, parent.queue.id, [worker.id], 1005);
+    completeYield(db, yielded.run);
+    const result = finishManaged(db, bound.queue.id, 1006).received.result!;
+    const continuation = db.transaction((tx) =>
+      enqueueAgentTeamContinuationInTransaction(tx, {
+        yieldInputId: yielded.input.id,
+      }),
+    )!;
+    admitManaged(db, continuation.input.queuedMessageId, 1007);
+    db.transaction((tx) =>
+      verifyAgentTeamResultInTransaction(tx, {
+        resultId: result.id,
+        verdict: "accepted",
+        evidence: { summary: "Checked", references: ["event:1006"] },
+        verifier: { kind: "managed-input", inputId: continuation.input.id },
+      }),
+    );
+    expect(() =>
+      db.delete(projects).where(eq(projects.id, PERSONAL_PROJECT_ID)).run(),
+    ).not.toThrow();
+    expect(db.select().from(agentTeamTaskResults).all()).toEqual([]);
+    expect(db.select().from(agentTeamManagedInputs).all()).toEqual([]);
+    expect(db.$client.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+
+  it("bounds continuation inputs independently from a valid full instruction budget", () => {
+    const { db, origin } = setup();
+    const draft = definition(2);
+    saveAgentTeamDefinition(db, {
+      definition: agentTeamDefinitionSchema.parse({
+        ...draft,
+        instructions: { rules: "t".repeat(10_000), revision: 0 },
+        roles: draft.roles.map((role) =>
+          role.id === "lead"
+            ? {
+                ...role,
+                instructions: {
+                  systemPrompt: "s".repeat(20_000),
+                  rules: "r".repeat(2_764),
+                  revision: 0,
+                },
+              }
+            : role,
+        ),
+      }),
+      expectedRevision: 1,
+    });
+    const root = accept(db, origin.id);
+    const parent = queueTask(db, root.task.id, origin.id);
+    const worker = child(db, root.task.id, "worker");
+    const bound = queueTask(db, worker.id, parent.thread.id);
+    const yielded = yieldManaged(db, parent.queue.id, [worker.id], 1008);
+    completeYield(db, yielded.run);
+    finishManaged(db, bound.queue.id, 1009);
+    const continuation = db.transaction((tx) =>
+      enqueueAgentTeamContinuationInTransaction(tx, {
+        yieldInputId: yielded.input.id,
+      }),
+    )!;
+    const queue = getQueuedThreadMessage(
+      db,
+      continuation.input.queuedMessageId,
+    )!;
+    expect(queue.content.length).toBeLessThan(17_000);
+    expect(continuation.input.resultIds).toHaveLength(1);
+    expect(db.select().from(agentTeamManagedInputs).all()).toHaveLength(3);
+  });
+
+  it("preserves every result membership while bounding a large child's result set summary", () => {
+    const { db, origin } = setup();
+    const draft = definition(2, 1000);
+    saveAgentTeamDefinition(db, {
+      definition: agentTeamDefinitionSchema.parse({
+        ...draft,
+        roles: draft.roles.map((role) =>
+          role.id === "lead"
+            ? { ...role, delegation: { ...role.delegation, maxChildren: 999 } }
+            : role,
+        ),
+      }),
+      expectedRevision: 1,
+    });
+    const root = accept(db, origin.id);
+    const parent = queueTask(db, root.task.id, origin.id);
+    const children = Array.from({ length: 101 }, (_, index) => {
+      const task = child(db, root.task.id, "wide-" + index);
+      return { task, bound: queueTask(db, task.id, parent.thread.id) };
+    });
+    const yielded = yieldManaged(
+      db,
+      parent.queue.id,
+      children.map(({ task }) => task.id),
+      2000,
+    );
+    completeYield(db, yielded.run);
+    for (const [index, { bound }] of children.entries())
+      finishManaged(db, bound.queue.id, 2001 + index, "x".repeat(1000));
+    const continuation = db.transaction((tx) =>
+      enqueueAgentTeamContinuationInTransaction(tx, {
+        yieldInputId: yielded.input.id,
+      }),
+    )!;
+    expect(continuation.input.resultIds).toHaveLength(101);
+    const queue = getQueuedThreadMessage(
+      db,
+      continuation.input.queuedMessageId,
+    )!;
+    const content = JSON.parse(queue.content) as PromptInput[];
+    const text = content
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("\n");
+    expect(text.length).toBeLessThanOrEqual(16_384);
+    expect(text).toContain("contains 101 raw reports");
+    expect(text).toContain("Remaining reports are omitted here");
+    const first = listAgentTeamResultsForInput(db, {
+      inputId: continuation.input.id,
+      limit: 100,
+    });
+    const last = listAgentTeamResultsForInput(db, {
+      inputId: continuation.input.id,
+      afterResultId: first.at(-1)!.id,
+      limit: 100,
+    });
+    expect(first).toHaveLength(100);
+    expect(last).toHaveLength(1);
+    expect(new Set([...first, ...last].map((row) => row.id))).toEqual(
+      new Set(continuation.input.resultIds),
+    );
+  });
+
+  it.each(["failed", "cancelled"] as const)(
+    "records a yielded %s transport as an unverified task result for its parent",
+    (state) => {
+      const { db, origin } = setup();
+      const root = accept(db, origin.id);
+      const boundRoot = queueTask(db, root.task.id, origin.id);
+      const worker = child(db, root.task.id, "worker");
+      const boundWorker = queueTask(db, worker.id, boundRoot.thread.id);
+      const rootYield = yieldManaged(db, boundRoot.queue.id, [worker.id], 1070);
+      completeYield(db, rootYield.run);
+      const nested = child(db, worker.id, "nested", "reviewer");
+      const boundNested = queueTask(db, nested.id, boundWorker.thread.id);
+      const workerYield = yieldManaged(
+        db,
+        boundWorker.queue.id,
+        [nested.id],
+        1071,
+      );
+      db.transaction((tx) => {
+        settleQueuedTaskRunsForTurnInTransaction(tx, {
+          threadId: workerYield.run.queue.threadId,
+          turnId: workerYield.run.turnId,
+          source: workerYield.run.source,
+          state,
+          failureReason: "Yield transport " + state,
+        });
+        tx.update(threads)
+          .set({ status: "idle" })
+          .where(eq(threads.id, boundWorker.thread.id))
+          .run();
+      });
+      expect(
+        listAgentTeamInputsNeedingReconciliation(db, { limit: 1 }).map(
+          (row) => row.input.id,
+        ),
+      ).toEqual([workerYield.input.id]);
+      const args = {
+        queuedMessageId: boundWorker.queue.id,
+        requestId: workerYield.run.requestId,
+        turnId: workerYield.run.turnId,
+        source: workerYield.run.source,
+        terminalState: state,
+        output: "Yield transport " + state,
+        outputEventSequence: null,
+        outputTruncated: false,
+      };
+      const received = db.transaction((tx) =>
+        recordAgentTeamResultInTransaction(tx, args),
+      );
+      expect(received.result).toMatchObject({
+        taskId: worker.id,
+        terminalState: state,
+        verdict: "unverified",
+      });
+      expect(received.affectedYieldInputIds).toContain(rootYield.input.id);
+      expect(getAgentTeamTask(db, worker.id)?.status).toBe("awaiting_review");
+      expect(
+        db.transaction((tx) => recordAgentTeamResultInTransaction(tx, args))
+          .created,
+      ).toBe(false);
+      finishManaged(db, boundNested.queue.id, 1072);
+      expect(
+        db.transaction((tx) =>
+          enqueueAgentTeamContinuationInTransaction(tx, {
+            yieldInputId: workerYield.input.id,
+          }),
+        ),
+      ).toBeNull();
+      const continuation = db.transaction((tx) =>
+        enqueueAgentTeamContinuationInTransaction(tx, {
+          yieldInputId: rootYield.input.id,
+        }),
+      )!;
+      expect(continuation.input.resultIds).toEqual([received.result!.id]);
+      expect(continuation.execution.id).toBe(boundRoot.execution.id);
+      expect(
+        listAgentTeamInputsNeedingReconciliation(db, { limit: 10 }),
+      ).toEqual([]);
+    },
+  );
+
+  it("does not release a one-slot parent merely because it recorded a yield", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const parent = queueTask(db, root.task.id, origin.id);
+    const worker = child(db, root.task.id, "worker");
+    const bound = queueTask(db, worker.id, parent.thread.id);
+    const yielded = yieldManaged(db, parent.queue.id, [worker.id], 1010);
+    const wait = () =>
+      db.transaction((tx) =>
+        agentTeamCapacityWaitInTransaction(tx, {
+          threadId: bound.thread.id,
+          queuedMessageIds: [bound.queue.id],
+        }),
+      );
+    expect(wait()).toBe("team");
+    completeYield(db, yielded.run);
+    expect(wait()).toBeNull();
+    expect(
+      db.transaction((tx) =>
+        enqueueAgentTeamContinuationInTransaction(tx, {
+          yieldInputId: yielded.input.id,
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("correlates immutable results to exact request, turn and source before verification", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    const run = admitManaged(db, bound.queue.id, 1020);
+    const args = {
+      queuedMessageId: bound.queue.id,
+      requestId: run.requestId,
+      turnId: run.turnId,
+      source: run.source,
+      terminalState: "succeeded" as const,
+      output: "",
+      outputEventSequence: null,
+      outputTruncated: false,
+    };
+    expect(() =>
+      db.transaction((tx) => recordAgentTeamResultInTransaction(tx, args)),
+    ).toThrow("terminal transport");
+    completeYield(db, run);
+    for (const change of [
+      { requestId: encodeClientTurnRequestIdNumber({ value: 9999 }) },
+      { turnId: "wrong" },
+      { source: { providerId: "pi", providerSessionId: null } },
+    ])
+      expect(() =>
+        db.transaction((tx) =>
+          recordAgentTeamResultInTransaction(tx, { ...args, ...change }),
+        ),
+      ).toThrow("admitted request");
+    const first = db.transaction((tx) =>
+      recordAgentTeamResultInTransaction(tx, args),
+    );
+    expect(first.result?.verdict).toBe("unverified");
+    expect(getAgentTeamTask(db, root.task.id)?.status).toBe("awaiting_review");
+    expect(
+      db.transaction((tx) => recordAgentTeamResultInTransaction(tx, args))
+        .created,
+    ).toBe(false);
+    expect(() =>
+      db.transaction((tx) =>
+        recordAgentTeamResultInTransaction(tx, {
+          ...args,
+          output: "Replacement",
+        }),
+      ),
+    ).toThrow("cannot be replaced");
+    db.transaction((tx) =>
+      verifyAgentTeamResultInTransaction(tx, {
+        resultId: first.result!.id,
+        verdict: "accepted",
+        evidence: { summary: "Owner checked", references: ["check:1"] },
+        verifier: { kind: "owner" },
+      }),
+    );
+    expect(getAgentTeamTask(db, root.task.id)?.status).toBe("completed");
+    expect(getAgentTeamRequest(db, root.request.id)?.status).toBe("completed");
+    expect(
+      db.transaction((tx) => recordAgentTeamResultInTransaction(tx, args))
+        .created,
+    ).toBe(false);
+  });
+
+  it("records a rejected-before-turn failure without inventing a turn or treating acceptance as success", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    const requestId = encodeClientTurnRequestIdNumber({ value: 1021 });
+    db.transaction((tx) => {
+      recordQueuedTaskRunsAdmittedInTransaction(tx, {
+        queuedMessages: [bound.queue],
+        requestId,
+        source: { providerId: "codex", providerSessionId: null },
+        threadId: bound.thread.id,
+      });
+      tx.update(queuedTaskRuns)
+        .set({ state: "failed", failureReason: "Provider refused" })
+        .where(eq(queuedTaskRuns.queuedMessageId, bound.queue.id))
+        .run();
+      tx.delete(queuedThreadMessages)
+        .where(eq(queuedThreadMessages.id, bound.queue.id))
+        .run();
+    });
+    const received = db.transaction((tx) =>
+      recordAgentTeamResultInTransaction(tx, {
+        queuedMessageId: bound.queue.id,
+        requestId,
+        turnId: null,
+        source: { providerId: "codex", providerSessionId: null },
+        terminalState: "failed",
+        output: "Provider refused",
+        outputEventSequence: null,
+        outputTruncated: false,
+      }),
+    );
+    expect(received.result).toMatchObject({
+      turnId: null,
+      verdict: "unverified",
+      terminalState: "failed",
+    });
+    db.transaction((tx) =>
+      verifyAgentTeamResultInTransaction(tx, {
+        resultId: received.result!.id,
+        verdict: "accepted",
+        evidence: {
+          summary: "Failure acknowledged",
+          references: ["request:1021"],
+        },
+        verifier: { kind: "owner" },
+      }),
+    );
+    expect(getAgentTeamTask(db, root.task.id)?.status).toBe("failed");
+  });
+
+  it("records the exact normalized pre-turn failure excerpt and rejects modified prefixes", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    const requestId = encodeClientTurnRequestIdNumber({ value: 1022 });
+    const failureReason = "Failure: " + "x".repeat(65_000);
+    db.transaction((tx) => {
+      recordQueuedTaskRunsAdmittedInTransaction(tx, {
+        queuedMessages: [bound.queue],
+        requestId,
+        threadId: bound.thread.id,
+        source: { providerId: "codex", providerSessionId: null },
+      });
+      tx.update(queuedTaskRuns)
+        .set({ state: "failed", failureReason })
+        .where(eq(queuedTaskRuns.queuedMessageId, bound.queue.id))
+        .run();
+      tx.delete(queuedThreadMessages)
+        .where(eq(queuedThreadMessages.id, bound.queue.id))
+        .run();
+    });
+    const excerpt = normalizeAgentTeamResultOutput(failureReason);
+    expect(excerpt.output).toHaveLength(64_000);
+    expect(excerpt.outputTruncated).toBe(true);
+    const args = {
+      queuedMessageId: bound.queue.id,
+      requestId,
+      turnId: null,
+      source: { providerId: "codex", providerSessionId: null },
+      terminalState: "failed" as const,
+      outputEventSequence: null,
+      ...excerpt,
+    };
+    for (const change of [
+      { output: "Forged " + excerpt.output.slice(7) },
+      { outputTruncated: false },
+    ])
+      expect(() =>
+        db.transaction((tx) =>
+          recordAgentTeamResultInTransaction(tx, { ...args, ...change }),
+        ),
+      ).toThrow("exact transport failure excerpt");
+    const result = db.transaction((tx) =>
+      recordAgentTeamResultInTransaction(tx, args),
+    ).result!;
+    expect(result).toMatchObject({
+      output: excerpt.output,
+      outputTruncated: true,
+      outputEventSequence: null,
+      verdict: "unverified",
+    });
+  });
+
+  it("skips missing successful output before the reconciliation limit and unlocks only the exact late source", () => {
+    const { db, origin } = setup();
+    const first = accept(db, origin.id, "late-message");
+    const firstBound = queueTask(db, first.task.id, origin.id);
+    const firstRun = admitManaged(db, firstBound.queue.id, 1023);
+    completeYield(db, firstRun);
+    const second = accept(db, origin.id, "ready-failure");
+    const secondBound = queueTask(db, second.task.id, origin.id);
+    const secondRun = admitManaged(db, secondBound.queue.id, 1024);
+    db.update(queuedTaskRuns)
+      .set({ state: "failed", failureReason: "Refused" })
+      .where(eq(queuedTaskRuns.queuedMessageId, secondBound.queue.id))
+      .run();
+    const firstInput = getAgentTeamManagedInputByQueue(
+      db,
+      firstBound.queue.id,
+    )!;
+    const secondInput = getAgentTeamManagedInputByQueue(
+      db,
+      secondBound.queue.id,
+    )!;
+    const pending = () =>
+      listAgentTeamInputsNeedingReconciliation(db, { limit: 1 }).map(
+        (row) => row.input.id,
+      );
+    expect(pending()).toEqual([secondInput.id]);
+    const message = {
+      threadId: firstRun.queue.threadId,
+      scopeKind: "turn" as const,
+      turnId: firstRun.turnId,
+      providerId: "codex",
+      sequence: 1023,
+      type: "item/completed" as const,
+      itemKind: "agentMessage" as const,
+      data: "{}",
+      createdAt: Date.now(),
+    };
+    db.insert(events)
+      .values({ ...message, id: "late-foreign", providerSessionId: "foreign" })
+      .run();
+    expect(pending()).toEqual([secondInput.id]);
+    db.insert(events)
+      .values({
+        ...message,
+        id: "late-exact",
+        sequence: 1025,
+        providerSessionId: null,
+      })
+      .run();
+    expect(
+      listAgentTeamInputsNeedingReconciliation(db, { limit: 10 }).map(
+        (row) => row.input.id,
+      ),
+    ).toEqual(expect.arrayContaining([firstInput.id, secondInput.id]));
+    expect(
+      listAgentTeamInputsNeedingReconciliation(db, {
+        limit: 10,
+        excludeInputIds: [firstInput.id],
+      }).map((row) => row.input.id),
+    ).toEqual([secondInput.id]);
+    expect(secondRun.requestId).not.toBe(firstRun.requestId);
+  });
+
+  it("rejects foreign child waits and verifier continuations before granting authority", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const parent = queueTask(db, root.task.id, origin.id);
+    const worker = child(db, root.task.id, "worker");
+    const sibling = child(db, root.task.id, "sibling");
+    const bound = queueTask(db, worker.id, parent.thread.id);
+    const run = admitManaged(db, bound.queue.id, 1030);
+    const input = getAgentTeamManagedInputByQueue(db, bound.queue.id)!;
+    expect(() =>
+      db.transaction((tx) =>
+        recordManagedYieldInTransaction(tx, {
+          inputId: input.id,
+          requestId: run.requestId,
+          turnId: run.turnId,
+          source: run.source,
+          awaitedTaskIds: [sibling.id],
+        }),
+      ),
+    ).toThrow("direct children");
+    completeYield(db, run);
+    const received = db.transaction((tx) =>
+      recordAgentTeamResultInTransaction(tx, {
+        queuedMessageId: bound.queue.id,
+        requestId: run.requestId,
+        turnId: run.turnId,
+        source: run.source,
+        terminalState: "succeeded",
+        output: "",
+        outputEventSequence: null,
+        outputTruncated: false,
+      }),
+    );
+    expect(() =>
+      db.transaction((tx) =>
+        verifyAgentTeamResultInTransaction(tx, {
+          resultId: received.result!.id,
+          verdict: "accepted",
+          evidence: { summary: "Claim", references: ["claim:1"] },
+          verifier: {
+            kind: "managed-input",
+            inputId: getAgentTeamManagedInputByQueue(db, parent.queue.id)!.id,
+          },
+        }),
+      ),
+    ).toThrow("admitted immediate parent");
+  });
+
+  it("retains bounded excerpts with exact root-message provider provenance", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    const report = finishManaged(db, bound.queue.id, 1040, "x".repeat(65_536));
+    db.insert(events)
+      .values({
+        id: "foreign-source",
+        threadId: bound.thread.id,
+        scopeKind: "turn",
+        turnId: report.run.turnId,
+        providerId: "codex",
+        providerSessionId: "foreign",
+        sequence: 1041,
+        type: "item/completed",
+        itemKind: "agentMessage",
+        data: "{}",
+        createdAt: Date.now(),
+      })
+      .run();
+    expect(
+      getAgentTeamTurnFinalMessage(db, {
+        threadId: bound.thread.id,
+        turnId: report.run.turnId,
+        source: report.run.source,
+      })?.sequence,
+    ).toBe(1040);
+    expect(() =>
+      db.transaction((tx) =>
+        recordAgentTeamResultInTransaction(tx, {
+          ...report.args,
+          output: "x".repeat(65_537),
+        }),
+      ),
+    ).toThrow("bounded");
+  });
+
+  it("recovers result recording and continuation creation idempotently after a crash", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const parent = queueTask(db, root.task.id, origin.id);
+    const worker = child(db, root.task.id, "worker");
+    const bound = queueTask(db, worker.id, parent.thread.id);
+    const yielded = yieldManaged(db, parent.queue.id, [worker.id], 1050);
+    completeYield(db, yielded.run);
+    const run = admitManaged(db, bound.queue.id, 1051);
+    completeYield(db, run);
+    db.insert(events)
+      .values({
+        id: "crash-final",
+        threadId: run.queue.threadId,
+        scopeKind: "turn",
+        turnId: run.turnId,
+        providerId: run.source.providerId,
+        providerSessionId: run.source.providerSessionId,
+        sequence: 1051,
+        type: "item/completed",
+        itemKind: "agentMessage",
+        data: "{}",
+        createdAt: Date.now(),
+      })
+      .run();
+    expect(
+      listAgentTeamInputsNeedingReconciliation(db, { limit: 1 }).map(
+        (row) => row.input.id,
+      ),
+    ).toEqual([getAgentTeamManagedInputByQueue(db, bound.queue.id)!.id]);
+    const reopened = createConnection(db.$client.serialize());
+    opened.push(reopened);
+    const result = reopened.transaction((tx) =>
+      recordAgentTeamResultInTransaction(tx, {
+        queuedMessageId: bound.queue.id,
+        requestId: run.requestId,
+        turnId: run.turnId,
+        source: run.source,
+        terminalState: "succeeded",
+        output: "",
+        outputEventSequence: null,
+        outputTruncated: false,
+      }),
+    );
+    expect(result.affectedYieldInputIds).toContain(yielded.input.id);
+    expect(
+      listAgentTeamInputsNeedingReconciliation(reopened, { limit: 1 })[0]?.input
+        .id,
+    ).toBe(yielded.input.id);
+    const continuation = reopened.transaction((tx) =>
+      enqueueAgentTeamContinuationInTransaction(tx, {
+        yieldInputId: yielded.input.id,
+      }),
+    )!;
+    expect(
+      listAgentTeamResultsForInput(reopened, {
+        inputId: continuation.input.id,
+        limit: 1,
+      }).map((row) => row.id),
+    ).toEqual([result.result!.id]);
+    expect(
+      listAgentTeamResultsForInput(reopened, {
+        inputId: continuation.input.id,
+        limit: 1,
+        afterResultId: result.result!.id,
+      }),
+    ).toEqual([]);
+    expect(
+      listAgentTeamInputsNeedingReconciliation(reopened, { limit: 10 }),
+    ).toEqual([]);
+    expect(
+      listAgentTeamTerminalInputsForThread(reopened, {
+        threadId: parent.thread.id,
+      }),
+    ).toHaveLength(1);
+    expect(
+      reopened.transaction((tx) =>
+        enqueueAgentTeamContinuationInTransaction(tx, {
+          yieldInputId: yielded.input.id,
+        }),
+      )?.created,
+    ).toBe(false);
+  });
+
+  it("cancels every unadmitted continuation while retaining transport receipts and siblings", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const parent = queueTask(db, root.task.id, origin.id);
+    const worker = child(db, root.task.id, "worker");
+    const bound = queueTask(db, worker.id, parent.thread.id);
+    const yielded = yieldManaged(db, parent.queue.id, [worker.id], 1060);
+    completeYield(db, yielded.run);
+    finishManaged(db, bound.queue.id, 1061);
+    const continuation = db.transaction((tx) =>
+      enqueueAgentTeamContinuationInTransaction(tx, {
+        yieldInputId: yielded.input.id,
+      }),
+    )!;
+    cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+    expect(
+      getQueuedThreadMessage(db, continuation.input.queuedMessageId),
+    ).toBeNull();
+    expect(
+      db
+        .select()
+        .from(queuedTaskRuns)
+        .where(
+          eq(
+            queuedTaskRuns.queuedMessageId,
+            continuation.input.queuedMessageId,
+          ),
+        )
+        .get()?.state,
+    ).toBe("cancelled");
+    expect(
+      db
+        .select()
+        .from(queuedTaskRuns)
+        .where(eq(queuedTaskRuns.queuedMessageId, parent.queue.id))
+        .get()?.state,
+    ).toBe("succeeded");
+    expect(() =>
+      db.transaction((tx) =>
+        enqueueAgentTeamContinuationInTransaction(tx, {
+          yieldInputId: yielded.input.id,
+        }),
+      ),
+    ).toThrow("no longer available");
+  });
+});
+
+it("backfills populated 0176 executions as immutable initial inputs", () => {
+  const { db, origin } = setup();
+  const root = accept(db, origin.id);
+  const bound = queueTask(db, root.task.id, origin.id);
+  db.update(agentTeamTaskExecutions)
+    .set({
+      taskGeneration: 7,
+      requestGeneration: 9,
+      queuedContentHash: "legacy-exact-hash",
+    })
+    .where(eq(agentTeamTaskExecutions.id, bound.execution.id))
+    .run();
+  const before = db
+    .select()
+    .from(agentTeamTaskExecutions)
+    .where(eq(agentTeamTaskExecutions.id, bound.execution.id))
+    .get()!;
+  db.$client.exec(
+    "DROP TABLE agent_team_task_results; DROP TABLE agent_team_managed_inputs",
+  );
+  const migration = readMigrationFiles({
+    migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url)),
+  }).find((entry) =>
+    entry.sql.some((statement) =>
+      statement.includes("CREATE TABLE `agent_team_managed_inputs`"),
+    ),
+  );
+  if (!migration) throw new Error("Managed input migration not found");
+  db.$client
+    .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
+    .run(migration.folderMillis);
+  migrate(db);
+  migrate(db);
+  expect(
+    db
+      .select()
+      .from(agentTeamTaskExecutions)
+      .where(eq(agentTeamTaskExecutions.id, before.id))
+      .get(),
+  ).toEqual(before);
+  expect(
+    getAgentTeamManagedInputByQueue(db, before.queuedMessageId),
+  ).toMatchObject({
+    executionId: before.id,
+    queuedMessageId: before.queuedMessageId,
+    kind: "initial",
+    idempotencyKey: "initial",
+    taskGeneration: 7,
+    requestGeneration: 9,
+    queuedContentHash: "legacy-exact-hash",
+    awaitedTaskIds: [],
+    resultIds: [],
+    yieldRequestedAt: null,
+    createdAt: before.createdAt,
+  });
+  expect(db.select().from(agentTeamManagedInputs).all()).toHaveLength(1);
+  expect(db.select().from(agentTeamTaskResults).all()).toEqual([]);
   expect(db.$client.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 });

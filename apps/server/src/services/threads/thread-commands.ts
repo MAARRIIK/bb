@@ -1,4 +1,5 @@
 import type { ProviderSessionSource } from "@bb/domain";
+import { applyAgentTeamRuntimePolicy } from "../teams/agent-team-runtime-policy.js";
 import { requireThreadProviderSessionSource } from "./thread-provider-session-source.js";
 import { withResponseLanguage } from "./thread-response-language.js";
 import {
@@ -265,7 +266,11 @@ function toRuntimeExecutionOptions(
     ...(reasoningLevel === undefined ? {} : { reasoningLevel }),
     ...(promptMode !== undefined ? { promptMode } : {}),
     ...(Object.keys(sessionOptions).length > 0 ? { sessionOptions } : {}),
-    providerOptions,
+    providerOptions: applyAgentTeamRuntimePolicy(args.deps, {
+      threadId: args.threadId,
+      providerId: args.providerId,
+      providerOptions,
+    }),
   };
   if (permissionMode === "full") {
     return {

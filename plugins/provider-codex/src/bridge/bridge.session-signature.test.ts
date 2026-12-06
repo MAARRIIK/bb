@@ -881,3 +881,115 @@ it("reconstructs the native session when the IDE subagent limit changes", async 
     }),
   });
 }, 30_000);
+
+for (const method of [
+  "thread/start",
+  "thread/resume",
+  "thread/fork",
+] as const) {
+  it.each([
+    { userAgent: "bb/0.145.0 (Linux; x86_64)", supported: true },
+    { userAgent: "bb/0.144.0 (Linux; x86_64)", supported: false },
+    { userAgent: "unrecognized", supported: false },
+  ])(
+    `${method} enforces managed native isolation for $userAgent`,
+    async ({ userAgent, supported }) => {
+      writeFileSync(
+        scriptPath,
+        JSON.stringify({ requestLogPath, initializeResult: { userAgent } }),
+      );
+      harness.sendRequest(1, method, {
+        threadId: THREAD_ID,
+        cwd: workspaceDir,
+        instructionMode: "append",
+        ...(method === "thread/resume"
+          ? { providerThreadId: "existing-thread" }
+          : {}),
+        ...(method === "thread/fork"
+          ? { sourceProviderThreadId: "existing-thread" }
+          : {}),
+        options: {
+          ...FULL_ACCESS_SESSION_OPTIONS,
+          providerOptions: {
+            managedNativeSubagentsDisabled: true,
+            providerSubagentsEnabled: true,
+            maxConcurrentSubagents: 64,
+          },
+        },
+      });
+      const response = await harness.waitForResponse(1);
+      const constructions = recordedRequests().filter(
+        (entry) => entry.method === method,
+      );
+      if (!supported) {
+        expect(response.error).toMatchObject({
+          message: expect.stringContaining("native subagent isolation support"),
+        });
+        expect(constructions).toEqual([]);
+        expect(
+          recordedRequests().filter((entry) => entry.method === "turn/start"),
+        ).toEqual([]);
+        return;
+      }
+      expect(response.error).toBeUndefined();
+      expect(constructions).toHaveLength(1);
+      const { config } = z
+        .object({ config: z.record(z.string(), z.unknown()) })
+        .parse(constructions[0]?.params);
+      expect(config).toMatchObject({
+        "agents.enabled": false,
+        "features.multi_agent_v2": false,
+      });
+      expect(config).not.toHaveProperty("agents.max_threads");
+    },
+  );
+}
+
+it("reconstructs an ordinary session before applying managed isolation", async () => {
+  writeFileSync(
+    scriptPath,
+    JSON.stringify({
+      requestLogPath,
+      initializeResult: { userAgent: "bb/0.145.0 (Linux; x86_64)" },
+    }),
+  );
+  harness.sendRequest(1, "thread/start", {
+    threadId: THREAD_ID,
+    cwd: workspaceDir,
+    instructionMode: "append",
+    options: {
+      ...FULL_ACCESS_SESSION_OPTIONS,
+      providerOptions: { providerSubagentsEnabled: false },
+    },
+  });
+  const started = await harness.waitForResponse(1);
+  expect(started.error).toBeUndefined();
+  const { providerThreadId } = z
+    .object({ providerThreadId: z.string() })
+    .parse(started.result);
+  harness.sendRequest(2, "turn/start", {
+    threadId: THREAD_ID,
+    providerThreadId,
+    clientRequestId: "creq_managedabc",
+    input: [{ type: "text", text: "managed", mentions: [] }],
+    options: {
+      ...FULL_ACCESS_SESSION_OPTIONS,
+      providerOptions: {
+        providerSubagentsEnabled: false,
+        managedNativeSubagentsDisabled: true,
+      },
+    },
+  });
+  expect((await harness.waitForResponse(2)).error).toBeUndefined();
+  expect(
+    recordedRequests().filter((entry) => entry.method === "initialize"),
+  ).toHaveLength(2);
+  const resumed = recordedRequests()
+    .filter((entry) => entry.method === "thread/start")
+    .at(-1);
+  expect(resumed).toMatchObject({
+    params: {
+      config: { "agents.enabled": false, "features.multi_agent_v2": false },
+    },
+  });
+});

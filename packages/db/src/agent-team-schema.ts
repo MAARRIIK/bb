@@ -220,3 +220,111 @@ export const agentTeamTaskExecutions = sqliteTable(
     ),
   ],
 );
+
+export const agentTeamManagedInputs = sqliteTable(
+  "agent_team_managed_inputs",
+  {
+    id: text("id").primaryKey(),
+    executionId: text("execution_id")
+      .notNull()
+      .references(() => agentTeamTaskExecutions.id, { onDelete: "cascade" }),
+    queuedMessageId: text("queued_message_id").notNull(),
+    kind: text("kind", { enum: ["initial", "child-results"] }).notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    taskGeneration: integer("task_generation").notNull(),
+    requestGeneration: integer("request_generation").notNull(),
+    queuedContentHash: text("queued_content_hash").notNull(),
+    awaitedTaskIds: text("awaited_task_ids", { mode: "json" })
+      .$type<string[]>()
+      .notNull(),
+    resultIds: text("result_ids", { mode: "json" }).$type<string[]>().notNull(),
+    yieldRequestedAt: integer("yield_requested_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("agent_team_managed_inputs_queue_idx").on(t.queuedMessageId),
+    uniqueIndex("agent_team_managed_inputs_key_idx").on(
+      t.executionId,
+      t.idempotencyKey,
+    ),
+    index("agent_team_managed_inputs_execution_idx").on(
+      t.executionId,
+      t.createdAt,
+      t.id,
+    ),
+    check(
+      "agent_team_managed_inputs_kind_check",
+      sql.raw(
+        '"kind" IN (\'initial\',\'child-results\') AND "task_generation" >= 0 AND "request_generation" >= 0',
+      ),
+    ),
+    check(
+      "agent_team_managed_inputs_wait_check",
+      sql.raw(
+        'json_valid("awaited_task_ids") AND json_type("awaited_task_ids") = \'array\' AND json_valid("result_ids") AND json_type("result_ids") = \'array\' AND ("yield_requested_at" IS NULL OR "yield_requested_at" >= 0)',
+      ),
+    ),
+  ],
+);
+
+export interface AgentTeamResultEvidence {
+  summary: string;
+  references: string[];
+}
+
+export const agentTeamTaskResults = sqliteTable(
+  "agent_team_task_results",
+  {
+    id: text("id").primaryKey(),
+    inputId: text("input_id")
+      .notNull()
+      .references(() => agentTeamManagedInputs.id, { onDelete: "cascade" }),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => agentTeamTasks.id, { onDelete: "cascade" }),
+    taskGeneration: integer("task_generation").notNull(),
+    requestGeneration: integer("request_generation").notNull(),
+    actualRequestId: text("actual_request_id").notNull(),
+    turnId: text("turn_id"),
+    providerId: text("provider_id").notNull(),
+    providerSessionId: text("provider_session_id"),
+    terminalState: text("terminal_state", {
+      enum: ["succeeded", "failed", "cancelled"],
+    }).notNull(),
+    output: text("output").notNull(),
+    outputEventSequence: integer("output_event_sequence"),
+    outputTruncated: integer("output_truncated", { mode: "boolean" }).notNull(),
+    verdict: text("verdict", {
+      enum: ["unverified", "accepted", "rejected"],
+    }).notNull(),
+    evidence: text("evidence", {
+      mode: "json",
+    }).$type<AgentTeamResultEvidence>(),
+    verifierKind: text("verifier_kind", { enum: ["owner", "managed-input"] }),
+    verifierInputId: text("verifier_input_id").references(
+      () => agentTeamManagedInputs.id,
+      { onDelete: "no action" },
+    ),
+    verifiedAt: integer("verified_at"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("agent_team_task_results_input_idx").on(t.inputId),
+    uniqueIndex("agent_team_task_results_generation_idx").on(
+      t.taskId,
+      t.taskGeneration,
+    ),
+    check(
+      "agent_team_task_results_terminal_check",
+      sql.raw(
+        '"terminal_state" IN (\'succeeded\',\'failed\',\'cancelled\') AND ("terminal_state" <> \'succeeded\' OR "turn_id" IS NOT NULL) AND length("output") <= 65536 AND "task_generation" >= 0 AND "request_generation" >= 0 AND ("output_event_sequence" IS NULL OR "output_event_sequence" >= 0)',
+      ),
+    ),
+    check(
+      "agent_team_task_results_verdict_check",
+      sql.raw(
+        '"verdict" IN (\'unverified\',\'accepted\',\'rejected\') AND ("verdict" = \'unverified\') = ("verified_at" IS NULL) AND ("verdict" = \'unverified\') = ("evidence" IS NULL) AND ("verdict" = \'unverified\') = ("verifier_kind" IS NULL) AND ("verifier_kind" IS NULL OR "verifier_kind" IN (\'owner\',\'managed-input\')) AND ("verifier_kind" IS \'managed-input\') = ("verifier_input_id" IS NOT NULL)',
+      ),
+    ),
+  ],
+);

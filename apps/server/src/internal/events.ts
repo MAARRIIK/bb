@@ -1,4 +1,5 @@
 import { applyQueuedTaskProviderEventInTransaction } from "../services/threads/queued-task-dependencies.js";
+import { reconcileAgentTeamThreadInTransaction } from "../services/teams/agent-team-results.js";
 import { acquireThreadSessionActivity } from "../services/threads/thread-session-guard.js";
 import { performance } from "node:perf_hooks";
 import { Buffer } from "node:buffer";
@@ -942,8 +943,11 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
           appendResult = deps.db.transaction(
             (tx) => {
               const result = appendDaemonEventsInTransaction(tx, eventInputs);
+              const managedCandidates = new Set<string>();
               for (const index of result.insertedInputIndexes) {
                 const envelope = postableEvents[index];
+                if (envelope?.source != null)
+                  managedCandidates.add(envelope.threadId);
                 if (
                   envelope?.source != null &&
                   applyQueuedTaskProviderEventInTransaction(tx, {
@@ -952,6 +956,14 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
                   })
                 )
                   queuedTaskChanges.add(envelope.threadId);
+              }
+              for (const threadId of managedCandidates) {
+                for (const resumedThreadId of reconcileAgentTeamThreadInTransaction(
+                  tx,
+                  threadId,
+                )) {
+                  queuedTaskChanges.add(resumedThreadId);
+                }
               }
               return result;
             },

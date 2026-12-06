@@ -3,6 +3,8 @@ import { nanoid } from "nanoid";
 import {
   and,
   count,
+  desc,
+  gt,
   eq,
   inArray,
   isNull,
@@ -20,12 +22,15 @@ import {
   type AgentTeamDefinition,
   type PermissionMode,
   type PromptInput,
+  type ProviderSessionSource,
+  type ClientTurnRequestId,
 } from "@bb/domain";
 import type {
   DbConnection,
   DbQueryConnection,
   DbTransaction,
 } from "../connection.js";
+import { getThread } from "./threads.js";
 import { createQueuedThreadMessageInTransaction } from "./queued-thread-messages.js";
 import { cancelQueuedTaskRunsInTransaction } from "./queued-task-runs.js";
 import {
@@ -34,6 +39,9 @@ import {
   agentTeamRequests,
   agentTeamTasks,
   agentTeamTaskExecutions,
+  agentTeamManagedInputs,
+  agentTeamTaskResults,
+  events,
   projects,
   threads,
   queuedTaskRuns,
@@ -549,17 +557,9 @@ export function assertAgentTeamTaskQueueInTransaction(
   tx: DbTransaction,
   queuedMessageId: string,
 ) {
-  const execution = tx
-    .select()
-    .from(agentTeamTaskExecutions)
-    .where(eq(agentTeamTaskExecutions.queuedMessageId, queuedMessageId))
-    .get();
-  if (!execution) return null;
-  const { task, request } = requireLiveAgentTeamTask(tx, {
-    taskId: execution.taskId,
-    taskGeneration: execution.taskGeneration,
-    requestGeneration: execution.requestGeneration,
-  });
+  const input = getAgentTeamManagedInputByQueue(tx, queuedMessageId);
+  if (!input) return null;
+  const { execution, task, request } = requireManagedInputLive(tx, input);
   const queue = tx
     .select()
     .from(queuedThreadMessages)
@@ -593,13 +593,13 @@ export function assertAgentTeamTaskQueueInTransaction(
     ...queue.queued_thread_messages,
     content,
   });
-  if (hash !== execution.queuedContentHash) {
+  if (hash !== input.queuedContentHash) {
     throw new AgentTeamStateError(
       "conflict",
       "The queued team execution was modified",
     );
   }
-  return { execution, task, request };
+  return { execution, task, request, input };
 }
 
 function zodQueueContent(content: string): PromptInput[] {
@@ -626,10 +626,10 @@ export function assertAgentTeamDispatchInTransaction(
     if (
       args.queuedMessageIds.length > 0 &&
       tx
-        .select({ id: agentTeamTaskExecutions.id })
-        .from(agentTeamTaskExecutions)
+        .select({ id: agentTeamManagedInputs.id })
+        .from(agentTeamManagedInputs)
         .where(
-          inArray(agentTeamTaskExecutions.queuedMessageId, [
+          inArray(agentTeamManagedInputs.queuedMessageId, [
             ...args.queuedMessageIds,
           ]),
         )
@@ -642,10 +642,11 @@ export function assertAgentTeamDispatchInTransaction(
     }
     return null;
   }
-  if (
-    args.queuedMessageIds.length !== 1 ||
-    args.queuedMessageIds[0] !== owned.queuedMessageId
-  ) {
+  const input =
+    args.queuedMessageIds.length === 1
+      ? getAgentTeamManagedInputByQueue(tx, args.queuedMessageIds[0]!)
+      : null;
+  if (input === null || input.executionId !== owned.id) {
     throw new AgentTeamStateError(
       "invalid",
       "Managed execution requires its exact queued input",
@@ -653,7 +654,7 @@ export function assertAgentTeamDispatchInTransaction(
   }
   const context = assertAgentTeamTaskQueueInTransaction(
     tx,
-    owned.queuedMessageId,
+    input.queuedMessageId,
   );
   if (!context) {
     throw new AgentTeamStateError(
@@ -663,7 +664,7 @@ export function assertAgentTeamDispatchInTransaction(
   }
   if (
     args.effectiveExecution !== undefined &&
-    queuedExecutionHash(args.effectiveExecution) !== owned.queuedContentHash
+    queuedExecutionHash(args.effectiveExecution) !== input.queuedContentHash
   ) {
     throw new AgentTeamStateError(
       "conflict",
@@ -882,6 +883,22 @@ export function enqueueAgentTeamTaskInTransaction(
     })
     .returning()
     .get();
+  tx.insert(agentTeamManagedInputs)
+    .values({
+      id: "team_input_" + nanoid(),
+      executionId: execution.id,
+      queuedMessageId: queue.id,
+      kind: "initial",
+      idempotencyKey: "initial",
+      taskGeneration: execution.taskGeneration,
+      requestGeneration: execution.requestGeneration,
+      queuedContentHash: execution.queuedContentHash,
+      awaitedTaskIds: [],
+      resultIds: [],
+      yieldRequestedAt: null,
+      createdAt: Date.now(),
+    })
+    .run();
   tx.update(agentTeamTasks)
     .set({ status: "queued", updatedAt: Date.now() })
     .where(eq(agentTeamTasks.id, task.id))
@@ -1013,7 +1030,12 @@ export function cancelAgentTeamTaskTree(
       for (const execution of executions) {
         const cancelledQueueIds = cancelQueuedTaskRunsInTransaction(tx, {
           threadId: execution.threadId,
-          queuedMessageIds: [execution.queuedMessageId],
+          queuedMessageIds: tx
+            .select({ id: agentTeamManagedInputs.queuedMessageId })
+            .from(agentTeamManagedInputs)
+            .where(eq(agentTeamManagedInputs.executionId, execution.id))
+            .all()
+            .map((row) => row.id),
         });
         if (cancelledQueueIds.length > 0) {
           tx.delete(queuedThreadMessages)
@@ -1157,5 +1179,862 @@ export function settleAgentTeamExecutionStopInTransaction(
       )
       .returning({ id: agentTeamTaskExecutions.id })
       .get() !== undefined
+  );
+}
+
+export function getAgentTeamManagedInput(
+  db: DbQueryConnection,
+  inputId: string,
+) {
+  return (
+    db
+      .select()
+      .from(agentTeamManagedInputs)
+      .where(eq(agentTeamManagedInputs.id, inputId))
+      .get() ?? null
+  );
+}
+
+export function getAgentTeamManagedInputByQueue(
+  db: DbQueryConnection,
+  queuedMessageId: string,
+) {
+  return (
+    db
+      .select()
+      .from(agentTeamManagedInputs)
+      .where(eq(agentTeamManagedInputs.queuedMessageId, queuedMessageId))
+      .get() ?? null
+  );
+}
+
+export function getAgentTeamResultByInput(
+  db: DbQueryConnection,
+  inputId: string,
+) {
+  return (
+    db
+      .select()
+      .from(agentTeamTaskResults)
+      .where(eq(agentTeamTaskResults.inputId, inputId))
+      .get() ?? null
+  );
+}
+
+function requireManagedInputLive(
+  tx: DbTransaction,
+  input: typeof agentTeamManagedInputs.$inferSelect,
+) {
+  const execution = tx
+    .select()
+    .from(agentTeamTaskExecutions)
+    .where(eq(agentTeamTaskExecutions.id, input.executionId))
+    .get();
+  if (
+    !execution ||
+    execution.taskGeneration !== input.taskGeneration ||
+    execution.requestGeneration !== input.requestGeneration
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Managed input execution is unavailable",
+    );
+  const context = requireLiveAgentTeamTask(tx, {
+    taskId: execution.taskId,
+    taskGeneration: input.taskGeneration,
+    requestGeneration: input.requestGeneration,
+  });
+  return { ...context, execution };
+}
+
+function exactManagedRun(
+  tx: DbTransaction,
+  input: typeof agentTeamManagedInputs.$inferSelect,
+  args: {
+    requestId: string;
+    turnId: string | null;
+    source: ProviderSessionSource;
+  },
+) {
+  const run = tx
+    .select()
+    .from(queuedTaskRuns)
+    .where(eq(queuedTaskRuns.queuedMessageId, input.queuedMessageId))
+    .get();
+  const execution = tx
+    .select()
+    .from(agentTeamTaskExecutions)
+    .where(eq(agentTeamTaskExecutions.id, input.executionId))
+    .get();
+  if (
+    !run ||
+    !execution ||
+    run.threadId !== execution.threadId ||
+    run.requestId !== args.requestId ||
+    run.turnId !== args.turnId ||
+    run.providerId !== args.source.providerId ||
+    run.providerSessionId !== args.source.providerSessionId
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Managed turn does not match its admitted request and provider source",
+    );
+  return run;
+}
+
+export function recordManagedYieldInTransaction(
+  tx: DbTransaction,
+  args: {
+    inputId: string;
+    requestId: ClientTurnRequestId;
+    turnId: string;
+    source: ProviderSessionSource;
+    awaitedTaskIds: readonly string[];
+  },
+) {
+  const input = getAgentTeamManagedInput(tx, args.inputId);
+  if (!input)
+    throw new AgentTeamStateError("not_found", "Managed input not found");
+  const { execution, task, request } = requireManagedInputLive(tx, input);
+  const ids = [...args.awaitedTaskIds].sort();
+  if (ids.length === 0 || ids.length > 1000 || new Set(ids).size !== ids.length)
+    throw new AgentTeamStateError(
+      "invalid",
+      "Yield needs a bounded unique child task set",
+    );
+  const role = request.snapshot.roles.find(
+    (candidate) => candidate.id === task.roleId,
+  )!;
+  if (ids.length > role.delegation.maxChildren)
+    throw new AgentTeamStateError(
+      "limit",
+      "Yield child set exceeds delegation capacity",
+    );
+  const children = tx
+    .select()
+    .from(agentTeamTasks)
+    .where(
+      and(
+        inArray(agentTeamTasks.id, ids),
+        eq(agentTeamTasks.parentTaskId, task.id),
+        eq(agentTeamTasks.requestId, request.id),
+      ),
+    )
+    .all();
+  if (children.length !== ids.length)
+    throw new AgentTeamStateError(
+      "invalid",
+      "Yield targets must be direct children of the same request",
+    );
+  const run = exactManagedRun(tx, input, args);
+  if (input.yieldRequestedAt !== null) {
+    if (JSON.stringify(input.awaitedTaskIds) !== JSON.stringify(ids))
+      throw new AgentTeamStateError(
+        "conflict",
+        "Yield identity has already been used",
+      );
+    return input;
+  }
+  const thread = getThread(tx, execution.threadId);
+  if (
+    run.state !== "running" ||
+    !thread ||
+    thread.status !== "active" ||
+    thread.archivedAt !== null ||
+    thread.deletedAt !== null ||
+    thread.providerId !== args.source.providerId ||
+    thread.providerSessionId !== args.source.providerSessionId ||
+    getAgentTeamResultByInput(tx, input.id)
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Only the current admitted managed turn can yield",
+    );
+  return tx
+    .update(agentTeamManagedInputs)
+    .set({ awaitedTaskIds: ids, yieldRequestedAt: Date.now() })
+    .where(
+      and(
+        eq(agentTeamManagedInputs.id, input.id),
+        isNull(agentTeamManagedInputs.yieldRequestedAt),
+      ),
+    )
+    .returning()
+    .get()!;
+}
+
+export function getAgentTeamTurnFinalMessage(
+  db: DbQueryConnection,
+  args: { threadId: string; turnId: string; source: ProviderSessionSource },
+) {
+  return (
+    db
+      .select({ data: events.data, sequence: events.sequence })
+      .from(events)
+      .where(
+        and(
+          eq(events.threadId, args.threadId),
+          eq(events.turnId, args.turnId),
+          eq(events.scopeKind, "turn"),
+          eq(events.providerId, args.source.providerId),
+          args.source.providerSessionId === null
+            ? isNull(events.providerSessionId)
+            : eq(events.providerSessionId, args.source.providerSessionId),
+          eq(events.type, "item/completed"),
+          eq(events.itemKind, "agentMessage"),
+          isNull(events.parentToolCallId),
+        ),
+      )
+      .orderBy(desc(events.sequence))
+      .limit(1)
+      .get() ?? null
+  );
+}
+
+export function listAgentTeamYieldsWaitingForTask(
+  db: DbQueryConnection,
+  taskId: string,
+) {
+  const child = getAgentTeamTask(db, taskId);
+  if (!child || child.parentTaskId === null) return [];
+  return db
+    .select({ id: agentTeamManagedInputs.id })
+    .from(agentTeamManagedInputs)
+    .innerJoin(
+      agentTeamTaskExecutions,
+      eq(agentTeamTaskExecutions.id, agentTeamManagedInputs.executionId),
+    )
+    .where(
+      and(
+        eq(agentTeamTaskExecutions.taskId, child.parentTaskId),
+        isNotNull(agentTeamManagedInputs.yieldRequestedAt),
+        sql`EXISTS (SELECT 1 FROM json_each(${agentTeamManagedInputs.awaitedTaskIds}) WHERE value = ${taskId})`,
+      ),
+    )
+    .all()
+    .map((row) => row.id);
+}
+
+export function normalizeAgentTeamResultOutput(output: string): {
+  output: string;
+  outputTruncated: boolean;
+} {
+  const limit = 64_000;
+  const marker =
+    "\n\n[Output excerpt truncated; inspect the recorded source turn for the complete result.]";
+  return output.length <= limit
+    ? { output, outputTruncated: false }
+    : {
+        output: output.slice(0, limit - marker.length) + marker,
+        outputTruncated: true,
+      };
+}
+
+export function recordAgentTeamResultInTransaction(
+  tx: DbTransaction,
+  args: {
+    queuedMessageId: string;
+    requestId: ClientTurnRequestId;
+    turnId: string | null;
+    source: ProviderSessionSource;
+    terminalState: "succeeded" | "failed" | "cancelled";
+    output: string;
+    outputEventSequence: number | null;
+    outputTruncated: boolean;
+  },
+) {
+  if (
+    args.output.length > 65_536 ||
+    (args.outputEventSequence !== null &&
+      (!Number.isSafeInteger(args.outputEventSequence) ||
+        args.outputEventSequence < 0)) ||
+    (args.terminalState === "succeeded" && args.turnId === null)
+  )
+    throw new AgentTeamStateError("invalid", "Invalid bounded managed result");
+  const input = getAgentTeamManagedInputByQueue(tx, args.queuedMessageId);
+  if (!input)
+    throw new AgentTeamStateError("not_found", "Managed input not found");
+  const existing = getAgentTeamResultByInput(tx, input.id);
+  if (existing) {
+    if (
+      existing.actualRequestId !== args.requestId ||
+      existing.turnId !== args.turnId ||
+      existing.providerId !== args.source.providerId ||
+      existing.providerSessionId !== args.source.providerSessionId ||
+      existing.terminalState !== args.terminalState ||
+      existing.output !== args.output ||
+      existing.outputEventSequence !== args.outputEventSequence ||
+      existing.outputTruncated !== args.outputTruncated
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Managed result cannot be replaced",
+      );
+    return {
+      result: existing,
+      created: false,
+      affectedYieldInputIds: listAgentTeamYieldsWaitingForTask(
+        tx,
+        existing.taskId,
+      ),
+    };
+  }
+  const { task, execution } = requireManagedInputLive(tx, input);
+  const run = exactManagedRun(tx, input, args);
+  if (run.state !== args.terminalState)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Managed result requires the exact terminal transport receipt",
+    );
+  if (input.yieldRequestedAt !== null && args.terminalState === "succeeded")
+    return { result: null, created: false, affectedYieldInputIds: [input.id] };
+  if (args.outputEventSequence !== null) {
+    if (args.turnId === null)
+      throw new AgentTeamStateError(
+        "invalid",
+        "A pre-turn result cannot cite a provider message",
+      );
+    const message = getAgentTeamTurnFinalMessage(tx, {
+      threadId: execution.threadId,
+      turnId: args.turnId,
+      source: args.source,
+    });
+    if (!message || message.sequence !== args.outputEventSequence)
+      throw new AgentTeamStateError(
+        "conflict",
+        "Managed output provenance does not match the final provider message",
+      );
+  } else if (args.output !== "" || args.outputTruncated) {
+    const failure =
+      run.failureReason === null
+        ? null
+        : normalizeAgentTeamResultOutput(run.failureReason);
+    if (
+      args.terminalState === "succeeded" ||
+      failure === null ||
+      args.output !== failure.output ||
+      args.outputTruncated !== failure.outputTruncated
+    )
+      throw new AgentTeamStateError(
+        "invalid",
+        "Managed provider output needs its source event or exact transport failure excerpt",
+      );
+  }
+  if (
+    tx
+      .select({ id: agentTeamTaskResults.id })
+      .from(agentTeamTaskResults)
+      .where(
+        and(
+          eq(agentTeamTaskResults.taskId, task.id),
+          eq(agentTeamTaskResults.taskGeneration, input.taskGeneration),
+        ),
+      )
+      .get()
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "This task generation already has a final result",
+    );
+  const result = tx
+    .insert(agentTeamTaskResults)
+    .values({
+      id: "team_result_" + nanoid(),
+      inputId: input.id,
+      taskId: task.id,
+      taskGeneration: input.taskGeneration,
+      requestGeneration: input.requestGeneration,
+      actualRequestId: args.requestId,
+      turnId: args.turnId,
+      providerId: args.source.providerId,
+      providerSessionId: args.source.providerSessionId,
+      terminalState: args.terminalState,
+      output: args.output,
+      outputEventSequence: args.outputEventSequence,
+      outputTruncated: args.outputTruncated,
+      verdict: "unverified",
+      evidence: null,
+      verifierKind: null,
+      verifierInputId: null,
+      verifiedAt: null,
+      createdAt: Date.now(),
+    })
+    .returning()
+    .get();
+  tx.update(agentTeamTasks)
+    .set({
+      status: "awaiting_review",
+      result: result.output,
+      updatedAt: Date.now(),
+    })
+    .where(eq(agentTeamTasks.id, task.id))
+    .run();
+  return {
+    result,
+    created: true,
+    affectedYieldInputIds: listAgentTeamYieldsWaitingForTask(tx, task.id),
+  };
+}
+
+function readyYieldResults(
+  db: DbQueryConnection,
+  input: typeof agentTeamManagedInputs.$inferSelect,
+) {
+  if (input.yieldRequestedAt === null || input.awaitedTaskIds.length === 0)
+    return null;
+  const run = db
+    .select()
+    .from(queuedTaskRuns)
+    .where(eq(queuedTaskRuns.queuedMessageId, input.queuedMessageId))
+    .get();
+  if (
+    run?.state !== "succeeded" ||
+    run.requestId === null ||
+    run.turnId === null ||
+    run.providerId === null
+  )
+    return null;
+  const results = db
+    .select({
+      id: agentTeamTaskResults.id,
+      taskId: agentTeamTaskResults.taskId,
+      terminalState: agentTeamTaskResults.terminalState,
+      verdict: agentTeamTaskResults.verdict,
+    })
+    .from(agentTeamTaskResults)
+    .innerJoin(
+      agentTeamTasks,
+      eq(agentTeamTasks.id, agentTeamTaskResults.taskId),
+    )
+    .where(
+      and(
+        inArray(agentTeamTaskResults.taskId, input.awaitedTaskIds),
+        eq(agentTeamTaskResults.taskGeneration, agentTeamTasks.generation),
+      ),
+    )
+    .orderBy(agentTeamTaskResults.id)
+    .all();
+  return results.length === input.awaitedTaskIds.length ? results : null;
+}
+
+export function enqueueAgentTeamContinuationInTransaction(
+  tx: DbTransaction,
+  args: { yieldInputId: string },
+) {
+  const yieldInput = getAgentTeamManagedInput(tx, args.yieldInputId);
+  if (!yieldInput)
+    throw new AgentTeamStateError("not_found", "Managed yield not found");
+  const { execution, task, request, ancestorRoleIds } = requireManagedInputLive(
+    tx,
+    yieldInput,
+  );
+  const key = "yield:" + yieldInput.id;
+  const previous = tx
+    .select()
+    .from(agentTeamManagedInputs)
+    .where(
+      and(
+        eq(agentTeamManagedInputs.executionId, execution.id),
+        eq(agentTeamManagedInputs.idempotencyKey, key),
+      ),
+    )
+    .get();
+  if (previous) return { input: previous, execution, created: false };
+  const results = readyYieldResults(tx, yieldInput);
+  if (!results) return null;
+  const thread = getThread(tx, execution.threadId);
+  if (
+    !thread ||
+    thread.deletedAt !== null ||
+    thread.archivedAt !== null ||
+    thread.providerId !==
+      request.snapshot.roles.find((role) => role.id === task.roleId)
+        ?.providerId ||
+    execution.stopRequestedAt !== null
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Parent execution is unavailable for continuation",
+    );
+  const id = "team_input_" + nanoid();
+  buildAgentTeamRoleInstructions({
+    definition: request.snapshot,
+    roleId: task.roleId,
+    ancestorRoleIds,
+  });
+  const header = `Child result set ${id} contains ${results.length} raw reports. Raw reports are not verified completion. Inspect every stored result before accepting it.\n`;
+  const budget = 16_384 - header.length - 512;
+  let excerpts = "";
+  let shown = 0;
+  for (const result of results) {
+    const label = `\nResult ${result.id} (${result.terminalState}; ${result.verdict}):\n`;
+    if (excerpts.length + label.length + 80 > budget) break;
+    const output = tx
+      .select({ output: agentTeamTaskResults.output })
+      .from(agentTeamTaskResults)
+      .where(eq(agentTeamTaskResults.id, result.id))
+      .get()!.output;
+    const remaining = budget - excerpts.length - label.length - 80;
+    excerpts +=
+      label +
+      output.slice(0, remaining) +
+      (output.length > remaining
+        ? "\n[Excerpt truncated; inspect stored result.]"
+        : "");
+    shown += 1;
+  }
+  const text =
+    header +
+    excerpts +
+    `\nInline excerpts: ${shown}/${results.length}. Remaining reports are omitted here and preserved in result set ${id}.`;
+  const role = request.snapshot.roles.find(
+    (candidate) => candidate.id === task.roleId,
+  )!;
+  const content: PromptInput[] = [{ type: "text", text, mentions: [] }];
+  const payload = {
+    providerId: role.providerId,
+    providerSessionId: thread.providerSessionId,
+    model: role.model,
+    reasoningLevel: role.reasoningLevel,
+    permissionMode: role.permissionMode,
+    serviceTier: "default",
+    providerSwitchPolicy: "manual" as const,
+    content,
+  };
+  const queue = createQueuedThreadMessageInTransaction(tx, {
+    ...payload,
+    threadId: thread.id,
+    dependsOnQueuedMessageIds: [],
+    waitingOn: null,
+    sendAt: null,
+    payload: { kind: "inline" },
+    systemNotice: null,
+    deliveryMode: "queue",
+  });
+  const input = tx
+    .insert(agentTeamManagedInputs)
+    .values({
+      id,
+      executionId: execution.id,
+      queuedMessageId: queue.id,
+      kind: "child-results",
+      idempotencyKey: key,
+      taskGeneration: yieldInput.taskGeneration,
+      requestGeneration: yieldInput.requestGeneration,
+      queuedContentHash: queuedExecutionHash(payload),
+      awaitedTaskIds: [],
+      resultIds: results.map((result) => result.id),
+      yieldRequestedAt: null,
+      createdAt: Date.now(),
+    })
+    .returning()
+    .get();
+  tx.update(agentTeamTasks)
+    .set({ status: "queued", updatedAt: Date.now() })
+    .where(eq(agentTeamTasks.id, task.id))
+    .run();
+  return { input, execution, created: true };
+}
+
+export function listAgentTeamResultsForInput(
+  db: DbQueryConnection,
+  args: { inputId: string; afterResultId?: string; limit: number },
+) {
+  if (!Number.isSafeInteger(args.limit) || args.limit < 1 || args.limit > 100)
+    throw new AgentTeamStateError("invalid", "Invalid result page limit");
+  const input = getAgentTeamManagedInput(db, args.inputId);
+  if (!input || input.resultIds.length === 0) return [];
+  return db
+    .select()
+    .from(agentTeamTaskResults)
+    .where(
+      and(
+        inArray(agentTeamTaskResults.id, input.resultIds),
+        args.afterResultId === undefined
+          ? undefined
+          : gt(agentTeamTaskResults.id, args.afterResultId),
+      ),
+    )
+    .orderBy(agentTeamTaskResults.id)
+    .limit(args.limit)
+    .all();
+}
+
+function parseResultEvidence(evidence: {
+  summary: string;
+  references: string[];
+}) {
+  if (
+    typeof evidence.summary !== "string" ||
+    evidence.summary.length < 1 ||
+    evidence.summary.length > 4000 ||
+    !Array.isArray(evidence.references) ||
+    evidence.references.length < 1 ||
+    evidence.references.length > 100 ||
+    evidence.references.some(
+      (reference) =>
+        typeof reference !== "string" ||
+        reference.length < 1 ||
+        reference.length > 1000,
+    ) ||
+    Object.keys(evidence).some(
+      (key) => key !== "summary" && key !== "references",
+    )
+  )
+    throw new AgentTeamStateError(
+      "invalid",
+      "Invalid result verification evidence",
+    );
+  return { summary: evidence.summary, references: [...evidence.references] };
+}
+
+export function verifyAgentTeamResultInTransaction(
+  tx: DbTransaction,
+  args: {
+    resultId: string;
+    verdict: "accepted" | "rejected";
+    evidence: { summary: string; references: string[] };
+    verifier: { kind: "owner" } | { kind: "managed-input"; inputId: string };
+  },
+) {
+  const evidence = parseResultEvidence(args.evidence);
+  const result = tx
+    .select()
+    .from(agentTeamTaskResults)
+    .where(eq(agentTeamTaskResults.id, args.resultId))
+    .get();
+  if (!result)
+    throw new AgentTeamStateError("not_found", "Managed result not found");
+  if (result.verdict !== "unverified") {
+    if (
+      result.verdict !== args.verdict ||
+      JSON.stringify(result.evidence) !== JSON.stringify(evidence) ||
+      result.verifierKind !== args.verifier.kind ||
+      result.verifierInputId !==
+        (args.verifier.kind === "owner" ? null : args.verifier.inputId)
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Result verdict cannot be replaced",
+      );
+    return result;
+  }
+  const original = getAgentTeamManagedInput(tx, result.inputId)!;
+  const target = requireManagedInputLive(tx, original);
+  if (args.verifier.kind === "managed-input") {
+    const input = getAgentTeamManagedInput(tx, args.verifier.inputId);
+    if (!input)
+      throw new AgentTeamStateError("not_found", "Verifier input not found");
+    const parent = requireManagedInputLive(tx, input);
+    const run = tx
+      .select()
+      .from(queuedTaskRuns)
+      .where(eq(queuedTaskRuns.queuedMessageId, input.queuedMessageId))
+      .get();
+    if (
+      input.kind !== "child-results" ||
+      !input.resultIds.includes(result.id) ||
+      target.task.parentTaskId !== parent.task.id ||
+      target.request.id !== parent.request.id ||
+      run?.state !== "running" ||
+      run.requestId === null ||
+      run.turnId === null ||
+      run.providerId === null
+    )
+      throw new AgentTeamStateError(
+        "invalid",
+        "Only the admitted immediate parent continuation can verify this result",
+      );
+    const parentThread = getThread(tx, parent.execution.threadId);
+    if (
+      !parentThread ||
+      parentThread.status !== "active" ||
+      parentThread.archivedAt !== null ||
+      parentThread.deletedAt !== null ||
+      parentThread.providerId !== run?.providerId ||
+      parentThread.providerSessionId !== run.providerSessionId
+    )
+      throw new AgentTeamStateError(
+        "stopped",
+        "Verifier provider session is no longer current",
+      );
+  }
+  const updated = tx
+    .update(agentTeamTaskResults)
+    .set({
+      verdict: args.verdict,
+      evidence,
+      verifierKind: args.verifier.kind,
+      verifierInputId:
+        args.verifier.kind === "owner" ? null : args.verifier.inputId,
+      verifiedAt: Date.now(),
+    })
+    .where(
+      and(
+        eq(agentTeamTaskResults.id, result.id),
+        eq(agentTeamTaskResults.verdict, "unverified"),
+      ),
+    )
+    .returning()
+    .get();
+  if (!updated)
+    throw new AgentTeamStateError("conflict", "Result verdict changed");
+  const status =
+    args.verdict === "rejected"
+      ? "failed"
+      : result.terminalState === "succeeded"
+        ? "completed"
+        : result.terminalState === "failed"
+          ? "failed"
+          : "cancelled";
+  tx.update(agentTeamTasks)
+    .set({ status, updatedAt: Date.now() })
+    .where(eq(agentTeamTasks.id, target.task.id))
+    .run();
+  if (target.task.parentTaskId === null)
+    tx.update(agentTeamRequests)
+      .set({ status, updatedAt: Date.now() })
+      .where(eq(agentTeamRequests.id, target.request.id))
+      .run();
+  return updated;
+}
+
+function managedTerminalRows(db: DbQueryConnection) {
+  return db
+    .select({
+      input: agentTeamManagedInputs,
+      execution: agentTeamTaskExecutions,
+      task: agentTeamTasks,
+      run: queuedTaskRuns,
+    })
+    .from(agentTeamManagedInputs)
+    .innerJoin(
+      agentTeamTaskExecutions,
+      eq(agentTeamTaskExecutions.id, agentTeamManagedInputs.executionId),
+    )
+    .innerJoin(
+      agentTeamTasks,
+      eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+    )
+    .innerJoin(
+      agentTeamRequests,
+      eq(agentTeamRequests.id, agentTeamTasks.requestId),
+    )
+    .innerJoin(
+      queuedTaskRuns,
+      and(
+        eq(
+          queuedTaskRuns.queuedMessageId,
+          agentTeamManagedInputs.queuedMessageId,
+        ),
+        eq(queuedTaskRuns.threadId, agentTeamTaskExecutions.threadId),
+      ),
+    );
+}
+
+function managedTerminalWhere() {
+  return and(
+    inArray(queuedTaskRuns.state, ["succeeded", "failed", "cancelled"]),
+    isNotNull(queuedTaskRuns.requestId),
+    isNotNull(queuedTaskRuns.providerId),
+    or(
+      isNotNull(queuedTaskRuns.turnId),
+      inArray(queuedTaskRuns.state, ["failed", "cancelled"]),
+    ),
+    eq(agentTeamManagedInputs.taskGeneration, agentTeamTasks.generation),
+    eq(agentTeamManagedInputs.requestGeneration, agentTeamRequests.generation),
+  );
+}
+
+export function listAgentTeamTerminalInputsForThread(
+  db: DbQueryConnection,
+  args: { threadId: string },
+) {
+  return managedTerminalRows(db)
+    .where(
+      and(
+        eq(agentTeamTaskExecutions.threadId, args.threadId),
+        managedTerminalWhere(),
+      ),
+    )
+    .orderBy(agentTeamManagedInputs.createdAt, agentTeamManagedInputs.id)
+    .all();
+}
+
+export function listAgentTeamInputsNeedingReconciliation(
+  db: DbQueryConnection,
+  args: { limit: number; excludeInputIds?: readonly string[] },
+) {
+  if (!Number.isSafeInteger(args.limit) || args.limit < 1 || args.limit > 1000)
+    throw new AgentTeamStateError(
+      "invalid",
+      "Invalid managed reconciliation limit",
+    );
+  return managedTerminalRows(db)
+    .leftJoin(
+      events,
+      and(
+        eq(events.threadId, agentTeamTaskExecutions.threadId),
+        eq(events.turnId, queuedTaskRuns.turnId),
+        eq(events.scopeKind, "turn"),
+        eq(events.providerId, queuedTaskRuns.providerId),
+        sql`${events.providerSessionId} IS ${queuedTaskRuns.providerSessionId}`,
+        eq(events.type, "item/completed"),
+        eq(events.itemKind, "agentMessage"),
+        isNull(events.parentToolCallId),
+        eq(queuedTaskRuns.state, "succeeded"),
+        isNull(agentTeamManagedInputs.yieldRequestedAt),
+      ),
+    )
+    .where(
+      and(
+        managedTerminalWhere(),
+        notInArray(agentTeamTasks.status, ["completed", "failed", "cancelled"]),
+        notInArray(agentTeamRequests.status, [
+          "completed",
+          "failed",
+          "cancelled",
+        ]),
+        args.excludeInputIds === undefined || args.excludeInputIds.length === 0
+          ? undefined
+          : notInArray(agentTeamManagedInputs.id, [...args.excludeInputIds]),
+        or(
+          and(
+            or(
+              isNull(agentTeamManagedInputs.yieldRequestedAt),
+              inArray(queuedTaskRuns.state, ["failed", "cancelled"]),
+            ),
+            or(
+              inArray(queuedTaskRuns.state, ["failed", "cancelled"]),
+              isNotNull(events.id),
+            ),
+            sql`NOT EXISTS (SELECT 1 FROM agent_team_task_results result WHERE result.task_id = ${agentTeamTasks.id} AND result.task_generation = ${agentTeamManagedInputs.taskGeneration})`,
+          ),
+          and(
+            isNotNull(agentTeamManagedInputs.yieldRequestedAt),
+            eq(queuedTaskRuns.state, "succeeded"),
+            sql`json_array_length(${agentTeamManagedInputs.awaitedTaskIds}) > 0`,
+            sql`NOT EXISTS (SELECT 1 FROM agent_team_managed_inputs continuation WHERE continuation.execution_id = ${agentTeamManagedInputs.executionId} AND continuation.idempotency_key = 'yield:' || ${agentTeamManagedInputs.id})`,
+            sql`NOT EXISTS (SELECT 1 FROM json_each(${agentTeamManagedInputs.awaitedTaskIds}) awaited WHERE NOT EXISTS (SELECT 1 FROM agent_team_task_results result JOIN agent_team_tasks child ON child.id = result.task_id WHERE result.task_id = awaited.value AND result.task_generation = child.generation))`,
+          ),
+        ),
+      ),
+    )
+    .groupBy(agentTeamManagedInputs.id)
+    .orderBy(agentTeamManagedInputs.createdAt, agentTeamManagedInputs.id)
+    .limit(args.limit)
+    .all();
+}
+
+export function getAgentTeamExecutionByThread(
+  db: DbQueryConnection,
+  threadId: string,
+) {
+  return (
+    db
+      .select()
+      .from(agentTeamTaskExecutions)
+      .where(eq(agentTeamTaskExecutions.threadId, threadId))
+      .get() ?? null
   );
 }
