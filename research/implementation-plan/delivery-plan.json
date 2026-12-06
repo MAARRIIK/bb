@@ -67,7 +67,7 @@
       "title": "Early chat to team vertical slice",
       "dependsOn": ["M1", "M2a"],
       "gate": "One role on one explicit account returns status/result to origin; instruction identity/restore/history/budget guards and scoped Stop pass; full M2b is not prerequisite",
-      "status": "planned",
+      "status": "in_progress",
       "features": [
         "F01",
         "F03",
