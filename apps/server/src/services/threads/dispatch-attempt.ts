@@ -346,6 +346,17 @@ export function attemptDispatch(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: DispatchAttemptArgs,
 ): Promise<DispatchAttemptOutcome> {
+  if (
+    args.source.kind === "drain" &&
+    args.source.claimed.some((row) => row.targetKind === "team")
+  )
+    return Promise.reject(
+      new ApiError(
+        409,
+        "invalid_request",
+        "Team queue requests require team admission",
+      ),
+    );
   if (args.source.kind === "inline" && args.queuePayload.kind === "inline") {
     const clientLanguage = captureClientLanguage(
       deps.db,

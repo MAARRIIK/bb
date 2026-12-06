@@ -135,6 +135,8 @@ export function ensureQueuedTaskRunInTransaction(
     .values({
       queuedMessageId: row.id,
       threadId: row.threadId,
+      targetKind: row.targetKind,
+      teamIntentId: row.teamIntentId,
       state: "queued",
       originalRequestId: null,
       requestId: null,
@@ -182,6 +184,8 @@ export function recordQueuedTaskRunsAdmittedInTransaction(
     threadId: string;
   },
 ): string[] {
+  if (args.queuedMessages.some((row) => row.targetKind === "team"))
+    throw new Error("A team queue request cannot be admitted to a native provider turn");
   const ordinary = args.queuedMessages.filter(isQueuedAssistantTask);
   if (ordinary.length === 0) return [];
   for (const row of ordinary) ensureQueuedTaskRunInTransaction(tx, row);

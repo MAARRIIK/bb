@@ -1142,6 +1142,11 @@ export const queuedThreadMessages = sqliteTable(
     threadId: text("thread_id")
       .notNull()
       .references(() => threads.id, { onDelete: "cascade" }),
+    targetKind: text("target_kind", { enum: ["provider", "team"] })
+      .notNull()
+      .default("provider"),
+    teamIntentId: text("team_intent_id"),
+    routeHash: text("route_hash"),
     content: text("content").notNull(),
     senderThreadId: text("sender_thread_id"),
     origin: text("origin", { enum: threadCreateOriginValues }),
@@ -1232,6 +1237,11 @@ export const queuedThreadMessages = sqliteTable(
       .on(table.waitHolder, table.id)
       .where(sql`${table.waitHolder} IS NOT NULL`),
     check(
+      "queued_thread_messages_target_check",
+      sql`(${table.targetKind} = 'provider' AND ${table.teamIntentId} IS NULL AND ${table.routeHash} IS NULL)
+        OR (${table.targetKind} = 'team' AND ${table.teamIntentId} IS NOT NULL AND ${table.routeHash} IS NOT NULL AND length(${table.routeHash}) = 64 AND ${table.routeHash} NOT GLOB '*[^0-9a-f]*' AND ${table.providerId} IS NOT NULL AND ${table.providerSessionId} IS NULL AND ${table.providerSwitchOperationId} IS NULL AND ${table.payloadKind} = 'inline' AND ${table.systemNotice} IS NULL AND ${table.coalesceKey} IS NULL)`,
+    ),
+    check(
       "queued_thread_messages_state_check",
       sql`CASE ${table.state}
         WHEN 'claimed' THEN ${table.claimedAt} IS NOT NULL
@@ -1270,6 +1280,10 @@ export const queuedTaskRuns = sqliteTable(
     threadId: text("thread_id")
       .notNull()
       .references(() => threads.id, { onDelete: "cascade" }),
+    targetKind: text("target_kind", { enum: ["provider", "team"] })
+      .notNull()
+      .default("provider"),
+    teamIntentId: text("team_intent_id"),
     state: text("state", { enum: queuedTaskRunStateValues }).notNull(),
     originalRequestId: text("original_request_id"),
     requestId: text("request_id"),
@@ -1292,6 +1306,11 @@ export const queuedTaskRuns = sqliteTable(
       .on(table.threadId, table.turnId)
       .where(sql`${table.turnId} IS NOT NULL`),
     check(
+      "queued_task_runs_target_check",
+      sql`(${table.targetKind} = 'provider' AND ${table.teamIntentId} IS NULL)
+        OR (${table.targetKind} = 'team' AND ${table.teamIntentId} IS NOT NULL AND ${table.originalRequestId} IS NULL AND ${table.requestId} IS NULL AND ${table.providerId} IS NULL AND ${table.providerSessionId} IS NULL AND ${table.turnId} IS NULL AND ${table.state} IN ('queued', 'failed', 'cancelled'))`,
+    ),
+    check(
       "queued_task_runs_request_check",
       sql`(${table.originalRequestId} IS NULL) = (${table.requestId} IS NULL) AND (${table.requestId} IS NULL) = (${table.providerId} IS NULL) AND (${table.providerId} IS NOT NULL OR ${table.providerSessionId} IS NULL) AND (${table.turnId} IS NULL OR ${table.requestId} IS NOT NULL)`,
     ),
@@ -1301,7 +1320,7 @@ export const queuedTaskRuns = sqliteTable(
         WHEN 'queued' THEN ${table.requestId} IS NULL AND ${table.turnId} IS NULL AND ${table.failureReason} IS NULL
         WHEN 'running' THEN ${table.requestId} IS NOT NULL AND ${table.failureReason} IS NULL
         WHEN 'succeeded' THEN ${table.requestId} IS NOT NULL AND ${table.turnId} IS NOT NULL AND ${table.failureReason} IS NULL
-        WHEN 'failed' THEN ${table.requestId} IS NOT NULL
+        WHEN 'failed' THEN (${table.targetKind} = 'provider' AND ${table.requestId} IS NOT NULL) OR (${table.targetKind} = 'team' AND ${table.failureReason} IS NOT NULL)
         WHEN 'cancelled' THEN 1
         ELSE 0
       END`,

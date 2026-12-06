@@ -2,6 +2,7 @@ export * from "./app-settings.js";
 export * from "./provider-account-bindings.js";
 export * from "./agent-teams.js";
 export * from "./agent-team-chat-intents.js";
+export * from "./agent-team-chat-capture.js";
 export * from "./agent-team-origin-deliveries.js";
 export * from "./agent-team-tool-callers.js";
 export * from "./app-theme.js";

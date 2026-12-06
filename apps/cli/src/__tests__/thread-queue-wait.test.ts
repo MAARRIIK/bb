@@ -17,3 +17,12 @@ describe("team capacity queue explanation", () => {
     },
   );
 });
+
+it("reports team request preparation without offering a schedule", () => {
+  expect(
+    describeQueueWait({
+      sendAt: Date.now() + 60_000,
+      waitingOn: { kind: "team-preparing", intentId: "intent-1" },
+    }),
+  ).toBe("preparing team request");
+});

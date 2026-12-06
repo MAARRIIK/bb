@@ -1,4 +1,83 @@
+import { fileURLToPath } from "node:url";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import type { DbConnection } from "../../src/index.js";
+
+export function dropTeamChatQueueTargetSchema(db: DbConnection): void {
+  const columns = db.$client
+    .prepare<[], { name: string }>("PRAGMA table_info(queued_thread_messages)")
+    .all();
+  if (!columns.some((column) => column.name === "target_kind")) return;
+  if (
+    db.$client
+      .prepare(
+        "SELECT 1 FROM queued_thread_messages WHERE target_kind <> 'provider' LIMIT 1",
+      )
+      .get()
+  )
+    throw new Error("Cannot rewind team-targeted queue rows");
+  const migrations = readMigrationFiles({
+    migrationsFolder: fileURLToPath(new URL("../../drizzle", import.meta.url)),
+  });
+  const initial = migrations.find((migration) =>
+    migration.sql.some((statement) =>
+      statement.includes("CREATE TABLE `__new_queued_thread_messages`"),
+    ),
+  );
+  const upgrade = migrations.find((migration) =>
+    migration.sql.some((statement) =>
+      statement.includes("CREATE TABLE `__new_queued_task_runs`"),
+    ),
+  );
+  if (!initial || !upgrade) throw new Error("Queue migrations missing");
+  const create = initial.sql.find((statement) =>
+    statement.includes("CREATE TABLE `__new_queued_thread_messages`"),
+  );
+  if (!create) throw new Error("Historical queue schema missing");
+  const indexes = db.$client
+    .prepare<[], { sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'queued_thread_messages' AND sql IS NOT NULL",
+    )
+    .all();
+  db.$client.exec(
+    "CREATE TEMP TABLE __queue_before_rewind AS SELECT * FROM queued_thread_messages; DROP TABLE queued_thread_messages",
+  );
+  db.$client.exec(
+    create.replaceAll("__new_queued_thread_messages", "queued_thread_messages"),
+  );
+  for (const migration of migrations.filter(
+    (entry) =>
+      entry.folderMillis > initial.folderMillis &&
+      entry.folderMillis < upgrade.folderMillis,
+  )) {
+    for (const statement of migration.sql) {
+      if (
+        statement
+          .trimStart()
+          .startsWith("ALTER TABLE `queued_thread_messages` ADD ")
+      )
+        db.$client.exec(statement);
+    }
+  }
+  const historicalColumns = db.$client
+    .prepare<[], { name: string }>("PRAGMA table_info(queued_thread_messages)")
+    .all();
+  const originalNames = new Set(columns.map((column) => column.name));
+  for (const column of historicalColumns) {
+    if (!originalNames.has(column.name)) {
+      db.$client.exec(
+        `ALTER TABLE queued_thread_messages DROP COLUMN "${column.name}"`,
+      );
+    }
+  }
+  const names = historicalColumns
+    .filter((column) => originalNames.has(column.name))
+    .map((column) => `"${column.name}"`)
+    .join(", ");
+  db.$client.exec(
+    `INSERT INTO queued_thread_messages (${names}) SELECT ${names} FROM __queue_before_rewind; DROP TABLE __queue_before_rewind`,
+  );
+  for (const index of indexes) db.$client.exec(index.sql);
+}
 
 export function dropAgentTeamChatSchema(db: DbConnection): void {
   db.$client.exec(
@@ -128,6 +207,7 @@ interface QueuedTableColumn {
 }
 
 export function rewindQueuedMessageStateMigration(db: DbConnection): void {
+  dropTeamChatQueueTargetSchema(db);
   const columns = db.$client
     .prepare<[], QueuedTableColumn>("PRAGMA table_info(queued_thread_messages)")
     .all();
@@ -166,6 +246,7 @@ export function rewindQueuedMessageStateMigration(db: DbConnection): void {
 }
 
 export function dropQueuedMessageDeliveryColumns(db: DbConnection): void {
+  dropTeamChatQueueTargetSchema(db);
   db.$client.exec("DROP INDEX IF EXISTS queued_thread_messages_coalesce_idx");
   const columns = db.$client
     .prepare<[], { name: string }>("PRAGMA table_info(queued_thread_messages)")
@@ -286,6 +367,7 @@ export function restoreDiffViewedFilesTable(db: DbConnection): void {
 }
 
 export function dropQueuedTaskDependencies(db: DbConnection): void {
+  dropTeamChatQueueTargetSchema(db);
   dropAgentTeamTables(db);
   db.$client.exec("DROP TABLE IF EXISTS thread_run_dispatches");
   db.$client.exec(

@@ -18,3 +18,25 @@ describe("team capacity queue wait", () => {
     },
   );
 });
+
+describe("team preparation queue wait", () => {
+  it("preserves the captured intent ID", () => {
+    expect(
+      queuedMessageWaitingOnSchema.parse({
+        kind: "team-preparing",
+        intentId: "intent-1",
+      }),
+    ).toEqual({ kind: "team-preparing", intentId: "intent-1" });
+  });
+  it.each([undefined, null, "", 1])(
+    "rejects an invalid intent ID %s",
+    (intentId) => {
+      expect(
+        queuedMessageWaitingOnSchema.safeParse({
+          kind: "team-preparing",
+          intentId,
+        }).success,
+      ).toBe(false);
+    },
+  );
+});

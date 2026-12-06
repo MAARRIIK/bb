@@ -28,11 +28,13 @@ function collectPluginMentionResources(
 
 export async function resolvePluginMentionContextInputs(
   input: readonly PromptInput[],
+  beforeResolve?: () => void,
 ): Promise<PromptInput[]> {
   const resources = collectPluginMentionResources(input);
   if (resources.length === 0) return [];
   const contextInputs: PromptInput[] = [];
   for (const resource of resources) {
+    beforeResolve?.();
     const result = await resolvePluginMention({
       pluginId: resource.pluginId,
       itemId: resource.itemId,

@@ -47,6 +47,7 @@ interface ResolvePromptAttachmentReferencesArgs {
   input: PromptInput[];
   projectId: string;
   hostId: string | null;
+  beforeResolve?: () => void;
 }
 
 function sanitizeFilename(name: string): string {
@@ -123,7 +124,9 @@ export async function ensureAttachmentReferenceExists(
   dataDir: string,
   projectId: string,
   attachmentPath: string,
+  beforeResolve?: () => void,
 ): Promise<void> {
+  beforeResolve?.();
   const dir = projectAttachmentDir(dataDir, projectId);
   const resolved = resolveAttachmentPath(dir, attachmentPath);
   const storedPath = canonicalProjectAttachmentPath(attachmentPath);
@@ -142,6 +145,7 @@ export async function ensureAttachmentReferenceExists(
   if (!fileStat || !fileStat.isFile())
     throw missingAttachmentReferenceError(attachmentPath);
   if (!existing) {
+    beforeResolve?.();
     recordProjectAttachment(db, {
       projectId,
       storedPath,
@@ -200,6 +204,7 @@ export async function resolvePromptAttachmentReferences(
       resolved.push(input);
       continue;
     }
+    args.beforeResolve?.();
     if (pathLooksRuntimeReadable(input.path)) {
       if (input.sourceProjectId !== undefined) {
         throw new ApiError(
@@ -238,6 +243,7 @@ export async function resolvePromptAttachmentReferences(
       args.dataDir,
       sourceProjectId,
       input.path,
+      args.beforeResolve,
     );
     if (sourceProjectId !== args.projectId) {
       const paths = copies.get(sourceProjectId) ?? new Set<string>();
@@ -247,12 +253,14 @@ export async function resolvePromptAttachmentReferences(
     resolved.push(attachment);
   }
   for (const [sourceProjectId, paths] of copies) {
+    args.beforeResolve?.();
     await copyProjectAttachments(
       args.db,
       args.dataDir,
       sourceProjectId,
       args.projectId,
       [...paths],
+      args.beforeResolve,
     );
   }
   return resolved;
@@ -382,6 +390,7 @@ export async function copyProjectAttachments(
   sourceProjectId: string,
   targetProjectId: string,
   attachmentPaths: readonly string[],
+  beforeResolve?: () => void,
 ): Promise<void> {
   if (sourceProjectId === targetProjectId || attachmentPaths.length === 0) {
     return;
@@ -392,6 +401,7 @@ export async function copyProjectAttachments(
   ];
   const attachments = [];
   for (const path of uniquePaths) {
+    beforeResolve?.();
     const { content } = await readAttachment(dataDir, sourceProjectId, path);
     const source = getProjectAttachment(db, sourceProjectId, path);
     attachments.push({
@@ -402,6 +412,7 @@ export async function copyProjectAttachments(
     });
   }
   for (const { path, content, originalName, mimeType } of attachments) {
+    beforeResolve?.();
     await writeInventoriedAttachment(
       db,
       dataDir,
@@ -410,6 +421,7 @@ export async function copyProjectAttachments(
       content,
       originalName,
       mimeType,
+      beforeResolve,
     );
   }
 }
@@ -440,10 +452,18 @@ async function writeInventoriedAttachment(
   content: Buffer,
   originalName: string,
   mimeType: string | null,
+  beforeResolve?: () => void,
 ): Promise<void> {
+  beforeResolve?.();
   const existing = getProjectAttachment(db, projectId, storedPath);
   if (existing) {
-    await ensureAttachmentReferenceExists(db, dataDir, projectId, storedPath);
+    await ensureAttachmentReferenceExists(
+      db,
+      dataDir,
+      projectId,
+      storedPath,
+      beforeResolve,
+    );
     return;
   }
   const now = Date.now();
@@ -463,10 +483,13 @@ async function writeInventoriedAttachment(
   );
   try {
     await mkdir(dirname(pendingPath), { recursive: true });
+    beforeResolve?.();
     await mkdir(dirname(outputPath), { recursive: true });
+    beforeResolve?.();
     await writeFile(pendingPath, content, { flag: "wx" });
     db.transaction(
       (tx) => {
+        beforeResolve?.();
         const current = getProjectAttachment(tx, projectId, storedPath);
         if (
           !current ||

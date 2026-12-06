@@ -29,6 +29,8 @@ import {
   evaluateQueuedMessageTransition,
   isQueuedMessageFailedState,
   projectAttachmentPaths,
+  canonicalProjectAttachmentPath,
+  pathLooksRuntimeReadable,
   isStandaloneBuiltinClearCommand,
   promptInputSchema,
   queuedMessageStateFor,
@@ -67,6 +69,13 @@ import {
   createQueuedThreadMessageClaimToken,
   createQueuedThreadMessageId,
 } from "../ids.js";
+import {
+  getAgentTeamChatIntent,
+  getAgentTeamChatSourceAttachmentRefs,
+  hashAgentTeamChatInput,
+  type AgentTeamChatIntentRow,
+} from "./agent-team-chat-intents.js";
+import { AgentTeamStateError } from "./agent-teams.js";
 import { createOrderKeyAfter, createOrderKeyBetween } from "./order-keys.js";
 import { queryInSqliteVariableBatches } from "./sqlite-variable-batches.js";
 import { liveThread } from "./threads.js";
@@ -79,6 +88,8 @@ import {
 } from "./queued-task-runs.js";
 
 export interface CreateQueuedThreadMessageInput {
+  id?: string;
+  target?: { kind: "team"; intentId: string; routeHash: string };
   threadId: string;
   providerId: string | null;
   providerSessionId: string | null;
@@ -559,6 +570,8 @@ function queuedMessageGroupingEnvelopeMatches(
 ): boolean {
   return (
     firstQueuedMessage !== null &&
+    queuedMessage.targetKind === firstQueuedMessage.targetKind &&
+    queuedMessage.routeHash === firstQueuedMessage.routeHash &&
     queuedMessage.clientLanguage === firstQueuedMessage.clientLanguage &&
     queuedMessage.providerId === firstQueuedMessage.providerId &&
     queuedMessage.providerSessionId === firstQueuedMessage.providerSessionId &&
@@ -851,17 +864,139 @@ function applyPreservedLeadGroupAfterReorder(
   return changed ? listQueuedThreadMessages(db, threadId) : queuedMessages;
 }
 
+function teamQueueWaitingOn(
+  row: QueuedThreadMessageRow,
+): QueuedMessageWaitingOn | null {
+  return row.waitingOn === null
+    ? null
+    : queuedMessageWaitingOnSchema.parse(JSON.parse(row.waitingOn));
+}
+
+function requireTeamQueueSource(
+  tx: DbTransaction,
+  input: CreateQueuedThreadMessageInput,
+  id: string,
+): void {
+  const target = input.target;
+  const intent =
+    target === undefined ? null : getAgentTeamChatIntent(tx, target.intentId);
+  const entry = intent?.snapshot.roles.find(
+    (role) => role.id === intent.snapshot.entryRoleId,
+  );
+  if (
+    intent === null ||
+    target === undefined ||
+    entry === undefined ||
+    intent.state !== "accepted" ||
+    intent.preparationState !== "pending" ||
+    intent.originThreadId !== input.threadId ||
+    intent.queuedMessageId !== id ||
+    intent.routeHash !== target.routeHash ||
+    intent.sourceHash !== hashAgentTeamChatInput(input.content) ||
+    entry.providerId !== input.providerId ||
+    entry.model !== input.model ||
+    entry.reasoningLevel !== input.reasoningLevel ||
+    entry.permissionMode !== input.permissionMode ||
+    input.providerSessionId !== null ||
+    input.payload.kind !== "inline" ||
+    input.systemNotice !== null ||
+    input.coalesce != null ||
+    input.waitingOn?.kind !== "team-preparing" ||
+    input.waitingOn.intentId !== intent.id
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "The team queue source does not match its captured intent",
+    );
+  const refs = new Set(
+    getAgentTeamChatSourceAttachmentRefs(tx, intent.id).map((ref) =>
+      JSON.stringify([ref.sourceProjectId, ref.storedPath]),
+    ),
+  );
+  const expected = new Set(
+    intent.sourceInput.flatMap((item) => {
+      if (
+        (item.type !== "localFile" && item.type !== "localImage") ||
+        pathLooksRuntimeReadable(item.path)
+      )
+        return [];
+      return [
+        JSON.stringify([
+          item.sourceProjectId ?? intent.projectId,
+          canonicalProjectAttachmentPath(item.path),
+        ]),
+      ];
+    }),
+  );
+  if (
+    refs.size !== expected.size ||
+    [...expected].some((ref) => !refs.has(ref))
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "The team queue source attachment pins are inconsistent",
+    );
+}
+
+export function finishAgentTeamChatQueuePreparationInTransaction(
+  tx: DbTransaction,
+  prepared: AgentTeamChatIntentRow,
+): boolean {
+  const intent = getAgentTeamChatIntent(tx, prepared.id);
+  if (
+    intent === null ||
+    intent.state !== "accepted" ||
+    intent.preparationState !== "prepared" ||
+    intent.preparationGeneration !== prepared.preparationGeneration ||
+    intent.executionHash !== prepared.executionHash ||
+    intent.executionInput === null
+  )
+    return false;
+  const row = getQueuedThreadMessage(tx, intent.queuedMessageId);
+  if (
+    row === null ||
+    row.targetKind !== "team" ||
+    row.teamIntentId !== intent.id ||
+    row.routeHash !== intent.routeHash ||
+    row.threadId !== intent.originThreadId ||
+    row.claimedAt !== null ||
+    row.failureReason !== null ||
+    hashAgentTeamChatInput(
+      promptInputSchema.array().parse(JSON.parse(row.content)),
+    ) !== intent.sourceHash
+  )
+    return false;
+  const wait = teamQueueWaitingOn(row);
+  if (wait?.kind !== "team-preparing" || wait.intentId !== intent.id)
+    return false;
+  acquireProjectAttachmentOwnership(
+    tx,
+    intent.originThreadId,
+    projectAttachmentPaths(intent.executionInput),
+  );
+  transitionQueuedMessage(tx, {
+    row,
+    transition: clearedWaitTransition(row, Date.now()),
+    now: Date.now(),
+  });
+  return true;
+}
+
 export function createQueuedThreadMessageInTransaction(
   tx: DbTransaction,
   input: CreateQueuedThreadMessageInput,
 ) {
   const now = Date.now();
-  acquireProjectAttachmentOwnership(
-    tx,
-    input.threadId,
-    projectAttachmentPaths(input.content),
-  );
-  const id = createQueuedThreadMessageId();
+  const id = input.id ?? createQueuedThreadMessageId();
+  if (input.target === undefined) {
+    acquireProjectAttachmentOwnership(
+      tx,
+      input.threadId,
+      projectAttachmentPaths(input.content),
+    );
+  } else {
+    requireTeamQueueSource(tx, input, id);
+  }
   if (
     input.dependsOnQueuedMessageIds.length > 0 &&
     (input.payload.kind !== "inline" ||
@@ -903,6 +1038,9 @@ export function createQueuedThreadMessageInTransaction(
     .values({
       id,
       threadId: input.threadId,
+      targetKind: input.target?.kind ?? "provider",
+      teamIntentId: input.target?.intentId ?? null,
+      routeHash: input.target?.routeHash ?? null,
       content: JSON.stringify(input.content),
       senderThreadId: input.senderThreadId ?? null,
       origin: input.origin ?? null,
@@ -1112,6 +1250,11 @@ export function updateQueuedThreadMessage(
       if (!existing || existing.threadId !== input.threadId) {
         return { kind: "not_found" };
       }
+      if (existing.targetKind === "team")
+        throw new AgentTeamStateError(
+          "conflict",
+          "Team queue edits require a stable team chat mutation",
+        );
       if (isQueuedThreadMessageClaimed(existing)) {
         return { kind: "claimed" };
       }
@@ -1709,6 +1852,28 @@ export function setClaimedQueuedMessageProviderSwitchOperation(
   );
 }
 
+function teamQueueGroupPrepared(
+  tx: DbTransaction,
+  rows: readonly QueuedThreadMessageRow[],
+): boolean {
+  return rows.every((row) => {
+    if (row.targetKind === "provider") return true;
+    const intent =
+      row.teamIntentId === null
+        ? null
+        : getAgentTeamChatIntent(tx, row.teamIntentId);
+    return (
+      intent !== null &&
+      intent.state === "accepted" &&
+      intent.preparationState === "prepared" &&
+      intent.queuedMessageId === row.id &&
+      intent.originThreadId === row.threadId &&
+      intent.routeHash === row.routeHash &&
+      teamQueueWaitingOn(row)?.kind !== "team-preparing"
+    );
+  });
+}
+
 export type QueuedThreadMessageGroupClaimPolicy =
   | {
       kind: "automatic";
@@ -1762,7 +1927,7 @@ export function claimQueuedThreadMessageGroup(
         partitionQueuedMessageGroups(queuedMessages).find((rows) =>
           rows.some((row) => row.id === id),
         ) ?? null;
-      if (group === null) {
+      if (group === null || !teamQueueGroupPrepared(tx, group)) {
         return null;
       }
       if (
@@ -1828,6 +1993,7 @@ export function claimNextQueuedThreadMessageGroup(
           .slice(0, editHeldIndex === -1 ? undefined : editHeldIndex)
           .find(
             (rows) =>
+              teamQueueGroupPrepared(tx, rows) &&
               isGroupEligible(rows) &&
               isAutomaticQueuedThreadMessageGroupClaimAllowed(
                 rows,
@@ -2975,6 +3141,11 @@ export function deleteQueuedThreadMessage(
     (tx) => {
       const existing = getQueuedThreadMessage(tx, id);
       if (!existing) return null;
+      if (existing.targetKind === "team")
+        throw new AgentTeamStateError(
+          "conflict",
+          "Team queue deletion requires a stable team chat mutation",
+        );
       clearPreviousQueuedMessageGroupEdgeInTransaction(tx, existing);
       ensureQueuedTaskRunInTransaction(tx, existing);
       cancelQueuedTaskRunsInTransaction(tx, {

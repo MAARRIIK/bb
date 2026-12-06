@@ -43,7 +43,11 @@ export function isQueuedMessageSendNowAllowed({
   waitingOn: QueuedMessageWaitingOn | null;
   failureReason: string | null;
 }): boolean {
-  if (waitingOn?.kind === "dependency" || waitingOn?.kind === "team-capacity")
+  if (
+    waitingOn?.kind === "dependency" ||
+    waitingOn?.kind === "team-capacity" ||
+    waitingOn?.kind === "team-preparing"
+  )
     return false;
   if (failureReason !== null) return true;
   if (waitingOn === null) return true;
@@ -90,6 +94,7 @@ export function queuedMessageWaitIcon(args: {
     case "stopping":
     case "turn-starting":
     case "team-capacity":
+    case "team-preparing":
       return "TimeSchedule";
     case "time":
       return "TimeSchedule";
@@ -148,6 +153,8 @@ export function describeQueuedMessageWait(
 ): string | null {
   const t: InterfaceTranslator = (message, values) =>
     translateInterfaceText(message, args.language, values);
+  if (args.waitingOn?.kind === "team-preparing")
+    return t("Preparing team request");
   if (args.waitingOn?.kind === "team-capacity")
     return t(
       args.waitingOn.scope === "team"

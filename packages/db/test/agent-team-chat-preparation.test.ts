@@ -1,3 +1,4 @@
+import { dropTeamChatQueueTargetSchema } from "./helpers/rewind.js";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -358,8 +359,9 @@ describe("captured team chat preparation", () => {
       generation: 1,
       leaseUntil: 2100,
     });
-    expect(getAgentTeamChatIntent(data.db, data.intent.id)?.preparationGeneration)
-      .toBe(1);
+    expect(
+      getAgentTeamChatIntent(data.db, data.intent.id)?.preparationGeneration,
+    ).toBe(1);
   });
 
   it("commits an exact private output even after lease expiry without takeover", () => {
@@ -472,8 +474,9 @@ describe("captured team chat preparation", () => {
       acceptedGeneration: 1,
       created: false,
     });
-    expect(getAgentTeamChatIntent(data.db, data.intent.id)?.preparationGeneration)
-      .toBe(1);
+    expect(
+      getAgentTeamChatIntent(data.db, data.intent.id)?.preparationGeneration,
+    ).toBe(1);
   });
 
   it("requires new claim identity and a live origin for an explicit retry", () => {
@@ -515,7 +518,10 @@ describe("captured team chat preparation", () => {
       kind: "failed",
       created: false,
     });
-    expect(retry(data)).toEqual({ kind: "not_retryable", code: "input_budget" });
+    expect(retry(data)).toEqual({
+      kind: "not_retryable",
+      code: "input_budget",
+    });
     expect(() => hashAgentTeamChatInput(oversized)).toThrow(
       "Invalid team chat input",
     );
@@ -549,16 +555,20 @@ describe("captured team chat preparation", () => {
     expect(retry(data)).toMatchObject({ kind: "claimed", created: true });
     expect(() =>
       data.db.transaction((tx) =>
-        Reflect.apply(completeAgentTeamChatPreparationInTransaction, undefined, [
-          tx,
-          {
-            intentId: data.intent.id,
-            generation: 2,
-            claimToken: "retry_claim",
-            now: 2200,
-            outcome: { kind: "failed", code: "private secret error" },
-          },
-        ]),
+        Reflect.apply(
+          completeAgentTeamChatPreparationInTransaction,
+          undefined,
+          [
+            tx,
+            {
+              intentId: data.intent.id,
+              generation: 2,
+              claimToken: "retry_claim",
+              now: 2200,
+              outcome: { kind: "failed", code: "private secret error" },
+            },
+          ],
+        ),
       ),
     ).toThrow("Invalid team chat preparation failure code");
     expect(getAgentTeamChatIntent(data.db, data.intent.id)).toMatchObject({
@@ -615,9 +625,9 @@ describe("captured team chat preparation", () => {
       .set({ executionInput: sourceInput })
       .where(eq(agentTeamChatIntents.id, prepared.intent.id))
       .run();
-    expect(() => getAgentTeamChatIntent(prepared.db, prepared.intent.id)).toThrow(
-      "The frozen team chat execution input is inconsistent",
-    );
+    expect(() =>
+      getAgentTeamChatIntent(prepared.db, prepared.intent.id),
+    ).toThrow("The frozen team chat execution input is inconsistent");
   });
 
   it("validates identities, safe generations and bounded leases before changing state", () => {
@@ -691,7 +701,9 @@ describe("captured team chat preparation", () => {
         storedPath: "uploads/source.txt",
       })
       .run();
-    expect(getAgentTeamChatSourceAttachmentRefs(data.db, data.intent.id)).toEqual([
+    expect(
+      getAgentTeamChatSourceAttachmentRefs(data.db, data.intent.id),
+    ).toEqual([
       {
         intentId: data.intent.id,
         sourceProjectId: PERSONAL_PROJECT_ID,
@@ -744,12 +756,14 @@ describe("captured team chat preparation", () => {
       .get();
     const before = data.db.select().from(threadMessageMutations).all();
     expect(before).toHaveLength(3);
-    expect(getAgentTeamChatIntent(data.db, data.intent.id)?.executionInput)
-      .toEqual(preparedInput);
+    expect(
+      getAgentTeamChatIntent(data.db, data.intent.id)?.executionInput,
+    ).toEqual(preparedInput);
     expect(deleteThread(data.db, noopNotifier, data.origin.id)).toBe(true);
     expect(data.db.select().from(agentTeamChatIntents).all()).toEqual([]);
-    expect(data.db.select().from(agentTeamChatSourceAttachmentRefs).all())
-      .toEqual([]);
+    expect(
+      data.db.select().from(agentTeamChatSourceAttachmentRefs).all(),
+    ).toEqual([]);
     expect(data.db.select().from(threadMessageMutations).all()).toEqual(before);
     const createReplay = () =>
       getThreadMessageMutationReplay(data.db, {
@@ -758,7 +772,11 @@ describe("captured team chat preparation", () => {
         operation: "create",
         mutationHash: createReceipt.mutationHash,
       });
-    for (const action of [createReplay, () => replay(data), () => retry(data)]) {
+    for (const action of [
+      createReplay,
+      () => replay(data),
+      () => retry(data),
+    ]) {
       let failure: unknown;
       try {
         action();
@@ -823,7 +841,11 @@ describe("captured team chat preparation", () => {
 
   it("preserves populated 0183 receipts and private state through 0184 twice and reopen", async () => {
     const data = fixture([
-      { type: "localFile", path: "uploads/upgrade.txt", mimeType: "text/plain" },
+      {
+        type: "localFile",
+        path: "uploads/upgrade.txt",
+        mimeType: "text/plain",
+      },
     ]);
     claim(data);
     interrupt(data);
@@ -869,10 +891,15 @@ describe("captured team chat preparation", () => {
       mutations: data.db
         .select()
         .from(threadMessageMutations)
-        .orderBy(threadMessageMutations.scopeKey, threadMessageMutations.clientMutationId)
+        .orderBy(
+          threadMessageMutations.scopeKey,
+          threadMessageMutations.clientMutationId,
+        )
         .all(),
       ledger: data.db.$client
-        .prepare("SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at")
+        .prepare(
+          "SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at",
+        )
         .all(),
     };
     const migrations = readMigrationFiles({
@@ -888,12 +915,26 @@ describe("captured team chat preparation", () => {
         statement.includes("CREATE TABLE `__new_thread_message_mutations`"),
       ),
     );
+    const queueUpgradeMigration = migrations.find((entry) =>
+      entry.sql.some((statement) =>
+        statement.includes("CREATE TABLE `__new_queued_task_runs`"),
+      ),
+    );
+    const historicalTaskMigration = migrations.find((entry) =>
+      entry.sql.some((statement) =>
+        statement.includes("CREATE TABLE `queued_task_runs`"),
+      ),
+    );
+    if (!queueUpgradeMigration || !historicalTaskMigration)
+      throw new Error("Queue migrations missing");
     if (!historicalMigration || !upgradeMigration)
       throw new Error("Team chat receipt migrations are missing");
     const historicalReceiptStatements = historicalMigration.sql.filter(
       (statement) =>
         statement.includes("CREATE TABLE `thread_message_mutations`") ||
-        statement.includes("CREATE INDEX `thread_message_mutations_intent_idx`"),
+        statement.includes(
+          "CREATE INDEX `thread_message_mutations_intent_idx`",
+        ),
     );
     expect(historicalReceiptStatements).toHaveLength(2);
     const directory = mkdtempSync(join(tmpdir(), "team-receipt-upgrade-"));
@@ -903,6 +944,43 @@ describe("captured team chat preparation", () => {
     const historical = createConnection(historicalPath);
     opened.push(historical);
     historical.transaction((tx) => {
+      dropTeamChatQueueTargetSchema(historical);
+      if (
+        historical.$client
+          .prepare(
+            "SELECT 1 FROM queued_task_runs WHERE target_kind <> 'provider' LIMIT 1",
+          )
+          .get()
+      )
+        throw new Error("Cannot rewind team-targeted task runs");
+      const taskCreate = historicalTaskMigration.sql.find((statement) =>
+        statement.includes("CREATE TABLE `queued_task_runs`"),
+      );
+      if (!taskCreate) throw new Error("Historical task schema missing");
+      const taskIndexes = historical.$client
+        .prepare<[], { sql: string }>(
+          "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'queued_task_runs' AND sql IS NOT NULL",
+        )
+        .all();
+      historical.$client.exec(
+        "CREATE TEMP TABLE __tasks_before_rewind AS SELECT * FROM queued_task_runs; DROP TABLE queued_task_runs",
+      );
+      historical.$client.exec(taskCreate);
+      const taskColumns = historical.$client
+        .prepare<[], { name: string }>("PRAGMA table_info(queued_task_runs)")
+        .all();
+      const taskNames = taskColumns
+        .map((column) => `"${column.name}"`)
+        .join(", ");
+      historical.$client.exec(
+        `INSERT INTO queued_task_runs (${taskNames}) SELECT ${taskNames} FROM __tasks_before_rewind; DROP TABLE __tasks_before_rewind`,
+      );
+      for (const index of taskIndexes) historical.$client.exec(index.sql);
+      expect(
+        historical.$client
+          .prepare("DELETE FROM __drizzle_migrations WHERE created_at = ?")
+          .run(queueUpgradeMigration.folderMillis).changes,
+      ).toBe(1);
       historical.$client.exec("DROP TABLE thread_message_mutations");
       for (const statement of historicalReceiptStatements)
         historical.$client.exec(statement);
@@ -918,8 +996,16 @@ describe("captured team chat preparation", () => {
         .all(),
     ).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ table: "threads", from: "thread_id", on_delete: "CASCADE" }),
-        expect.objectContaining({ table: "agent_team_chat_intents", from: "team_intent_id", on_delete: "CASCADE" }),
+        expect.objectContaining({
+          table: "threads",
+          from: "thread_id",
+          on_delete: "CASCADE",
+        }),
+        expect.objectContaining({
+          table: "agent_team_chat_intents",
+          from: "team_intent_id",
+          on_delete: "CASCADE",
+        }),
       ]),
     );
     expect(historical.$client.pragma("foreign_key_check")).toEqual([]);
@@ -930,25 +1016,37 @@ describe("captured team chat preparation", () => {
     ).toEqual({ latest: historicalMigration.folderMillis });
     migrate(historical);
     const migratedLedger = historical.$client
-      .prepare("SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at")
+      .prepare(
+        "SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at",
+      )
       .all();
     expect(migratedLedger).toEqual(before.ledger);
     migrate(historical);
     expect(
       historical.$client
-        .prepare("SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at")
+        .prepare(
+          "SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at",
+        )
         .all(),
     ).toEqual(migratedLedger);
     const upgradedPath = join(directory, "upgraded0184.sqlite");
     await historical.$client.backup(upgradedPath);
     const reopened = createConnection(upgradedPath);
     opened.push(reopened);
-    expect(reopened.select().from(agentTeamChatIntents).all()).toEqual(before.intents);
-    expect(reopened.select().from(agentTeamChatSourceAttachmentRefs).all())
-      .toEqual(before.pins);
+    expect(reopened.select().from(agentTeamChatIntents).all()).toEqual(
+      before.intents,
+    );
     expect(
-      reopened.select().from(threadMessageMutations)
-        .orderBy(threadMessageMutations.scopeKey, threadMessageMutations.clientMutationId)
+      reopened.select().from(agentTeamChatSourceAttachmentRefs).all(),
+    ).toEqual(before.pins);
+    expect(
+      reopened
+        .select()
+        .from(threadMessageMutations)
+        .orderBy(
+          threadMessageMutations.scopeKey,
+          threadMessageMutations.clientMutationId,
+        )
         .all(),
     ).toEqual(before.mutations);
     expect(getAgentTeamChatIntent(reopened, data.intent.id)).toMatchObject({
@@ -965,11 +1063,17 @@ describe("captured team chat preparation", () => {
     ).toEqual([]);
     expect(deleteThread(reopened, noopNotifier, data.origin.id)).toBe(true);
     expect(reopened.select().from(agentTeamChatIntents).all()).toEqual([]);
-    expect(reopened.select().from(agentTeamChatSourceAttachmentRefs).all())
-      .toEqual([]);
     expect(
-      reopened.select().from(threadMessageMutations)
-        .orderBy(threadMessageMutations.scopeKey, threadMessageMutations.clientMutationId)
+      reopened.select().from(agentTeamChatSourceAttachmentRefs).all(),
+    ).toEqual([]);
+    expect(
+      reopened
+        .select()
+        .from(threadMessageMutations)
+        .orderBy(
+          threadMessageMutations.scopeKey,
+          threadMessageMutations.clientMutationId,
+        )
         .all(),
     ).toEqual(before.mutations);
     expect(reopened.$client.pragma("foreign_key_check")).toEqual([]);

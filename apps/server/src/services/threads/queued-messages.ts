@@ -118,6 +118,7 @@ export function createAutomaticQueuedMessageGroupEligibility(
   const activeTurnId = getActiveTurnId(deps, args.thread.id);
   return (group) =>
     group.every((member) => {
+      if (member.targetKind === "team") return false;
       if (isQueuedMessageFailedState(member.state) && !args.retryingFailure)
         return false;
       const waitingOn = parseStoredQueuedThreadMessageWaitingOn(member);
@@ -161,6 +162,7 @@ export function createAutomaticQueuedMessageGroupEligibility(
         }
         case "app-update":
           return !isAppUpdateSendHoldSet(deps.db);
+        case "team-preparing":
         case "provisioning":
         case "interaction":
         case "superseded":
@@ -630,6 +632,12 @@ async function sendClaimedQueuedMessageForThread(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: SendClaimedQueuedMessageForThreadArgs,
 ): Promise<ThreadQueuedMessage> {
+  if (args.queuedMessages.some((row) => row.targetKind === "team"))
+    throw new ApiError(
+      409,
+      "invalid_request",
+      "Team queue requests require team admission",
+    );
   const queuedMessages = args.queuedMessages.map(toThreadQueuedMessage);
   const queuedMessage = queuedMessages[0]!;
   const inputGroups = queuedMessages.map(
@@ -707,6 +715,8 @@ async function sendClaimedQueuedMessageForThread(
 /** The user-facing half of a core wait, for a refused "Send now". */
 function describeCoreWait(waitingOn: QueuedMessageWaitingOn | null): string {
   switch (waitingOn?.kind) {
+    case "team-preparing":
+      return "Preparing team request";
     case "team-capacity":
       return waitingOn.scope === "team"
         ? "the team execution limit is occupied"

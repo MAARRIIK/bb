@@ -97,6 +97,7 @@ export const queuedMessageWaitingOnKindValues = [
   "superseded",
   "dependency",
   "team-capacity",
+  "team-preparing",
 ] as const;
 export const queuedMessageWaitingOnKindSchema = z.enum(
   queuedMessageWaitingOnKindValues,
@@ -123,6 +124,7 @@ export const queuedMessageWaitReasonSchema = z
   .max(QUEUED_MESSAGE_WAIT_REASON_MAX_LENGTH);
 
 export const queuedMessageWaitingOnSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("team-preparing"), intentId: z.string().min(1) }),
   z.object({
     kind: z.literal("team-capacity"),
     scope: z.enum(["team", "parent"]),

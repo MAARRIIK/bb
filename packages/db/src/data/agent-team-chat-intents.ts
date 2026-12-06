@@ -24,13 +24,14 @@ import {
   threadMessageMutations,
   type AgentTeamChatPreparationErrorCode,
 } from "../agent-team-chat-schema.js";
-import { projects, threads } from "../schema.js";
+import { projects, queuedThreadMessages, threads } from "../schema.js";
 import { AgentTeamStateError } from "./agent-teams.js";
 
 export const AGENT_TEAM_CHAT_MAX_PREPARATION_LEASE_MS = 5 * 60 * 1000;
 
 export type AgentTeamChatIntentRow = typeof agentTeamChatIntents.$inferSelect;
-export type ThreadMessageMutationRow = typeof threadMessageMutations.$inferSelect;
+export type ThreadMessageMutationRow =
+  typeof threadMessageMutations.$inferSelect;
 
 type FrozenRoute = {
   projectId: string;
@@ -237,7 +238,8 @@ function parseFrozenRoute(route: FrozenRoute): FrozenRoute {
   const entry = snapshot.roles.find((role) => role.id === snapshot.entryRoleId);
   if (
     entry === undefined ||
-    permissionModeRank(entry.permissionMode) > permissionModeRank(permission.data)
+    permissionModeRank(entry.permissionMode) >
+      permissionModeRank(permission.data)
   )
     invalid("The frozen team chat permission ceiling is inconsistent");
   return {
@@ -314,7 +316,8 @@ export function getAgentTeamChatIntent(
     invalid("The team chat preparation receipt is inconsistent");
   if (row.preparationClaimToken !== null)
     requireIdentifier(row.preparationClaimToken);
-  if (row.preparationLeaseUntil !== null) requireTime(row.preparationLeaseUntil);
+  if (row.preparationLeaseUntil !== null)
+    requireTime(row.preparationLeaseUntil);
   if (row.preparationCompletedClaimToken !== null)
     requireIdentifier(row.preparationCompletedClaimToken);
   if (row.preparationCompletedAt !== null)
@@ -322,7 +325,51 @@ export function getAgentTeamChatIntent(
   return { ...row, ...route, sourceInput: source.data, executionInput };
 }
 
-function requireIntent(db: DbQueryConnection, id: string): AgentTeamChatIntentRow {
+export function inspectAgentTeamChatPreparationClaim(
+  db: DbQueryConnection,
+  args: { intentId: string; generation: number; claimToken: string },
+): { kind: "current" | "stale" | "stopped" } {
+  requireGeneration(args.generation);
+  requireIdentifier(args.claimToken);
+  const intent = getAgentTeamChatIntent(db, args.intentId);
+  if (
+    intent === null ||
+    intent.state !== "accepted" ||
+    !intentOriginIsLive(db, intent)
+  )
+    return { kind: "stopped" };
+  if (
+    intent.preparationState !== "resolving" ||
+    intent.preparationGeneration !== args.generation ||
+    intent.preparationClaimToken !== args.claimToken
+  )
+    return { kind: "stale" };
+  const queued = db
+    .select()
+    .from(queuedThreadMessages)
+    .where(
+      and(
+        eq(queuedThreadMessages.id, intent.queuedMessageId),
+        eq(queuedThreadMessages.threadId, intent.originThreadId),
+        eq(queuedThreadMessages.targetKind, "team"),
+        eq(queuedThreadMessages.teamIntentId, intent.id),
+        eq(queuedThreadMessages.routeHash, intent.routeHash),
+        isNull(queuedThreadMessages.claimToken),
+      ),
+    )
+    .get();
+  if (
+    queued === undefined ||
+    queued.content !== JSON.stringify(intent.sourceInput)
+  )
+    return { kind: "stopped" };
+  return { kind: "current" };
+}
+
+function requireIntent(
+  db: DbQueryConnection,
+  id: string,
+): AgentTeamChatIntentRow {
   const intent = getAgentTeamChatIntent(db, id);
   if (intent === null)
     throw new AgentTeamStateError("not_found", "Team chat intent not found");
@@ -401,7 +448,10 @@ export function getThreadMessageMutationReplay(
   return { mutation, intent };
 }
 
-function intentOriginIsLive(db: DbQueryConnection, intent: AgentTeamChatIntentRow) {
+function intentOriginIsLive(
+  db: DbQueryConnection,
+  intent: AgentTeamChatIntentRow,
+) {
   return (
     db
       .select({ id: threads.id })
@@ -456,7 +506,8 @@ export function claimPendingAgentTeamChatPreparationInTransaction(
   requireLease(args.now, args.leaseUntil);
   const intent = requireIntent(tx, args.intentId);
   if (intent.state !== "accepted") return { kind: "stopped" };
-  if (intent.preparationState === "prepared") return { kind: "prepared", intent };
+  if (intent.preparationState === "prepared")
+    return { kind: "prepared", intent };
   if (intent.preparationState === "failed") return { kind: "failed", intent };
   if (intent.preparationState === "resolving") {
     if (intent.preparationLeaseUntil === null)
@@ -557,7 +608,8 @@ export function completeAgentTeamChatPreparationInTransaction(
   requireTime(args.now);
   const intent = requireIntent(tx, args.intentId);
   if (intent.state !== "accepted") return { kind: "stopped" };
-  if (intent.preparationGeneration !== args.generation) return { kind: "stale" };
+  if (intent.preparationGeneration !== args.generation)
+    return { kind: "stale" };
   const outcome = normalizedOutcome(args.outcome);
   if (
     intent.preparationState === "prepared" ||
@@ -635,7 +687,8 @@ export function markAgentTeamChatPreparationInterruptedInTransaction(
     invalid("Invalid team chat preparation interruption code");
   const intent = requireIntent(tx, args.intentId);
   if (intent.state !== "accepted") return { kind: "stopped" };
-  if (intent.preparationGeneration !== args.generation) return { kind: "stale" };
+  if (intent.preparationGeneration !== args.generation)
+    return { kind: "stale" };
   if (
     intent.preparationState === "failed" &&
     intent.preparationCompletedClaimToken === args.claimToken &&

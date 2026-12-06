@@ -51,6 +51,7 @@ const russian = new Map<string, string>(
     Scheduled: "Запланировано",
     "Scheduled for {time}": "Отправка: {time}",
     "Waiting for workspace": "Ожидание рабочей папки",
+    "Preparing team request": "Подготовка запроса команды",
     "Waiting for team capacity": "Команда занята · ожидание свободного места",
     "Waiting for parent task capacity":
       "Родительское задание занято · ожидание свободного места",

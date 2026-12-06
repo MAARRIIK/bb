@@ -458,3 +458,34 @@ describe("team capacity waits", () => {
     },
   );
 });
+
+describe("team preparation waits", () => {
+  it("explains preparation in both languages and prevents sending now even on failure", () => {
+    const waitingOn = { kind: "team-preparing", intentId: "intent-1" } as const;
+    for (const failureReason of [null, "Provider unavailable"]) {
+      expect(isQueuedMessageSendNowAllowed({ waitingOn, failureReason })).toBe(
+        false,
+      );
+      expect(describeWait(waitingOn, { failureReason })).toBe(
+        "Preparing team request",
+      );
+      expect(describeWait(waitingOn, { failureReason, language: "ru" })).toBe(
+        "Подготовка запроса команды",
+      );
+    }
+    expect(
+      queuedMessageHasWaitLine({
+        waitingOn,
+        failureReason: null,
+        payload: { kind: "inline" },
+      }),
+    ).toBe(true);
+    expect(
+      queuedMessageWaitIcon({
+        waitingOn,
+        failureReason: null,
+        payload: { kind: "inline" },
+      }),
+    ).toBe("TimeSchedule");
+  });
+});
