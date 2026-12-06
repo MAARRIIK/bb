@@ -9,17 +9,47 @@ const opaqueIdentity = z
     "Invalid account identity",
   );
 
+export const providerAccountProfileIdSchema = z
+  .string()
+  .regex(
+    /^profile_[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u,
+  );
+
+export type ProviderAccountProfileId = z.infer<
+  typeof providerAccountProfileIdSchema
+>;
+
+export const providerAccountProfileSelectorSchema = z.discriminatedUnion(
+  "kind",
+  [
+    z.strictObject({ kind: z.literal("current") }),
+    z.strictObject({
+      kind: z.literal("registered"),
+      profileId: providerAccountProfileIdSchema,
+    }),
+  ],
+);
+
+export type ProviderAccountProfileSelector = z.infer<
+  typeof providerAccountProfileSelectorSchema
+>;
+
 export const providerCurrentAccountIdentitySchema = z
   .object({
     evidenceVersion: z.literal(1),
     routeMode: z.literal("nativeDirect"),
     assurance: z.literal("ephemeral-auth-owner-v1"),
-    profile: z
-      .object({
+    profile: z.discriminatedUnion("kind", [
+      z.strictObject({
         kind: z.literal("current"),
         fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
-      })
-      .strict(),
+      }),
+      z.strictObject({
+        kind: z.literal("registered"),
+        profileId: providerAccountProfileIdSchema,
+        fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
+      }),
+    ]),
     account: z.object({ id: opaqueIdentity, userId: opaqueIdentity }).strict(),
   })
   .strict();

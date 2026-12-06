@@ -5792,3 +5792,45 @@ passwords or forward sessions to another origin.
 `PluginProviderMaintenance.experimental_currentAccount` and the matching live bridge capability opt into `provider/account/current`. `experimental_providerAccountCurrentParamsSchema`, `experimental_providerCurrentAccountIdentitySchema`, `experimental_providerAccountBindingSnapshotSchema` and their `ExperimentalProvider*` types are exported by `@get-bb/plugin-sdk/provider-bridge`. The core account service, bound model lookup and ordinary managed thread lifecycle use this same path. Snapshots carry a host/provider-scoped revision and identity evidence, never home paths or credentials. Unsupported bridges reject bound calls; ordinary unbound calls remain compatible.
 
 Stabilization requires current-account capture and exact receipt validation across model lookup, construction, resume, rebuild and turns, with inherited and contributed environment, restart, account drift and unsupported-bridge tests. Custom profiles and public account-management UI are separate work.
+
+
+## Registered provider account profiles
+
+`bb.sdk.providers.experimental_accountProfiles.list/create/revoke` shares the
+server provider-account service and owner-only HTTP routes with `bb provider
+account profile`. Existing `captureCurrentAccount` accepts `accountProfile` and
+requires `expectedHostId` for a registered selector; omitted selectors retain
+current-account behavior and authorization. Responses expose opaque profile,
+host and provider IDs, states and binding revisions, never homes or identities.
+The host-local registry owns isolated profile homes. Core sends pure maintenance
+commands without contributed environment or caller paths. Central revocation is
+permanent denial history: request before host RPC, acknowledge the captured
+scope after success, report `revoking` after failure. Create has no exactly-once
+replay guarantee; callers list after a lost response and do not guess a fallback.
+
+`PluginProviderMaintenance.experimental_accountProfiles` defaults false. The
+provider bridge exports `experimental_providerAccountProfileIdSchema`,
+`experimental_providerAccountProfileSelectorSchema`,
+`ExperimentalProviderAccountProfileSelector`, `ExperimentalProviderAccountProfileId`,
+`ExperimentalProviderAccountProfilesListParams`,
+`ExperimentalProviderAccountProfilesCreateParams`,
+`ExperimentalProviderAccountProfilesRevokeParams`,
+`experimental_providerAccountProfilesListParamsSchema`,
+`experimental_providerAccountProfilesListResultSchema`,
+`experimental_providerAccountProfilesCreateParamsSchema`,
+`experimental_providerAccountProfilesCreateResultSchema`,
+`experimental_providerAccountProfilesRevokeParamsSchema`,
+`experimental_providerAccountProfilesRevokeResultSchema`, their
+`ExperimentalProviderAccountProfilesListResult`,
+`ExperimentalProviderAccountProfilesCreateResult` and
+`ExperimentalProviderAccountProfilesRevokeResult` types, plus
+`experimental_resolveProviderAccountProfileSelector` and
+`experimental_assertProviderAccountProfileIdentity`. Core capture, bound model
+and session execution use the same selector/identity checks; management uses the
+same host registry as the Codex bridge. IDs are host-scoped and never reused.
+
+Stabilization requires multi-profile authentication and isolation, restart and
+lost-response proofs, exact host/profile revocation across construction,
+models, turn, resume and rebuild, machine/owner authorization, and conformance
+for unsupported bridges. Source fake-transport tests do not establish live auth
+or public UI readiness. Existing current-only providers remain supported.

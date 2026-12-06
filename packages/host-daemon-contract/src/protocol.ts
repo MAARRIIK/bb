@@ -1,6 +1,6 @@
 export const HOST_API_AUTH_HEADER = "x-bb-host-key" as const;
 
-export const HOST_DAEMON_PROTOCOL_VERSION = 289 as const;
+export const HOST_DAEMON_PROTOCOL_VERSION = 290 as const;
 
 export const HOST_DAEMON_DESKTOP_BROKER_PROOF_PROTOCOL_VERSION = 248 as const;
 

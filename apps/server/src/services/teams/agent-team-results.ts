@@ -47,13 +47,13 @@ type ReconciliationMode = "event" | "recovery";
 function deliverOriginResult(
   tx: DbTransaction,
   resultId: string,
-  notifier: DbNotifier,
+  notifier: DbNotifier | null,
 ): void {
-  const { receipt, created } = deliverAgentTeamResultToOriginInTransaction(tx, {
+  const { receipt } = deliverAgentTeamResultToOriginInTransaction(tx, {
     resultId,
   });
   if (
-    !created ||
+    notifier === null ||
     receipt.status !== "delivered" ||
     receipt.eventSequence === null
   )
@@ -97,10 +97,10 @@ function reconcileInput(
   const { input, run } = entry;
   const existingResult = getAgentTeamResultByInput(tx, input.id);
   if (existingResult !== null) {
-    if (entry.task.parentTaskId === null)
-      closeReportedLaunch(tx, entry.task.requestId, deps);
-    if (entry.task.parentTaskId === null && originNotifier !== null)
+    if (entry.task.parentTaskId === null) {
       deliverOriginResult(tx, existingResult.id, originNotifier);
+      closeReportedLaunch(tx, entry.task.requestId, deps);
+    }
     return [];
   }
   if (
@@ -149,14 +149,10 @@ function reconcileInput(
     outputEventSequence: message?.sequence ?? null,
     ...normalizeAgentTeamResultOutput(output),
   });
-  if (recorded.result !== null && entry.task.parentTaskId === null)
-    closeReportedLaunch(tx, entry.task.requestId, deps);
-  if (
-    recorded.result !== null &&
-    entry.task.parentTaskId === null &&
-    originNotifier !== null
-  )
+  if (recorded.result !== null && entry.task.parentTaskId === null) {
     deliverOriginResult(tx, recorded.result.id, originNotifier);
+    closeReportedLaunch(tx, entry.task.requestId, deps);
+  }
   return reconcileAgentTeamYieldsInTransaction(
     tx,
     recorded.affectedYieldInputIds,

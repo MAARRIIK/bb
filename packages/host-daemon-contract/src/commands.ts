@@ -18,6 +18,8 @@ import {
   promptInputSchema,
   providerForkSchema,
   providerAccountBindingSnapshotSchema,
+  providerAccountProfileSelectorSchema,
+  providerAccountProfileIdSchema,
   providerCurrentAccountIdentitySchema,
   providerSessionSourceSchema,
   runtimeThreadExecutionOptionsSchema,
@@ -50,6 +52,9 @@ import { HOST_ARTIFACT_MAX_BYTES } from "./protocol.js";
 import {
   commandListResultSchema as providerCommandListResultSchema,
   providerHealthResultSchema,
+  providerAccountProfilesListResultSchema,
+  providerAccountProfilesCreateResultSchema,
+  providerAccountProfilesRevokeResultSchema,
   providerInstallationStatusSchema,
   providerUsageResultSchema,
   providerUsageSchema,
@@ -450,6 +455,8 @@ const threadRenameCommandSchema = hostDaemonThreadTargetSchema
   .extend({
     type: z.literal("thread.rename"),
     source: providerSessionSourceSchema.nullable().default(null),
+    accountBinding: providerAccountBindingSnapshotSchema.nullable().optional(),
+    cwd: z.string().min(1).optional(),
     title: z.string().min(1),
   })
   .strict();
@@ -458,6 +465,8 @@ const threadArchiveCommandSchema = hostDaemonThreadWorkspaceTargetSchema
   .extend({
     type: z.literal("thread.archive"),
     source: providerSessionSourceSchema.nullable().default(null),
+    accountBinding: providerAccountBindingSnapshotSchema.nullable().optional(),
+    cwd: z.string().min(1).optional(),
     providerId: z.string().min(1),
     providerThreadId: z.string().min(1),
     bridgeLaunch: hostDaemonBridgeLaunchSchema,
@@ -468,6 +477,8 @@ const threadUnarchiveCommandSchema = hostDaemonThreadTargetSchema
   .extend({
     type: z.literal("thread.unarchive"),
     source: providerSessionSourceSchema.nullable().default(null),
+    accountBinding: providerAccountBindingSnapshotSchema.nullable().optional(),
+    cwd: z.string().min(1).optional(),
     providerId: z.string().min(1),
     providerThreadId: z.string().min(1),
     bridgeLaunch: hostDaemonBridgeLaunchSchema,
@@ -987,6 +998,7 @@ const hostListBranchOptionsCommandSchema = z
 const providerListModelsCommandSchema = z.object({
   type: z.literal("provider.list_models"),
   accountBinding: providerAccountBindingSnapshotSchema.nullable().optional(),
+  accountProfile: providerAccountProfileSelectorSchema.optional(),
   providerId: z.string().min(1),
   bridgeLaunch: hostDaemonBridgeLaunchSchema,
   selectedModel: z.string().min(1).optional(),
@@ -1002,8 +1014,26 @@ const providerAccountCurrentCommandSchema = z
     cwd: z.string().min(1),
     contributedEnv: z.array(hostDaemonContributedEnvEntrySchema),
     accountBinding: providerAccountBindingSnapshotSchema.nullable().optional(),
+    accountProfile: providerAccountProfileSelectorSchema.optional(),
   })
   .strict();
+
+const providerAccountProfilesListCommandSchema = z.strictObject({
+  type: z.literal("provider.account.profiles.list"),
+  providerId: z.string().min(1),
+  bridgeLaunch: hostDaemonBridgeLaunchSchema,
+});
+const providerAccountProfilesCreateCommandSchema = z.strictObject({
+  type: z.literal("provider.account.profiles.create"),
+  providerId: z.string().min(1),
+  bridgeLaunch: hostDaemonBridgeLaunchSchema,
+});
+const providerAccountProfilesRevokeCommandSchema = z.strictObject({
+  type: z.literal("provider.account.profiles.revoke"),
+  providerId: z.string().min(1),
+  bridgeLaunch: hostDaemonBridgeLaunchSchema,
+  profileId: providerAccountProfileIdSchema,
+});
 
 const providerListCommandsCommandSchema = z
   .object({
@@ -1972,6 +2002,33 @@ export const hostDaemonCommandRegistry = {
     resultSchema: fileWriteResultSchema,
     transport: "onlineRpc",
     retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.account.profiles.list": defineHostDaemonCommandDescriptor({
+    type: "provider.account.profiles.list",
+    schema: providerAccountProfilesListCommandSchema,
+    resultSchema: providerAccountProfilesListResultSchema,
+    transport: "onlineRpc",
+    retryable: true,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.account.profiles.create": defineHostDaemonCommandDescriptor({
+    type: "provider.account.profiles.create",
+    schema: providerAccountProfilesCreateCommandSchema,
+    resultSchema: providerAccountProfilesCreateResultSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.account.profiles.revoke": defineHostDaemonCommandDescriptor({
+    type: "provider.account.profiles.revoke",
+    schema: providerAccountProfilesRevokeCommandSchema,
+    resultSchema: providerAccountProfilesRevokeResultSchema,
+    transport: "onlineRpc",
+    retryable: true,
     flushEventsBeforeResult: false,
     envLane: null,
   }),

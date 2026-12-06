@@ -20,6 +20,7 @@ import {
   bindThreadProviderAccountInTransaction,
   captureProviderAccountBindingInTransaction,
   createThread,
+  createConnection,
   environments,
   events,
   threads,
@@ -30,6 +31,11 @@ import {
   migrate,
   noopNotifier,
   providerAccountBindings,
+  providerAccountProfileRevocations,
+  getProviderAccountProfileRevocation,
+  listProviderAccountProfileRevocations,
+  requestProviderAccountProfileRevocationInTransaction,
+  acknowledgeProviderAccountProfileRevocationInTransaction,
   resolveAgentTeamRoleAccountBindings,
   saveAgentTeamDefinition,
   setProjectAgentTeam,
@@ -122,7 +128,409 @@ function definition(bindingId: string | null) {
   });
 }
 
+const profileIds = [
+  "profile_11111111-1111-4111-8111-111111111111",
+  "profile_22222222-2222-4222-8222-222222222222",
+  "profile_33333333-3333-4333-8333-333333333333",
+] as const;
+function registeredIdentity(
+  profileId: string,
+  fingerprint = "b".repeat(64),
+): ProviderCurrentAccountIdentity {
+  return {
+    ...identity,
+    profile: { kind: "registered", profileId, fingerprint },
+  };
+}
+
 describe("provider account bindings", () => {
+  it("keeps the existing current identity hash and nondeterministic binding IDs unchanged", () => {
+    const { db } = setup();
+    const first = capture(db).binding;
+    expect(first.identityHash).toBe(
+      "cd520d5767df6b38dde70d31167084385c927972305339407a19a3835a599736",
+    );
+    expect(JSON.stringify(first.identity)).toBe(JSON.stringify(identity));
+    expect(first.id).toMatch(/^provider_binding_[A-Za-z0-9_-]{21}$/u);
+    expect(capture(db)).toEqual({ binding: first, created: false });
+    db.update(providerAccountBindings)
+      .set({ revokedAt: 1 })
+      .where(eq(providerAccountBindings.id, first.id))
+      .run();
+    expect(capture(db).binding.id).not.toBe(first.id);
+  });
+
+  it("keeps three registered profiles distinct and preserves exact binding snapshots across reopening", () => {
+    const { db, thread } = setup();
+    const bindings = profileIds.map(
+      (profileId) =>
+        capture(db, "host-1", "codex", registeredIdentity(profileId)).binding,
+    );
+    expect(new Set(bindings.map((row) => row.id)).size).toBe(3);
+    expect(new Set(bindings.map((row) => row.identityHash)).size).toBe(3);
+    const snapshot = getProviderAccountBindingSnapshot(db, bindings[0]!.id, {
+      hostId: "host-1",
+      providerId: "codex",
+    });
+    db.transaction((tx) =>
+      bindThreadProviderAccountInTransaction(tx, {
+        threadId: thread.id,
+        snapshot,
+      }),
+    );
+    const reopened = createConnection(db.$client.serialize());
+    open.push(reopened);
+    for (const [index, profileId] of profileIds.entries()) {
+      const replay = capture(
+        reopened,
+        "host-1",
+        "codex",
+        registeredIdentity(profileId),
+      );
+      expect(replay).toEqual({ binding: bindings[index], created: false });
+      expect(replay.binding.identity.profile).toEqual({
+        kind: "registered",
+        profileId,
+        fingerprint: "b".repeat(64),
+      });
+    }
+    expect(getThreadProviderAccountBinding(reopened, thread.id)).toEqual(
+      snapshot,
+    );
+    assertProviderAccountBindingCurrent(reopened, snapshot);
+    const otherOwner = {
+      ...registeredIdentity(profileIds[0]),
+      account: { id: "other-workspace", userId: "other-user" },
+    };
+    expect(
+      capture(reopened, "host-2", "codex", otherOwner).binding.id,
+    ).not.toBe(bindings[0]!.id);
+    expect(
+      capture(reopened, "host-1", "other", otherOwner).binding.id,
+    ).not.toBe(bindings[0]!.id);
+  });
+
+  it("never replaces registered owner or fingerprint history even after binding revocation", () => {
+    const { db } = setup();
+    const original = registeredIdentity(profileIds[0]);
+    const binding = capture(db, "host-1", "codex", original).binding;
+    const changed = [
+      { ...original, account: { id: "changed-workspace", userId: "user" } },
+      { ...original, account: { id: "workspace", userId: "changed-user" } },
+      registeredIdentity(profileIds[0], "c".repeat(64)),
+    ];
+    for (const revoked of [false, true]) {
+      if (revoked)
+        db.update(providerAccountBindings)
+          .set({ revokedAt: 2 })
+          .where(eq(providerAccountBindings.id, binding.id))
+          .run();
+      for (const current of changed)
+        expect(() => capture(db, "host-1", "codex", current)).toThrow(
+          "Registered account profile identity cannot be replaced",
+        );
+      expect(db.select().from(providerAccountBindings).all()).toHaveLength(1);
+    }
+    expect(() => capture(db, "host-1", "codex", original)).toThrow(
+      "Registered account profile identity cannot be replaced",
+    );
+  });
+
+  it("records a zero-history revocation before an awaited proof can capture and preserves pending denial across reopening", () => {
+    const { db } = setup();
+    const pendingProof = registeredIdentity(profileIds[0]);
+    const scope = {
+      hostId: "host-1",
+      providerId: "codex",
+      profileId: profileIds[0],
+    };
+    const requested = db.transaction((tx) =>
+      requestProviderAccountProfileRevocationInTransaction(tx, {
+        ...scope,
+        now: 10,
+      }),
+    );
+    expect(requested).toEqual({
+      created: true,
+      revocation: { ...scope, requestedAt: 10, appliedAt: null },
+    });
+    expect(db.select().from(providerAccountBindings).all()).toEqual([]);
+    const reopened = createConnection(db.$client.serialize());
+    open.push(reopened);
+    expect(() => capture(reopened, "host-1", "codex", pendingProof)).toThrow(
+      "permanent revocation request",
+    );
+    expect(
+      reopened.transaction((tx) =>
+        requestProviderAccountProfileRevocationInTransaction(tx, {
+          ...scope,
+          now: 20,
+        }),
+      ),
+    ).toEqual({ created: false, revocation: requested.revocation });
+    expect(getProviderAccountProfileRevocation(reopened, scope)).toEqual(
+      requested.revocation,
+    );
+    expect(
+      listProviderAccountProfileRevocations(reopened, {
+        hostId: "host-1",
+        providerId: "codex",
+      }),
+    ).toEqual([requested.revocation]);
+    expect(
+      listProviderAccountProfileRevocations(reopened, {
+        hostId: "host-2",
+        providerId: "codex",
+      }),
+    ).toEqual([]);
+    const applied = reopened.transaction((tx) =>
+      acknowledgeProviderAccountProfileRevocationInTransaction(tx, {
+        ...scope,
+        requestedAt: 10,
+        now: 30,
+      }),
+    );
+    expect(applied.appliedAt).toBe(30);
+    expect(
+      reopened.transaction((tx) =>
+        acknowledgeProviderAccountProfileRevocationInTransaction(tx, {
+          ...scope,
+          requestedAt: 10,
+          now: 40,
+        }),
+      ),
+    ).toEqual(applied);
+    expect(() =>
+      reopened.transaction((tx) =>
+        acknowledgeProviderAccountProfileRevocationInTransaction(tx, {
+          ...scope,
+          requestedAt: 11,
+          now: 40,
+        }),
+      ),
+    ).toThrow("changed");
+    expect(() => capture(reopened, "host-1", "codex", pendingProof)).toThrow(
+      "permanent revocation request",
+    );
+    expect(reopened.select().from(providerAccountBindings).all()).toEqual([]);
+  });
+
+  it("revokes a captured registered profile before another connection can reuse its accepted snapshot", () => {
+    const { db } = setup();
+    const bindings = profileIds.map(
+      (profileId) =>
+        capture(db, "host-1", "codex", registeredIdentity(profileId)).binding,
+    );
+    const current = capture(db).binding;
+    const snapshot = getProviderAccountBindingSnapshot(db, bindings[0]!.id, {
+      hostId: "host-1",
+      providerId: "codex",
+    });
+    const directory = mkdtempSync(join(tmpdir(), "bb-profile-revoke-"));
+    const path = join(directory, "db.sqlite");
+    writeFileSync(path, db.$client.serialize());
+    const first = createConnection(path);
+    const second = createConnection(path);
+    try {
+      first.transaction(
+        (tx) =>
+          requestProviderAccountProfileRevocationInTransaction(tx, {
+            hostId: "host-1",
+            providerId: "codex",
+            profileId: profileIds[0],
+            now: 10,
+          }),
+        { behavior: "immediate" },
+      );
+      expect(() =>
+        assertProviderAccountBindingCurrent(second, snapshot),
+      ).toThrow();
+      expect(() =>
+        capture(second, "host-1", "codex", registeredIdentity(profileIds[0])),
+      ).toThrow();
+      expect(
+        second
+          .select()
+          .from(providerAccountBindings)
+          .where(eq(providerAccountBindings.id, bindings[0]!.id))
+          .get()?.revokedAt,
+      ).toBe(10);
+      for (const row of [bindings[1]!, bindings[2]!, current])
+        expect(
+          getProviderAccountBindingSnapshot(second, row.id, {
+            hostId: "host-1",
+            providerId: "codex",
+          }).identity,
+        ).toEqual(row.identity);
+      expect(
+        second.select().from(providerAccountProfileRevocations).all(),
+      ).toHaveLength(1);
+    } finally {
+      first.$client.close();
+      second.$client.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects corrupted registered identity JSON or fingerprint evidence before inserting a replacement", () => {
+    for (const corrupt of [
+      "{",
+      JSON.stringify({
+        ...registeredIdentity(profileIds[0]),
+        profile: {
+          kind: "registered",
+          profileId: profileIds[0],
+          fingerprint: "bad",
+        },
+      }),
+      JSON.stringify(registeredIdentity(profileIds[0], "c".repeat(64))),
+      JSON.stringify({
+        ...registeredIdentity(profileIds[0]),
+        profile: { kind: "current", fingerprint: "b".repeat(64) },
+      }),
+    ]) {
+      const { db } = setup();
+      const binding = capture(
+        db,
+        "host-1",
+        "codex",
+        registeredIdentity(profileIds[0]),
+      ).binding;
+      db.$client
+        .prepare(
+          "UPDATE provider_account_bindings SET identity = ? WHERE id = ?",
+        )
+        .run(corrupt, binding.id);
+      expect(() =>
+        capture(db, "host-1", "codex", registeredIdentity(profileIds[0])),
+      ).toThrow();
+      expect(() =>
+        getProviderAccountBindingSnapshot(db, binding.id, {
+          hostId: "host-1",
+          providerId: "codex",
+        }),
+      ).toThrow();
+      expect(
+        db.$client
+          .prepare("SELECT count(*) AS count FROM provider_account_bindings")
+          .get(),
+      ).toEqual({ count: 1 });
+    }
+  });
+
+  it("sanitizes corrupt JSON and validates identity hashes on active account listing", () => {
+    for (const corrupt of [
+      "{ private-auth-fragment",
+      JSON.stringify(registeredIdentity(profileIds[0], "c".repeat(64))),
+      JSON.stringify({
+        ...registeredIdentity(profileIds[0]),
+        account: { id: "private-auth-fragment", userId: "user" },
+        extra: "private-auth-fragment",
+      }),
+    ]) {
+      const { db } = setup();
+      const binding = capture(
+        db,
+        "host-1",
+        "codex",
+        registeredIdentity(profileIds[0]),
+      ).binding;
+      db.$client
+        .prepare(
+          "UPDATE provider_account_bindings SET identity = ? WHERE id = ?",
+        )
+        .run(corrupt, binding.id);
+      expect(() =>
+        listActiveProviderAccountBindings(db, {
+          hostId: "host-1",
+          providerId: "codex",
+        }),
+      ).toThrowError(
+        expect.objectContaining({
+          name: "ProviderAccountBindingStateError",
+          code: "invalid",
+        }),
+      );
+      try {
+        listActiveProviderAccountBindings(db, {
+          hostId: "host-1",
+          providerId: "codex",
+        });
+      } catch (error) {
+        expect(String(error)).not.toContain("private-auth-fragment");
+      }
+    }
+  });
+
+  it("upgrades populated 0188 twice and reopens without changing current binding bytes", () => {
+    const { db, thread } = setup();
+    const binding = capture(db).binding;
+    const snapshot = getProviderAccountBindingSnapshot(db, binding.id, {
+      hostId: "host-1",
+      providerId: "codex",
+    });
+    db.transaction((tx) =>
+      bindThreadProviderAccountInTransaction(tx, {
+        threadId: thread.id,
+        snapshot,
+      }),
+    );
+    const stored = db.$client
+      .prepare(
+        "SELECT identity, identity_hash FROM provider_account_bindings WHERE id = ?",
+      )
+      .get(binding.id);
+    const migration = readMigrationFiles({
+      migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url)),
+    }).find((entry) =>
+      entry.sql.some((statement) =>
+        statement.includes(
+          "CREATE TABLE `provider_account_profile_revocations`",
+        ),
+      ),
+    );
+    if (migration === undefined)
+      throw new Error("Profile revocation migration missing");
+    db.$client.exec("DROP TABLE provider_account_profile_revocations");
+    db.$client
+      .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
+      .run(migration.folderMillis);
+    migrate(db);
+    migrate(db);
+    expect(
+      db.$client
+        .prepare(
+          "SELECT identity, identity_hash FROM provider_account_bindings WHERE id = ?",
+        )
+        .get(binding.id),
+    ).toEqual(stored);
+    expect(getThreadProviderAccountBinding(db, thread.id)).toEqual(snapshot);
+    expect(db.select().from(providerAccountProfileRevocations).all()).toEqual(
+      [],
+    );
+    db.transaction((tx) =>
+      requestProviderAccountProfileRevocationInTransaction(tx, {
+        hostId: "host-1",
+        providerId: "codex",
+        profileId: profileIds[0],
+        now: 10,
+      }),
+    );
+    const reopened = createConnection(db.$client.serialize());
+    open.push(reopened);
+    expect(getThreadProviderAccountBinding(reopened, thread.id)).toEqual(
+      snapshot,
+    );
+    expect(() =>
+      capture(reopened, "host-1", "codex", registeredIdentity(profileIds[0])),
+    ).toThrow();
+    expect(
+      capture(reopened, "host-1", "codex", registeredIdentity(profileIds[1]))
+        .created,
+    ).toBe(true);
+    expect(reopened.$client.pragma("foreign_key_check")).toEqual([]);
+  });
+
   it("deduplicates active identity and separates host, provider and new identity after revocation", () => {
     const { db } = setup();
     const first = capture(db);

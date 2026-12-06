@@ -1288,6 +1288,7 @@ export type NormalizedPluginProviderDeclaration = Omit<
   readonly completedTurnDisplay: PluginProviderCompletedTurnDisplay;
   readonly maintenance: {
     readonly experimental_currentAccount: boolean;
+    readonly experimental_accountProfiles: boolean;
     readonly health: boolean;
     readonly usage: boolean;
     readonly installation: boolean;
@@ -1471,6 +1472,7 @@ export function validatePluginProviderDeclaration(
     "usage",
     "installation",
     "experimental_currentAccount",
+    "experimental_accountProfiles",
   ] as const) {
     const value = maintenance[key];
     if (value !== undefined && typeof value !== "boolean") {
@@ -1480,6 +1482,8 @@ export function validatePluginProviderDeclaration(
   const normalizedMaintenance = Object.freeze({
     experimental_currentAccount:
       maintenance.experimental_currentAccount ?? false,
+    experimental_accountProfiles:
+      maintenance.experimental_accountProfiles ?? false,
     health: maintenance.health ?? false,
     usage: maintenance.usage ?? false,
     installation: maintenance.installation ?? false,

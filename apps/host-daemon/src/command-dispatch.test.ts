@@ -175,6 +175,15 @@ function createRuntime(): FakeDispatchRuntime {
       selectedOnlyModels: [],
     })),
     listCommands: vi.fn(async () => ({ commands: [] })),
+    async providerAccountProfilesList() {
+      throw new Error("Unexpected account profile request");
+    },
+    async providerAccountProfilesCreate() {
+      throw new Error("Unexpected account profile request");
+    },
+    async providerAccountProfilesRevoke() {
+      throw new Error("Unexpected account profile request");
+    },
     providerAccountCurrent: vi.fn(async () => {
       throw new Error("Unexpected current account request");
     }),

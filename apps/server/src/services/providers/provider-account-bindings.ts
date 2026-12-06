@@ -1,6 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   assertProviderAccountBindingCurrent,
+  getProviderAccountProfileRevocation,
+  listProviderAccountProfileRevocations,
+  requestProviderAccountProfileRevocationInTransaction,
+  acknowledgeProviderAccountProfileRevocationInTransaction,
   captureProviderAccountBindingInTransaction,
   getEnvironment,
   getHost,
@@ -16,7 +20,17 @@ import {
 import type {
   ProviderAccountBindingSnapshot,
   ProviderCurrentAccountIdentity,
+  ProviderAccountProfileSelector,
 } from "@bb/domain";
+import { providerAccountProfileSelectorSchema } from "@bb/domain";
+import type {
+  ProviderAccountBindingScope,
+  ProviderAccountProfileRevokeRequest,
+  ProviderAccountProfilesListResponse,
+  ProviderAccountProfileCreateResponse,
+  ProviderAccountProfileRevokeResponse,
+  ProviderAccountProfileInfo,
+} from "@bb/server-contract";
 import { isCompatibleHostDaemonProtocolVersion } from "@bb/host-daemon-contract";
 import { ApiError } from "../../errors.js";
 import type { LoggedWorkSessionDeps } from "../../types.js";
@@ -61,6 +75,7 @@ function requireBindingContext(
   deps: LoggedWorkSessionDeps,
   db: DbQueryConnection,
   args: BindingContextArgs,
+  purpose: "identity" | "profiles" = "identity",
 ) {
   const environment = getEnvironment(db, args.environmentId);
   const project =
@@ -111,15 +126,22 @@ function requireBindingContext(
         "The conversation does not match the selected environment and provider",
       );
   }
+  const maintenance = deps.providerRegistry.get(args.providerId)?.info
+    .maintenance;
+  const supported =
+    purpose === "profiles"
+      ? maintenance?.experimental_accountProfiles === true
+      : maintenance?.experimental_currentAccount === true;
   if (
-    deps.providerRegistry.get(args.providerId)?.info.maintenance
-      .experimental_currentAccount !== true ||
+    !supported ||
     deps.providerRegistry.disabledProviderIds().has(args.providerId)
   )
     throw new ApiError(
       409,
       "account_binding_unsupported",
-      "This provider does not support a confirmed current-account binding",
+      purpose === "profiles"
+        ? "This provider does not support registered account profiles"
+        : "This provider does not support a confirmed current-account binding",
     );
   return {
     hostId: host.id,
@@ -135,8 +157,9 @@ function requireSameContext(
   db: DbQueryConnection,
   args: BindingContextArgs,
   expected: ReturnType<typeof requireBindingContext>,
+  purpose: "identity" | "profiles" = "identity",
 ) {
-  const current = requireBindingContext(deps, db, args);
+  const current = requireBindingContext(deps, db, args, purpose);
   if (!isDeepStrictEqual(current, expected))
     throw new ApiError(
       409,
@@ -153,6 +176,14 @@ function bindingStateFailure(error: unknown): never {
       "The selected account binding is no longer available",
     );
   throw error;
+}
+
+function runBindingStateOperation<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    bindingStateFailure(error);
+  }
 }
 
 export function resolveThreadProviderAccountBinding(
@@ -189,11 +220,70 @@ export function resolveThreadProviderAccountBinding(
   }
 }
 
+function requireExpectedProfileHost(
+  accountProfile: ProviderAccountProfileSelector,
+  expectedHostId: string | undefined,
+  hostId: string,
+): void {
+  if (accountProfile.kind === "registered" && expectedHostId === undefined)
+    throw new ApiError(
+      400,
+      "invalid_request",
+      "Registered account capture requires an expected host",
+    );
+  if (expectedHostId !== undefined && expectedHostId !== hostId)
+    throw new ApiError(
+      409,
+      "account_profile_host_changed",
+      "The selected environment no longer belongs to the expected host",
+    );
+}
+
+function requireProfileNotRevoked(
+  deps: { db: DbQueryConnection },
+  hostId: string,
+  providerId: string,
+  accountProfile: ProviderAccountProfileSelector,
+): void {
+  if (
+    accountProfile.kind === "registered" &&
+    getProviderAccountProfileRevocation(deps.db, {
+      hostId,
+      providerId,
+      profileId: accountProfile.profileId,
+    }) !== null
+  )
+    throw new ApiError(
+      409,
+      "account_profile_revoked",
+      "The selected profile is revoked or revoking and cannot be captured",
+    );
+}
+
 export async function captureCurrentProviderAccountBinding(
   deps: LoggedWorkSessionDeps,
-  args: BindingContextArgs,
+  args: BindingContextArgs & {
+    accountProfile?: ProviderAccountProfileSelector;
+    expectedHostId?: string;
+  },
 ) {
+  const accountProfile = providerAccountProfileSelectorSchema.parse(
+    args.accountProfile ?? { kind: "current" },
+  );
   const context = requireBindingContext(deps, deps.db, args);
+  if (accountProfile.kind === "registered")
+    requireBindingContext(deps, deps.db, args, "profiles");
+  requireExpectedProfileHost(
+    accountProfile,
+    args.expectedHostId,
+    context.hostId,
+  );
+  requireProfileNotRevoked(
+    deps,
+    context.hostId,
+    args.providerId,
+    accountProfile,
+  );
   const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
   const contributedEnv = await resolveProviderExecutionEnvironment(deps, {
     ...args,
@@ -201,6 +291,14 @@ export async function captureCurrentProviderAccountBinding(
     projectId: context.projectId,
   });
   requireSameContext(deps, deps.db, args, context);
+  if (accountProfile.kind === "registered")
+    requireBindingContext(deps, deps.db, args, "profiles");
+  requireProfileNotRevoked(
+    deps,
+    context.hostId,
+    args.providerId,
+    accountProfile,
+  );
   let identity: ProviderCurrentAccountIdentity;
   try {
     identity = await callHostOnlineRpc(deps, {
@@ -213,26 +311,198 @@ export async function captureCurrentProviderAccountBinding(
         bridgeLaunch,
         contributedEnv,
         accountBinding: null,
+        accountProfile,
       },
     });
   } catch {
     throw new ApiError(
       409,
       "account_identity_unavailable",
-      "The provider could not confirm the current account identity",
+      accountProfile.kind === "current"
+        ? "The provider could not confirm the current account identity"
+        : "The provider could not confirm the selected account profile identity",
     );
   }
-  return deps.db.transaction(
-    (tx) => {
-      requireSameContext(deps, tx, args, context);
-      return captureProviderAccountBindingInTransaction(tx, {
-        hostId: context.hostId,
-        providerId: args.providerId,
-        identity,
-      });
+  const matches =
+    accountProfile.kind === "current"
+      ? identity.profile.kind === "current"
+      : identity.profile.kind === "registered" &&
+        identity.profile.profileId === accountProfile.profileId;
+  if (!matches)
+    throw new ApiError(
+      409,
+      "account_identity_mismatch",
+      "The provider did not confirm the requested account profile",
+    );
+  try {
+    return deps.db.transaction(
+      (tx) => {
+        requireSameContext(deps, tx, args, context);
+        if (accountProfile.kind === "registered")
+          requireBindingContext(deps, tx, args, "profiles");
+        requireProfileNotRevoked(
+          { db: tx },
+          context.hostId,
+          args.providerId,
+          accountProfile,
+        );
+        return captureProviderAccountBindingInTransaction(tx, {
+          hostId: context.hostId,
+          providerId: args.providerId,
+          identity,
+        });
+      },
+      { behavior: "immediate" },
+    );
+  } catch (error) {
+    bindingStateFailure(error);
+  }
+}
+
+export async function listProviderAccountProfiles(
+  deps: LoggedWorkSessionDeps,
+  args: ProviderAccountBindingScope & { providerId: string },
+): Promise<ProviderAccountProfilesListResponse> {
+  const scope = { ...args, threadId: null };
+  const context = requireBindingContext(deps, deps.db, scope, "profiles");
+  const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
+  const profiles = await callHostOnlineRpc(deps, {
+    hostId: context.hostId,
+    timeoutMs: 30_000,
+    command: {
+      type: "provider.account.profiles.list",
+      providerId: args.providerId,
+      bridgeLaunch,
     },
-    { behavior: "immediate" },
+  }).catch(() => {
+    throw new ApiError(
+      409,
+      "account_profiles_unavailable",
+      "The provider could not list registered account profiles",
+    );
+  });
+  requireSameContext(deps, deps.db, scope, context, "profiles");
+  const visible = new Map<string, ProviderAccountProfileInfo>(
+    profiles.map((profile) => [
+      profile.profileId,
+      { profileId: profile.profileId, state: profile.state },
+    ]),
   );
+  for (const revocation of listProviderAccountProfileRevocations(deps.db, {
+    hostId: context.hostId,
+    providerId: args.providerId,
+  }))
+    visible.set(revocation.profileId, {
+      profileId: revocation.profileId,
+      state: revocation.appliedAt === null ? "revoking" : "revoked",
+    });
+  return {
+    hostId: context.hostId,
+    providerId: args.providerId,
+    profiles: [...visible.values()].sort((a, b) =>
+      a.profileId.localeCompare(b.profileId),
+    ),
+  };
+}
+
+export async function createProviderAccountProfile(
+  deps: LoggedWorkSessionDeps,
+  args: ProviderAccountBindingScope & { providerId: string },
+): Promise<ProviderAccountProfileCreateResponse> {
+  const scope = { ...args, threadId: null };
+  const context = requireBindingContext(deps, deps.db, scope, "profiles");
+  const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
+  const result = await callHostOnlineRpc(deps, {
+    hostId: context.hostId,
+    timeoutMs: 30_000,
+    command: {
+      type: "provider.account.profiles.create",
+      providerId: args.providerId,
+      bridgeLaunch,
+    },
+  }).catch(() => {
+    throw new ApiError(
+      409,
+      "account_profile_create_unavailable",
+      "The provider could not confirm profile creation. List profiles before creating another",
+    );
+  });
+  requireSameContext(deps, deps.db, scope, context, "profiles");
+  return {
+    hostId: context.hostId,
+    providerId: args.providerId,
+    profileId: result.profileId,
+  };
+}
+
+export async function revokeProviderAccountProfile(
+  deps: LoggedWorkSessionDeps,
+  args: ProviderAccountProfileRevokeRequest & { providerId: string },
+): Promise<ProviderAccountProfileRevokeResponse> {
+  const scope = {
+    environmentId: args.environmentId,
+    providerId: args.providerId,
+    threadId: null,
+  };
+  const context = requireBindingContext(deps, deps.db, scope, "profiles");
+  if (context.hostId !== args.expectedHostId)
+    throw new ApiError(
+      409,
+      "account_profile_host_changed",
+      "The selected environment no longer belongs to the expected host",
+    );
+  const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
+  const requested = runBindingStateOperation(() =>
+    deps.db.transaction(
+      (tx) => {
+        requireSameContext(deps, tx, scope, context, "profiles");
+        return requestProviderAccountProfileRevocationInTransaction(tx, {
+          hostId: context.hostId,
+          providerId: args.providerId,
+          profileId: args.profileId,
+          now: Date.now(),
+        });
+      },
+      { behavior: "immediate" },
+    ),
+  );
+  await callHostOnlineRpc(deps, {
+    hostId: context.hostId,
+    timeoutMs: 30_000,
+    command: {
+      type: "provider.account.profiles.revoke",
+      providerId: args.providerId,
+      profileId: args.profileId,
+      bridgeLaunch,
+    },
+  }).catch(() => {
+    throw new ApiError(
+      409,
+      "account_profile_revoke_unavailable",
+      "Profile access is denied on the server, but host revocation is unconfirmed. Retry revoke for the same host and profile",
+    );
+  });
+  runBindingStateOperation(() =>
+    deps.db.transaction(
+      (tx) =>
+        acknowledgeProviderAccountProfileRevocationInTransaction(tx, {
+          hostId: context.hostId,
+          providerId: args.providerId,
+          profileId: args.profileId,
+          requestedAt: requested.revocation.requestedAt,
+          now: Date.now(),
+        }),
+      { behavior: "immediate" },
+    ),
+  );
+  requireSameContext(deps, deps.db, scope, context, "profiles");
+  return {
+    ok: true,
+    hostId: context.hostId,
+    providerId: args.providerId,
+    profileId: args.profileId,
+    state: "revoked",
+  };
 }
 
 export function requestBoundProviderModels(

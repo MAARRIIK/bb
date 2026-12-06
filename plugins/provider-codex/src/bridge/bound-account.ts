@@ -5,6 +5,8 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import {
   experimental_providerCurrentAccountIdentitySchema as currentIdentitySchema,
+  experimental_resolveProviderAccountProfileSelector as resolveAccountProfile,
+  type ExperimentalProviderAccountCurrentParams,
   type ExperimentalProviderCurrentAccountIdentity as CurrentIdentity,
   type ExperimentalProviderAccountBindingSnapshot as AccountBinding,
   experimental_compareVersions as compareVersions,
@@ -20,6 +22,16 @@ import type {
   CodexAppServerRequestResponder,
 } from "./app-server-connection.js";
 import { readObservedCodexAccountIdentity } from "./account-identity.js";
+
+import {
+  CodexAccountProfileError,
+  type CodexAccountProfileRegistry,
+  type ResolvedCodexAccountProfile,
+} from "./account-profiles.js";
+
+type AccountProfileSelector = NonNullable<
+  ExperimentalProviderAccountCurrentParams["accountProfile"]
+>;
 
 const BACKEND = "https://chatgpt.com/backend-api";
 const ENDPOINT = BACKEND + "/codex";
@@ -76,30 +88,110 @@ export interface PreparedCodexAccountEnvironment {
   readonly env: Readonly<NodeJS.ProcessEnv>;
   readonly fingerprint: string;
   readonly cwd: string;
+  readonly profile: CurrentIdentity["profile"];
+  readonly registeredProfile: ResolvedCodexAccountProfile | null;
+  readonly acceptedOwner: CurrentIdentity["account"] | null;
 }
 
 export async function prepareCodexAccountEnvironment(
   env: NodeJS.ProcessEnv,
   cwd: string,
+  options: {
+    accountProfile?: AccountProfileSelector;
+    accountBinding?: AccountBinding | null;
+    registry?: CodexAccountProfileRegistry;
+  } = {},
 ): Promise<PreparedCodexAccountEnvironment> {
+  if (
+    options.accountBinding != null &&
+    options.accountBinding.providerId !== "codex"
+  )
+    throw new CodexBoundAccountError("identity_mismatch");
+  let selected: AccountProfileSelector;
+  try {
+    selected = resolveAccountProfile({
+      accountProfile: options.accountProfile,
+      accountBinding: options.accountBinding,
+    });
+  } catch {
+    throw new CodexBoundAccountError("identity_mismatch");
+  }
   if (FORBIDDEN_ENV.some((name) => Boolean(env[name]?.trim())))
     throw new CodexBoundAccountError("unsupported_transport");
   const isolated = { ...env };
   for (const name of POOL_ENV) delete isolated[name];
   let home: string;
-  try {
-    home = await realpath(resolveCodexHome(homedir(), isolated));
-  } catch {
-    throw new CodexBoundAccountError("profile_unavailable");
+  let registeredProfile: ResolvedCodexAccountProfile | null = null;
+  let profile: CurrentIdentity["profile"];
+  if (selected.kind === "registered") {
+    if (options.registry === undefined)
+      throw new CodexBoundAccountError("profile_unavailable");
+    registeredProfile = await profileOperation(() =>
+      options.registry!.resolve(selected.profileId),
+    );
+    home = registeredProfile.canonicalHome;
+    profile = registeredProfile.profile;
+  } else {
+    try {
+      home = await realpath(resolveCodexHome(homedir(), isolated));
+    } catch {
+      throw new CodexBoundAccountError("profile_unavailable");
+    }
+    profile = {
+      kind: "current",
+      fingerprint: createHash("sha256")
+        .update(JSON.stringify(["codex-current-home-v1", home]))
+        .digest("hex"),
+    };
   }
+  if (
+    options.accountBinding != null &&
+    !isDeepStrictEqual(options.accountBinding.identity.profile, profile)
+  )
+    throw new CodexBoundAccountError("identity_mismatch");
   isolated.CODEX_HOME = home;
-  return Object.freeze({
+  const prepared = Object.freeze({
     env: Object.freeze(isolated),
     cwd,
-    fingerprint: createHash("sha256")
-      .update(JSON.stringify(["codex-current-home-v1", home]))
-      .digest("hex"),
+    fingerprint: profile.fingerprint,
+    profile: Object.freeze(profile),
+    registeredProfile,
+    acceptedOwner:
+      options.accountBinding == null
+        ? null
+        : Object.freeze({ ...options.accountBinding.identity.account }),
   });
+  await assertRegisteredProfile(prepared, prepared.acceptedOwner);
+  return prepared;
+}
+
+export function assertPreparedCodexAccountEnvironment(
+  prepared: PreparedCodexAccountEnvironment,
+): Promise<void> {
+  return assertRegisteredProfile(prepared, prepared.acceptedOwner);
+}
+
+async function profileOperation<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof CodexAccountProfileError)
+      throw new CodexBoundAccountError("profile_unavailable");
+    throw error;
+  }
+}
+
+async function assertRegisteredProfile(
+  prepared: PreparedCodexAccountEnvironment,
+  owner: CurrentIdentity["account"] | null,
+): Promise<void> {
+  const profile = prepared.registeredProfile;
+  if (profile === null) return;
+  await profileOperation(() => profile.assertCurrent());
+  if (owner !== null)
+    await profileOperation(() =>
+      profile.assertProvedOwner({ accountId: owner.id, userId: owner.userId }),
+    );
 }
 
 export function codexBoundLaunchArguments(expected?: { id: string }) {
@@ -254,12 +346,14 @@ async function readCandidate(
   prepared: PreparedCodexAccountEnvironment,
   signal?: AbortSignal,
 ) {
+  await assertRegisteredProfile(prepared, prepared.acceptedOwner);
   let candidate;
   try {
     candidate = await readCodexAuthCredentials({ ...prepared.env }, signal);
   } catch {
     throw new CodexBoundAccountError("identity_unavailable");
   }
+  await assertRegisteredProfile(prepared, prepared.acceptedOwner);
   if (candidate.type !== "chatgpt" || candidate.isFedrampAccount)
     throw new CodexBoundAccountError("identity_unavailable");
   const userId = readUnverifiedCodexAccessTokenUserId(candidate.accessToken);
@@ -302,7 +396,7 @@ export class FrozenCodexAccount {
     if (
       binding &&
       (binding.providerId !== "codex" ||
-        binding.identity.profile.fingerprint !== prepared.fingerprint)
+        !isDeepStrictEqual(binding.identity.profile, prepared.profile))
     )
       throw new CodexBoundAccountError("identity_mismatch");
     const candidate = await readCandidate(prepared);
@@ -310,7 +404,7 @@ export class FrozenCodexAccount {
       evidenceVersion: 1,
       routeMode: "nativeDirect",
       assurance: "ephemeral-auth-owner-v1",
-      profile: { kind: "current", fingerprint: prepared.fingerprint },
+      profile: prepared.profile,
       account: { id: candidate.accountId, userId: candidate.userId },
     });
     if (!parsedIdentity.success)
@@ -319,6 +413,15 @@ export class FrozenCodexAccount {
     if (binding && !isDeepStrictEqual(binding.identity, identity))
       throw new CodexBoundAccountError("identity_mismatch");
     return new FrozenCodexAccount(prepared, candidate, identity, binding);
+  }
+
+  async assertProfileCurrent(): Promise<void> {
+    this.requireCurrent();
+    await assertRegisteredProfile(
+      this.prepared,
+      this.#proved ? this.#identity.account : this.prepared.acceptedOwner,
+    );
+    this.requireCurrent();
   }
 
   get identity(): CurrentIdentity {
@@ -353,11 +456,13 @@ export class FrozenCodexAccount {
   ) {
     this.requireCurrent();
     requireCodexBoundVersion(cliVersion);
+    await this.assertProfileCurrent();
     await validateCodexNativeConfiguration(
       connection,
       this.prepared.cwd,
       this.#identity.account,
     );
+    await this.assertProfileCurrent();
     const candidate = this.#candidate!;
     await request(
       connection,
@@ -370,6 +475,7 @@ export class FrozenCodexAccount {
       },
       loginResponse,
     );
+    await this.assertProfileCurrent();
     this.#installed = true;
     await this.verify(connection, cliVersion);
   }
@@ -382,17 +488,20 @@ export class FrozenCodexAccount {
     if (!this.#installed)
       throw new CodexBoundAccountError("identity_unavailable");
     try {
+      await this.assertProfileCurrent();
       await validateCodexNativeConfiguration(
         connection,
         this.prepared.cwd,
         this.#identity.account,
       );
+      await this.assertProfileCurrent();
       await request(
         connection,
         "getAuthStatus",
         { includeToken: false, refreshToken: false },
         externalAuthStatus,
       );
+      await this.assertProfileCurrent();
       await readObservedCodexAccountIdentity(connection, {
         cliVersion,
         expected: {
@@ -400,6 +509,15 @@ export class FrozenCodexAccount {
           userId: this.#identity.account.userId,
         },
       });
+      await this.assertProfileCurrent();
+      if (this.prepared.registeredProfile !== null)
+        await profileOperation(() =>
+          this.prepared.registeredProfile!.bindProvedOwner({
+            accountId: this.#identity.account.id,
+            userId: this.#identity.account.userId,
+          }),
+        );
+      await assertRegisteredProfile(this.prepared, this.#identity.account);
       this.requireCurrent();
       this.#proved = true;
     } catch (error) {
@@ -443,8 +561,9 @@ export class FrozenCodexAccount {
       });
       const { candidate, provedOwner } = await Promise.race([
         (async () => {
+          await this.assertProfileCurrent();
           const candidate = await readCandidate(this.prepared, abort.signal);
-          this.requireCurrent();
+          await this.assertProfileCurrent();
           if (abort.signal.aborted)
             throw new CodexBoundAccountError("not_current");
           if (
@@ -467,7 +586,7 @@ export class FrozenCodexAccount {
       ]);
       if (!provedOwner.#proved)
         throw new CodexBoundAccountError("identity_unavailable");
-      this.requireCurrent();
+      await this.assertProfileCurrent();
       responder.result({
         accessToken: candidate.accessToken,
         chatgptAccountId: this.#identity.account.id,

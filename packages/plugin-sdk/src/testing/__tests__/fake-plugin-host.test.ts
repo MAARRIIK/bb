@@ -2025,6 +2025,7 @@ describe("providers.register", () => {
         usage: false,
         installation: false,
         experimental_currentAccount: false,
+        experimental_accountProfiles: false,
       },
     );
   });

@@ -5,6 +5,7 @@ import {
 } from "@bb/agent-runtime";
 import type {
   ProviderAccountBindingSnapshot,
+  ProviderAccountProfileSelector,
   ProviderCurrentAccountIdentity,
   AvailableModel,
 } from "@bb/domain";
@@ -25,6 +26,9 @@ import {
 import { BRIDGE_JSON_RPC_ERRORS } from "@bb/provider-bridge-protocol";
 import type {
   CommandListResult,
+  ProviderAccountProfilesListResult,
+  ProviderAccountProfilesCreateResult,
+  ProviderAccountProfilesRevokeResult,
   ProviderInstallationCommand,
   ProviderInstallationRunResult,
   ProviderInstallationStatus,
@@ -56,7 +60,21 @@ export interface CommandDispatchOptions {
     cwd: string;
     contributedEnv: readonly HostDaemonContributedEnvEntry[];
     accountBinding: ProviderAccountBindingSnapshot | null;
+    accountProfile?: ProviderAccountProfileSelector;
   }) => Promise<ProviderCurrentAccountIdentity>;
+  providerAccountProfilesList?: (args: {
+    providerId: string;
+    bridgeLaunch: AgentRuntimeBridgeLaunch;
+  }) => Promise<ProviderAccountProfilesListResult>;
+  providerAccountProfilesCreate?: (args: {
+    providerId: string;
+    bridgeLaunch: AgentRuntimeBridgeLaunch;
+  }) => Promise<ProviderAccountProfilesCreateResult>;
+  providerAccountProfilesRevoke?: (args: {
+    providerId: string;
+    bridgeLaunch: AgentRuntimeBridgeLaunch;
+    profileId: string;
+  }) => Promise<ProviderAccountProfilesRevokeResult>;
   emitEnvironmentHookProgress?: (
     message: EnvironmentHookProgressMessage,
   ) => void;
@@ -70,6 +88,7 @@ export interface CommandDispatchOptions {
   eventSink: Pick<EventSink, "emit" | "flush">;
   listModels: (args: {
     accountBinding?: ProviderAccountBindingSnapshot | null;
+    accountProfile?: ProviderAccountProfileSelector;
     providerId: string;
     bridgeLaunch: AgentRuntimeBridgeLaunch;
     cwd?: string;

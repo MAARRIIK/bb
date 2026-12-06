@@ -228,6 +228,7 @@ it.each(["timeout", "stop"])(
       prove,
       retire,
     );
+    await vi.advanceTimersByTimeAsync(0);
     expect(read).toHaveBeenCalledTimes(1);
     if (kind === "stop") owner.close();
     else await vi.advanceTimersByTimeAsync(7001);

@@ -318,6 +318,15 @@ function createFakeRuntime(): AgentRuntime {
     async listCommands() {
       return { commands: [] };
     },
+    async providerAccountProfilesList() {
+      throw new Error("Unexpected account profile request");
+    },
+    async providerAccountProfilesCreate() {
+      throw new Error("Unexpected account profile request");
+    },
+    async providerAccountProfilesRevoke() {
+      throw new Error("Unexpected account profile request");
+    },
     async providerAccountCurrent() {
       throw new Error("Unexpected current account request");
     },

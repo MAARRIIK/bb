@@ -18,6 +18,13 @@ import {
 import type { AgentTeamDefinition } from "@bb/domain";
 import {
   providerAccountBindingScopeSchema,
+  providerAccountBindingCaptureRequestSchema,
+  providerAccountProfileRevokeRequestSchema,
+  type ProviderAccountBindingCaptureRequest,
+  type ProviderAccountProfilesListResponse,
+  type ProviderAccountProfileCreateResponse,
+  type ProviderAccountProfileRevokeRequest,
+  type ProviderAccountProfileRevokeResponse,
   type ProviderAccountBindingScope,
   type ProviderAccountBindingInfo,
   type ProviderAccountBindingCaptureResponse,
@@ -2272,10 +2279,36 @@ export const publicApiRoutes = {
     providerAccountBindingCapture: defineRoute({
       path: "/system/providers/:id/account-bindings/capture",
       method: "post",
+      request: jsonRequest<
+        PathId,
+        ProviderAccountBindingCaptureRequest,
+        typeof providerAccountBindingCaptureRequestSchema
+      >(providerAccountBindingCaptureRequestSchema),
+      response: jsonResponse<ProviderAccountBindingCaptureResponse>(),
+    }),
+    providerAccountProfiles: defineRoute({
+      path: "/system/providers/:id/account-profiles",
+      method: "get",
+      request: queryRequest<PathId, ProviderAccountBindingScope>(
+        providerAccountBindingScopeSchema,
+      ),
+      response: jsonResponse<ProviderAccountProfilesListResponse>(),
+    }),
+    providerAccountProfileCreate: defineRoute({
+      path: "/system/providers/:id/account-profiles",
+      method: "post",
       request: jsonRequest<PathId, ProviderAccountBindingScope>(
         providerAccountBindingScopeSchema,
       ),
-      response: jsonResponse<ProviderAccountBindingCaptureResponse>(),
+      response: jsonResponse<ProviderAccountProfileCreateResponse>(),
+    }),
+    providerAccountProfileRevoke: defineRoute({
+      path: "/system/providers/:id/account-profiles/revoke",
+      method: "post",
+      request: jsonRequest<PathId, ProviderAccountProfileRevokeRequest>(
+        providerAccountProfileRevokeRequestSchema,
+      ),
+      response: jsonResponse<ProviderAccountProfileRevokeResponse>(),
     }),
     providerLogo: defineRoute({
       path: "/system/providers/:id/logo",

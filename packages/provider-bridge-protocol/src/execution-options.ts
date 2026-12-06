@@ -1,6 +1,7 @@
 import {
   promptModeSchema,
   providerAccountBindingSnapshotSchema,
+  providerAccountProfileSelectorSchema,
   reasoningLevelSchema,
   runtimePermissionPolicySchema,
   sessionOptionSelectionsSchema,
@@ -11,6 +12,7 @@ import { z } from "zod";
 export const bridgeExecutionOptionsSchema = z
   .object({
     accountBinding: providerAccountBindingSnapshotSchema.nullable().optional(),
+    accountProfile: providerAccountProfileSelectorSchema.optional(),
     model: z.string().min(1).optional(),
     serviceTier: serviceTierSchema.optional(),
     reasoningLevel: reasoningLevelSchema.optional(),

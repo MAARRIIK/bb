@@ -3,6 +3,7 @@ import { and, desc, eq, isNull, isNotNull, or } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import {
   providerAccountBindingSnapshotSchema,
+  providerAccountProfileIdSchema,
   providerCurrentAccountIdentitySchema,
   type AgentTeamDefinition,
   type ProviderAccountBindingSnapshot,
@@ -16,6 +17,7 @@ import {
   threadRunDispatches,
   hosts,
   providerAccountBindings,
+  providerAccountProfileRevocations,
   threadProviderAccountBindings,
   threads,
 } from "../schema.js";
@@ -42,7 +44,14 @@ function identityValue(value: unknown): ProviderCurrentAccountIdentity {
     evidenceVersion: i.evidenceVersion,
     routeMode: i.routeMode,
     assurance: i.assurance,
-    profile: { kind: i.profile.kind, fingerprint: i.profile.fingerprint },
+    profile:
+      i.profile.kind === "current"
+        ? { kind: i.profile.kind, fingerprint: i.profile.fingerprint }
+        : {
+            kind: i.profile.kind,
+            profileId: i.profile.profileId,
+            fingerprint: i.profile.fingerprint,
+          },
     account: { id: i.account.id, userId: i.account.userId },
   };
 }
@@ -61,36 +70,233 @@ function hash(identity: ProviderCurrentAccountIdentity): string {
 function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
-export function getProviderAccountBinding(db: DbQueryConnection, id: string) {
+function registeredBindingId(args: {
+  hostId: string;
+  providerId: string;
+  profileId: string;
+}): string {
   return (
+    "provider_binding_profile_" +
+    createHash("sha256")
+      .update(JSON.stringify([args.hostId, args.providerId, args.profileId]))
+      .digest("hex")
+  );
+}
+
+type ProfileScope = { hostId: string; providerId: string; profileId: string };
+
+function requireProfileScope(args: ProfileScope): void {
+  if (
+    !providerAccountProfileIdSchema.safeParse(args.profileId).success ||
+    args.hostId.trim().length === 0 ||
+    args.providerId.trim().length === 0
+  )
+    throw new ProviderAccountBindingStateError(
+      "invalid",
+      "Invalid account profile scope",
+    );
+}
+
+export function getProviderAccountProfileRevocation(
+  db: DbQueryConnection,
+  args: ProfileScope,
+) {
+  requireProfileScope(args);
+  return (
+    db
+      .select()
+      .from(providerAccountProfileRevocations)
+      .where(
+        and(
+          eq(providerAccountProfileRevocations.hostId, args.hostId),
+          eq(providerAccountProfileRevocations.providerId, args.providerId),
+          eq(providerAccountProfileRevocations.profileId, args.profileId),
+        ),
+      )
+      .get() ?? null
+  );
+}
+
+export function listProviderAccountProfileRevocations(
+  db: DbQueryConnection,
+  args: { hostId: string; providerId: string },
+) {
+  return db
+    .select()
+    .from(providerAccountProfileRevocations)
+    .where(
+      and(
+        eq(providerAccountProfileRevocations.hostId, args.hostId),
+        eq(providerAccountProfileRevocations.providerId, args.providerId),
+      ),
+    )
+    .orderBy(providerAccountProfileRevocations.profileId)
+    .all();
+}
+
+function assertProfileNotRevoked(
+  db: DbQueryConnection,
+  args: {
+    hostId: string;
+    providerId: string;
+    identity: ProviderCurrentAccountIdentity;
+  },
+): void {
+  if (
+    args.identity.profile.kind === "registered" &&
+    getProviderAccountProfileRevocation(db, {
+      hostId: args.hostId,
+      providerId: args.providerId,
+      profileId: args.identity.profile.profileId,
+    }) !== null
+  )
+    throw new ProviderAccountBindingStateError(
+      "conflict",
+      "Account profile has a permanent revocation request",
+    );
+}
+
+export function requestProviderAccountProfileRevocationInTransaction(
+  tx: DbTransaction,
+  args: ProfileScope & { now: number },
+) {
+  requireProfileScope(args);
+  if (!Number.isSafeInteger(args.now) || args.now < 0)
+    throw new ProviderAccountBindingStateError(
+      "invalid",
+      "Invalid account profile revocation time",
+    );
+  const inserted = tx
+    .insert(providerAccountProfileRevocations)
+    .values({
+      hostId: args.hostId,
+      providerId: args.providerId,
+      profileId: args.profileId,
+      requestedAt: args.now,
+      appliedAt: null,
+    })
+    .onConflictDoNothing()
+    .returning()
+    .get();
+  const revocation = inserted ?? getProviderAccountProfileRevocation(tx, args);
+  if (revocation === null)
+    throw new ProviderAccountBindingStateError(
+      "conflict",
+      "Account profile revocation could not be recorded",
+    );
+  tx.update(providerAccountBindings)
+    .set({ revokedAt: revocation.requestedAt })
+    .where(
+      and(
+        eq(providerAccountBindings.id, registeredBindingId(args)),
+        eq(providerAccountBindings.hostId, args.hostId),
+        eq(providerAccountBindings.providerId, args.providerId),
+        isNull(providerAccountBindings.revokedAt),
+      ),
+    )
+    .run();
+  return { revocation, created: inserted !== undefined };
+}
+
+export function acknowledgeProviderAccountProfileRevocationInTransaction(
+  tx: DbTransaction,
+  args: ProfileScope & { requestedAt: number; now: number },
+) {
+  requireProfileScope(args);
+  const previous = getProviderAccountProfileRevocation(tx, args);
+  if (previous === null)
+    throw new ProviderAccountBindingStateError(
+      "not_found",
+      "Account profile revocation request not found",
+    );
+  if (
+    previous.requestedAt !== args.requestedAt ||
+    !Number.isSafeInteger(args.now) ||
+    args.now < previous.requestedAt
+  )
+    throw new ProviderAccountBindingStateError(
+      "conflict",
+      "Account profile revocation request changed",
+    );
+  if (previous.appliedAt !== null) return previous;
+  const applied = tx
+    .update(providerAccountProfileRevocations)
+    .set({ appliedAt: args.now })
+    .where(
+      and(
+        eq(providerAccountProfileRevocations.hostId, args.hostId),
+        eq(providerAccountProfileRevocations.providerId, args.providerId),
+        eq(providerAccountProfileRevocations.profileId, args.profileId),
+        eq(providerAccountProfileRevocations.requestedAt, args.requestedAt),
+        isNull(providerAccountProfileRevocations.appliedAt),
+      ),
+    )
+    .returning()
+    .get();
+  if (applied === undefined)
+    throw new ProviderAccountBindingStateError(
+      "conflict",
+      "Account profile revocation request changed",
+    );
+  return applied;
+}
+
+function readStoredAccountBindings<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof SyntaxError)
+      throw new ProviderAccountBindingStateError(
+        "invalid",
+        "Invalid stored account identity JSON",
+      );
+    throw error;
+  }
+}
+
+function bindingValue(row: typeof providerAccountBindings.$inferSelect) {
+  const identity = identityValue(row.identity);
+  if (hash(identity) !== row.identityHash)
+    throw new ProviderAccountBindingStateError(
+      "invalid",
+      "Stored account identity hash mismatch",
+    );
+  return { ...row, identity };
+}
+
+export function getProviderAccountBinding(db: DbQueryConnection, id: string) {
+  const row = readStoredAccountBindings(() =>
     db
       .select()
       .from(providerAccountBindings)
       .where(eq(providerAccountBindings.id, id))
-      .get() ?? null
+      .get(),
   );
+  return row === undefined ? null : bindingValue(row);
 }
 
 export function listActiveProviderAccountBindings(
   db: DbQueryConnection,
   args: { hostId: string; providerId: string },
 ) {
-  return db
-    .select()
-    .from(providerAccountBindings)
-    .where(
-      and(
-        eq(providerAccountBindings.hostId, args.hostId),
-        eq(providerAccountBindings.providerId, args.providerId),
-        isNull(providerAccountBindings.revokedAt),
-      ),
-    )
-    .orderBy(
-      desc(providerAccountBindings.createdAt),
-      desc(providerAccountBindings.id),
-    )
-    .limit(200)
-    .all();
+  return readStoredAccountBindings(() =>
+    db
+      .select()
+      .from(providerAccountBindings)
+      .where(
+        and(
+          eq(providerAccountBindings.hostId, args.hostId),
+          eq(providerAccountBindings.providerId, args.providerId),
+          isNull(providerAccountBindings.revokedAt),
+        ),
+      )
+      .orderBy(
+        desc(providerAccountBindings.createdAt),
+        desc(providerAccountBindings.id),
+      )
+      .limit(200)
+      .all(),
+  ).map(bindingValue);
 }
 export function captureProviderAccountBindingInTransaction(
   tx: DbTransaction,
@@ -116,8 +322,28 @@ export function captureProviderAccountBindingInTransaction(
       .get()
   )
     throw new ProviderAccountBindingStateError("not_found", "Host not found");
+  assertProfileNotRevoked(tx, { ...args, identity });
   const identityHash = hash(identity);
-  const id = `provider_binding_${nanoid()}`;
+  const id =
+    identity.profile.kind === "registered"
+      ? registeredBindingId({ ...args, profileId: identity.profile.profileId })
+      : `provider_binding_${nanoid()}`;
+  if (identity.profile.kind === "registered") {
+    const previous = getProviderAccountBinding(tx, id);
+    if (previous !== null) {
+      if (
+        previous.hostId !== args.hostId ||
+        previous.providerId !== args.providerId ||
+        previous.revokedAt !== null ||
+        !same(previous.identity, identity)
+      )
+        throw new ProviderAccountBindingStateError(
+          "conflict",
+          "Registered account profile identity cannot be replaced",
+        );
+      return { binding: previous, created: false };
+    }
+  }
   const inserted = tx
     .insert(providerAccountBindings)
     .values({
@@ -135,19 +361,29 @@ export function captureProviderAccountBindingInTransaction(
     .get();
   const binding =
     inserted ??
-    tx
-      .select()
-      .from(providerAccountBindings)
-      .where(
-        and(
-          eq(providerAccountBindings.hostId, args.hostId),
-          eq(providerAccountBindings.providerId, args.providerId),
-          eq(providerAccountBindings.identityHash, identityHash),
-          isNull(providerAccountBindings.revokedAt),
-        ),
-      )
-      .get();
-  if (!binding || !same(identityValue(binding.identity), identity))
+    (identity.profile.kind === "registered"
+      ? getProviderAccountBinding(tx, id)
+      : readStoredAccountBindings(() =>
+          tx
+            .select()
+            .from(providerAccountBindings)
+            .where(
+              and(
+                eq(providerAccountBindings.hostId, args.hostId),
+                eq(providerAccountBindings.providerId, args.providerId),
+                eq(providerAccountBindings.identityHash, identityHash),
+                isNull(providerAccountBindings.revokedAt),
+              ),
+            )
+            .get(),
+        ));
+  if (
+    !binding ||
+    binding.revokedAt !== null ||
+    binding.hostId !== args.hostId ||
+    binding.providerId !== args.providerId ||
+    !same(identityValue(binding.identity), identity)
+  )
     throw new ProviderAccountBindingStateError(
       "conflict",
       "Account identity collision",
@@ -174,6 +410,7 @@ export function getProviderAccountBindingSnapshot(
       "conflict",
       "Account binding is not active for this host and provider",
     );
+  assertProfileNotRevoked(db, row);
   return snapshotValue({
     bindingId: row.id,
     revision: row.revision,

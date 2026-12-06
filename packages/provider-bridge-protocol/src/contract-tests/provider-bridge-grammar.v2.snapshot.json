@@ -300,6 +300,7 @@
   },
   "capabilities": {
     "experimental_currentAccount": "default",
+    "experimental_accountProfiles": "default",
     "sessionRestore": "default",
     "threadArchive": "default",
     "threadRename": "default",
@@ -322,6 +323,9 @@
     "initialize",
     "model/list",
     "provider/account/current",
+    "provider/account/profiles/create",
+    "provider/account/profiles/list",
+    "provider/account/profiles/revoke",
     "provider/health",
     "provider/installation/run",
     "provider/installation/status",

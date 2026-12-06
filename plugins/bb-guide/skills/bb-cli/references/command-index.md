@@ -82,8 +82,13 @@ This index lists every command path that the core CLI registers, including alias
 - `bb provider enable`
 - `bb provider disable`
 - `bb provider models`
+- `bb provider account`
 - `bb provider account list`
 - `bb provider account capture`
+- `bb provider account profile`
+- `bb provider account profile list`
+- `bb provider account profile create`
+- `bb provider account profile revoke`
 
 Use `--selected-model <model-id>` to discover its reasoning choices and include selected-only entries. `provider models --account-binding <id>` requires an explicit provider and environment.
 
@@ -222,7 +227,7 @@ Use `--selected-model <model-id>` to discover its reasoning choices and include 
 - `bb thread message`
 - `bb thread send`
 - `bb thread retry`
-- `bb thread stop` (current work or an exact team launch with `--team-launch`, `--team-request`, and `--team-generation`)
+- `bb thread stop`
 - `bb thread compact`
 - `bb thread context`
 - `bb thread commands`
@@ -238,6 +243,8 @@ Use `--selected-model <model-id>` to discover its reasoning choices and include 
 - `bb thread interactions answer`
 - `bb thread interactions respond`
 - `bb thread interactions deny`
+
+`bb thread stop` accepts current work or an exact team launch with `--team-launch`, `--team-request`, and `--team-generation`.
 
 ## environment
 

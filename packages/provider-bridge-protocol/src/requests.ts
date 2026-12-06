@@ -5,6 +5,7 @@ import {
   promptInputSchema,
   providerAccountBindingSnapshotSchema,
   providerCurrentAccountIdentitySchema,
+  providerAccountProfileSelectorSchema,
   threadProviderCommandsStateSchema,
 } from "@bb/domain";
 import { z } from "zod";
@@ -16,6 +17,9 @@ export const BRIDGE_REQUEST_METHODS = {
   commandList: "commands/list",
   providerHealth: "provider/health",
   providerAccountCurrent: "provider/account/current",
+  providerAccountProfilesList: "provider/account/profiles/list",
+  providerAccountProfilesCreate: "provider/account/profiles/create",
+  providerAccountProfilesRevoke: "provider/account/profiles/revoke",
   providerUsage: "provider/usage",
   providerInstallationStatus: "provider/installation/status",
   providerInstallationRun: "provider/installation/run",
@@ -45,6 +49,7 @@ const sessionConstructionFields = {
 export const modelListParamsSchema = z
   .object({
     accountBinding: providerAccountBindingSnapshotSchema.nullable().optional(),
+    accountProfile: providerAccountProfileSelectorSchema.optional(),
     cwd: z.string().min(1).optional(),
     envVars: z.record(z.string(), z.string()).optional(),
     selectedModel: z.string().min(1).optional(),
@@ -96,6 +101,9 @@ const threadRefParams = z
   .object({
     threadId: z.string().min(1),
     providerThreadId: z.string().min(1),
+    accountBinding: providerAccountBindingSnapshotSchema.nullable().optional(),
+    accountProfile: providerAccountProfileSelectorSchema.optional(),
+    cwd: z.string().min(1).optional(),
   })
   .passthrough();
 
@@ -104,13 +112,9 @@ export const threadArchiveParamsSchema = threadRefParams;
 export const threadUnarchiveParamsSchema = threadRefParams;
 export const threadGoalClearParamsSchema = threadRefParams;
 
-export const threadNameSetParamsSchema = z
-  .object({
-    threadId: z.string().min(1),
-    providerThreadId: z.string().min(1),
-    title: z.string().min(1),
-  })
-  .passthrough();
+export const threadNameSetParamsSchema = threadRefParams.extend({
+  title: z.string().min(1),
+});
 
 const turnInputFields = {
   threadId: z.string().min(1),

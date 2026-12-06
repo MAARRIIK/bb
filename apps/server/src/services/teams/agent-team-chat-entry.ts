@@ -1,3 +1,7 @@
+import { buildThreadStatusChangeMetadata } from "../threads/thread-runtime-display.js";
+import { preparePendingAgentTeamChatOriginInTransaction } from "./agent-team-chat-pending-origin.js";
+import { NotificationBuffer } from "../lib/notification-buffer.js";
+import { scheduleThreadProvisioningAdvance } from "../threads/thread-provisioning.js";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { eq, and, sql } from "drizzle-orm";
@@ -238,7 +242,7 @@ export function markProviderChatInputUncertain(
 }
 
 export function readPublicThreadMessageReplay(
-  deps: Pick<EntryDeps, "db">,
+  deps: { db: DbQueryConnection },
   args: {
     operation: "send" | "queue-create";
     thread: Thread;
@@ -473,9 +477,21 @@ async function acceptProjectTeamChatInputImpl(
       "team_execution_options_conflict",
       "Execution settings belong to the configured team roles. Update the team settings or omit native conversation overrides.",
     );
+  const notifications = new NotificationBuffer();
+  let provisionEnvironment = false;
   const result = deps.db.transaction(
-    (tx) =>
-      captureAgentTeamChatIntentInTransaction(tx, {
+    (tx) => {
+      const existing = readPublicThreadMessageReplay({ db: tx }, args);
+      if (existing !== null)
+        return { kind: "replayed" as const, intent: existing.intent };
+      provisionEnvironment = preparePendingAgentTeamChatOriginInTransaction(
+        { db: tx, hub: notifications, logger: deps.logger },
+        {
+          threadId: currentThread.id,
+          expectedEnvironmentIntent: environmentIntent,
+        },
+      );
+      const captured = captureAgentTeamChatIntentInTransaction(tx, {
         projectId: currentThread.projectId,
         originThreadId: currentThread.id,
         identity: { operation: args.operation, clientMutationId },
@@ -509,9 +525,28 @@ async function acceptProjectTeamChatInputImpl(
         },
         route,
         now: Date.now(),
-      }),
+      });
+      if (provisionEnvironment) {
+        const converted = getThread(tx, currentThread.id);
+        if (converted === null)
+          throw new ApiError(
+            409,
+            "thread_unavailable",
+            "The originating conversation is unavailable.",
+          );
+        notifications.notifyThread(
+          converted.id,
+          ["status-changed"],
+          buildThreadStatusChangeMetadata(deps, converted),
+        );
+      }
+      return captured;
+    },
     { behavior: "immediate" },
   );
+  notifications.flushInto(deps.hub);
+  if (provisionEnvironment)
+    scheduleThreadProvisioningAdvance(deps, currentThread.id);
   if (result.intent !== null && result.kind === "created")
     await prepareAndWakeAgentTeamChatIntent(deps, {
       intentId: result.intent.id,

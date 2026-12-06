@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { providerAccountBindingSnapshotSchema } from "@bb/domain";
+import {
+  providerAccountBindingSnapshotSchema,
+  providerAccountProfileIdSchema,
+  providerAccountProfileSelectorSchema,
+  type ProviderAccountBindingSnapshot,
+  type ProviderAccountProfileSelector,
+  type ProviderCurrentAccountIdentity,
+} from "@bb/domain";
 
 export const providerMaintenanceParamsSchema = z
   .object({
@@ -20,9 +27,98 @@ export const providerAccountCurrentParamsSchema =
     accountBinding: providerAccountBindingSnapshotSchema
       .nullable()
       .default(null),
+    accountProfile: providerAccountProfileSelectorSchema.optional(),
   });
 export type ProviderAccountCurrentParams = z.infer<
   typeof providerAccountCurrentParamsSchema
+>;
+
+export function resolveProviderAccountProfileSelector(args: {
+  accountProfile?: ProviderAccountProfileSelector;
+  accountBinding?: ProviderAccountBindingSnapshot | null;
+}): ProviderAccountProfileSelector {
+  const bound = args.accountBinding?.identity.profile;
+  const derived: ProviderAccountProfileSelector | null =
+    bound === undefined
+      ? null
+      : bound.kind === "registered"
+        ? { kind: "registered", profileId: bound.profileId }
+        : { kind: "current" };
+  const selected: ProviderAccountProfileSelector =
+    args.accountProfile === undefined
+      ? (derived ?? { kind: "current" })
+      : providerAccountProfileSelectorSchema.parse(args.accountProfile);
+  if (
+    derived !== null &&
+    (selected.kind !== derived.kind ||
+      (selected.kind === "registered" &&
+        derived.kind === "registered" &&
+        selected.profileId !== derived.profileId))
+  )
+    throw new Error(
+      "Provider account profile does not match the accepted binding",
+    );
+  return selected;
+}
+
+export function assertProviderAccountProfileIdentity(
+  selected: ProviderAccountProfileSelector,
+  identity: ProviderCurrentAccountIdentity,
+): void {
+  if (
+    selected.kind !== identity.profile.kind ||
+    (selected.kind === "registered" &&
+      identity.profile.kind === "registered" &&
+      selected.profileId !== identity.profile.profileId)
+  )
+    throw new Error(
+      "Provider account identity does not match the selected profile",
+    );
+}
+
+export const providerAccountProfilesListParamsSchema = z.strictObject({
+  providerId: z.string().min(1),
+});
+export const providerAccountProfilesCreateParamsSchema =
+  providerAccountProfilesListParamsSchema;
+export const providerAccountProfilesRevokeParamsSchema =
+  providerAccountProfilesListParamsSchema.extend({
+    profileId: providerAccountProfileIdSchema,
+  });
+export const providerAccountProfileStateSchema = z.enum([
+  "registered",
+  "unavailable",
+  "revoked",
+]);
+export const providerAccountProfilesListResultSchema = z.array(
+  z.strictObject({
+    profileId: providerAccountProfileIdSchema,
+    state: providerAccountProfileStateSchema,
+  }),
+);
+export const providerAccountProfilesCreateResultSchema = z.strictObject({
+  profileId: providerAccountProfileIdSchema,
+});
+export const providerAccountProfilesRevokeResultSchema = z.strictObject({
+  ok: z.literal(true),
+});
+export type ProviderAccountProfilesListParams = z.infer<
+  typeof providerAccountProfilesListParamsSchema
+>;
+export type ProviderAccountProfilesCreateParams = z.infer<
+  typeof providerAccountProfilesCreateParamsSchema
+>;
+export type ProviderAccountProfilesRevokeParams = z.infer<
+  typeof providerAccountProfilesRevokeParamsSchema
+>;
+export type ProviderAccountProfilesListResult = z.infer<
+  typeof providerAccountProfilesListResultSchema
+>;
+export type ProviderAccountProfilesCreateResult = z.infer<
+  typeof providerAccountProfilesCreateResultSchema
+>;
+export type ProviderAccountProfilesRevokeResult = z.infer<
+  typeof providerAccountProfilesRevokeResultSchema
 >;
 
 export const providerInstallationRequirementSchema = z.enum(["thread_rewind"]);

@@ -1,6 +1,7 @@
 import type {
   ClientTurnRequestId,
   ProviderAccountBindingSnapshot,
+  ProviderAccountProfileSelector,
   DynamicTool,
   InstructionMode,
   JsonObject,
@@ -25,6 +26,7 @@ export interface CreateBridgeAdapterOptions {
 
 export type ProviderExecutionContext = {
   accountBinding?: ProviderAccountBindingSnapshot | null;
+  accountProfile?: ProviderAccountProfileSelector;
   model?: string;
   serviceTier?: ServiceTier;
   reasoningLevel?: ReasoningLevel;
@@ -36,6 +38,12 @@ export type ProviderExecutionContext = {
   additionalWorkspaceWriteRoots: readonly string[];
 } & RuntimePermissionPolicy;
 
+type ProviderMaintenanceContext = {
+  accountBinding?: ProviderAccountBindingSnapshot | null;
+  accountProfile?: ProviderAccountProfileSelector;
+  cwd?: string;
+};
+
 export type AdapterCommand =
   | {
       type: "skills/configure";
@@ -44,6 +52,7 @@ export type AdapterCommand =
   | {
       type: "model/list";
       accountBinding?: ProviderAccountBindingSnapshot | null;
+      accountProfile?: ProviderAccountProfileSelector;
       cwd?: string;
       selectedModel?: string;
       envVars: Record<string, string>;
@@ -53,7 +62,11 @@ export type AdapterCommand =
       cwd: string;
       envVars: Record<string, string>;
       accountBinding: ProviderAccountBindingSnapshot | null;
+      accountProfile?: ProviderAccountProfileSelector;
     }
+  | { type: "provider/account/profiles/list" }
+  | { type: "provider/account/profiles/create" }
+  | { type: "provider/account/profiles/revoke"; profileId: string }
   | { type: "commands/list"; cwd: string; envVars: Record<string, string> }
   | {
       type: "provider/health";
@@ -124,29 +137,29 @@ export type AdapterCommand =
       providerThreadId: string;
       activeTurnId: string | null;
     }
-  | {
+  | ({
       type: "thread/discard";
       threadId: string;
       providerThreadId: string;
-    }
-  | {
+    } & ProviderMaintenanceContext)
+  | ({
       type: "thread/goal/clear";
       threadId: string;
       providerThreadId: string;
-    }
-  | {
+    } & ProviderMaintenanceContext)
+  | ({
       type: "thread/name/set";
       threadId: string;
       providerThreadId: string;
       title: string;
-    }
-  | {
+    } & ProviderMaintenanceContext)
+  | ({
       type: "thread/archive";
       threadId: string;
       providerThreadId: string;
-    }
-  | {
+    } & ProviderMaintenanceContext)
+  | ({
       type: "thread/unarchive";
       threadId: string;
       providerThreadId: string;
-    };
+    } & ProviderMaintenanceContext);

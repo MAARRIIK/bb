@@ -2,6 +2,7 @@ import type {
   AvailableModel,
   ProviderCapabilities,
   ProviderFork,
+  ProviderAccountBindingSnapshot,
   ThreadEvent,
 } from "@bb/domain";
 import { PROVIDER_FORK_VALUES } from "@bb/domain";
@@ -10,6 +11,7 @@ import {
   BRIDGE_NOTIFICATION_METHODS,
   BRIDGE_REQUEST_METHODS,
   bridgeCapabilitiesSchema,
+  resolveProviderAccountProfileSelector,
   errorNotificationSchema,
   initializeResultSchema,
   interactionRequestParamsSchema,
@@ -59,6 +61,9 @@ export interface BridgeProtocolAdapter {
   capabilities: BridgeEnforcedCapabilities;
   readonly approvalEnforcedBy: "runtime" | "provider";
   process: { command: string; args: string[]; env?: Record<string, string> };
+  assertAccountBindingSupported(
+    binding: ProviderAccountBindingSnapshot | null,
+  ): void;
   buildCommandPlan(command: AdapterCommand): ProviderCommandPlan;
   buildPostInitializeRequests(): readonly ProviderPostInitializeRequest[];
   parseModelListResult(result: unknown): {
@@ -130,6 +135,14 @@ function toBridgeWireOptions(
   };
   return {
     ...(accountBinding == null ? {} : { accountBinding }),
+    ...(accountBinding == null && options.accountProfile === undefined
+      ? {}
+      : {
+          accountProfile: resolveProviderAccountProfileSelector({
+            accountBinding,
+            accountProfile: options.accountProfile,
+          }),
+        }),
     ...(model !== undefined ? { model } : {}),
     ...(serviceTier !== undefined ? { serviceTier } : {}),
     ...(reasoningLevel !== undefined ? { reasoningLevel } : {}),
@@ -205,6 +218,58 @@ export function createBridgeProtocolAdapter(
     };
   }
 
+  function assertAccountBindingSupported(
+    binding: ProviderAccountBindingSnapshot | null,
+  ): void {
+    if (binding === null) return;
+    if (binding.providerId !== options.id)
+      throw new Error("Account binding belongs to another provider");
+    if (
+      binding.identity.profile.kind === "registered" &&
+      !handshake.experimental_accountProfiles
+    )
+      throw new Error(
+        `Provider "${options.id}" does not support registered account profiles`,
+      );
+    if (!handshake.experimental_currentAccount)
+      throw new Error(
+        `Provider "${options.id}" does not support current account binding`,
+      );
+  }
+
+  function maintenanceScope(
+    command: Extract<
+      AdapterCommand,
+      {
+        type:
+          | "thread/discard"
+          | "thread/goal/clear"
+          | "thread/name/set"
+          | "thread/archive"
+          | "thread/unarchive";
+      }
+    >,
+  ) {
+    const binding = command.accountBinding ?? null;
+    if (binding === null) return {};
+    if (!handshake.experimental_accountProfiles)
+      throw new Error(
+        `Provider "${options.id}" does not support bound thread maintenance`,
+      );
+    if (command.cwd === undefined)
+      throw new Error(
+        "Bound thread maintenance requires its accepted workspace",
+      );
+    return {
+      accountBinding: binding,
+      accountProfile: resolveProviderAccountProfileSelector({
+        accountBinding: binding,
+        accountProfile: command.accountProfile,
+      }),
+      cwd: command.cwd,
+    };
+  }
+
   const adapter: BridgeProtocolAdapter = {
     id: options.id,
     capabilities,
@@ -212,6 +277,7 @@ export function createBridgeProtocolAdapter(
       return handshake.approvalEnforcedBy;
     },
     process: options.process,
+    assertAccountBindingSupported,
 
     buildCommandPlan(command: AdapterCommand): ProviderCommandPlan {
       const binding =
@@ -220,16 +286,55 @@ export function createBridgeProtocolAdapter(
           : "accountBinding" in command
             ? command.accountBinding
             : null;
-      if (binding != null && binding.providerId !== options.id)
-        throw new Error("Account binding belongs to another provider");
+      const accountProfile = resolveProviderAccountProfileSelector({
+        accountBinding: binding,
+        accountProfile:
+          "options" in command
+            ? command.options.accountProfile
+            : "accountProfile" in command
+              ? command.accountProfile
+              : undefined,
+      });
+      assertAccountBindingSupported(binding ?? null);
       if (
-        (binding != null || command.type === "provider/account/current") &&
+        accountProfile.kind === "registered" &&
+        binding == null &&
+        command.type !== "provider/account/current"
+      )
+        throw new Error(
+          "Registered account profiles require an accepted account binding",
+        );
+      if (
+        (accountProfile.kind === "registered" ||
+          command.type === "provider/account/profiles/list" ||
+          command.type === "provider/account/profiles/create" ||
+          command.type === "provider/account/profiles/revoke") &&
+        !handshake.experimental_accountProfiles
+      )
+        throw new Error(
+          `Provider "${options.id}" does not support registered account profiles`,
+        );
+      if (
+        command.type === "provider/account/current" &&
         !handshake.experimental_currentAccount
       )
         throw new Error(
           `Provider "${options.id}" does not support current account binding`,
         );
       switch (command.type) {
+        case "provider/account/profiles/list":
+        case "provider/account/profiles/create":
+        case "provider/account/profiles/revoke":
+          return {
+            kind: "request",
+            method: command.type,
+            params: {
+              providerId: options.id,
+              ...(command.type === "provider/account/profiles/revoke"
+                ? { profileId: command.profileId }
+                : {}),
+            },
+          };
         case "provider/account/current":
           return {
             kind: "request",
@@ -239,6 +344,7 @@ export function createBridgeProtocolAdapter(
               ...cwdAndStaticProviderOptions(command.cwd),
               envVars: command.envVars,
               accountBinding: command.accountBinding,
+              accountProfile,
             },
           };
         case "model/list":
@@ -249,7 +355,10 @@ export function createBridgeProtocolAdapter(
               ...cwdAndStaticProviderOptions(command.cwd),
               ...(command.accountBinding == null
                 ? {}
-                : { accountBinding: command.accountBinding }),
+                : { accountBinding: command.accountBinding, accountProfile }),
+              ...(command.accountProfile === undefined
+                ? {}
+                : { accountProfile }),
               envVars: command.envVars,
               ...(command.selectedModel === undefined
                 ? {}
@@ -433,6 +542,7 @@ export function createBridgeProtocolAdapter(
             params: {
               threadId: command.threadId,
               providerThreadId: command.providerThreadId,
+              ...maintenanceScope(command),
             },
           };
         case "thread/name/set":
@@ -442,6 +552,7 @@ export function createBridgeProtocolAdapter(
             params: {
               threadId: command.threadId,
               providerThreadId: command.providerThreadId,
+              ...maintenanceScope(command),
               title: command.title,
             },
           });
@@ -452,6 +563,7 @@ export function createBridgeProtocolAdapter(
             params: {
               threadId: command.threadId,
               providerThreadId: command.providerThreadId,
+              ...maintenanceScope(command),
             },
           });
         case "thread/unarchive":
@@ -461,6 +573,7 @@ export function createBridgeProtocolAdapter(
             params: {
               threadId: command.threadId,
               providerThreadId: command.providerThreadId,
+              ...maintenanceScope(command),
             },
           });
         case "thread/goal/clear":
@@ -470,6 +583,7 @@ export function createBridgeProtocolAdapter(
             params: {
               threadId: command.threadId,
               providerThreadId: command.providerThreadId,
+              ...maintenanceScope(command),
             },
           });
       }

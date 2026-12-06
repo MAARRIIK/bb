@@ -22,6 +22,10 @@ import {
   providerInstallationStatusParamsSchema,
   providerMaintenanceParamsSchema,
   experimental_providerAccountCurrentParamsSchema as providerAccountCurrentParamsSchema,
+  experimental_providerAccountProfilesListParamsSchema as accountProfilesListParamsSchema,
+  experimental_providerAccountProfilesCreateParamsSchema as accountProfilesCreateParamsSchema,
+  experimental_providerAccountProfilesRevokeParamsSchema as accountProfilesRevokeParamsSchema,
+  experimental_resolveProviderAccountProfileSelector as resolveAccountProfile,
   skillsConfigureParamsSchema,
   threadArchiveParamsSchema,
   threadDiscardParamsSchema,
@@ -60,10 +64,30 @@ import {
   FrozenCodexAccount,
   codexBoundLaunchArguments,
   prepareCodexAccountEnvironment,
+  assertPreparedCodexAccountEnvironment,
   requireCodexBoundVersion,
   validateCodexNativeConfiguration,
   type PreparedCodexAccountEnvironment,
 } from "./bound-account.js";
+import {
+  CodexAccountProfileRegistry,
+  CodexAccountProfileError,
+} from "./account-profiles.js";
+
+let bridgeDataDir: string | null = null;
+let accountProfileRegistry: Promise<CodexAccountProfileRegistry> | null = null;
+
+async function registeredAccountProfiles() {
+  if (bridgeDataDir === null)
+    throw new CodexBoundAccountError("profile_unavailable");
+  accountProfileRegistry ??= CodexAccountProfileRegistry.open(bridgeDataDir);
+  try {
+    return await accountProfileRegistry;
+  } catch {
+    throw new CodexBoundAccountError("profile_unavailable");
+  }
+}
+
 import { resumeWithProviderMigration } from "./provider-migration.js";
 import {
   CODEX_GOAL_EXTENSION_KIND,
@@ -137,6 +161,18 @@ const codexBridgeCommandSchema = z.discriminatedUnion("method", [
   z.object({
     method: z.literal("provider/account/current"),
     params: providerAccountCurrentParamsSchema,
+  }),
+  z.object({
+    method: z.literal("provider/account/profiles/list"),
+    params: accountProfilesListParamsSchema,
+  }),
+  z.object({
+    method: z.literal("provider/account/profiles/create"),
+    params: accountProfilesCreateParamsSchema,
+  }),
+  z.object({
+    method: z.literal("provider/account/profiles/revoke"),
+    params: accountProfilesRevokeParamsSchema,
   }),
   z.object({
     method: z.literal("provider/health"),
@@ -463,8 +499,7 @@ interface PendingCompactionDispatch extends UnopenedDispatch {
 }
 
 type UnopenedDispatchOutcome =
-  | { status: "completed" }
-  | { status: "failed"; error: { message: string } };
+  { status: "completed" } | { status: "failed"; error: { message: string } };
 
 const codexThreadStatusChangedParamsSchema = z
   .object({
@@ -478,6 +513,10 @@ interface CodexBridgeSession {
   codexThreadId: string | null;
   serial: number;
   connection: CodexAppServerConnection | null;
+  stopControls: {
+    pauseGoal(threadId: string): Promise<CodexGoal>;
+    interruptTurn(threadId: string, turnId: string): Promise<void>;
+  } | null;
   boundAccount: FrozenCodexAccount | null;
   accountBinding: BridgeExecutionOptions["accountBinding"];
   translator: CodexEventTranslator;
@@ -554,6 +593,7 @@ function releaseSession(session: CodexBridgeSession): Promise<void> {
   session.previousChildExit = null;
   const currentChildExit = session.connection?.kill() ?? Promise.resolve();
   session.connection = null;
+  session.stopControls = null;
   const releasePromise =
     previousChildExit === null
       ? currentChildExit
@@ -1130,6 +1170,7 @@ function handleChildExit(
     return;
   }
   session.connection = null;
+  session.stopControls = null;
   withdrawChildRequests(session, session.pendingChildRequests.keys());
 
   const openTurnIds = [...session.openCodexTurnIds];
@@ -1369,16 +1410,21 @@ async function requestThreadConstructionWithWriterRetry(
   connection: CodexAppServerConnection,
   method: string,
   params: BbThreadStartParams | BbThreadResumeParams | BbThreadForkParams,
+  beforeRequest?: () => Promise<void>,
 ): Promise<z.infer<typeof codexThreadIdentityResultSchema>> {
-  const sendOnce = (): Promise<
+  const sendOnce = async (): Promise<
     z.infer<typeof codexThreadIdentityResultSchema>
-  > =>
-    connection.request({
+  > => {
+    await beforeRequest?.();
+    const result = await connection.request({
       method,
       params,
       resultSchema: codexThreadIdentityResultSchema,
       timeoutMs: CHILD_REQUEST_TIMEOUT_MS,
     });
+    await beforeRequest?.();
+    return result;
+  };
   for (const [
     retryIndex,
     retryDelayMs,
@@ -1425,6 +1471,7 @@ interface ConstructedCodexSession {
 async function constructThreadSession(
   args: ConstructThreadSessionArgs,
 ): Promise<ConstructedCodexSession> {
+  requireExecutionAccountProfile(args.options);
   const controller = new AbortController();
   pendingConstructions.get(args.threadId)?.controller.abort();
   let settle!: () => void;
@@ -1486,6 +1533,7 @@ async function constructThreadSessionWithSignal(
           args.cwd,
           accountBinding,
           signal,
+          args.options.accountProfile,
         );
   if (signal.aborted) boundAccount?.close();
   requireConstructionCurrent(signal);
@@ -1502,6 +1550,7 @@ async function constructThreadSessionWithSignal(
       args.request.kind === "resume" ? args.request.providerThreadId : null,
     serial,
     connection: null,
+    stopControls: null,
     boundAccount,
     accountBinding,
     translator,
@@ -1569,7 +1618,7 @@ async function constructThreadSessionWithSignal(
 
   requireConstructionCurrent(signal);
   let notifications = Promise.resolve();
-  const connection = spawnChildConnection({
+  const nativeConnection = spawnChildConnection({
     envVars: decoded.sessionOptions.envVars,
     ...(boundAccount === null
       ? {}
@@ -1630,7 +1679,35 @@ async function constructThreadSessionWithSignal(
       );
     },
   });
+  const connection =
+    boundAccount?.prepared.registeredProfile == null
+      ? nativeConnection
+      : guardAccountConnection(nativeConnection, () =>
+          boundAccount.assertProfileCurrent(),
+        );
   session.connection = connection;
+  session.stopControls = {
+    pauseGoal: async (threadId) => {
+      if (!session.stopping || nativeConnection.exited)
+        throw new CodexBoundAccountError("not_current");
+      return setCodexGoalStatus(
+        nativeConnection,
+        threadId,
+        "paused",
+        INTERRUPT_SETTLEMENT_TIMEOUT_MS,
+      );
+    },
+    interruptTurn: async (threadId, turnId) => {
+      if (!session.stopping || nativeConnection.exited)
+        throw new CodexBoundAccountError("not_current");
+      await nativeConnection.request({
+        method: "turn/interrupt",
+        params: { threadId, turnId },
+        resultSchema: ignoredChildResultSchema,
+        timeoutMs: INTERRUPT_SETTLEMENT_TIMEOUT_MS,
+      });
+    },
+  };
 
   try {
     const supportsAgentsEnabled = await initializeChild(connection);
@@ -1718,6 +1795,11 @@ async function constructThreadSessionWithSignal(
             connection,
             method,
             params,
+            async () => {
+              requireConstructionCurrent(signal);
+              await boundAccount.assertProfileCurrent();
+              requireConstructionCurrent(signal);
+            },
           )
         : await resumeWithProviderMigration({
             method,
@@ -1837,6 +1919,7 @@ function registerResumableSession(session: CodexBridgeSession): void {
     codexThreadId: session.codexThreadId,
     serial: sessionSerialCounter,
     connection: null,
+    stopControls: null,
     boundAccount: null,
     accountBinding: session.accountBinding,
     translator: session.translator,
@@ -1911,6 +1994,30 @@ async function rebuildThreadSession(
   return replacement.session;
 }
 
+function guardAccountConnection(
+  connection: CodexAppServerConnection,
+  guard: () => Promise<void>,
+): CodexAppServerConnection {
+  return {
+    get exited() {
+      return connection.exited;
+    },
+    kill: () => connection.kill(),
+    async request<T>(args: {
+      method: string;
+      params?: unknown;
+      resultSchema: z.ZodType<T>;
+      timeoutMs?: number;
+      signal?: AbortSignal;
+    }): Promise<T> {
+      await guard();
+      const result = await connection.request(args);
+      await guard();
+      return result;
+    },
+  };
+}
+
 async function withAccountChild<T>(
   prepared: PreparedCodexAccountEnvironment,
   fn: (connection: CodexAppServerConnection) => Promise<T>,
@@ -1918,7 +2025,9 @@ async function withAccountChild<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   if (signal?.aborted) throw new CodexBoundAccountError("not_current");
-  const connection = spawnChildConnection({
+  await assertPreparedCodexAccountEnvironment(prepared);
+  if (signal?.aborted) throw new CodexBoundAccountError("not_current");
+  const nativeConnection = spawnChildConnection({
     env: prepared.env,
     cwd: prepared.cwd,
     launchArguments: account?.launchArguments ?? codexBoundLaunchArguments(),
@@ -1931,6 +2040,15 @@ async function withAccountChild<T>(
       ),
     onExit: () => {},
   });
+  const connection =
+    prepared.registeredProfile === null
+      ? nativeConnection
+      : guardAccountConnection(
+          nativeConnection,
+          () =>
+            account?.assertProfileCurrent() ??
+            assertPreparedCodexAccountEnvironment(prepared),
+        );
   maintenanceConnections.add(connection);
   const abort = () => {
     void connection.kill();
@@ -1943,11 +2061,17 @@ async function withAccountChild<T>(
   deadline.unref?.();
   try {
     await initializeChild(connection);
+    await assertPreparedCodexAccountEnvironment(prepared);
     requireCodexBoundVersion(childVersions.get(connection) ?? null);
     if (account)
       await account.install(connection, childVersions.get(connection) ?? null);
     else await validateCodexNativeConfiguration(connection, prepared.cwd);
-    return await fn(connection);
+    await assertPreparedCodexAccountEnvironment(prepared);
+    await account?.assertProfileCurrent();
+    const result = await fn(connection);
+    await assertPreparedCodexAccountEnvironment(prepared);
+    await account?.assertProfileCurrent();
+    return result;
   } catch (error) {
     if (error instanceof CodexBoundAccountError) throw error;
     throw new CodexBoundAccountError("request_failed");
@@ -1959,15 +2083,50 @@ async function withAccountChild<T>(
   }
 }
 
+function requireExecutionAccountProfile(
+  options: Pick<BridgeExecutionOptions, "accountBinding" | "accountProfile">,
+) {
+  let selected: ReturnType<typeof resolveAccountProfile>;
+  try {
+    selected = resolveAccountProfile(options);
+  } catch {
+    throw new CodexBoundAccountError("identity_mismatch");
+  }
+  if (
+    (selected.kind === "registered" && options.accountBinding == null) ||
+    (options.accountBinding != null &&
+      options.accountBinding.providerId !== "codex")
+  )
+    throw new CodexBoundAccountError("identity_mismatch");
+  return selected;
+}
+
 async function captureFrozenAccount(
   envVars: Readonly<Record<string, string>> | undefined,
   cwd: string,
   binding: BridgeExecutionOptions["accountBinding"],
   signal?: AbortSignal,
+  accountProfile?: z.infer<
+    typeof providerAccountCurrentParamsSchema
+  >["accountProfile"],
 ) {
+  let selected: ReturnType<typeof resolveAccountProfile>;
+  try {
+    selected = resolveAccountProfile({
+      accountProfile,
+      accountBinding: binding,
+    });
+  } catch {
+    throw new CodexBoundAccountError("identity_mismatch");
+  }
+  const registry =
+    selected.kind === "registered"
+      ? await registeredAccountProfiles()
+      : undefined;
   const prepared = await prepareCodexAccountEnvironment(
     buildProviderCliEnv(envVars),
     cwd,
+    { accountProfile: selected, accountBinding: binding, registry },
   );
   if (signal) requireConstructionCurrent(signal);
   await withAccountChild(prepared, async () => undefined, undefined, signal);
@@ -1986,7 +2145,9 @@ function accountIdentityFields(session: CodexBridgeSession) {
     : { accountIdentity: session.boundAccount.identity };
 }
 
-function requireBoundSessionCurrent(session: CodexBridgeSession): void {
+async function requireBoundSessionCurrent(
+  session: CodexBridgeSession,
+): Promise<void> {
   if (session.accountBinding == null) return;
   if (
     session.closing ||
@@ -1996,12 +2157,20 @@ function requireBoundSessionCurrent(session: CodexBridgeSession): void {
   )
     throw new CodexBoundAccountError("not_current");
   session.boundAccount.assertBinding(session.accountBinding);
+  await session.boundAccount.assertProfileCurrent();
+  if (
+    session.closing ||
+    session.stopping ||
+    sessionsByBbThreadId.get(session.bbThreadId) !== session
+  )
+    throw new CodexBoundAccountError("not_current");
 }
 
 async function verifyBoundSession(
   session: CodexBridgeSession,
   options: BridgeExecutionOptions,
 ) {
+  requireExecutionAccountProfile(options);
   if (
     !isDeepStrictEqual(
       session.accountBinding ?? null,
@@ -2015,6 +2184,14 @@ async function verifyBoundSession(
   const prepared = await prepareCodexAccountEnvironment(
     buildProviderCliEnv(options.envVars),
     session.construction.cwd,
+    {
+      accountBinding: options.accountBinding,
+      accountProfile: options.accountProfile,
+      registry:
+        session.accountBinding.identity.profile.kind === "registered"
+          ? await registeredAccountProfiles()
+          : undefined,
+    },
   );
   if (prepared.fingerprint !== session.boundAccount.prepared.fingerprint)
     throw new CodexBoundAccountError("identity_mismatch");
@@ -2023,7 +2200,7 @@ async function verifyBoundSession(
     session.connection,
     childVersions.get(session.connection) ?? null,
   );
-  requireBoundSessionCurrent(session);
+  await requireBoundSessionCurrent(session);
 }
 
 async function withMaintenanceChild<T>(
@@ -2053,17 +2230,61 @@ async function withMaintenanceChild<T>(
 }
 
 async function withChildForThread<T>(
-  bbThreadId: string,
+  params: ThreadRefParamsShape,
   fn: (connection: CodexAppServerConnection) => Promise<T>,
 ): Promise<T> {
-  const session = sessionsByBbThreadId.get(bbThreadId);
+  const selected = requireExecutionAccountProfile(params);
+  const session = sessionsByBbThreadId.get(params.threadId);
+  if (
+    session &&
+    (session.accountBinding != null || params.accountBinding != null)
+  ) {
+    if (session.closing || session.stopping)
+      throw new CodexBoundAccountError("not_current");
+    if (
+      !isDeepStrictEqual(
+        session.accountBinding ?? null,
+        params.accountBinding ?? null,
+      ) ||
+      session.codexThreadId !== params.providerThreadId
+    )
+      throw new CodexBoundAccountError("identity_mismatch");
+  }
   if (
     session &&
     !session.closing &&
     session.connection !== null &&
     !session.connection.exited
   ) {
-    return fn(session.connection);
+    if (session.accountBinding != null) {
+      const account = session.boundAccount;
+      if (account === null) throw new CodexBoundAccountError("not_current");
+      account.assertBinding(params.accountBinding);
+      await account.verify(
+        session.connection,
+        childVersions.get(session.connection) ?? null,
+      );
+      await requireBoundSessionCurrent(session);
+    }
+    const result = await fn(session.connection);
+    await requireBoundSessionCurrent(session);
+    return result;
+  }
+  if (params.accountBinding != null) {
+    if (params.cwd === undefined)
+      throw new CodexBoundAccountError("unsupported_transport");
+    const account = await captureFrozenAccount(
+      undefined,
+      params.cwd,
+      params.accountBinding,
+      undefined,
+      selected,
+    );
+    try {
+      return await withAccountChild(account.prepared, fn, account);
+    } finally {
+      account.close();
+    }
   }
   return withMaintenanceChild(fn);
 }
@@ -2078,6 +2299,7 @@ function handleInitialize(id: string | number): void {
     protocolVersion: PROVIDER_BRIDGE_PROTOCOL_VERSION,
     capabilities: {
       experimental_currentAccount: true,
+      experimental_accountProfiles: true,
       sessionRestore: true,
       threadArchive: true,
       threadRename: true,
@@ -2099,18 +2321,22 @@ async function handleCurrentAccount(
 ) {
   let account: FrozenCodexAccount | null = null;
   try {
+    if (params.providerId !== "codex")
+      throw new CodexBoundAccountError("identity_mismatch");
     account = await captureFrozenAccount(
       params.envVars,
       params.cwd,
       params.accountBinding,
+      undefined,
+      params.accountProfile,
     );
-    await withAccountChild(
+    const capturedIdentity = await withAccountChild(
       account.prepared,
-      async () => {
-        sendResult(id, account!.identity);
-      },
+      async () => account!.identity,
       account,
     );
+    await account.assertProfileCurrent();
+    sendResult(id, capturedIdentity);
   } catch (error) {
     sendError(
       id,
@@ -2124,11 +2350,46 @@ async function handleCurrentAccount(
   }
 }
 
+async function handleAccountProfiles(
+  id: string | number,
+  operation: "list" | "create" | "revoke",
+  params:
+    | z.infer<typeof accountProfilesListParamsSchema>
+    | z.infer<typeof accountProfilesCreateParamsSchema>
+    | z.infer<typeof accountProfilesRevokeParamsSchema>,
+) {
+  try {
+    if (params.providerId !== "codex")
+      throw new CodexBoundAccountError("identity_mismatch");
+    const registry = await registeredAccountProfiles();
+    if (operation === "list") sendResult(id, await registry.list());
+    else if (operation === "create")
+      sendResult(id, await registry.createProfile());
+    else {
+      if (!("profileId" in params))
+        throw new CodexBoundAccountError("profile_unavailable");
+      await registry.revoke(params.profileId);
+      sendResult(id, { ok: true });
+    }
+  } catch (error) {
+    sendError(
+      id,
+      BRIDGE_JSON_RPC_ERRORS.BRIDGE_ERROR,
+      error instanceof CodexBoundAccountError
+        ? error.message
+        : error instanceof CodexAccountProfileError
+          ? "Codex bound account: profile_unavailable"
+          : "Codex bound account: request_failed",
+    );
+  }
+}
+
 async function handleModelList(
   id: string | number,
   params: z.infer<typeof modelListParamsSchema>,
 ): Promise<void> {
   try {
+    const selected = requireExecutionAccountProfile(params);
     if (params.accountBinding != null) {
       if (params.cwd === undefined)
         throw new CodexBoundAccountError("unsupported_transport");
@@ -2136,23 +2397,22 @@ async function handleModelList(
         params.envVars,
         params.cwd,
         params.accountBinding,
+        undefined,
+        selected,
       );
       try {
-        await withAccountChild(
+        const catalog = await withAccountChild(
           account.prepared,
-          async (connection) => {
-            const catalog = await loadModelCatalog(
-              connection,
-              CHILD_REQUEST_TIMEOUT_MS,
-            );
-            sendResult(id, {
-              models: catalog.models,
-              selectedOnlyModels: catalog.selectedOnlyModels,
-              accountIdentity: account.identity,
-            });
-          },
+          (connection) =>
+            loadModelCatalog(connection, CHILD_REQUEST_TIMEOUT_MS),
           account,
         );
+        await account.assertProfileCurrent();
+        sendResult(id, {
+          models: catalog.models,
+          selectedOnlyModels: catalog.selectedOnlyModels,
+          accountIdentity: account.identity,
+        });
       } finally {
         account.close();
       }
@@ -2212,6 +2472,12 @@ async function handleThreadConstruction(
         : {}),
       request,
     });
+    try {
+      await requireBoundSessionCurrent(constructed.session);
+    } catch (error) {
+      await releaseSession(constructed.session);
+      throw error;
+    }
     sendResult(id, {
       providerThreadId: constructed.codexThreadId,
       ...accountIdentityFields(constructed.session),
@@ -2588,7 +2854,7 @@ async function handleTurnStart(
   const goalCommand = parseCodexGoalCommand(input);
   if (goalCommand !== null) {
     try {
-      requireBoundSessionCurrent(session);
+      await requireBoundSessionCurrent(session);
       await runCodexGoalCommand(connection, codexThreadId, goalCommand);
     } catch (error) {
       prepared?.rollback();
@@ -2599,6 +2865,7 @@ async function handleTurnStart(
       );
       return;
     }
+    await requireBoundSessionCurrent(session);
     sendResult(id, {
       threadId: params.threadId,
       ...accountIdentityFields(session),
@@ -2619,7 +2886,7 @@ async function handleTurnStart(
   try {
     let result: unknown;
     if (compaction) {
-      requireBoundSessionCurrent(session);
+      await requireBoundSessionCurrent(session);
       awaitCompactionTurn({
         clientRequestId: params.clientRequestId,
         prepared,
@@ -2645,7 +2912,7 @@ async function handleTurnStart(
         decoded,
       );
       const resolvedInput = await resolveCodexSkillInput(session, input);
-      requireBoundSessionCurrent(session);
+      await requireBoundSessionCurrent(session);
       const previousPermissions = session.turnPermissionSettings;
       session.turnPermissionSettings = permissionSettings;
       result = await connection
@@ -2670,6 +2937,7 @@ async function handleTurnStart(
           throw error;
         });
     }
+    await requireBoundSessionCurrent(session);
     sendResult(id, {
       threadId: params.threadId,
       ...accountIdentityFields(session),
@@ -2754,7 +3022,7 @@ async function handleTurnSteer(
       return;
     }
     const resolvedInput = await resolveCodexSkillInput(session, params.input);
-    requireBoundSessionCurrent(session);
+    await requireBoundSessionCurrent(session);
     await session.connection.request({
       method: "turn/steer",
       params: {
@@ -2764,6 +3032,7 @@ async function handleTurnSteer(
       },
       resultSchema: ignoredChildResultSchema,
     });
+    await requireBoundSessionCurrent(session);
     sendThreadDeltas(session, [
       {
         kind: "input.accepted",
@@ -2906,12 +3175,15 @@ async function pauseActiveGoalForInterrupt(
     return;
   }
   try {
-    const goal = await setCodexGoalStatus(
-      connection,
-      codexThreadId,
-      "paused",
-      INTERRUPT_SETTLEMENT_TIMEOUT_MS,
-    );
+    const goal =
+      session.stopping && session.stopControls !== null
+        ? await session.stopControls.pauseGoal(codexThreadId)
+        : await setCodexGoalStatus(
+            connection,
+            codexThreadId,
+            "paused",
+            INTERRUPT_SETTLEMENT_TIMEOUT_MS,
+          );
     sendThreadDeltas(session, [
       {
         kind: "extension.state",
@@ -2995,6 +3267,10 @@ async function requestCodexTurnInterrupt(
     return null;
   }
   try {
+    if (session.stopping && session.stopControls !== null) {
+      await session.stopControls.interruptTurn(codexThreadId, codexTurnId);
+      return null;
+    }
     await connection.request({
       method: "turn/interrupt",
       params: { threadId: codexThreadId, turnId: codexTurnId },
@@ -3076,17 +3352,14 @@ function waitForCodexTurnSettlement(
   });
 }
 
-interface ThreadRefParamsShape {
-  threadId: string;
-  providerThreadId: string;
-}
+type ThreadRefParamsShape = z.infer<typeof threadArchiveParamsSchema>;
 
 async function handleThreadGoalClear(
   id: string | number,
   params: ThreadRefParamsShape,
 ): Promise<void> {
   try {
-    const result = await withChildForThread(params.threadId, (connection) =>
+    const result = await withChildForThread(params, (connection) =>
       connection.request({
         method: "thread/goal/clear",
         params: { threadId: params.providerThreadId },
@@ -3109,28 +3382,26 @@ async function handleThreadMaintenance(
     alreadyInRequestedState?: RegExp;
   },
 ): Promise<void> {
+  const initialSession = sessionsByBbThreadId.get(params.threadId);
   const settle = async (): Promise<void> => {
-    if (options?.releaseAfter) {
-      const session = sessionsByBbThreadId.get(params.threadId);
-      if (session) {
-        await releaseSession(session);
-      }
-    }
+    if (options?.releaseAfter && initialSession !== undefined)
+      await releaseSession(initialSession);
     sendResult(id, { ok: true });
   };
   try {
-    await withChildForThread(params.threadId, (connection) =>
-      sendMaintenanceRequestWithRetries(connection, request),
-    );
+    await withChildForThread(params, async (connection) => {
+      try {
+        await sendMaintenanceRequestWithRetries(connection, request);
+      } catch (error) {
+        if (
+          !(error instanceof Error) ||
+          options?.alreadyInRequestedState?.test(error.message) !== true
+        )
+          throw error;
+      }
+    });
     await settle();
   } catch (error) {
-    if (
-      error instanceof Error &&
-      options?.alreadyInRequestedState?.test(error.message) === true
-    ) {
-      await settle();
-      return;
-    }
     rejectWithCodexError(id, error);
   }
 }
@@ -3223,6 +3494,15 @@ async function handleRequest(
       break;
     case "provider/account/current":
       await handleCurrentAccount(request.id, request.params);
+      break;
+    case "provider/account/profiles/list":
+      await handleAccountProfiles(request.id, "list", request.params);
+      break;
+    case "provider/account/profiles/create":
+      await handleAccountProfiles(request.id, "create", request.params);
+      break;
+    case "provider/account/profiles/revoke":
+      await handleAccountProfiles(request.id, "revoke", request.params);
       break;
     case "provider/health":
       sendResult(
@@ -3396,6 +3676,8 @@ function killAllChildren(): void {
     void connection.kill();
   }
   maintenanceConnections.clear();
+  bridgeDataDir = null;
+  accountProfileRegistry = null;
 }
 
 /** @internal Test cleanup for bridge tests that create a persistent child. */
@@ -3403,6 +3685,14 @@ export const experimental_killAllChildrenForTests = killAllChildren;
 
 export const experimental_providerBridge = experimental_defineProviderBridge({
   handleLine,
+  start(context) {
+    if (bridgeDataDir !== null) {
+      if (bridgeDataDir !== context.dataDir)
+        throw new CodexBoundAccountError("profile_unavailable");
+      return;
+    }
+    bridgeDataDir = context.dataDir;
+  },
   onClose: () => {
     killAllChildren();
     process.exit(0);

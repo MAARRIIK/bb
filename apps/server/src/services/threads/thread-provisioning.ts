@@ -5,6 +5,7 @@ import {
   type ProviderThreadMessageMutationClaim,
   getLatestThreadSequence,
   type DbQueryConnection,
+  type DbNotifier,
   getNonDestroyedHostByLaunchKey,
 } from "@bb/db";
 import { sweepProviderMachine } from "../machines/provider-orchestration.js";
@@ -385,7 +386,7 @@ export function requestThreadProvision(
 }
 
 export function requestThreadEnvironmentOnlyProvision(
-  deps: Pick<AppDeps, "hub" | "logger"> & { db: DbQueryConnection },
+  deps: Pick<AppDeps, "logger"> & { db: DbQueryConnection; hub: DbNotifier },
   args: {
     thread: Thread;
     environmentIntent: ThreadProvisionEnvironmentIntent;

@@ -1,4 +1,6 @@
 export type {
+  ProviderAccountProfileSelector,
+  ProviderAccountProfileId,
   CallerExecutionInputSource,
   ContextSnapshot,
   ContextCategory,
@@ -14,6 +16,12 @@ export type {
 } from "@bb/domain";
 export type {
   ProviderAccountBindingInfo,
+  ProviderAccountBindingCaptureRequest,
+  ProviderAccountProfileInfo,
+  ProviderAccountProfilesListResponse,
+  ProviderAccountProfileCreateResponse,
+  ProviderAccountProfileRevokeRequest,
+  ProviderAccountProfileRevokeResponse,
   ProviderAccountBindingCaptureResponse,
   CreateExecutionInputSources,
   EnvironmentArgs,

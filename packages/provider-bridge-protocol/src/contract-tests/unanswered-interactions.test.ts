@@ -74,10 +74,9 @@ type ProviderAnswer =
   | { kind: "error"; message: string }
   | { kind: "answer"; value: unknown };
 
-interface Observation {
-  answer: ProviderAnswer;
-  warnings: string[];
-}
+type Observation =
+  | { kind: "response"; answer: ProviderAnswer; warnings: string[] }
+  | { kind: "stopped"; warnings: string[] };
 
 type Driver = () => Promise<Observation>;
 type Surface = Record<CaseId, Driver | { unreachable: string }>;
@@ -92,6 +91,11 @@ function problemsWith(
       : [
           `warned after the turn was stopped: ${observation.warnings.join(" | ")}`,
         ];
+  }
+  if (observation.kind === "stopped") {
+    return [
+      "stopped the provider instead of resolving an unanswered interaction",
+    ];
   }
   return observation.warnings.length > 0
     ? []
@@ -353,6 +357,7 @@ async function runAcp(ask: AcpAsk, reply: Reply): Promise<Observation> {
         ? z.object({ error: z.string() }).safeParse(result).success
         : result === "error";
     return {
+      kind: "response",
       answer: failed
         ? { kind: "error", message: JSON.stringify(result) }
         : { kind: "answer", value: result },
@@ -427,7 +432,9 @@ describeBridge("ACP", acpModule.ACP_QUESTION_REQUEST_METHODS, {
 const piContract = z
   .object({ PI_EXTENSION_DIALOG_METHODS: methodListSchema })
   .parse(
-    await importModule("plugins/provider-pi/src/extension-ui-contract.ts"),
+    await importModule(
+      "packages/plugin-sdk/src/internal/pi/extension-ui-contract.ts",
+    ),
   );
 
 const piBridgeModuleSchema = z.object({
@@ -440,7 +447,7 @@ const piBridgeModuleSchema = z.object({
 
 async function runPi(dialog: object, reply: Reply): Promise<Observation> {
   const module = piBridgeModuleSchema.parse(
-    await importModule("plugins/provider-pi/src/bridge/bridge.ts"),
+    await importModule("packages/plugin-sdk/src/internal/pi/bridge/bridge.ts"),
   );
   const workspaceDir = mkdtempSync(join(tmpdir(), "bb-unanswered-pi-"));
   const uiLog = join(workspaceDir, "ui.log");
@@ -448,7 +455,10 @@ async function runPi(dialog: object, reply: Reply): Promise<Observation> {
   vi.stubEnv(
     "BB_PI_BRIDGE_ARGS",
     JSON.stringify([
-      join(checkout, "plugins/provider-pi/src/bridge/fake-pi-rpc.mjs"),
+      join(
+        checkout,
+        "packages/plugin-sdk/src/internal/pi/bridge/fake-pi-rpc.mjs",
+      ),
     ]),
   );
   vi.stubEnv("BB_PI_BRIDGE_SESSION_DIR", join(workspaceDir, "sessions"));
@@ -502,6 +512,7 @@ async function runPi(dialog: object, reply: Reply): Promise<Observation> {
     await harness.flushWork();
     const { type: _type, id: _id, ...fields } = response;
     return {
+      kind: "response",
       answer: { kind: "answer", value: fields },
       warnings: warningsFor(harness.messages, threadId),
     };
@@ -570,10 +581,12 @@ async function runCodex(
   const workspaceDir = mkdtempSync(join(tmpdir(), "bb-unanswered-codex-"));
   const scriptPath = join(workspaceDir, "script.json");
   const responseLog = join(workspaceDir, "responses.jsonl");
+  const processLog = join(workspaceDir, "process.log");
   writeFileSync(
     scriptPath,
     JSON.stringify({
       responseLogPath: responseLog,
+      processLogPath: processLog,
       turns: [[{ kind: "request", id: 0, ...request }]],
     }),
   );
@@ -616,8 +629,86 @@ async function runCodex(
         intent: "interrupt",
         activeTurnId: null,
       });
-      await harness.waitForResponse(3);
+      const stopped = await waitUntil(
+        () =>
+          harness.messages.find(
+            (message) => message.id === 3 && message.method === undefined,
+          ),
+        "the successful Codex Stop response",
+        harness,
+      );
+      expect(stopped).toMatchObject({
+        jsonrpc: "2.0",
+        id: 3,
+        result: { ok: true },
+      });
+      expect(stopped.error).toBeUndefined();
+      const cancelledRequestIds = harness.messages
+        .filter((message) => message.method === "notifications/cancelled")
+        .map(
+          (message) =>
+            z
+              .object({ requestId: z.union([z.string(), z.number()]) })
+              .parse(message.params).requestId,
+        );
+      expect(cancelledRequestIds).toEqual([forwarded.id]);
+      const settledTurn = await waitUntil(
+        () =>
+          harness.messages.find(
+            (message) => message.id === 2 && message.method === undefined,
+          ),
+        "the cancelled Codex turn/start settlement",
+        harness,
+      );
+      expect(settledTurn).toMatchObject({
+        jsonrpc: "2.0",
+        id: 2,
+        error: {
+          code: -32000,
+          message: "codex app-server exited (code 0, signal null)",
+        },
+      });
+      expect(settledTurn.result).toBeUndefined();
+      const beforeLateProcessLog = readFileSync(processLog, "utf8");
+      const lifecycle = beforeLateProcessLog
+        .split("\n")
+        .filter(Boolean)
+        .map((line) =>
+          z
+            .tuple([
+              z.enum([
+                "spawn",
+                "sigterm",
+                "stdin-close",
+                "exit",
+                "writer-conflict",
+              ]),
+              z.coerce.number().int().positive(),
+              z.coerce.number().int().positive(),
+            ])
+            .parse(line.split(":")),
+        );
+      const spawned = lifecycle
+        .filter(([step]) => step === "spawn")
+        .map(([, pid]) => pid);
+      const exited = lifecycle
+        .filter(([step]) => step === "exit")
+        .map(([, pid]) => pid);
+      expect(spawned.length).toBeGreaterThan(0);
+      expect(new Set(exited)).toEqual(new Set(spawned));
+      expect(readJsonLines(responseLog)).toEqual([]);
+      await harness.flushWork();
+      const beforeLateAnswer = [...harness.messages];
       answerRuntimeRequest(handleLine, forwarded, STOPPED_REPLY);
+      await harness.flushWork();
+      await harness.flushWork();
+      expect(harness.messages).toEqual(beforeLateAnswer);
+      expect(readJsonLines(responseLog)).toEqual([]);
+      expect(readFileSync(processLog, "utf8")).toBe(beforeLateProcessLog);
+      return {
+        kind: "stopped",
+        warnings: warningsFor(harness.messages, threadId),
+      };
     } else if (reply.kind === "runtime") {
       const forwarded = await waitForInteractionRequest(harness);
       answerRuntimeRequest(handleLine, forwarded, reply.body(forwarded));
@@ -630,6 +721,7 @@ async function runCodex(
     await harness.flushWork();
     const parsed = codexNativeResponseSchema.parse(native);
     return {
+      kind: "response",
       answer:
         "error" in parsed
           ? { kind: "error", message: parsed.error.message }
@@ -841,6 +933,7 @@ async function runClaude(
     const result = claudePermissionResultSchema.parse(await resultPromise);
     await harness.flushWork();
     return {
+      kind: "response",
       answer:
         result.behavior === "deny"
           ? { kind: "error", message: result.message }

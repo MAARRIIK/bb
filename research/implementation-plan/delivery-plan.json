@@ -58,7 +58,7 @@
       "dependsOn": ["M2a"],
       "parallelWith": ["M3", "M4", "MW"],
       "gate": "Three Codex homes and multiple hosts stay isolated through profile changes, restart, usage and reset",
-      "status": "planned",
+      "status": "in_progress",
       "features": ["F16", "F19", "F20", "F31", "F40"],
       "taskKey": "AIDE-12"
     },
@@ -85,16 +85,16 @@
       ],
       "taskKey": "AIDE-13",
       "progress": {
-        "sourceHead": "fffbe06",
-        "sourceState": "uncommitted WIP; not a fully verified source snapshot",
+        "sourceHead": "2846d89bd93788340aacfaaa18dc4b478cde5bac",
+        "sourceState": "Published verified2846d89 checkpoint plus subsequent uncommitted M3/M2b WIP; later changes are not covered by the published checkpoint",
         "implementedWip": [
           "ordinary create/send/queue/Stop through shared server paths",
           "project-team configuration with SDK/CLI and minimal settings/composer UI",
           "stable mutations, frozen destination and origin status/result correlation"
         ],
         "pendingAcceptance": [
-          "existing pending native-origin promotion without native inference, duplicate acceptance or placement drift",
-          "prepublication source-WIP checkpoint with exact source and evidence provenance; M3 remains in_progress"
+          "final verification of frozen source and new Git SHA confirmation; all current registered named checks now passed",
+          "publish a new source checkpoint for post2846d89 WIP; M3 remains in_progress until the coordinator decision"
         ],
         "explicitUnsupported": [
           {
@@ -208,7 +208,7 @@
             "result": "3/3 server+SDK+app build tasks passed after the later cache fix"
           }
         ],
-        "evidenceLimits": "Read reports only; no new tests executed. Suites overlap and cover their recorded WIP source states. Earlier failed allowlist/type/cache runs have the named scoped green reruns. Final app type/lint and server+SDK+app builds passed after cache-ownership fixes. No open current registered selected-check failure; three earlier baseline dispatcher-path cases are outside selected121 and no full server green is claimed. No whole-product, live/install or release claim.",
+        "evidenceLimits": "Read existing reports only; no new tests executed. Published2846d89 and new WIP have separate source states and overlapping counts. Public roundtrip1/1/order49/49 now pass; cold maintenance originalP1 closed. Whole protocol final-r2 SUCCESStrue437pass/0fail/5existingSKIP (442total) now supersedes earlier partial/failing runs. Guide21/21, SDKpublictypes8/8 and official SDK build:types plus6type/lint followups passed. M3 is ready for final source verification/publication but remainsin_progress until new SHA is confirmed. No all41 acceptance/live/install claim; status docs do not resume paused native Goal.",
         "allFeatureRowsRemainOpen": true,
         "liveCallsPerformed": false,
         "workingIdeInstallationPerformed": false,
@@ -226,7 +226,101 @@
             "path": "/tmp/m3-environment-recovery-review-r3.json",
             "result": "no open concrete findings in inspected environment/recovery scope"
           }
-        ]
+        ],
+        "publicationCheckpoint": {
+          "commit": "2846d89bd93788340aacfaaa18dc4b478cde5bac",
+          "files": 165,
+          "branch": "feat/ide-design-and-agent-tooling",
+          "publication": "normal push; matching remote/GitHub SHA and clean tree confirmed by coordinator at publication",
+          "evidence": "team-implementation/m3-workflow-checks.json; recorded checks overlap, no full-server or all41-function claim"
+        },
+        "postCheckpointProof": [
+          {
+            "path": "/tmp/m3-pending-status-final-tests.json",
+            "result": "10/10 passed; notification/committed conversion scope"
+          },
+          {
+            "path": "/tmp/m3-pending-origin-regression-tests.json",
+            "result": "83/83 passed selected regressions"
+          },
+          {
+            "path": "/tmp/m3-readonly-server-typecheck-final.log",
+            "result": "server typecheck passed"
+          },
+          {
+            "path": "/tmp/m3-pending-origin-review-r4.json",
+            "result": "no remaining concrete findings in inspected conversion/admission/notification scope"
+          },
+          {
+            "path": "/tmp/m3-public-roundtrip-r3-tests.json",
+            "result": "historical RED0/1 exposed premature closure; fixed and superseded by roundtripr4 1/1 and order49/49"
+          },
+          {
+            "path": "/tmp/m3-public-roundtrip-r4-tests.json",
+            "result": "1/1 passed public SDK/native/same-origin report/replay/other-origin/SQLite reopen"
+          },
+          {
+            "path": "/tmp/m3-result-delivery-order-first-tests.json",
+            "result": "49/49 passed delivery-order/Stop/recovery/launch scope; production null-notifier delivers before closure without DAL Stop relaxation"
+          },
+          {
+            "path": "/tmp/m3-delivery-independent-review.json",
+            "result": "findings[] current-path defect closed; legacy upgrade repair remains explicit M7 followup"
+          },
+          {
+            "path": "team-implementation/m2b-integration-db-full-r2.json",
+            "result": "1065/1065 full DB passed"
+          },
+          {
+            "path": "team-implementation/m2b-integration-schema-drift.log",
+            "result": "official generate no schema drift"
+          },
+          {
+            "path": "team-implementation/m2b-m3-integration-types-lint.log",
+            "result": "34 tasks passed"
+          },
+          {
+            "path": "team-implementation/m2b-m3-integration-build.log",
+            "result": "5 build tasks passed"
+          },
+          {
+            "path": "team-implementation/m2b-pi-env-test.log",
+            "result": "19 passed/5 existing skipped after3 test-path changes; whole354-case protocol suite not rerun"
+          },
+          {
+            "path": "team-implementation/m2b-integration-plugin-guide.json",
+            "result": "historical19pass/2fail; superseded by m2b-public-plugin-guide-final.json21/21"
+          },
+          {
+            "path": "team-implementation/m2b-integration-protocol-final-r2.json",
+            "result": "whole protocol SUCCESStrue,437 passed/0 failed/5 existing skipped,442total; log exit0"
+          },
+          {
+            "path": "team-implementation/m2b-public-plugin-guide-final.json",
+            "result": "21/21 passed"
+          },
+          {
+            "path": "team-implementation/m2b-public-plugin-sdk-types-final.json",
+            "result": "8/8 passed"
+          },
+          {
+            "path": "team-implementation/m2b-public-guide-checks.json",
+            "result": "exact commands and evidence for official SDK build:types, Guide/public-types tests, six type/lint tasks; passed"
+          }
+        ],
+        "parallelM2b": {
+          "status": "in_progress",
+          "implementedWip": "three-home registry, domain/DB migration0189, public/CLI and wire paths",
+          "hostDaemonProtocol": 290,
+          "remaining": "auth setup/sign-in, usage/reset conformance, full UI, coherent checks/review and new publication remain open; maintenance originalP1 closed by independent review findings[]",
+          "evidence": [
+            "team-implementation/m2b-bridge-verification-current.json",
+            "team-implementation/m2b-public-cli-guide-final.json",
+            "team-implementation/m2b-wire-host-contract-final.json",
+            "/tmp/m2b-maintenance-independent-review.json"
+          ]
+        },
+        "legacyDeliveryUpgradeBoundary": "Current delivery-order fix does not auto-heal immutable old suppressed receipts or pre-fix closed launches. M7 safe upgrade repair needs persisted proof distinguishing premature closure from genuine Stop; never override genuine Stop/generation fences to redeliver."
       }
     },
     {

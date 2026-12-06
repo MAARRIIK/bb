@@ -80,7 +80,7 @@ const ACP_LAUNCH_SPEC = {
   },
 };
 
-type WireResultFixture = Record<string, unknown>;
+type WireResultFixture = Record<string, unknown> | Record<string, unknown>[];
 
 type OnlineRpcResponseResultFixtures = Record<
   HostDaemonOnlineRpcCommandType,
@@ -349,6 +349,11 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
     sha256: "c".repeat(64),
     sizeBytes: 12,
   },
+  "provider.account.profiles.list": [],
+  "provider.account.profiles.create": {
+    profileId: "profile_12345678-1234-4123-8123-123456789abc",
+  },
+  "provider.account.profiles.revoke": { ok: true },
   "provider.account.current": {
     evidenceVersion: 1,
     routeMode: "nativeDirect",
@@ -610,7 +615,7 @@ const ONLINE_RPC_RESPONSE_MISMATCH_CASES: OnlineRpcResponseMismatchCase[] = [
 function buildHostRpcResponseMessage(
   commandType: HostDaemonRpcCommandType,
   result: WireResultFixture,
-): WireResultFixture {
+): Record<string, unknown> {
   return {
     type: "host-rpc.response",
     requestId: `rpc-${commandType}`,
@@ -652,6 +657,8 @@ function terminalDataBase64(byteLength: number): string {
 }
 
 const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
+  "hostDaemonCommandSchema.cwd":
+    "Bound metadata carries the accepted environment workspace for a cold profile-scoped native operation; legacy unbound commands omit it.",
   "hostDaemonCommandSchema.accountBinding":
     "Ordinary sessions remain unbound; accepted bound sessions carry their immutable account snapshot and cannot remove it on subsequent input.",
   "hostDaemonCommandSchema.resumeContext.accountBinding":
@@ -764,6 +771,8 @@ const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
     "a tool_use approval's presentation carries a tint only when the bridge wants an accent colour; absence means the neutral row tint, which is not a colour value.",
   "hostDaemonInteractiveRequestSchema.interaction.payload.subject.presentation.title":
     "a tool_use approval's presentation has a title only when the call has a headline (a path, a query); absence means the label stands alone.",
+  "hostDaemonOnlineRpcCommandSchema.accountProfile":
+    "An omitted low-level account selector derives from its accepted binding, or retains the legacy current profile when no binding exists.",
   "hostDaemonOnlineRpcCommandSchema.cwd":
     "provider.list_models may omit cwd when only user-level provider configuration applies.",
   "hostDaemonOnlineRpcCommandSchema.query":
@@ -1123,7 +1132,7 @@ describe("host-daemon command schemas", () => {
   });
 
   it("uses the current host-daemon protocol version", () => {
-    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(289);
+    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(290);
     expect(HOST_ARTIFACT_MAX_BYTES).toBe(256 * 1024 * 1024);
   });
 
@@ -1209,7 +1218,8 @@ describe("host-daemon command schemas", () => {
     expect(contract.isCompatibleHostDaemonProtocolVersion(286)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(287)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(288)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(289)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(289)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(290)).toBe(true);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(247)).toBe(false);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(248)).toBe(true);
   });
@@ -3902,5 +3912,35 @@ describe("daemon websocket message dispatch", () => {
     );
 
     expect(viaMessageSchemaCpuUs).toBeLessThan(viaMemberSchemaCpuUs * 4);
+  });
+});
+
+describe("registered account profile management command boundaries", () => {
+  it("keeps registry commands credential-free and rejects unscoped fields instead of ignoring them", () => {
+    const profileId = "profile_12345678-1234-4123-8123-123456789abc";
+    for (const type of [
+      "provider.account.profiles.list",
+      "provider.account.profiles.create",
+      "provider.account.profiles.revoke",
+    ] as const) {
+      const command = {
+        type,
+        providerId: "fake",
+        bridgeLaunch: BRIDGE_LAUNCH,
+        ...(type === "provider.account.profiles.revoke" ? { profileId } : {}),
+      };
+      expect(hostDaemonOnlineRpcCommandSchema.parse(command)).toEqual(command);
+      for (const extra of [
+        { cwd: "/secret" },
+        { contributedEnv: [] },
+        { home: "/secret" },
+        { envVars: {} },
+        { providerOptions: {} },
+      ])
+        expect(
+          hostDaemonOnlineRpcCommandSchema.safeParse({ ...command, ...extra })
+            .success,
+        ).toBe(false);
+    }
   });
 });

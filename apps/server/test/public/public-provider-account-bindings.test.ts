@@ -56,6 +56,7 @@ describe("public provider account bindings", () => {
           providerId: "codex",
           revision: 1,
           profileKind: "current",
+          profileId: null,
           createdAt: captured.binding.createdAt,
           revokedAt: null,
         },

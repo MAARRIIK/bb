@@ -6,11 +6,13 @@ import {
   normalizeProviderThreadNameEvent,
   providerAccountBindingSnapshotSchema,
   providerCurrentAccountIdentitySchema,
+  providerAccountProfileIdSchema,
   toProviderExternalThreadName,
 } from "@bb/domain";
 import type {
   DynamicTool,
   ProviderAccountBindingSnapshot,
+  ProviderAccountProfileSelector,
   ProviderCurrentAccountIdentity,
   InstructionMode,
   ProviderSessionSource,
@@ -21,6 +23,11 @@ import {
   BRIDGE_JSON_RPC_ERRORS,
   BRIDGE_NOTIFICATION_METHODS,
   commandListResultSchema,
+  assertProviderAccountProfileIdentity,
+  resolveProviderAccountProfileSelector,
+  providerAccountProfilesListResultSchema,
+  providerAccountProfilesCreateResultSchema,
+  providerAccountProfilesRevokeResultSchema,
   providerHealthResultSchema,
   providerInstallationRunResultSchema,
   providerInstallationStatusSchema,
@@ -105,6 +112,8 @@ interface RunThreadOperationArgs<TResult> {
 
 interface PreparedThreadRewind {
   state: "prepared";
+  accountBinding: ProviderAccountBindingSnapshot | null;
+  cwd: string;
   cleanupPromise: Promise<void> | null;
   cleanupTimer: ReturnType<typeof setTimeout> | null;
   processKey: string;
@@ -143,6 +152,8 @@ interface ResolveProviderProcessKeyArgs {
 }
 
 interface ArchiveOrUnarchiveThreadArgs {
+  accountBinding?: ProviderAccountBindingSnapshot | null;
+  cwd?: string;
   bridgeLaunch?: AgentRuntimeBridgeLaunch;
   commandType: "thread/archive" | "thread/unarchive";
   providerId: string;
@@ -151,6 +162,8 @@ interface ArchiveOrUnarchiveThreadArgs {
 }
 
 interface RequestRecoveryArgs {
+  accountBinding?: ProviderAccountBindingSnapshot | null;
+  cwd?: string;
   bridgeLaunch?: AgentRuntimeBridgeLaunch;
   providerId: string;
   providerThreadId: string;
@@ -846,6 +859,57 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     return accountIdentity;
   }
 
+  async function runProviderAccountProfilesCommand<T>(
+    args: { providerId: string; bridgeLaunch: AgentRuntimeBridgeLaunch },
+    command: Extract<
+      AdapterCommand,
+      {
+        type:
+          | "provider/account/profiles/list"
+          | "provider/account/profiles/create"
+          | "provider/account/profiles/revoke";
+      }
+    >,
+    resultSchema: z.ZodType<T>,
+  ): Promise<T> {
+    await runtime.ensureProvider(args);
+    const proc = providerProcesses.requireProviderProcess({
+      processKey: resolveProviderProcessKey(args),
+      providerId: args.providerId,
+    });
+    return sendCommand({
+      proc,
+      message: requireProviderRequestPlan({
+        commandType: command.type,
+        plan: buildProviderCommandPlan(proc, command),
+        providerId: args.providerId,
+      }),
+      resultSchema,
+    });
+  }
+
+  function assertRuntimeAccountProfile(
+    accountBinding: ProviderAccountBindingSnapshot | null,
+    accountProfile: ProviderAccountProfileSelector | undefined,
+    executionOptions: AgentRuntimeExecutionOptions,
+  ): void {
+    if (
+      "accountProfile" in executionOptions ||
+      "accountBinding" in executionOptions
+    )
+      throw new Error(
+        "Account selectors must be supplied through the accepted runtime arguments",
+      );
+    const selected = resolveProviderAccountProfileSelector({
+      accountBinding,
+      accountProfile,
+    });
+    if (selected.kind === "registered" && accountBinding === null)
+      throw new Error(
+        "Registered account profiles require an accepted account binding",
+      );
+  }
+
   function requireRuntimeAccountBinding(
     threadId: string,
     providerId: string,
@@ -1282,6 +1346,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
   ): Promise<void> {
     const { commandType, providerId, providerThreadId, threadId } = args;
     assertProviderSessionFinalized(threadId);
+    const scope = resolveThreadMaintenanceScope(args);
     const threadConfig = threadRuntimeConfigs.get(threadId);
     const bridgeLaunch = args.bridgeLaunch ?? threadConfig?.bridgeLaunch;
     if (bridgeLaunch === undefined) {
@@ -1303,6 +1368,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       processKey,
       providerId,
     });
+    proc.adapter.assertAccountBindingSupported(scope.accountBinding);
     if (!proc.adapter.capabilities.supportsThreadArchive) {
       throw new Error(
         `Provider "${providerId}" does not support thread archive.`,
@@ -1313,6 +1379,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       type: commandType,
       threadId,
       providerThreadId,
+      ...scope,
     };
     const cmd = requireProviderRequestPlan({
       commandType: adapterCommand.type,
@@ -1328,6 +1395,38 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       forgetThreadRuntimeStateForProviderState(proc.identity, threadId);
     }
     await releaseIdleProviderProcess(proc);
+  }
+
+  function resolveThreadMaintenanceScope(args: {
+    threadId: string;
+    providerId: string;
+    accountBinding?: ProviderAccountBindingSnapshot | null;
+    cwd?: string;
+  }) {
+    const config = threadRuntimeConfigs.get(args.threadId);
+    if (config !== undefined && config.providerId !== args.providerId)
+      throw new Error(
+        "Thread maintenance provider does not match the accepted runtime context",
+      );
+    const accountBinding = requireRuntimeAccountBinding(
+      args.threadId,
+      args.providerId,
+      args.accountBinding === undefined
+        ? (config?.accountBinding ?? null)
+        : args.accountBinding,
+    );
+    if (accountBinding === null) return { accountBinding };
+    const cwd =
+      args.cwd ?? (config === undefined ? undefined : options.workspacePath);
+    if (cwd === undefined || !path.isAbsolute(cwd))
+      throw new Error(
+        "Bound thread maintenance requires its accepted workspace",
+      );
+    if (config !== undefined && cwd !== options.workspacePath)
+      throw new Error(
+        "Thread maintenance workspace does not match the accepted runtime context",
+      );
+    return { accountBinding, cwd };
   }
 
   function recordThreadExecutionOptions(
@@ -1675,11 +1774,22 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     proc: ProviderProcess,
     stagingThreadId: string,
     providerThreadId: string,
+    frozenScope: {
+      accountBinding: ProviderAccountBindingSnapshot | null;
+      cwd: string;
+    },
   ): Promise<void> {
+    const scope = resolveThreadMaintenanceScope({
+      threadId: stagingThreadId,
+      providerId: proc.providerId,
+      ...frozenScope,
+    });
+    proc.adapter.assertAccountBindingSupported(scope.accountBinding);
     const command = buildProviderCommandPlan(proc, {
       type: "thread/discard",
       threadId: stagingThreadId,
       providerThreadId,
+      ...scope,
     });
     if (command.kind === "request") {
       await sendCommand({
@@ -1729,6 +1839,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           proc,
           prepared.stagingThreadId,
           prepared.providerThreadId,
+          { accountBinding: prepared.accountBinding, cwd: prepared.cwd },
         );
       } catch (error) {
         schedulePreparedThreadRewindCleanup(
@@ -2247,6 +2358,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
 
     async startThread({
       accountBinding: requestedAccountBinding = null,
+      accountProfile,
       additionalWorkspaceWriteRoots,
       environmentId,
       threadId,
@@ -2271,6 +2383,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         providerId,
         requestedAccountBinding,
       );
+      assertRuntimeAccountProfile(accountBinding, accountProfile, execOpts);
       return runThreadOperation({
         threadId,
         work: async () => {
@@ -2291,6 +2404,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             processKey,
             providerId,
           });
+          proc.adapter.assertAccountBindingSupported(accountBinding);
           assertProviderSupportsExecutionOptions({
             adapter: proc.adapter,
             options: execOpts,
@@ -2433,6 +2547,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
 
     async prepareThreadRewind({
       accountBinding: requestedAccountBinding = null,
+      accountProfile,
       additionalWorkspaceWriteRoots,
       environmentId,
       threadId,
@@ -2456,6 +2571,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         providerId,
         requestedAccountBinding,
       );
+      assertRuntimeAccountProfile(accountBinding, accountProfile, execOpts);
       const existing = stagedThreadRewinds.get(leaseId);
       if (existing !== undefined) {
         return existing.state === "preparing"
@@ -2487,6 +2603,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
               `Preparing a thread rewind is not supported by ${providerId}`,
             );
           }
+          proc.adapter.assertAccountBindingSupported(accountBinding);
           assertProviderSupportsExecutionOptions({
             adapter: proc.adapter,
             options: execOpts,
@@ -2539,6 +2656,8 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
               recovery: {
                 bridgeLaunch,
                 providerId,
+                accountBinding,
+                cwd: options.workspacePath,
                 providerThreadId: sourceProviderThreadId,
                 threadId: stagingThreadId,
               },
@@ -2556,6 +2675,8 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             );
             const prepared: PreparedThreadRewind = {
               state: "prepared",
+              accountBinding,
+              cwd: options.workspacePath,
               cleanupPromise: null,
               cleanupTimer: null,
               processKey,
@@ -2584,6 +2705,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
                     proc,
                     stagingThreadId,
                     providerThreadIdForCleanup,
+                    { accountBinding, cwd: options.workspacePath },
                   );
                 } catch (error) {
                   options.onStderr?.(
@@ -2626,6 +2748,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
 
     async resumeThread({
       accountBinding: requestedAccountBinding = null,
+      accountProfile,
       additionalWorkspaceWriteRoots,
       environmentId,
       threadId,
@@ -2647,6 +2770,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         providerId,
         requestedAccountBinding,
       );
+      assertRuntimeAccountProfile(accountBinding, accountProfile, execOpts);
       return runThreadOperation({
         threadId,
         work: async () => {
@@ -2667,6 +2791,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             processKey,
             providerId,
           });
+          proc.adapter.assertAccountBindingSupported(accountBinding);
           assertProviderSupportsExecutionOptions({
             adapter: proc.adapter,
             options: execOpts,
@@ -2794,6 +2919,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
 
     async runTurn({
       accountBinding: requestedAccountBinding = null,
+      accountProfile,
       threadId,
       input,
       clientRequestId,
@@ -2807,6 +2933,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         threadIdentityRegistry.resolveProviderForThread(threadId),
         requestedAccountBinding,
       );
+      assertRuntimeAccountProfile(accountBinding, accountProfile, execOpts);
       return runThreadOperation({
         threadId,
         work: async () => {
@@ -2819,6 +2946,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             instructions,
           });
           const proc = requireProviderProcessForThread(threadId);
+          proc.adapter.assertAccountBindingSupported(accountBinding);
           assertProviderSupportsExecutionOptions({
             adapter: proc.adapter,
             options: execOpts,
@@ -2944,6 +3072,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
 
     async steerTurn({
       accountBinding: requestedAccountBinding = null,
+      accountProfile,
       threadId,
       expectedTurnId,
       input,
@@ -2958,11 +3087,13 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         threadIdentityRegistry.resolveProviderForThread(threadId),
         requestedAccountBinding,
       );
+      assertRuntimeAccountProfile(accountBinding, accountProfile, execOpts);
       return runThreadOperation({
         threadId,
         work: async () => {
           const pid = threadIdentityRegistry.resolveProviderForThread(threadId);
           const currentProc = requireProviderProcessForThread(threadId);
+          currentProc.adapter.assertAccountBindingSupported(accountBinding);
           assertProviderSupportsExecutionOptions({
             adapter: currentProc.adapter,
             options: execOpts,
@@ -3143,17 +3274,28 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       });
     },
 
-    async clearThreadGoal({ threadId }) {
+    async clearThreadGoal({ threadId, accountBinding, cwd }) {
       assertProviderSessionFinalized(threadId);
+      const providerId =
+        threadIdentityRegistry.resolveProviderForThread(threadId);
+      const scope = resolveThreadMaintenanceScope({
+        threadId,
+        providerId,
+        accountBinding,
+        cwd,
+      });
       return runThreadOperation({
         threadId,
         work: async () => {
           const pid = threadIdentityRegistry.resolveProviderForThread(threadId);
           const proc = requireProviderProcessForThread(threadId);
+          resolveThreadMaintenanceScope({ threadId, providerId, ...scope });
+          proc.adapter.assertAccountBindingSupported(scope.accountBinding);
           const adapterCommand: AdapterCommand = {
             type: "thread/goal/clear",
             threadId,
             providerThreadId: requireProviderThreadId(threadId),
+            ...scope,
           };
           const cmd = requireProviderRequestPlan({
             commandType: adapterCommand.type,
@@ -3182,13 +3324,23 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       });
     },
 
-    async renameThread({ threadId, title }) {
+    async renameThread({ threadId, title, accountBinding, cwd }) {
       assertProviderSessionFinalized(threadId);
+      const providerId =
+        threadIdentityRegistry.resolveProviderForThread(threadId);
+      const scope = resolveThreadMaintenanceScope({
+        threadId,
+        providerId,
+        accountBinding,
+        cwd,
+      });
       return runThreadOperation({
         threadId,
         work: async () => {
           const pid = threadIdentityRegistry.resolveProviderForThread(threadId);
           const proc = requireProviderProcessForThread(threadId);
+          resolveThreadMaintenanceScope({ threadId, providerId, ...scope });
+          proc.adapter.assertAccountBindingSupported(scope.accountBinding);
           if (!proc.adapter.capabilities.supportsThreadRename) {
             throw new Error(
               `Provider "${pid}" does not support thread rename.`,
@@ -3199,6 +3351,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             type: "thread/name/set",
             threadId,
             providerThreadId: requireProviderThreadId(threadId),
+            ...scope,
             title: toProviderExternalThreadName(title),
           };
           const cmd = requireProviderRequestPlan({
@@ -3214,6 +3367,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
               providerId: pid,
               providerThreadId: adapterCommand.providerThreadId,
               threadId,
+              ...scope,
             },
           });
         },
@@ -3225,7 +3379,15 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       providerId,
       providerThreadId,
       bridgeLaunch,
+      accountBinding,
+      cwd,
     }) {
+      const scope = resolveThreadMaintenanceScope({
+        threadId,
+        providerId,
+        accountBinding,
+        cwd,
+      });
       return runThreadOperation({
         threadId,
         work: async () => {
@@ -3235,6 +3397,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             providerId,
             providerThreadId,
             threadId,
+            ...scope,
           });
         },
       });
@@ -3245,7 +3408,15 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       providerId,
       providerThreadId,
       bridgeLaunch,
+      accountBinding,
+      cwd,
     }) {
+      const scope = resolveThreadMaintenanceScope({
+        threadId,
+        providerId,
+        accountBinding,
+        cwd,
+      });
       return runThreadOperation({
         threadId,
         work: async () => {
@@ -3255,6 +3426,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             providerId,
             providerThreadId,
             threadId,
+            ...scope,
           });
         },
       });
@@ -3262,12 +3434,23 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
 
     async listModels({
       accountBinding = null,
+      accountProfile,
       providerId,
       bridgeLaunch,
       cwd,
       selectedModel,
       contributedEnv,
     }) {
+      const selectedProfile = resolveProviderAccountProfileSelector({
+        accountBinding,
+        accountProfile,
+      });
+      if (selectedProfile.kind === "registered" && accountBinding === null)
+        throw new Error(
+          "Registered account profiles require an accepted account binding",
+        );
+      if (accountBinding !== null && accountBinding.providerId !== providerId)
+        throw new Error("Account binding belongs to another provider");
       await runtime.ensureProvider({ providerId, bridgeLaunch });
       const proc = providerProcesses.requireProviderProcess({
         processKey: resolveProviderProcessKey({ bridgeLaunch, providerId }),
@@ -3278,6 +3461,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         plan: buildProviderCommandPlan(proc, {
           type: "model/list",
           accountBinding,
+          ...(accountProfile === undefined && accountBinding === null
+            ? {}
+            : { accountProfile: selectedProfile }),
           ...(selectedModel === undefined ? {} : { selectedModel }),
           ...(cwd !== undefined
             ? { cwd }
@@ -3297,10 +3483,16 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         message: command,
         resultSchema: ignoredJsonRpcResultSchema,
       });
-      const accountIdentity = requireAccountIdentityReceipt(
+      let accountIdentity = requireAccountIdentityReceipt(
         accountBinding,
         result,
       );
+      if (accountProfile !== undefined && accountIdentity === null) {
+        accountIdentity = z
+          .object({ accountIdentity: providerCurrentAccountIdentitySchema })
+          .parse(result).accountIdentity;
+        assertProviderAccountProfileIdentity(selectedProfile, accountIdentity);
+      }
       return {
         ...proc.adapter.parseModelListResult(result),
         ...(accountIdentity === null ? {} : { accountIdentity }),
@@ -3338,7 +3530,14 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       cwd,
       contributedEnv,
       accountBinding = null,
+      accountProfile,
     }) {
+      const selectedProfile = resolveProviderAccountProfileSelector({
+        accountBinding,
+        accountProfile,
+      });
+      if (accountBinding !== null && accountBinding.providerId !== providerId)
+        throw new Error("Account binding belongs to another provider");
       await runtime.ensureProvider({ providerId, bridgeLaunch });
       const proc = providerProcesses.requireProviderProcess({
         processKey: resolveProviderProcessKey({ bridgeLaunch, providerId }),
@@ -3350,6 +3549,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           type: "provider/account/current",
           cwd,
           accountBinding,
+          accountProfile: selectedProfile,
           envVars: resolveContributedEnvironment(
             contributedEnv,
             options.shellEnv,
@@ -3363,6 +3563,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         message: command,
         resultSchema: providerCurrentAccountIdentitySchema,
       });
+      assertProviderAccountProfileIdentity(selectedProfile, identity);
       if (
         accountBinding !== null &&
         !isDeepStrictEqual(identity, accountBinding.identity)
@@ -3371,6 +3572,31 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           "The provider account does not match the accepted binding",
         );
       return identity;
+    },
+
+    providerAccountProfilesList(args) {
+      return runProviderAccountProfilesCommand(
+        args,
+        { type: "provider/account/profiles/list" },
+        providerAccountProfilesListResultSchema,
+      );
+    },
+
+    providerAccountProfilesCreate(args) {
+      return runProviderAccountProfilesCommand(
+        args,
+        { type: "provider/account/profiles/create" },
+        providerAccountProfilesCreateResultSchema,
+      );
+    },
+
+    providerAccountProfilesRevoke(args) {
+      const profileId = providerAccountProfileIdSchema.parse(args.profileId);
+      return runProviderAccountProfilesCommand(
+        args,
+        { type: "provider/account/profiles/revoke", profileId },
+        providerAccountProfilesRevokeResultSchema,
+      );
     },
 
     async providerHealth({ providerId, bridgeLaunch, cwd, contributedEnv }) {

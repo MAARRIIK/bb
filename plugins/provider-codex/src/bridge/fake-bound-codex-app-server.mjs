@@ -50,6 +50,16 @@ let auth = null;
 let providerThreadId = "provider-bound";
 let turn = 0;
 let pendingTurn = null;
+let goalStatus = script.activeGoal ? "active" : null;
+function goal() {
+  return {
+    objective: "Synthetic registered-profile goal",
+    status: goalStatus,
+    tokenBudget: null,
+    tokensUsed: 0,
+    timeUsedSeconds: 0,
+  };
+}
 let callback = 1000;
 function log(value) {
   if (script.logPath)
@@ -117,6 +127,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     pid: process.pid,
     auth,
     cwd: params.cwd ?? null,
+    ...(method === "thread/goal/set" ? { status: params.status } : {}),
   });
   switch (method) {
     case "initialize":
@@ -232,6 +243,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
           modelProvider: script.threadProvider ?? "openai",
         },
       });
+      if (script.activeGoal)
+        send({
+          method: "thread/goal/updated",
+          params: { threadId: providerThreadId, goal: goal() },
+        });
       if (script.exitAfterConstruction)
         setTimeout(() => {
           log({ kind: "exited" });
@@ -264,6 +280,50 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       break;
     case "turn/interrupt":
       result(id, {});
+      if (script.completeOnInterrupt)
+        send({
+          method: "turn/completed",
+          params: {
+            threadId: params.threadId,
+            turn: { id: params.turnId, status: "interrupted" },
+          },
+        });
+      break;
+    case "thread/archive":
+    case "thread/unarchive": {
+      if (!script.maintenanceStateErrors) {
+        result(id, {});
+        break;
+      }
+      const message =
+        method === "thread/archive"
+          ? "no rollout found for thread id provider-bound"
+          : "no archived rollout found for thread id provider-bound";
+      if (script.holdMaintenance) {
+        log({ kind: "held-maintenance", method, pid: process.pid });
+        const interval = setInterval(() => {
+          if (JSON.parse(readFileSync(scriptPath, "utf8")).holdMaintenance)
+            return;
+          clearInterval(interval);
+          error(id, message);
+        }, 10);
+      } else error(id, message);
+      break;
+    }
+    case "thread/goal/clear":
+      result(id, script.registeredMaintenance ? { cleared: true } : {});
+      break;
+    case "thread/goal/set":
+      if (!script.activeGoal) {
+        result(id, {});
+        break;
+      }
+      goalStatus = params.status;
+      result(id, { goal: goal() });
+      send({
+        method: "thread/goal/updated",
+        params: { threadId: params.threadId, goal: goal() },
+      });
       break;
     default:
       result(id, {});

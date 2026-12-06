@@ -166,6 +166,9 @@ export function dropAgentTeamChatLaunchSchema(db: DbConnection): void {
   try {
     db.transaction(
       () => {
+        db.$client.exec(
+          "DROP TABLE IF EXISTS provider_account_profile_revocations",
+        );
         restoreTableBeforeChatLaunch(
           db,
           "queued_task_runs",

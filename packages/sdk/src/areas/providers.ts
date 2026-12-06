@@ -1,5 +1,9 @@
+import type { ProviderAccountProfileSelector } from "@bb/domain";
 import type {
   ProviderAccountBindingScope,
+  ProviderAccountProfilesListResponse,
+  ProviderAccountProfileCreateResponse,
+  ProviderAccountProfileRevokeResponse,
   ProviderAccountBindingInfo,
   ProviderAccountBindingCaptureResponse,
   SystemExecutionOptionsResponse,
@@ -51,15 +55,49 @@ export type ProviderAccountBindingArgs = ProviderAccountBindingScope & {
   signal?: AbortSignal;
 };
 
+export type ProviderCaptureAccountArgs = ProviderAccountBindingArgs &
+  (
+    | {
+        accountProfile?: Extract<
+          ProviderAccountProfileSelector,
+          { kind: "current" }
+        >;
+        expectedHostId?: string;
+      }
+    | {
+        accountProfile: Extract<
+          ProviderAccountProfileSelector,
+          { kind: "registered" }
+        >;
+        expectedHostId: string;
+      }
+  );
+
+export interface ExperimentalProviderAccountProfilesArea {
+  list(
+    args: ProviderAccountBindingArgs,
+  ): Promise<ProviderAccountProfilesListResponse>;
+  create(
+    args: ProviderAccountBindingArgs,
+  ): Promise<ProviderAccountProfileCreateResponse>;
+  revoke(
+    args: ProviderAccountBindingArgs & {
+      profileId: string;
+      expectedHostId: string;
+    },
+  ): Promise<ProviderAccountProfileRevokeResponse>;
+}
+
 export type ProviderListResult = SystemProviderInfo[];
 export type ProviderModelsResult = SystemExecutionOptionsResponse;
 
 export interface ProvidersArea {
+  experimental_accountProfiles: ExperimentalProviderAccountProfilesArea;
   accountBindings(
     args: ProviderAccountBindingArgs,
   ): Promise<ProviderAccountBindingInfo[]>;
   captureCurrentAccount(
-    args: ProviderAccountBindingArgs,
+    args: ProviderCaptureAccountArgs,
   ): Promise<ProviderAccountBindingCaptureResponse>;
   catalog(): Promise<SystemProviderCatalogEntry[]>;
   setEnabled(args: {
@@ -73,6 +111,37 @@ export interface ProvidersArea {
 export function createProvidersArea(args: CreateSdkAreaArgs): ProvidersArea {
   const { transport } = args;
   return {
+    experimental_accountProfiles: {
+      list({ providerId, environmentId, signal }) {
+        return transport.readJson(
+          transport.api.v1.system.providers[":id"]["account-profiles"].$get(
+            { param: { id: providerId }, query: { environmentId } },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
+      create({ providerId, environmentId, signal }) {
+        return transport.readJson(
+          transport.api.v1.system.providers[":id"]["account-profiles"].$post(
+            { param: { id: providerId }, json: { environmentId } },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
+      revoke({ providerId, environmentId, profileId, expectedHostId, signal }) {
+        return transport.readJson(
+          transport.api.v1.system.providers[":id"][
+            "account-profiles"
+          ].revoke.$post(
+            {
+              param: { id: providerId },
+              json: { environmentId, profileId, expectedHostId },
+            },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
+    },
     async accountBindings(input) {
       return transport.readJson(
         transport.api.v1.system.providers[":id"]["account-bindings"].$get(
@@ -91,7 +160,15 @@ export function createProvidersArea(args: CreateSdkAreaArgs): ProvidersArea {
         ].capture.$post(
           {
             param: { id: input.providerId },
-            json: { environmentId: input.environmentId },
+            json: {
+              environmentId: input.environmentId,
+              ...(input.accountProfile === undefined
+                ? {}
+                : { accountProfile: input.accountProfile }),
+              ...(input.expectedHostId === undefined
+                ? {}
+                : { expectedHostId: input.expectedHostId }),
+            },
           },
           ...signalRequestArgs(input.signal),
         ),

@@ -5,16 +5,17 @@ summary: Command reference for discovering providers and models.
 intent: Provide complete provider command documentation for agents.
 editingNotes: Keep flags accurate against the CLI implementation.
 ---
+
 Provider commands
 
 Providers are agent backends (e.g., codex, claude-code). Each supports different models.
 
-  bb provider list [--machine <id-or-name> | --environment <id>]
-                                          List available providers
-  bb provider models [providerId] [--machine <id-or-name> | --environment <id>]
-                     [--project <id>]
-    [--selected-model <model-id>] [--account-binding <id>]
-                                          List models for a provider
+bb provider list [--machine <id-or-name> | --environment <id>]
+List available providers
+bb provider models [providerId] [--machine <id-or-name> | --environment <id>]
+[--project <id>]
+[--selected-model <model-id>] [--account-binding <id>]
+List models for a provider
 
 Use these before spawning threads if you are unsure which provider or model to use.
 `--host` is an alias for `--machine`. Machine and environment selectors are
@@ -61,8 +62,8 @@ beneath their summary line.
 
 Account bindings
 
-  bb provider account list <providerId> --environment <id> [--json]
-  bb provider account capture <providerId> --environment <id> [--json]
+bb provider account list <providerId> --environment <id> [--json]
+bb provider account capture <providerId> --environment <id> [--json]
 
 List returns up to 200 newest active bindings on that environment's machine;
 metadata remains readable offline and does not confirm the currently signed-in
@@ -79,6 +80,41 @@ SDK: providers.accountBindings({ environmentId, providerId }),
 providers.captureCurrentAccount({ environmentId, providerId }), and
 threads.spawn({ ..., accountBindingId }).
 
+Registered account profiles
+
+bb provider account profile list <providerId> --environment <id> [--json]
+bb provider account profile create <providerId> --environment <id> [--json]
+bb provider account profile revoke <providerId> <profileId> --environment <id> [--expected-host <id>] [--json]
+bb provider account capture <providerId> --environment <id> --profile <profileId> [--expected-host <id>] [--json]
+
+These experimental operations require owner access and an updated connected
+machine with registered-profile support. Profiles are isolated, host-local
+provider homes identified by opaque IDs. Create makes an empty profile; it does
+not authenticate, capture an account, or run inference. No home path, arbitrary
+environment or credentials are accepted or returned. Authentication setup and a
+public account-management screen are separate work.
+
+List and create return the host ID with profile metadata. Registered capture
+and revoke first list once to freeze that host, then send the exact profile and
+expected host. Keep both IDs for retries and pass `--expected-host`; an environment
+moved to another machine fails before the provider call. Omitting `--profile`
+retains the existing current-account capture. Failed registered capture never
+falls back to current, another profile or an unbound catalog.
+
+Revoke permanently denies that exact machine/provider/profile on the server
+before asking the host to revoke it. An unconfirmed host response returns an
+error and list reports `revoking`; retry revoke with the same IDs to finish.
+`revoked` confirms host acknowledgement. Revocation does not retarget accepted
+work to another account. A lost create response may leave an extra empty profile;
+list before creating another. Create is not automatically retried.
+
+SDK: `providers.experimental_accountProfiles.list/create({environmentId,
+providerId})`, `.revoke({environmentId,providerId,profileId,expectedHostId})`,
+and `providers.captureCurrentAccount({environmentId,providerId,
+accountProfile:{kind:"registered",profileId},expectedHostId})`. List states are
+`registered`, `unavailable`, `revoking` and `revoked`. Public binding metadata has
+`profileKind` and a required nullable `profileId`; current bindings use null.
+
 `bb provider models <providerId> --environment <id> --account-binding <id>`
 confirms the model catalog for the selected binding in that exact environment.
 A mismatched, revoked, changed or unsupported binding fails instead of returning
@@ -90,9 +126,9 @@ Enabling and disabling providers
 Manage agents in Settings → Providers. Install provider plugins in Settings →
 Plugins.
 
-  bb provider disable <id>
-  bb provider enable <id>
-  bb provider list --all
+bb provider disable <id>
+bb provider enable <id>
+bb provider list --all
 
 Disable hides one provider from pickers and the ordinary list and rejects new
 sessions and turns. It preserves its CLI, plugin, siblings and thread history;

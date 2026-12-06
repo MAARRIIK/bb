@@ -887,6 +887,21 @@ export async function createHostDaemonApp(
 
   const router = new CommandRouter({
     hostId: options.hostId,
+    providerAccountProfilesList: (args) =>
+      runtimeManager.withProviderMaintenanceRuntime(
+        { dataDir: options.dataDir },
+        (runtime) => runtime.providerAccountProfilesList(args),
+      ),
+    providerAccountProfilesCreate: (args) =>
+      runtimeManager.withProviderMaintenanceRuntime(
+        { dataDir: options.dataDir },
+        (runtime) => runtime.providerAccountProfilesCreate(args),
+      ),
+    providerAccountProfilesRevoke: (args) =>
+      runtimeManager.withProviderMaintenanceRuntime(
+        { dataDir: options.dataDir },
+        (runtime) => runtime.providerAccountProfilesRevoke(args),
+      ),
     providerAccountCurrent: (args) =>
       withMaintenanceRuntime({ allowStale: false }, (runtime) =>
         runtime.providerAccountCurrent(args),

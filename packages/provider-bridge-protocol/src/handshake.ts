@@ -24,6 +24,7 @@ export type BridgeSteerMode = z.infer<typeof bridgeSteerModeSchema>;
 export const bridgeCapabilitiesSchema = z
   .object({
     experimental_currentAccount: z.boolean().default(false),
+    experimental_accountProfiles: z.boolean().default(false),
     sessionRestore: z.boolean().default(false),
     threadArchive: z.boolean().default(false),
     threadRename: z.boolean().default(false),

@@ -64,6 +64,9 @@ type CommandRouterTask = Promise<HostDaemonCommandResultForCommand>;
 export interface CommandRouterOptions {
   hostId?: string;
   providerAccountCurrent?: CommandDispatchOptions["providerAccountCurrent"];
+  providerAccountProfilesList?: CommandDispatchOptions["providerAccountProfilesList"];
+  providerAccountProfilesCreate?: CommandDispatchOptions["providerAccountProfilesCreate"];
+  providerAccountProfilesRevoke?: CommandDispatchOptions["providerAccountProfilesRevoke"];
   emitEnvironmentHookProgress?: CommandDispatchOptions["emitEnvironmentHookProgress"];
   desktopBrowserBroker?: CommandDispatchOptions["desktopBrowserBroker"];
   dataDir: CommandDispatchOptions["dataDir"];
@@ -335,6 +338,9 @@ export class CommandRouter {
     return {
       hostId: this.options.hostId,
       providerAccountCurrent: this.options.providerAccountCurrent,
+      providerAccountProfilesList: this.options.providerAccountProfilesList,
+      providerAccountProfilesCreate: this.options.providerAccountProfilesCreate,
+      providerAccountProfilesRevoke: this.options.providerAccountProfilesRevoke,
       fetchProjectAttachment: this.options.fetchProjectAttachment,
       skillTreeTransport: this.options.skillTreeTransport,
       fetchPluginHostArtifact: this.options.fetchPluginHostArtifact,

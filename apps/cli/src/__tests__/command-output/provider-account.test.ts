@@ -20,6 +20,7 @@ describe("bb provider account", () => {
     providerId: "codex",
     revision: 1,
     profileKind: "current",
+    profileId: null,
     createdAt: 1,
     revokedAt: null,
   };

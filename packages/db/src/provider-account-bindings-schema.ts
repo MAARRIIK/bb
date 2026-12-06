@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   check,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -47,4 +48,24 @@ export const threadProviderAccountBindings = sqliteTable(
       .notNull(),
     createdAt: integer("created_at").notNull(),
   },
+);
+
+export const providerAccountProfileRevocations = sqliteTable(
+  "provider_account_profile_revocations",
+  {
+    hostId: text("host_id")
+      .notNull()
+      .references(() => hosts.id, { onDelete: "cascade" }),
+    providerId: text("provider_id").notNull(),
+    profileId: text("profile_id").notNull(),
+    requestedAt: integer("requested_at").notNull(),
+    appliedAt: integer("applied_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.hostId, t.providerId, t.profileId] }),
+    check(
+      "provider_account_profile_revocations_time_check",
+      sql`${t.requestedAt} >= 0 AND (${t.appliedAt} IS NULL OR ${t.appliedAt} >= ${t.requestedAt})`,
+    ),
+  ],
 );

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   providerAccountBindingScopeSchema,
+  providerAccountBindingCaptureRequestSchema,
+  providerAccountProfileRevokeRequestSchema,
   providerAccountBindingInfoSchema,
   createThreadRequestSchema,
 } from "../src/index.js";
@@ -11,6 +13,7 @@ const binding = {
   providerId: "codex",
   revision: 1,
   profileKind: "current",
+  profileId: null,
   createdAt: 1,
   revokedAt: null,
 };
@@ -65,4 +68,34 @@ describe("provider account binding public contract", () => {
         .success,
     ).toBe(false);
   });
+});
+
+it("defaults current capture once and requires exact opaque registered-profile and host selectors", () => {
+  const profileId = "profile_00000000-0000-4000-8000-000000000001";
+  expect(
+    providerAccountBindingCaptureRequestSchema.parse({ environmentId: "env" }),
+  ).toEqual({ environmentId: "env", accountProfile: { kind: "current" } });
+  for (const body of [
+    { environmentId: "env", accountProfile: { kind: "registered", profileId } },
+    {
+      environmentId: "env",
+      accountProfile: { kind: "registered", profileId: "current" },
+      expectedHostId: "host",
+    },
+    {
+      environmentId: "env",
+      accountProfile: { kind: "current", home: "/private" },
+    },
+    { environmentId: "env", contributedEnv: { TOKEN: "secret" } },
+  ])
+    expect(
+      providerAccountBindingCaptureRequestSchema.safeParse(body).success,
+    ).toBe(false);
+  expect(
+    providerAccountProfileRevokeRequestSchema.safeParse({
+      environmentId: "env",
+      profileId,
+    }).success,
+  ).toBe(false);
+  expect(providerAccountBindingInfoSchema.parse(binding)).toEqual(binding);
 });

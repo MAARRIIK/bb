@@ -37,7 +37,7 @@ const FAKE_CODEX = join(
 );
 const FAKE_PI = join(
   checkout,
-  "plugins/provider-pi/src/bridge/fake-pi-rpc.mjs",
+  "packages/plugin-sdk/src/internal/pi/bridge/fake-pi-rpc.mjs",
 );
 const FAKE_ACP = join(
   checkout,
@@ -305,7 +305,7 @@ const cases: ProviderCliEnvCase[] = [
   },
   {
     provider: "pi",
-    bridgePath: "plugins/provider-pi/src/bridge/bridge.ts",
+    bridgePath: "packages/plugin-sdk/src/internal/pi/bridge/bridge.ts",
     initialize: true,
     configureBridge: (ctx, recording) => {
       stubEnv(piLaunch(ctx, recording));
@@ -333,7 +333,11 @@ const cases: ProviderCliEnvCase[] = [
     runsInstallation: true,
     cleanup: async () => {
       await closeAllSchema
-        .parse(await importModule("plugins/provider-pi/src/bridge/bridge.ts"))
+        .parse(
+          await importModule(
+            "packages/plugin-sdk/src/internal/pi/bridge/bridge.ts",
+          ),
+        )
         .experimental_closeAllForTests();
     },
   },

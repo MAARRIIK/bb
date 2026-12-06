@@ -4081,6 +4081,7 @@ async function handleRequest(
         protocolVersion: PROVIDER_BRIDGE_PROTOCOL_VERSION,
         capabilities: {
           experimental_currentAccount: false,
+          experimental_accountProfiles: false,
           sessionRestore: false,
           threadArchive: false,
           threadRename: false,

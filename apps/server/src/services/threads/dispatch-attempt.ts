@@ -38,6 +38,7 @@ import {
   assertAgentTeamDispatchInTransaction,
   agentTeamCapacityWaitInTransaction,
   AgentTeamStateError,
+  type DbQueryConnection,
   type DbTransaction,
 } from "@bb/db";
 import {
@@ -156,7 +157,7 @@ export type PendingThreadStartContext = z.infer<
 >;
 
 export function readPendingThreadStartContext(
-  deps: Pick<LoggedPendingInteractionWorkSessionDeps, "db">,
+  deps: { db: DbQueryConnection },
   threadId: string,
 ): PendingThreadStartContext | null {
   return readThreadStartupContextOfKind(
@@ -459,6 +460,7 @@ function requireManagedDispatch(
   args: Parameters<typeof assertAgentTeamDispatchInTransaction>[1],
   checkCapacity = false,
 ) {
+  assertProviderThreadExecution(tx, args.threadId);
   try {
     const managed = assertAgentTeamDispatchInTransaction(tx, args);
     if (managed !== null && checkCapacity) {

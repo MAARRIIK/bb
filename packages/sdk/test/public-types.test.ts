@@ -356,6 +356,7 @@ type ExpectedProjectSourcesKey = "add" | "delete" | "update";
 type ExpectedProjectAttachmentsKey = "copy" | "read" | "upload";
 
 type ExpectedProvidersKey =
+  | "experimental_accountProfiles"
   | "accountBindings"
   | "captureCurrentAccount"
   | "catalog"

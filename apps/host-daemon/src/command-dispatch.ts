@@ -486,6 +486,25 @@ async function withResolvedBridgeLaunch<TResult>(
   });
 }
 
+async function withResolvedAccountProfilesBridgeLaunch<TResult>(
+  command: CommandOf<
+    | "provider.account.profiles.list"
+    | "provider.account.profiles.create"
+    | "provider.account.profiles.revoke"
+  >,
+  options: CommandDispatchOptions,
+  call: (args: {
+    providerId: string;
+    bridgeLaunch: AgentRuntimeBridgeLaunch;
+  }) => Promise<TResult>,
+): Promise<TResult> {
+  const bridgeLaunch = await resolveRuntimeBridgeLaunch(
+    command.bridgeLaunch,
+    options,
+  );
+  return call({ providerId: command.providerId, bridgeLaunch });
+}
+
 const commandHandlers: CommandHandlerMap = {
   "thread.session.prepare": (command, options) =>
     withRetainedThreadEnvironment(command, options, () =>
@@ -562,6 +581,12 @@ const commandHandlers: CommandHandlerMap = {
     const entry = await ensureThreadRuntime(command, options);
     const result = await entry.runtime.clearThreadGoal({
       threadId: command.threadId,
+      ...(command.resumeContext.accountBinding == null
+        ? {}
+        : {
+            accountBinding: command.resumeContext.accountBinding,
+            cwd: entry.path,
+          }),
     });
     await options.eventSink.flush();
     return result;
@@ -594,12 +619,21 @@ const commandHandlers: CommandHandlerMap = {
       command.environmentId,
     );
     if (!entry) {
+      if (command.accountBinding != null)
+        throw new ExpectedCommandDispatchError(
+          "provider_account_context_unavailable",
+          "Bound thread rename requires its accepted runtime context",
+        );
       return {};
     }
     requireCommandProviderSession(command, options);
     await entry.runtime.renameThread({
       threadId: command.threadId,
       title: command.title,
+      ...(command.accountBinding === undefined
+        ? {}
+        : { accountBinding: command.accountBinding }),
+      ...(command.cwd === undefined ? {} : { cwd: command.cwd }),
     });
     return {};
   },
@@ -620,10 +654,19 @@ const commandHandlers: CommandHandlerMap = {
       providerId: command.providerId,
       providerThreadId: command.providerThreadId,
       bridgeLaunch,
+      ...(command.accountBinding === undefined
+        ? {}
+        : { accountBinding: command.accountBinding }),
+      cwd: command.cwd ?? command.workspaceContext.workspacePath,
     });
     return {};
   },
   "thread.unarchive": async (command, options) => {
+    if (command.accountBinding != null && command.cwd === undefined)
+      throw new ExpectedCommandDispatchError(
+        "provider_account_context_unavailable",
+        "Bound thread unarchive requires its accepted workspace",
+      );
     requireCommandProviderSession(command, options);
     const bridgeLaunch = await resolveRuntimeBridgeLaunch(
       command.bridgeLaunch,
@@ -638,6 +681,10 @@ const commandHandlers: CommandHandlerMap = {
           providerId: command.providerId,
           providerThreadId: command.providerThreadId,
           bridgeLaunch,
+          ...(command.accountBinding === undefined
+            ? {}
+            : { accountBinding: command.accountBinding }),
+          ...(command.cwd === undefined ? {} : { cwd: command.cwd }),
         }),
     );
     return {};
@@ -757,6 +804,46 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
   "host.read_file": readHostFile,
   "host.read_file_chunk": readHostFileChunk,
   "host.write_file": writeHostFile,
+  "provider.account.profiles.list": (command, options) => {
+    const operation = options.providerAccountProfilesList;
+    if (operation === undefined)
+      throw new ExpectedCommandDispatchError(
+        "provider_account_profiles_unsupported",
+        "Account profiles are unavailable",
+      );
+    return withResolvedAccountProfilesBridgeLaunch(command, options, (args) =>
+      operation({
+        ...args,
+      }),
+    );
+  },
+  "provider.account.profiles.create": (command, options) => {
+    const operation = options.providerAccountProfilesCreate;
+    if (operation === undefined)
+      throw new ExpectedCommandDispatchError(
+        "provider_account_profiles_unsupported",
+        "Account profiles are unavailable",
+      );
+    return withResolvedAccountProfilesBridgeLaunch(command, options, (args) =>
+      operation({
+        ...args,
+      }),
+    );
+  },
+  "provider.account.profiles.revoke": (command, options) => {
+    const operation = options.providerAccountProfilesRevoke;
+    if (operation === undefined)
+      throw new ExpectedCommandDispatchError(
+        "provider_account_profiles_unsupported",
+        "Account profiles are unavailable",
+      );
+    return withResolvedAccountProfilesBridgeLaunch(command, options, (args) =>
+      operation({
+        ...args,
+        profileId: command.profileId,
+      }),
+    );
+  },
   "provider.account.current": (command, options) =>
     withResolvedBridgeLaunch(command, options, (args) => {
       if (options.providerAccountCurrent === undefined)
@@ -768,6 +855,9 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
         ...args,
         cwd: command.cwd,
         accountBinding: command.accountBinding ?? null,
+        ...(command.accountProfile === undefined
+          ? {}
+          : { accountProfile: command.accountProfile }),
       });
     }),
   "provider.list_models": (command, options) =>
@@ -777,6 +867,9 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
         ...(command.accountBinding == null
           ? {}
           : { accountBinding: command.accountBinding }),
+        ...(command.accountProfile === undefined
+          ? {}
+          : { accountProfile: command.accountProfile }),
         contributedEnv: command.contributedEnv,
         ...(command.selectedModel === undefined
           ? {}

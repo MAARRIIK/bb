@@ -1,6 +1,7 @@
 import type {
   PermissionMode,
   ProviderAccountBindingSnapshot,
+  ProviderAccountProfileSelector,
   ProviderCurrentAccountIdentity,
   AvailableModel,
   ClientTurnRequestId,
@@ -20,6 +21,9 @@ import type {
 } from "@bb/domain";
 import type {
   ProviderHealthResult,
+  ProviderAccountProfilesListResult,
+  ProviderAccountProfilesCreateResult,
+  ProviderAccountProfilesRevokeResult,
   CommandListResult,
   ProviderInstallationRunResult,
   ProviderInstallationStatus,
@@ -131,6 +135,7 @@ export interface EnsureProviderArgs {
 
 export interface StartThreadArgs {
   accountBinding?: ProviderAccountBindingSnapshot | null;
+  accountProfile?: ProviderAccountProfileSelector;
   environmentThreadId?: string;
   additionalWorkspaceWriteRoots: readonly string[];
   bridgeLaunch: AgentRuntimeBridgeLaunch;
@@ -179,6 +184,7 @@ interface PreparedProviderSessionTargetArgs {
 
 interface PrepareThreadRewindArgs {
   accountBinding?: ProviderAccountBindingSnapshot | null;
+  accountProfile?: ProviderAccountProfileSelector;
   additionalWorkspaceWriteRoots: readonly string[];
   bridgeLaunch: AgentRuntimeBridgeLaunch;
   skillRoots?: readonly AgentRuntimeSkillRoot[];
@@ -208,6 +214,7 @@ interface DiscardThreadRewindArgs {
 
 export interface ResumeThreadArgs {
   accountBinding?: ProviderAccountBindingSnapshot | null;
+  accountProfile?: ProviderAccountProfileSelector;
   additionalWorkspaceWriteRoots: readonly string[];
   bridgeLaunch: AgentRuntimeBridgeLaunch;
   skillRoots?: readonly AgentRuntimeSkillRoot[];
@@ -231,6 +238,7 @@ export interface ResumeThreadResult {
 
 export interface RunTurnArgs {
   accountBinding?: ProviderAccountBindingSnapshot | null;
+  accountProfile?: ProviderAccountProfileSelector;
   threadId: string;
   input: PromptInput[];
   clientRequestId: ClientTurnRequestId;
@@ -243,6 +251,7 @@ export type RunTurnResult = { status: "started" } | { status: "unconfirmed" };
 
 export interface SteerTurnArgs {
   accountBinding?: ProviderAccountBindingSnapshot | null;
+  accountProfile?: ProviderAccountProfileSelector;
   threadId: string;
   expectedTurnId: string;
   input: PromptInput[];
@@ -308,23 +317,28 @@ export interface ReapIdleProviderSessionsResult {
   reapedSessions: ReapedIdleProviderSession[];
 }
 
-export interface RenameThreadArgs {
+interface AcceptedThreadMaintenanceContext {
+  accountBinding?: ProviderAccountBindingSnapshot | null;
+  cwd?: string;
+}
+
+export interface RenameThreadArgs extends AcceptedThreadMaintenanceContext {
   threadId: string;
   title: string;
 }
 
-interface ClearThreadGoalArgs {
+interface ClearThreadGoalArgs extends AcceptedThreadMaintenanceContext {
   threadId: string;
 }
 
-interface ArchiveThreadArgs {
+interface ArchiveThreadArgs extends AcceptedThreadMaintenanceContext {
   bridgeLaunch: AgentRuntimeBridgeLaunch;
   providerId: string;
   providerThreadId: string;
   threadId: string;
 }
 
-interface UnarchiveThreadArgs {
+interface UnarchiveThreadArgs extends AcceptedThreadMaintenanceContext {
   bridgeLaunch: AgentRuntimeBridgeLaunch;
   providerId: string;
   providerThreadId: string;
@@ -333,6 +347,7 @@ interface UnarchiveThreadArgs {
 
 export interface ListModelsArgs {
   accountBinding?: ProviderAccountBindingSnapshot | null;
+  accountProfile?: ProviderAccountProfileSelector;
   selectedModel?: string;
   providerId: string;
   bridgeLaunch: AgentRuntimeBridgeLaunch;
@@ -419,8 +434,25 @@ export interface AgentRuntime {
     args: ProviderMaintenanceArgs & {
       cwd: string;
       accountBinding?: ProviderAccountBindingSnapshot | null;
+      accountProfile?: ProviderAccountProfileSelector;
     },
   ): Promise<ProviderCurrentAccountIdentity>;
+
+  providerAccountProfilesList(args: {
+    providerId: string;
+    bridgeLaunch: AgentRuntimeBridgeLaunch;
+  }): Promise<ProviderAccountProfilesListResult>;
+
+  providerAccountProfilesCreate(args: {
+    providerId: string;
+    bridgeLaunch: AgentRuntimeBridgeLaunch;
+  }): Promise<ProviderAccountProfilesCreateResult>;
+
+  providerAccountProfilesRevoke(args: {
+    providerId: string;
+    bridgeLaunch: AgentRuntimeBridgeLaunch;
+    profileId: string;
+  }): Promise<ProviderAccountProfilesRevokeResult>;
 
   providerHealth(args: ProviderMaintenanceArgs): Promise<ProviderHealthResult>;
 

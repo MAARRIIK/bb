@@ -1,9 +1,13 @@
+import { isDeepStrictEqual } from "node:util";
 import type { ProviderSessionSource } from "@bb/domain";
 import { applyAgentTeamRuntimePolicy } from "../teams/agent-team-runtime-policy.js";
 import { requireThreadProviderSessionSource } from "./thread-provider-session-source.js";
 import { withResponseLanguage } from "./thread-response-language.js";
 import {
   getEnvironment,
+  getThreadProviderAccountBinding,
+  getProviderAccountBindingSnapshot,
+  ProviderAccountBindingStateError,
   getThread,
   hasLiveChildThread,
   hasStoredSpawnAgentToolCall,
@@ -468,18 +472,81 @@ function requireProviderThreadId(
   return providerThreadId;
 }
 
+function threadMetadataAccountScope(
+  deps: Pick<CommandResultSideEffectsDeps, "db" | "logger">,
+  args: {
+    threadId: string;
+    environment: ThreadHostCommandEnvironment;
+    source: ProviderSessionSource;
+    allowArchived: boolean;
+  },
+) {
+  try {
+    const binding = getThreadProviderAccountBinding(deps.db, args.threadId);
+    if (binding === null) return null;
+    const thread = getThread(deps.db, args.threadId);
+    const environment =
+      thread?.environmentId == null
+        ? null
+        : getEnvironment(deps.db, thread.environmentId);
+    if (
+      thread === null ||
+      thread.deletedAt !== null ||
+      (!args.allowArchived && thread.archivedAt !== null) ||
+      thread.providerId !== args.source.providerId ||
+      thread.providerSessionId !== args.source.providerSessionId ||
+      environment === null ||
+      environment.id !== args.environment.id ||
+      environment.hostId !== args.environment.hostId ||
+      environment.status !== "ready" ||
+      !environment.path ||
+      binding.hostId !== args.environment.hostId ||
+      binding.providerId !== args.source.providerId
+    )
+      return false;
+    const current = getProviderAccountBindingSnapshot(
+      deps.db,
+      binding.bindingId,
+      {
+        hostId: environment.hostId,
+        providerId: args.source.providerId,
+      },
+    );
+    if (!isDeepStrictEqual(current, binding)) return false;
+    return { accountBinding: binding, cwd: environment.path };
+  } catch (error) {
+    if (!(error instanceof ProviderAccountBindingStateError)) throw error;
+    deps.logger.warn(
+      { threadId: args.threadId, code: error.code },
+      "Skipping provider metadata command because its account binding is unavailable",
+    );
+    return false;
+  }
+}
+
 export function dispatchThreadRenameCommand(
   deps: CommandResultSideEffectsDeps,
   args: DispatchThreadRenameCommandArgs,
 ): void {
-  if (!providerSupportsThreadRename(deps.providerRegistry, args.providerId)) {
+  const source = requireThreadProviderSessionSource(deps.db, args.threadId);
+  if (
+    source.providerId !== args.providerId ||
+    !providerSupportsThreadRename(deps.providerRegistry, source.providerId)
+  ) {
     return;
   }
+  const scope = threadMetadataAccountScope(deps, {
+    ...args,
+    source,
+    allowArchived: false,
+  });
+  if (scope === false) return;
 
   startLiveHostCommand(deps, {
     command: {
       type: "thread.rename",
-      source: requireThreadProviderSessionSource(deps.db, args.threadId),
+      source,
+      ...(scope ?? {}),
       environmentId: args.environment.id,
       threadId: args.threadId,
       title: args.title,
@@ -567,13 +634,19 @@ export function dispatchArchivedThreadProviderArchiveCommand(
     return false;
   }
 
+  const source = requireThreadProviderSessionSource(deps.db, thread.id);
+  const scope = threadMetadataAccountScope(deps, {
+    threadId: thread.id,
+    environment,
+    source,
+    allowArchived: true,
+  });
+  if (scope === false) return false;
   startLiveHostCommand(deps, {
     command: {
       type: "thread.archive",
-      source: {
-        providerId: thread.providerId,
-        providerSessionId: thread.providerSessionId,
-      },
+      source,
+      ...(scope ?? {}),
       environmentId: environment.id,
       threadId: thread.id,
       workspaceContext,
@@ -617,10 +690,26 @@ export function dispatchThreadUnarchiveCommand(
     return false;
   }
 
+  const source = requireThreadProviderSessionSource(deps.db, args.thread.id);
+  const scope = threadMetadataAccountScope(deps, {
+    threadId: args.thread.id,
+    environment: args.environment,
+    source,
+    allowArchived: false,
+  });
+  if (
+    scope === false ||
+    (scope !== null &&
+      (source.providerId !== args.thread.providerId ||
+        getLastProviderThreadId(deps, args.thread.id) !==
+          args.providerThreadId))
+  )
+    return false;
   startLiveHostCommand(deps, {
     command: {
       type: "thread.unarchive",
-      source: requireThreadProviderSessionSource(deps.db, args.thread.id),
+      source,
+      ...(scope ?? {}),
       environmentId: args.environment.id,
       threadId: args.thread.id,
       providerId: args.thread.providerId,

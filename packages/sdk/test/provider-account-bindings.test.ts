@@ -94,3 +94,103 @@ describe("provider account binding SDK", () => {
     expect(requests[1]).toHaveProperty("accountBindingId", "binding");
   });
 });
+
+it("sends pure profile requests and freezes the exact registered selector and host on repeated capture", async () => {
+  const profileId = "profile_00000000-0000-4000-8000-000000000001";
+  const requests: { url: string; method: string | undefined; body: unknown }[] =
+    [];
+  const sdk = createBbSdk({
+    transport: createHttpTransport({
+      baseUrl: "http://bb.test",
+      runtime: "node",
+      fetch: async (url, init) => {
+        requests.push({
+          url: String(url),
+          method: init?.method,
+          body: init?.body === undefined ? null : JSON.parse(String(init.body)),
+        });
+        return Response.json({
+          hostId: "host-original",
+          providerId: "codex",
+          profileId,
+          profiles: [],
+        });
+      },
+    }),
+  });
+  const scope = { environmentId: "environment-exact", providerId: "codex" };
+  await sdk.providers.experimental_accountProfiles.list(scope);
+  await sdk.providers.experimental_accountProfiles.create(scope);
+  await sdk.providers.experimental_accountProfiles.revoke({
+    ...scope,
+    profileId,
+    expectedHostId: "host-original",
+  });
+  const input = {
+    ...scope,
+    accountProfile: { kind: "registered" as const, profileId },
+    expectedHostId: "host-original",
+  };
+  await sdk.providers.captureCurrentAccount(input);
+  await sdk.providers.captureCurrentAccount(input);
+  expect(requests).toEqual([
+    {
+      url: "http://bb.test/api/v1/system/providers/codex/account-profiles?environmentId=environment-exact",
+      method: "GET",
+      body: null,
+    },
+    {
+      url: "http://bb.test/api/v1/system/providers/codex/account-profiles",
+      method: "POST",
+      body: { environmentId: scope.environmentId },
+    },
+    {
+      url: "http://bb.test/api/v1/system/providers/codex/account-profiles/revoke",
+      method: "POST",
+      body: {
+        environmentId: scope.environmentId,
+        profileId,
+        expectedHostId: "host-original",
+      },
+    },
+    ...[1, 2].map(() => ({
+      url: "http://bb.test/api/v1/system/providers/codex/account-bindings/capture",
+      method: "POST",
+      body: {
+        environmentId: scope.environmentId,
+        accountProfile: input.accountProfile,
+        expectedHostId: "host-original",
+      },
+    })),
+  ]);
+});
+it("reports profile failure once without creating or capturing a guessed replacement", async () => {
+  const urls: string[] = [];
+  const sdk = createBbSdk({
+    transport: createHttpTransport({
+      baseUrl: "http://bb.test",
+      runtime: "node",
+      fetch: async (url) => {
+        urls.push(String(url));
+        return Response.json(
+          {
+            code: "account_profile_revoke_unavailable",
+            message: "Host confirmation unavailable",
+          },
+          { status: 409 },
+        );
+      },
+    }),
+  });
+  await expect(
+    sdk.providers.experimental_accountProfiles.revoke({
+      providerId: "codex",
+      environmentId: "env",
+      profileId: "profile_00000000-0000-4000-8000-000000000001",
+      expectedHostId: "host",
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+  expect(urls).toEqual([
+    "http://bb.test/api/v1/system/providers/codex/account-profiles/revoke",
+  ]);
+});

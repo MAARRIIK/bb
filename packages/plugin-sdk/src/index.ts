@@ -21,6 +21,7 @@ export {
 } from "./thread-info-groups.js";
 export { BbHttpError as experimental_BbHttpError } from "@bb/sdk/http-error";
 export type {
+  ExperimentalAgentTeamsArea,
   ExperimentalDesktopBrowsersArea,
   ExperimentalDesktopBrowserScope,
   ExperimentalDesktopBrowserLease,

@@ -226,7 +226,8 @@ it("captures the actual final home and uses identical identity for current/model
 });
 
 it("keeps user A frozen when native credentials become user B in the same workspace after injection", async () => {
-  await script({ swapOnLogin: credentials("user-b", 2) });
+  const swappedCredentials = credentials("user-b", 2);
+  await script({ swapOnLogin: swappedCredentials });
   expect((await start()).error).toBeUndefined();
   expect((await turn()).result).toMatchObject({
     accountIdentity: expectedIdentity(),
@@ -238,7 +239,7 @@ it("keeps user A frozen when native credentials become user B in the same worksp
     true,
   );
   expect(JSON.parse(await readFile(join(home, "auth.json"), "utf8"))).toEqual(
-    credentials("user-b", 2),
+    swappedCredentials,
   );
 });
 
@@ -362,6 +363,7 @@ it("rejects a changed native user after child exit and rebuild without launching
   harness.sendRequest(20, "thread/discard", {
     threadId: "bound-thread",
     providerThreadId: "provider-bound",
+    accountBinding: binding(),
   });
   expect((await harness.waitForResponse(20)).error).toBeUndefined();
   await saveCredentials("user-b", 2);

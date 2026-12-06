@@ -59,6 +59,7 @@ export default function plugin(bb: BbPluginApi) {
       usage: true,
       installation: true,
       experimental_currentAccount: true,
+      experimental_accountProfiles: true,
     },
     capabilities: {
       supportsServiceTier: true,

@@ -76,6 +76,55 @@ describe("host account binding guard", () => {
       }
     },
   );
+  it("rejects profile and binding disagreement before artifact or provider calls", async () => {
+    const registered = providerAccountBindingSnapshotSchema.parse({
+      ...binding,
+      identity: {
+        ...identity,
+        profile: {
+          kind: "registered",
+          profileId: "profile_12345678-1234-4123-8123-123456789abc",
+          fingerprint: "a".repeat(64),
+        },
+      },
+    });
+    const providerAccountCurrent = vi.fn<
+      NonNullable<CommandDispatchOptions["providerAccountCurrent"]>
+    >(async () => identity);
+    const listModels = vi.fn<CommandDispatchOptions["listModels"]>();
+    const fetchPluginHostArtifact = vi.fn();
+    const runtimeManager = new RuntimeManager();
+    const options = makeDispatchOptions({
+      runtimeManager,
+      hostId: "host-a",
+      providerAccountCurrent,
+      listModels,
+      fetchPluginHostArtifact,
+    });
+    try {
+      for (const type of [
+        "provider.account.current",
+        "provider.list_models",
+      ] as const)
+        await expect(
+          dispatchOnlineRpcCommand(
+            {
+              ...command,
+              type,
+              accountBinding: registered,
+              accountProfile: { kind: "current" },
+            },
+            options,
+            new AbortController().signal,
+          ),
+        ).rejects.toMatchObject({ code: "provider_account_profile_mismatch" });
+      expect(providerAccountCurrent).not.toHaveBeenCalled();
+      expect(listModels).not.toHaveBeenCalled();
+      expect(fetchPluginHostArtifact).not.toHaveBeenCalled();
+    } finally {
+      await runtimeManager.shutdownAll();
+    }
+  });
   it("routes capture and validation with the actual cwd and exact snapshot", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bb-account-dispatch-"));
     const runtimeManager = new RuntimeManager();

@@ -130,6 +130,7 @@ export const providerInfoSchema = z.object({
   logoUrl: z.string().min(1).nullable(),
   maintenance: z.object({
     experimental_currentAccount: z.boolean().optional(),
+    experimental_accountProfiles: z.boolean().optional(),
     health: z.boolean(),
     usage: z.boolean(),
     installation: z.boolean(),
