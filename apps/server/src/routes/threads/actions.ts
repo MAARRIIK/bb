@@ -74,6 +74,14 @@ import {
   ensureThreadQueueIsWritable,
 } from "../../services/threads/thread-send.js";
 import { acceptThreadSendRequest } from "../../services/threads/thread-send-request.js";
+import {
+  replaceCapturedTeamQueuedMessage,
+  deleteCapturedTeamQueuedMessage,
+} from "../../services/teams/agent-team-chat-queue-mutations.js";
+import {
+  assertNoActiveAgentTeamChatLaunchForNativeStop,
+  stopAgentTeamChatForOrigin,
+} from "../../services/teams/agent-team-chat-stop.js";
 import { requestClientLanguage } from "../client-language.js";
 import { editThreadMessage } from "../../services/threads/thread-edit-message.js";
 import { clearThreadContext } from "../../services/threads/thread-context-clear.js";
@@ -333,6 +341,22 @@ export function registerThreadActionRoutes(
   });
 
   patch(routes.updateQueuedMessage, async (context, payload) => {
+    const teamResult = await replaceCapturedTeamQueuedMessage(deps, {
+      threadId: context.req.param("id"),
+      queuedMessageId: context.req.param("queuedMessageId"),
+      payload,
+    });
+    if (teamResult !== null) return context.json(teamResult);
+    if (
+      payload.clientMutationId !== undefined ||
+      payload.clientMessageId !== undefined ||
+      payload.expectedIntentId !== undefined
+    )
+      throw new ApiError(
+        400,
+        "native_queue_identity_unsupported",
+        "Native queued message edits do not accept captured team mutation fields.",
+      );
     const thread = requirePublicThread(deps.db, context.req.param("id"));
     ensureThreadQueueIsWritable(thread);
     if (
@@ -454,7 +478,25 @@ export function registerThreadActionRoutes(
     return context.json(operationComplete());
   });
 
-  del(routes.deleteQueuedMessage, (context) => {
+  del(routes.deleteQueuedMessage, (context, payload) => {
+    if (
+      deleteCapturedTeamQueuedMessage(deps, {
+        threadId: context.req.param("id"),
+        queuedMessageId: context.req.param("queuedMessageId"),
+        payload,
+      })
+    )
+      return context.json(operationComplete());
+    if (
+      payload.clientMutationId !== undefined ||
+      payload.expectedIntentId !== undefined ||
+      payload.expectedUpdatedAt !== undefined
+    )
+      throw new ApiError(
+        400,
+        "native_queue_identity_unsupported",
+        "Native queued message deletion does not accept captured team mutation fields.",
+      );
     const queuedMessage = getQueuedThreadMessage(
       deps.db,
       context.req.param("queuedMessageId"),
@@ -478,8 +520,24 @@ export function registerThreadActionRoutes(
     return context.json(operationComplete());
   });
 
-  post(routes.stop, async (context) => {
+  post(routes.stop, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    if (payload.team !== undefined) {
+      const result = await stopAgentTeamChatForOrigin(deps, {
+        originThreadId: thread.id,
+        team: payload.team,
+      });
+      const current = getThread(deps.db, thread.id);
+      if (current === null)
+        throw new ApiError(404, "thread_not_found", "Thread not found");
+      return context.json({
+        ...(result.settled ? operationComplete() : operationInProgress()),
+        status: current.status,
+      });
+    }
+    assertNoActiveAgentTeamChatLaunchForNativeStop(deps, thread.id);
+    if (thread.executionKind === "team-origin")
+      return context.json({ ...operationComplete(), status: thread.status });
     const environment = resolveThreadHostCommandEnvironment({
       db: deps.db,
       thread,

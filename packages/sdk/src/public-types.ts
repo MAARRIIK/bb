@@ -30,6 +30,15 @@ export type * from "./areas/hosts.js";
 export type * from "./areas/plugins.js";
 export type * from "./areas/prompt-history.js";
 export type * from "./areas/projects.js";
+export type * from "./areas/agent-teams.js";
+export type { AgentTeamDefinition } from "@bb/domain";
+export type {
+  AgentTeamDestination,
+  ProjectAgentTeamsResponse,
+  ProjectAgentTeamBinding,
+  SaveAgentTeamRequest,
+  SetProjectAgentTeamRequest,
+} from "@bb/server-contract";
 export type * from "./areas/providers.js";
 export type * from "./areas/status.js";
 export type * from "./areas/system.js";

@@ -213,6 +213,7 @@ interface NodeSurface {
 }
 
 type ExpectedBbSdkKey =
+  | "experimental_agentTeams"
   | "experimental_ownerAuth"
   | "experimental_desktopBrowsers"
   | "experimental_promptHistory"

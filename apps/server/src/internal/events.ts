@@ -981,6 +981,7 @@ export function registerInternalEventRoutes(app: Hono, deps: AppDeps): void {
                   tx,
                   threadId,
                   deps.hub,
+                  deps,
                 )) {
                   queuedTaskChanges.add(resumedThreadId);
                 }

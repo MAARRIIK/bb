@@ -99,6 +99,7 @@ export function makeThreadResponse(
   overrides: Partial<ThreadResponse> = {},
 ): ThreadResponse {
   return {
+    executionKind: "provider",
     id: "thread-1",
     projectId: "project-1",
     environmentId: null,
@@ -320,6 +321,8 @@ export function makeQueueEntry(
 ): QueueEntry {
   return {
     id: "queued_1",
+    targetKind: "provider",
+    teamIntentId: null,
     origin: null,
     originPluginId: null,
     initiator: "user",

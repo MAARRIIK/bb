@@ -8,6 +8,13 @@ import type {
   SendMessageResponse,
 } from "@bb/server-contract";
 import { ApiError } from "../../errors.js";
+import type { ProviderThreadMessageMutationClaim } from "@bb/db";
+import {
+  acceptProjectTeamChatInput,
+  reserveProviderChatInput,
+  markProviderChatInputUncertain,
+  throwThreadMessageMutationError,
+} from "../teams/agent-team-chat-entry.js";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
 import { attemptDispatch } from "./dispatch-attempt.js";
 import { requireThreadCommandEnvironment } from "./thread-command-environment.js";
@@ -23,6 +30,56 @@ interface AcceptThreadSendRequestArgs {
 export async function acceptThreadSendRequest(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: AcceptThreadSendRequestArgs,
+): Promise<SendMessageResponse> {
+  try {
+    return await acceptThreadSendRequestImpl(deps, args);
+  } catch (error) {
+    throwThreadMessageMutationError(error);
+  }
+}
+
+async function acceptThreadSendRequestImpl(
+  deps: LoggedPendingInteractionWorkSessionDeps,
+  args: AcceptThreadSendRequestArgs,
+): Promise<SendMessageResponse> {
+  const teamResponse = await acceptProjectTeamChatInput(deps, {
+    ...args,
+    operation: "send",
+  });
+  if (teamResponse !== null) return teamResponse;
+  if (
+    (isStandaloneBuiltinClearCommand(args.payload.input) ||
+      isStandaloneBuiltinCompactCommand(args.payload.input)) &&
+    args.payload.clientMutationId !== undefined
+  )
+    throw new ApiError(
+      400,
+      "message_identity_unsupported",
+      "Standalone context commands do not support message mutation identities.",
+    );
+  const reservation = reserveProviderChatInput(deps, {
+    ...args,
+    operation: "send",
+  });
+  if (reservation !== null && "response" in reservation)
+    return reservation.response;
+  try {
+    return await acceptProviderThreadSendRequest(
+      deps,
+      args,
+      reservation?.claim,
+    );
+  } catch (error) {
+    if (reservation?.claim !== undefined)
+      markProviderChatInputUncertain(deps, reservation.claim);
+    throw error;
+  }
+}
+
+async function acceptProviderThreadSendRequest(
+  deps: LoggedPendingInteractionWorkSessionDeps,
+  args: AcceptThreadSendRequestArgs,
+  mutationClaim: ProviderThreadMessageMutationClaim | undefined,
 ): Promise<SendMessageResponse> {
   assertThreadHostAcceptsWork(deps.db, args.thread);
   assertProviderAcceptsPromptActions(deps.providerRegistry, {
@@ -76,6 +133,7 @@ export async function acceptThreadSendRequest(
     () =>
       attemptDispatch(deps, {
         thread: args.thread,
+        ...(mutationClaim === undefined ? {} : { mutationClaim }),
         payload,
         source: { kind: "inline" },
         queuePayload: { kind: "inline" },

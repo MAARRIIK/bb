@@ -204,6 +204,7 @@ function FooterComposerDraftProbe() {
 
 function makeThread(): ThreadDetailSecondaryContentProps["metadata"]["thread"] {
   return {
+    executionKind: "provider",
     archivedAt: null,
     createdAt: 0,
     deletedAt: null,

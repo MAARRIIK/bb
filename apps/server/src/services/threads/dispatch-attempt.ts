@@ -1,3 +1,13 @@
+import { projectAgentTeamChatThreadStatus } from "../teams/agent-team-chat-status.js";
+import {
+  assertProviderThreadMessageMutationClaimInTransaction,
+  commitProviderThreadMessageMutationInTransaction,
+  type ProviderThreadMessageMutationClaim,
+  listAgentTeamChatCapacityReservations,
+  getActiveAgentTeamChatLaunchForOrigin,
+} from "@bb/db";
+import { NotificationBuffer } from "../lib/notification-buffer.js";
+import { assertProviderThreadExecution } from "./thread-execution-guard.js";
 import {
   holdClaimedTaskForDependencies,
   requireQueuedTaskDependenciesSucceeded,
@@ -33,6 +43,7 @@ import {
 import {
   createStandaloneBuiltinCompactCommandInput,
   isStandaloneBuiltinClearCommand,
+  isStandaloneBuiltinCompactCommand,
   promptInputSchema,
   resolvedThreadExecutionOptionsSchema,
   type PromptInput,
@@ -76,6 +87,7 @@ import {
   recordQueuedMessageWait,
   settleQueueRowDispatched,
   type QueuedDispatchMessage,
+  type RecordQueuedMessageWaitArgs,
 } from "./queue-waits.js";
 import { runThreadLifecycleInTransaction } from "./lifecycle/run.js";
 import { buildExecutionOptions } from "./thread-commands.js";
@@ -117,6 +129,7 @@ import {
   formatAgentThreadInput,
   resolveMessageSenderThreadId,
   sendThreadMessage,
+  assertThreadMessageMutationClaim,
   type SendThreadMessageTransactionPreflight,
 } from "./thread-send.js";
 import {
@@ -236,11 +249,17 @@ export function threadTargetHostId(
 export function listRunningThreadsWithIntendedHosts(
   deps: Pick<LoggedPendingInteractionWorkSessionDeps, "db">,
 ): RunningThreadRow[] {
-  return listRunningThreads(deps.db).map((row) =>
-    row.hostId !== null
-      ? row
-      : { ...row, hostId: intendedThreadHostId(deps, row.id) },
+  const rows = new Map(
+    listRunningThreads(deps.db).map((row) => [
+      row.id,
+      row.hostId !== null
+        ? row
+        : { ...row, hostId: intendedThreadHostId(deps, row.id) },
+    ]),
   );
+  for (const reserved of listAgentTeamChatCapacityReservations(deps.db))
+    rows.set(reserved.id, reserved);
+  return [...rows.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
 /**
@@ -276,6 +295,7 @@ export type DispatchAttemptSource =
     };
 
 export interface DispatchAttemptArgs {
+  mutationClaim?: ProviderThreadMessageMutationClaim;
   thread: Thread;
   payload: SendMessageRequest & { inputGroups?: PromptInput[][] };
   source: DispatchAttemptSource;
@@ -346,6 +366,19 @@ export function attemptDispatch(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: DispatchAttemptArgs,
 ): Promise<DispatchAttemptOutcome> {
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
+  if (
+    args.mutationClaim !== undefined &&
+    (isStandaloneBuiltinClearCommand(args.payload.input) ||
+      isStandaloneBuiltinCompactCommand(args.payload.input))
+  )
+    return Promise.reject(
+      new ApiError(
+        400,
+        "invalid_request",
+        "Standalone /clear and /compact commands do not support a stable message identity",
+      ),
+    );
   if (
     args.source.kind === "drain" &&
     args.source.claimed.some((row) => row.targetKind === "team")
@@ -357,6 +390,7 @@ export function attemptDispatch(
         "Team queue requests require team admission",
       ),
     );
+  assertProviderThreadExecution(deps.db, args.thread.id);
   if (args.source.kind === "inline" && args.queuePayload.kind === "inline") {
     const clientLanguage = captureClientLanguage(
       deps.db,
@@ -391,6 +425,9 @@ async function runOperationDispatch(
   source: Extract<DispatchAttemptSource, { kind: "operation" }>,
 ): Promise<DispatchAttemptOutcome> {
   const messageSequence = await sendThreadMessage(deps, {
+    ...(args.mutationClaim === undefined
+      ? {}
+      : { mutationClaim: args.mutationClaim }),
     environment: source.environment,
     originPluginId: args.originPluginId,
     payload: args.payload,
@@ -549,6 +586,7 @@ async function runDispatchAttempt(
     payload = { ...payload, input };
     args = { ...args, payload };
   }
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
   const senderThreadId = resolveMessageSenderThreadId(deps, {
     ...(payload.senderThreadId !== undefined
       ? { senderThreadId: payload.senderThreadId }
@@ -563,6 +601,7 @@ async function runDispatchAttempt(
     thread.environmentId === null
       ? await restoreInterruptedThreadStartupRequest(deps, thread.id)
       : null;
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
   const firstDispatch =
     systemNotice === null &&
     (thread.status === "pending" || interruptedStartupRequest !== null);
@@ -602,12 +641,14 @@ async function runDispatchAttempt(
     requireThreadProviderSessionSource(deps.db, thread.id),
     providerSource,
   );
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
   if (payload.compactFirst) {
     const { compactFirst, ...request } = payload;
     await compactThreadContext(deps, thread);
     payload = request;
     args = { ...args, payload };
   }
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
   const resolvedPayload = resolveExecutionIntoPayload(payload, execution);
   const managedExecution = {
     ...managedArgs,
@@ -637,7 +678,7 @@ async function runDispatchAttempt(
     waitingOn: QueuedMessageWaitingOn,
     recheckAt: number | null = null,
   ): DispatchAttemptOutcome => {
-    const entry = recordQueuedMessageWait(deps, {
+    const waitArgs: RecordQueuedMessageWaitArgs = {
       thread,
       message: queuedMessage,
       placement:
@@ -649,7 +690,35 @@ async function runDispatchAttempt(
           : futureSendAt(payload.sendAt, sendNow),
       recheckAt,
       claimed,
-    });
+    };
+    const notifications = new NotificationBuffer();
+    const claim = args.mutationClaim;
+    const entry =
+      claim === undefined
+        ? recordQueuedMessageWait(deps, waitArgs)
+        : deps.db.transaction(
+            (tx) => {
+              assertProviderThreadMessageMutationClaimInTransaction(tx, {
+                claim,
+                now: Date.now(),
+              });
+              const entry = recordQueuedMessageWait(
+                { db: tx, hub: notifications },
+                waitArgs,
+              );
+              if (entry !== null)
+                commitProviderThreadMessageMutationInTransaction(tx, {
+                  claim,
+                  nativeRequestId: null,
+                  queuedMessageId: entry.id,
+                  providerId: thread.providerId,
+                  now: Date.now(),
+                });
+              return entry;
+            },
+            { behavior: "immediate" },
+          );
+    notifications.flushInto(deps.hub);
     if (entry === null) {
       // The row vanished under a re-queue (the user deleted it). Nothing is
       // waiting and nothing dispatched; report it as dispatched-away so the
@@ -680,6 +749,9 @@ async function runDispatchAttempt(
     let messageSequence: number | null;
     try {
       messageSequence = await sendThreadMessage(deps, {
+        ...(args.mutationClaim === undefined
+          ? {}
+          : { mutationClaim: args.mutationClaim }),
         ...(managed === null
           ? {}
           : {
@@ -716,6 +788,7 @@ async function runDispatchAttempt(
               respectManualStopPause,
             )({ tx, requestId });
           }
+          projectAgentTeamChatThreadStatus(tx, deps.hub, thread.id);
         },
       });
     } catch (error) {
@@ -737,6 +810,18 @@ async function runDispatchAttempt(
   };
 
   const continueThroughCoreWaitsUnchecked = async (): Promise<void> => {
+    assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
+    const activeTeam = getActiveAgentTeamChatLaunchForOrigin(
+      deps.db,
+      thread.id,
+    );
+    if (activeTeam !== null) {
+      continued.outcome = waitOn({
+        kind: "team-busy",
+        launchId: activeTeam.id,
+      });
+      return;
+    }
     deps.db.transaction((tx) =>
       requireManagedDispatch(tx, managedExecution, true),
     );
@@ -846,11 +931,39 @@ async function runDispatchAttempt(
       resolveDispatchAttemptKind(currentThread, payload.mode) === "join-turn" &&
       getActiveTurnId(deps, thread.id) === null
     ) {
-      const outcome = queueInputForStartingTurn(deps, {
+      const queueStartingArgs = {
         claimed,
         input: queuedMessage,
         threadId: thread.id,
-      });
+      };
+      const notifications = new NotificationBuffer();
+      const claim = args.mutationClaim;
+      const outcome =
+        claim === undefined
+          ? queueInputForStartingTurn(deps, queueStartingArgs)
+          : deps.db.transaction(
+              (tx) => {
+                assertProviderThreadMessageMutationClaimInTransaction(tx, {
+                  claim,
+                  now: Date.now(),
+                });
+                const outcome = queueInputForStartingTurn(
+                  { db: tx, hub: notifications, logger: deps.logger },
+                  queueStartingArgs,
+                );
+                if (outcome.kind === "queued")
+                  commitProviderThreadMessageMutationInTransaction(tx, {
+                    claim,
+                    nativeRequestId: null,
+                    queuedMessageId: outcome.entry.id,
+                    providerId: thread.providerId,
+                    now: Date.now(),
+                  });
+                return outcome;
+              },
+              { behavior: "immediate" },
+            );
+      notifications.flushInto(deps.hub);
       if (outcome.kind === "queued" || outcome.kind === "dispatched") {
         continued.outcome = outcome;
         return;
@@ -877,6 +990,9 @@ async function runDispatchAttempt(
 
     if (firstDispatch) {
       admitted.value = await admitPendingThread(deps, {
+        ...(args.mutationClaim === undefined
+          ? {}
+          : { mutationClaim: args.mutationClaim }),
         author,
         claimed,
         originPluginId: args.originPluginId,
@@ -1118,6 +1234,7 @@ function consumeClaimedRows(
 }
 
 interface AdmitPendingThreadArgs {
+  mutationClaim?: ProviderThreadMessageMutationClaim;
   managedExecution: Parameters<typeof assertAgentTeamDispatchInTransaction>[1];
   author: DispatchAuthor;
   claimed: ClaimedQueuedThreadMessageRow[] | null;
@@ -1187,6 +1304,11 @@ async function admitPendingThread(
   try {
     admitted = deps.db.transaction(
       (tx) => {
+        if (args.mutationClaim !== undefined)
+          assertProviderThreadMessageMutationClaimInTransaction(tx, {
+            claim: args.mutationClaim,
+            now: Date.now(),
+          });
         requireManagedDispatch(
           tx,
           {
@@ -1215,6 +1337,9 @@ async function admitPendingThread(
         const starting = getThread(tx, args.thread.id);
         if (starting === null) throw new PendingThreadAdmissionLost();
         const { messageSequence, context } = requestThreadProvision(deps, {
+          ...(args.mutationClaim === undefined
+            ? {}
+            : { mutationClaim: args.mutationClaim }),
           author: args.author,
           thread: starting,
           environmentIntent: startContext.environmentIntent,

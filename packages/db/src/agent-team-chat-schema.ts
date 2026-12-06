@@ -62,19 +62,24 @@ export const agentTeamChatIntents = sqliteTable(
     originEnvironmentIntent: text("origin_environment_intent", { mode: "json" })
       .$type<ThreadProvisionEnvironmentIntent>()
       .notNull(),
+    originProvisioningId: text("origin_provisioning_id"),
+    resolvedOriginEnvironmentId: text("resolved_origin_environment_id"),
     permissionCeiling: text("permission_ceiling")
       .$type<PermissionMode>()
       .notNull(),
     routeHash: text("route_hash").notNull(),
-    executionInput: text("execution_input", { mode: "json" })
-      .$type<PromptInput[]>(),
+    executionInput: text("execution_input", { mode: "json" }).$type<
+      PromptInput[]
+    >(),
     executionHash: text("execution_hash"),
     preparationState: text("preparation_state", {
       enum: ["pending", "resolving", "prepared", "failed"],
     })
       .notNull()
       .default("pending"),
-    preparationGeneration: integer("preparation_generation").notNull().default(0),
+    preparationGeneration: integer("preparation_generation")
+      .notNull()
+      .default(0),
     preparationClaimToken: text("preparation_claim_token"),
     preparationLeaseUntil: integer("preparation_lease_until"),
     preparationCompletedClaimToken: text("preparation_completed_claim_token"),
@@ -115,6 +120,10 @@ export const agentTeamChatIntents = sqliteTable(
       t.preparationState,
       t.preparationLeaseUntil,
       t.id,
+    ),
+    check(
+      "agent_team_chat_intents_origin_binding_check",
+      sql`(${t.originProvisioningId} IS NULL OR length(${t.originProvisioningId}) > 0) AND (${t.resolvedOriginEnvironmentId} IS NULL OR (${t.originProvisioningId} IS NOT NULL AND length(${t.resolvedOriginEnvironmentId}) > 0))`,
     ),
     check("agent_team_chat_intents_revision_check", sql`${t.teamRevision} > 0`),
     check(
@@ -172,6 +181,14 @@ export const threadMessageMutations = sqliteTable(
     queuedMessageId: text("queued_message_id"),
     teamIntentId: text("team_intent_id"),
     nativeRequestId: text("native_request_id"),
+    reservationState: text("reservation_state", {
+      enum: ["reserved", "bound", "committed", "uncertain"],
+    }),
+    reservationClaimToken: text("reservation_claim_token"),
+    reservationLeaseUntil: integer("reservation_lease_until"),
+    reservationUncertainty: text("reservation_uncertainty", {
+      enum: ["failed", "expired"],
+    }),
     preparationGeneration: integer("preparation_generation"),
     createdAt: integer("created_at").notNull(),
   },
@@ -187,6 +204,10 @@ export const threadMessageMutations = sqliteTable(
     check(
       "thread_message_mutations_target_check",
       sql`(${t.targetKind} = 'provider' AND ${t.teamIntentId} IS NULL AND ${t.preparationGeneration} IS NULL) OR (${t.targetKind} = 'team' AND ${t.teamIntentId} IS NOT NULL AND ${t.nativeRequestId} IS NULL)`,
+    ),
+    check(
+      "thread_message_mutations_reservation_check",
+      sql`(${t.reservationState} IS NULL AND ${t.reservationClaimToken} IS NULL AND ${t.reservationLeaseUntil} IS NULL AND ${t.reservationUncertainty} IS NULL) OR (${t.targetKind} = 'provider' AND ${t.reservationState} IS NOT NULL AND ${t.reservationClaimToken} IS NOT NULL AND length(${t.reservationClaimToken}) > 0 AND ${t.reservationLeaseUntil} IS NOT NULL AND ${t.reservationLeaseUntil} > ${t.createdAt} AND ((${t.reservationState} IN ('reserved','bound','committed') AND ${t.reservationUncertainty} IS NULL) OR (${t.reservationState} = 'uncertain' AND ${t.reservationUncertainty} IS NOT NULL AND ${t.reservationUncertainty} IN ('failed','expired'))))`,
     ),
     check(
       "thread_message_mutations_retry_check",

@@ -1,3 +1,5 @@
+import { useInterfaceTranslation } from "@/lib/interface-language";
+import { useAgentTeamDestination } from "@/hooks/queries/agent-team-queries";
 import { createCoreComposerActions } from "@/lib/plugin-composer-handle";
 import { visibleQueuedMessages } from "@/lib/queued-system-notice";
 import { useQueuedMessagesExpanded } from "@/components/promptbox/banner/queued-messages-expanded";
@@ -524,6 +526,21 @@ export function ThreadDetailPromptArea({
   thread,
 }: ThreadDetailPromptAreaProps) {
   const navigate = useImmediateRouteNavigate();
+  const { t } = useInterfaceTranslation();
+  const destinationQuery = useAgentTeamDestination(thread.id, thread.projectId);
+  const destination = destinationQuery.data;
+  const teamMode =
+    destination?.kind === "team" || destination?.kind === "team-unconfigured";
+  const destinationBlocked =
+    destinationQuery.isPending ||
+    destinationQuery.isError ||
+    destination?.kind === "team-unconfigured";
+  const teamDestinationLabel =
+    destination?.kind === "team"
+      ? destination.name
+      : destination?.kind === "team-unconfigured"
+        ? t("Attach a project team to continue")
+        : undefined;
   const defaultExecutionOptionsQuery = useThreadDefaultExecutionOptions(
     thread.id,
     {
@@ -546,7 +563,7 @@ export function ThreadDetailPromptArea({
     isError: defaultExecutionOptionsQuery.isError,
   });
   const isDefaultExecutionOptionsLoading =
-    defaultExecutionOptionsState === "loading";
+    !teamMode && defaultExecutionOptionsState === "loading";
   const queuedMessagesQuery = useThreadQueuedMessages(thread.id, {
     enabled: true,
   });
@@ -748,7 +765,8 @@ export function ThreadDetailPromptArea({
     permissionMode: PermissionMode;
     overriddenFallbackIdentity: string | null;
   } | null>(null);
-  const isHandoffSelection = handoffSourceSelection?.threadId === thread.id;
+  const isHandoffSelection =
+    !teamMode && handoffSourceSelection?.threadId === thread.id;
   const sessionOptionChoices = useThreadSessionOptionChoices({
     threadId: thread.id,
     options: sessionOptions,
@@ -1048,14 +1066,14 @@ export function ThreadDetailPromptArea({
   ]);
   const handoffCommands = useMemo(
     () =>
-      isHandoffSelection || hasSentMessageEdit
+      teamMode || isHandoffSelection || hasSentMessageEdit
         ? []
         : [THREAD_HANDOFF_COMMAND_SUGGESTION],
-    [hasSentMessageEdit, isHandoffSelection],
+    [teamMode, hasSentMessageEdit, isHandoffSelection],
   );
   const startHandoffFromCommand = useCallback(
     (draft: PromptDraftState) => {
-      if (isHandoffSelection) {
+      if (teamMode || isHandoffSelection) {
         return false;
       }
       const followUpDraft = stripLeadingThreadHandoffCommand(draft);
@@ -1065,7 +1083,7 @@ export function ThreadDetailPromptArea({
       beginHandoff(followUpDraft);
       return true;
     },
-    [beginHandoff, isHandoffSelection],
+    [beginHandoff, isHandoffSelection, teamMode],
   );
   const { typeaheadConfig, promptActions } = useComposerTypeahead({
     projectId: thread.projectId,
@@ -1169,13 +1187,38 @@ export function ThreadDetailPromptArea({
     createThread.isPending ||
     isFollowUpShortcutSending;
   const handleStopThread = useCallback(() => {
-    stopThread.mutate(thread.id);
-  }, [stopThread, thread.id]);
+    const active = destination?.activeTeamLaunch;
+    if (active != null) {
+      stopThread.mutate({
+        threadId: thread.id,
+        team: {
+          launchId: active.launchId,
+          requestId: active.requestId,
+          requestGeneration: active.requestGeneration,
+        },
+      });
+    } else {
+      stopThread.mutate(thread.id);
+    }
+  }, [destination?.activeTeamLaunch, stopThread, thread.id]);
   const { mutateAsync: cancelThreadPlanAsync } = cancelThreadPlan;
   const handleExitPlanMode = useCallback(async () => {
     await cancelThreadPlanAsync(thread.id);
   }, [cancelThreadPlanAsync, thread.id]);
   const submitMode = useMemo<FollowUpSubmitMode>(() => {
+    if (destinationBlocked)
+      return {
+        kind: "blocked",
+        reason: destinationQuery.isPending
+          ? "loading-execution-options"
+          : "unavailable",
+      };
+    if (teamMode) {
+      if (isStopRequested) return { kind: "queue-while-stopping" };
+      if (hasPendingInteraction)
+        return { kind: "blocked", reason: "pending-interaction" };
+      return { kind: "ready" };
+    }
     if (isHandoffSelection && !isStopRequested) {
       if (effectiveSelectedModel.length > 0) {
         return { kind: "ready" };
@@ -1193,6 +1236,9 @@ export function ThreadDetailPromptArea({
       runtimeDisplayStatus,
     });
   }, [
+    destinationBlocked,
+    destinationQuery.isPending,
+    teamMode,
     effectiveSelectedModel,
     handleStopThread,
     hasPendingInteraction,
@@ -1215,7 +1261,7 @@ export function ThreadDetailPromptArea({
   const selectionState =
     useCommittedComposerState<ThreadComposerSelectionState>((version) => ({
       version,
-      isSettled: modelCatalogIsSettled,
+      isSettled: (teamMode || modelCatalogIsSettled) && !destinationBlocked,
       selectedProviderId,
       selectedThreadModel: effectiveSelectedModel,
       reasoningLevel,
@@ -1314,7 +1360,7 @@ export function ThreadDetailPromptArea({
       submitModeKind: submitMode.kind,
     });
   const followUpExecutionSelection = useMemo<FollowUpExecutionSelection>(() => {
-    if (!hasConcreteDefaultExecutionOptions) {
+    if (teamMode || !hasConcreteDefaultExecutionOptions) {
       return null;
     }
     return {
@@ -1329,6 +1375,7 @@ export function ThreadDetailPromptArea({
     effectiveSelectedModel,
     executionInputSources,
     hasConcreteDefaultExecutionOptions,
+    teamMode,
     permissionMode,
     reasoningLevel,
     serviceTier,
@@ -1397,6 +1444,8 @@ export function ThreadDetailPromptArea({
 
   const submitFollowUpDraft = useCallback(
     async ({ sendAt, pluginSubmission }: ComposerSubmitExtras = {}) => {
+      if (destinationBlocked)
+        throw new Error(t("Chat destination is unavailable."));
       const submittedDraft = promptDraft.getCurrent();
       if (startHandoffFromCommand(submittedDraft)) {
         return;
@@ -1440,7 +1489,8 @@ export function ThreadDetailPromptArea({
 
       setBottomAttachmentError(null);
 
-      const compactRequestFirst = compactFirst && sendAt === undefined;
+      const compactRequestFirst =
+        !teamMode && compactFirst && sendAt === undefined;
       const sendAtFields = sendAt === undefined ? {} : { sendAt };
       const pluginSubmissionFields =
         pluginSubmission === undefined ? {} : { pluginSubmission };
@@ -1481,6 +1531,9 @@ export function ThreadDetailPromptArea({
       compactFirst,
       createHandoffThread,
       effectiveSelectedModel,
+      destinationBlocked,
+      teamMode,
+      t,
       followUpExecutionSelection,
       isDefaultExecutionOptionsLoading,
       isHandoffSelection,
@@ -1713,6 +1766,11 @@ export function ThreadDetailPromptArea({
   ]);
   const bottomExecutionConfig = useMemo(
     () => ({
+      teamDestination: teamDestinationLabel,
+      teamStop:
+        destination?.activeTeamLaunch == null
+          ? undefined
+          : { onStop: handleStopThread, disabled: stopThread.isPending },
       providerRouting:
         thread.environmentId === null
           ? executionOptionsRouting
@@ -1772,6 +1830,10 @@ export function ThreadDetailPromptArea({
           }),
     }),
     [
+      teamDestinationLabel,
+      destination?.activeTeamLaunch,
+      handleStopThread,
+      stopThread.isPending,
       pickerSessionOptionSections,
       sessionOptionChoices.choose,
       effectiveSelectedModel,
@@ -1810,6 +1872,7 @@ export function ThreadDetailPromptArea({
   const compactExecutionConfig = useMemo(() => {
     const {
       handoff: _handoff,
+      teamStop: _teamStop,
       providerSwitch: _providerSwitch,
       provider: { onChange: _onProviderChange, ...lockedProvider },
       ...lockedExecution
@@ -1823,6 +1886,13 @@ export function ThreadDetailPromptArea({
     if (!inlineEditingQueuedMessage) return null;
     return {
       ...compactExecutionConfig,
+      teamDestination:
+        queuedMessages.find(
+          (message) =>
+            message.id === inlineEditingQueuedMessage.queuedMessageId,
+        )?.targetKind === "team"
+          ? t("Queued team request")
+          : undefined,
       provider: {
         ...compactExecutionConfig.provider,
         selectedId: inlineProviderId,
@@ -1871,6 +1941,8 @@ export function ThreadDetailPromptArea({
     };
   }, [
     compactExecutionConfig,
+    t,
+    queuedMessages,
     inlineEditingQueuedMessage,
     inlineProviderId,
     resolveReasoningForModel,
@@ -2504,7 +2576,9 @@ export function ThreadDetailPromptArea({
   );
 
   const sessionOptionsControl =
-    isHandoffSelection || placedSessionOptions.footer.length === 0 ? null : (
+    teamMode ||
+    isHandoffSelection ||
+    placedSessionOptions.footer.length === 0 ? null : (
       <SessionOptionsMenu
         options={placedSessionOptions.footer}
         choices={sessionOptionChoices.choices}
@@ -2519,7 +2593,12 @@ export function ThreadDetailPromptArea({
       queuedMessages={queuedMessages}
       threadId={thread.id}
       environmentId={thread.environmentId}
-      available={!shouldHideComposer && !isHandoffSelection}
+      available={
+        !teamMode &&
+        !destinationBlocked &&
+        !shouldHideComposer &&
+        !isHandoffSelection
+      }
       hasInput={hasPromptDraftInput}
       initial={{
         providerId: thread.providerId,
@@ -2553,9 +2632,9 @@ export function ThreadDetailPromptArea({
           focusEndKey={bottomFocusEndKey}
           environmentSummary={environmentSummary}
           compactEnvironmentSummary={compactEnvironmentSummary}
-          contextWindowUsage={contextWindowUsage ?? null}
+          contextWindowUsage={teamMode ? null : (contextWindowUsage ?? null)}
           compactBeforeSend={
-            compactBeforeSendTokens === null
+            teamMode || compactBeforeSendTokens === null
               ? null
               : {
                   compactFirst,

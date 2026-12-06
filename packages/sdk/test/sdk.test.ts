@@ -1371,6 +1371,133 @@ describe("@bb/sdk", () => {
     expect(queue.requests).toEqual([]);
   });
 
+  it("sends an empty native Stop body or the exact captured team Stop tuple", async () => {
+    const queue = createFetchQueue([
+      { body: { state: "complete", status: "idle" } },
+      { body: { state: "complete", status: "idle" } },
+    ]);
+    const sdk = createBbSdk({
+      transport: createHttpTransport({
+        baseUrl: "http://bb.test",
+        fetch: queue.fetch,
+        runtime: "node",
+      }),
+    });
+    await sdk.threads.stop({ threadId: "native-thread" });
+    const team = {
+      launchId: "captured-launch",
+      requestId: "captured-request",
+      requestGeneration: 3,
+    };
+    await sdk.threads.stop({ threadId: "team-origin", team });
+    expect(queue.requests[0].url).toBe(
+      "http://bb.test/api/v1/threads/native-thread/stop",
+    );
+    expect(JSON.parse(queue.requests[0].bodyText!)).toEqual({});
+    expect(queue.requests[1].url).toBe(
+      "http://bb.test/api/v1/threads/team-origin/stop",
+    );
+    expect(JSON.parse(queue.requests[1].bodyText!)).toEqual({ team });
+  });
+
+  it("retains generated message identities across retrying the same send object", async () => {
+    const queue = createFetchQueue([
+      { body: { ok: true, delivery: "queued" } },
+      { body: { ok: true, delivery: "queued" } },
+      { body: { ok: true, delivery: "queued" } },
+    ]);
+    const sdk = createBbSdk({
+      transport: createHttpTransport({
+        baseUrl: "http://bb.test",
+        fetch: queue.fetch,
+        runtime: "node",
+      }),
+    });
+    const args = {
+      threadId: "thr_retry",
+      mode: "auto" as const,
+      input: [{ type: "text" as const, text: "same source", mentions: [] }],
+    };
+    await sdk.threads.send(args);
+    await sdk.threads.send(args);
+    await sdk.threads.send({ ...args });
+    const identity = z.object({
+      clientMutationId: z.uuid(),
+      clientMessageId: z.uuid(),
+    });
+    const first = identity.parse(JSON.parse(queue.requests[0].bodyText!));
+    expect(identity.parse(JSON.parse(queue.requests[1].bodyText!))).toEqual(
+      first,
+    );
+    expect(identity.parse(JSON.parse(queue.requests[2].bodyText!))).not.toEqual(
+      first,
+    );
+  });
+
+  it("retains spawn identities across retries and preserves explicit IDs on send and spawn", async () => {
+    const queue = createFetchQueue(
+      Array.from({ length: 4 }, () => ({ body: { id: "thr_retry" } })),
+    );
+    const sdk = createBbSdk({
+      transport: createHttpTransport({
+        baseUrl: "http://bb.test",
+        fetch: queue.fetch,
+        runtime: "node",
+      }),
+    });
+    const args = {
+      projectId: "project",
+      prompt: "same source",
+      environment: {
+        type: "host" as const,
+        hostId: "host",
+        workspace: { type: "unmanaged" as const, path: null },
+      },
+    };
+    await sdk.threads.spawn(args);
+    await sdk.threads.spawn(args);
+    const identity = z.object({
+      clientMutationId: z.uuid(),
+      clientMessageId: z.uuid(),
+    });
+    expect(identity.parse(JSON.parse(queue.requests[1].bodyText!))).toEqual(
+      identity.parse(JSON.parse(queue.requests[0].bodyText!)),
+    );
+    const explicit = {
+      clientMutationId: "10000000-0000-4000-8000-000000000001",
+      clientMessageId: "10000000-0000-4000-8000-000000000002",
+    };
+    await sdk.threads.spawn({ ...args, ...explicit });
+    await sdk.threads.send({
+      threadId: "thr_retry",
+      mode: "auto" as const,
+      input: [{ type: "text", text: "explicit source", mentions: [] }],
+      ...explicit,
+    });
+    for (const request of queue.requests.slice(2))
+      expect(identity.parse(JSON.parse(request.bodyText!))).toEqual(explicit);
+  });
+
+  it("rejects incomplete message identities before issuing a request", async () => {
+    const queue = createFetchQueue([]);
+    const sdk = createBbSdk({
+      transport: createHttpTransport({
+        baseUrl: "http://bb.test",
+        fetch: queue.fetch,
+        runtime: "node",
+      }),
+    });
+    await expect(
+      sdk.threads.send({
+        threadId: "thread",
+        mode: "auto",
+        input: [{ type: "text", text: "source", mentions: [] }],
+        clientMessageId: "10000000-0000-4000-8000-000000000002",
+      }),
+    ).rejects.toThrow("must be supplied together");
+    expect(queue.requests).toEqual([]);
+  });
+
   it("fills thread spawn defaults before sending a request", async () => {
     const queue = createFetchQueue([{ body: { id: "thr_1" }, status: 201 }]);
     const sdk = createBbSdk({
@@ -1391,20 +1518,20 @@ describe("@bb/sdk", () => {
       prompt: "Ship it",
     });
 
-    expect(queue.requests[0]?.bodyText).toBe(
-      JSON.stringify({
-        projectId: "proj_123",
-        environment: {
-          type: "host",
-          hostId: "host_123",
-          workspace: { type: "unmanaged", path: null },
-        },
-        input: [{ type: "text", text: "Ship it", mentions: [] }],
-        origin: "sdk",
-        startedOnBehalfOf: null,
-        originKind: null,
-      }),
-    );
+    expect(JSON.parse(queue.requests[0]!.bodyText!)).toEqual({
+      clientMutationId: expect.any(String),
+      clientMessageId: expect.any(String),
+      projectId: "proj_123",
+      environment: {
+        type: "host",
+        hostId: "host_123",
+        workspace: { type: "unmanaged", path: null },
+      },
+      input: [{ type: "text", text: "Ship it", mentions: [] }],
+      origin: "sdk",
+      startedOnBehalfOf: null,
+      originKind: null,
+    });
   });
 
   it("defaults thread forks to source-environment reuse and preserves an agent-only context seed", async () => {
@@ -1778,14 +1905,14 @@ describe("@bb/sdk", () => {
       expect(queue.requests[0].url).toBe(
         "http://bb.test/api/v1/queued-messages?threadId=thr_123&waitHolder=plugin%3Aconcurrency-limit",
       );
-      expect(queue.requests[1].bodyText).toBe(
-        JSON.stringify({
-          input: [{ type: "text", text: "later", mentions: [] }],
-          clientLanguage,
-          mode: "auto",
-          sendAt: 1750,
-        }),
-      );
+      expect(JSON.parse(queue.requests[1].bodyText!)).toEqual({
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
+        input: [{ type: "text", text: "later", mentions: [] }],
+        clientLanguage,
+        mode: "auto",
+        sendAt: 1750,
+      });
     },
   );
 

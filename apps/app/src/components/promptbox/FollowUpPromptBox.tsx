@@ -643,19 +643,21 @@ function FollowUpPromptBoxWithComposer({
   const permissionPickerDisabled =
     permissionReadOnlyResolved || permissionPickerDisabledByPlanMode;
   const permissionControl = useMemo(
-    () => (
-      <PermissionModePicker
-        value={permission.value}
-        options={permission.options}
-        onChange={permission.onChange}
-        supported={permission.supported}
-        disabled={permissionPickerDisabled}
-        showChevronWhenDisabled={permissionPickerDisabledByPlanMode}
-        displayOverride={permissionDisplayOverride}
-        className="h-6 max-md:pointer-coarse:h-11 max-md:pointer-coarse:px-2"
-      />
-    ),
+    () =>
+      execution.teamDestination !== undefined ? null : (
+        <PermissionModePicker
+          value={permission.value}
+          options={permission.options}
+          onChange={permission.onChange}
+          supported={permission.supported}
+          disabled={permissionPickerDisabled}
+          showChevronWhenDisabled={permissionPickerDisabledByPlanMode}
+          displayOverride={permissionDisplayOverride}
+          className="h-6 max-md:pointer-coarse:h-11 max-md:pointer-coarse:px-2"
+        />
+      ),
     [
+      execution.teamDestination,
       permission.onChange,
       permission.options,
       permission.supported,

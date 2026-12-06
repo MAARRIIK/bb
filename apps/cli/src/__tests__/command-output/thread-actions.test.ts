@@ -461,12 +461,30 @@ describe("bb thread action command output", () => {
         progress: route === "compact" ? "in-progress" : "complete",
         status: "idle",
       }));
-      stubServerApi({ [`v1.threads.:id.${route}.$post`]: post });
+      const destinationGet = vi.fn(async () => ({
+        kind: "provider",
+        reason: "project-default",
+        activeTeamLaunch: null,
+      }));
+      stubServerApi({
+        [`v1.threads.:id.${route}.$post`]: post,
+        "v1.threads.:id.team-destination.$get": destinationGet,
+      });
 
       await runCommand(["thread", command, "thread-action"], register);
 
       expect(post).toHaveBeenCalledTimes(1);
-      expect(post).toHaveBeenCalledWith({ param: { id: "thread-action" } });
+      expect(post).toHaveBeenCalledWith({
+        param: { id: "thread-action" },
+        ...(command === "stop" ? { json: {} } : {}),
+      });
+      if (command === "stop") {
+        expect(destinationGet).toHaveBeenCalledExactlyOnceWith({
+          param: { id: "thread-action" },
+        });
+      } else {
+        expect(destinationGet).not.toHaveBeenCalled();
+      }
       expect(collectLogLines(vi.mocked(console.log))).toContain(
         `Thread thread-action ${output}`,
       );
@@ -475,6 +493,11 @@ describe("bb thread action command output", () => {
 
   it("bb thread stop reports a stop that is still in progress and exits 0", async () => {
     stubServerApi({
+      "v1.threads.:id.team-destination.$get": vi.fn(async () => ({
+        kind: "provider",
+        reason: "project-default",
+        activeTeamLaunch: null,
+      })),
       "v1.threads.:id.stop.$post": vi.fn(async () => ({
         ok: true,
         progress: "in-progress",
@@ -491,6 +514,11 @@ describe("bb thread action command output", () => {
 
   it("bb thread stop fails when the server says the stop did not finish", async () => {
     stubServerApi({
+      "v1.threads.:id.team-destination.$get": vi.fn(async () => ({
+        kind: "provider",
+        reason: "project-default",
+        activeTeamLaunch: null,
+      })),
       "v1.threads.:id.stop.$post": vi.fn(
         async () =>
           new Response(
@@ -512,6 +540,181 @@ describe("bb thread action command output", () => {
       JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0])),
     ).toMatchObject({ ok: false, error: { code: "thread_stop_unfinished" } });
   });
+
+  it("bb thread stop freezes the discovered launch and propagates stale Stop without retrying", async () => {
+    const active = {
+      launchId: "team-launch-old",
+      requestId: "team-request-old",
+      requestGeneration: 3,
+      rootTaskId: "team-root-old",
+      rootTaskGeneration: 3,
+    };
+    const destinationGet = vi
+      .fn()
+      .mockResolvedValueOnce({
+        kind: "team",
+        teamId: "team-1",
+        name: "Project team",
+        revision: 1,
+        entryRoleId: "lead",
+        activeTeamLaunch: active,
+      })
+      .mockResolvedValue({
+        kind: "provider",
+        reason: "project-default",
+        activeTeamLaunch: {
+          ...active,
+          launchId: "team-launch-next",
+          requestId: "team-request-next",
+          requestGeneration: 0,
+        },
+      });
+    const stopPost = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            code: "agent_team_stop_target_changed",
+            error: "Team chat launch does not match the Stop target",
+          }),
+          { status: 409, headers: { "content-type": "application/json" } },
+        ),
+    );
+    stubServerApi({
+      "v1.threads.:id.team-destination.$get": destinationGet,
+      "v1.threads.:id.stop.$post": stopPost,
+    });
+
+    await expect(
+      runCommand(["thread", "stop", "thread-action", "--json"], register),
+    ).rejects.toThrow("process.exit:1");
+
+    expect(destinationGet).toHaveBeenCalledExactlyOnceWith({
+      param: { id: "thread-action" },
+    });
+    expect(stopPost).toHaveBeenCalledExactlyOnceWith({
+      param: { id: "thread-action" },
+      json: {
+        team: {
+          launchId: active.launchId,
+          requestId: active.requestId,
+          requestGeneration: active.requestGeneration,
+        },
+      },
+    });
+    expect(
+      JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0])),
+    ).toMatchObject({
+      ok: false,
+      error: {
+        code: "agent_team_stop_target_changed",
+        message: "HTTP 409: Team chat launch does not match the Stop target",
+      },
+    });
+  });
+
+  it("bb thread stop explicit launch flags bypass discovery and preserve generation zero", async () => {
+    const destinationGet = vi.fn();
+    const stopPost = vi.fn(async () => ({
+      ok: true,
+      progress: "complete",
+      status: "idle",
+    }));
+    stubServerApi({
+      "v1.threads.:id.team-destination.$get": destinationGet,
+      "v1.threads.:id.stop.$post": stopPost,
+    });
+
+    await runCommand(
+      [
+        "thread",
+        "stop",
+        "thread-action",
+        "--team-launch",
+        "team-launch-explicit",
+        "--team-request",
+        "team-request-explicit",
+        "--team-generation",
+        "0",
+      ],
+      register,
+    );
+
+    expect(destinationGet).not.toHaveBeenCalled();
+    expect(stopPost).toHaveBeenCalledExactlyOnceWith({
+      param: { id: "thread-action" },
+      json: {
+        team: {
+          launchId: "team-launch-explicit",
+          requestId: "team-request-explicit",
+          requestGeneration: 0,
+        },
+      },
+    });
+  });
+
+  it.each([
+    ["--team-launch", "team-launch-explicit"],
+    ["--team-request", "team-request-explicit"],
+    ["--team-generation", "0"],
+    [
+      "--team-launch",
+      "team-launch-explicit",
+      "--team-request",
+      "team-request-explicit",
+    ],
+    [
+      "--team-launch",
+      "team-launch-explicit",
+      "--team-request",
+      "team-request-explicit",
+      "--team-generation",
+      "-1",
+    ],
+    [
+      "--team-launch",
+      "team-launch-explicit",
+      "--team-request",
+      "team-request-explicit",
+      "--team-generation",
+      "1.5",
+    ],
+    [
+      "--team-launch",
+      "team-launch-explicit",
+      "--team-request",
+      "team-request-explicit",
+      "--team-generation",
+      "1abc",
+    ],
+    [
+      "--team-launch",
+      "team-launch-explicit",
+      "--team-request",
+      "team-request-explicit",
+      "--team-generation",
+      "9007199254740992",
+    ],
+  ])(
+    "bb thread stop rejects partial or invalid exact flags before HTTP (%j)",
+    async (...flags) => {
+      const destinationGet = vi.fn();
+      const stopPost = vi.fn();
+      stubServerApi({
+        "v1.threads.:id.team-destination.$get": destinationGet,
+        "v1.threads.:id.stop.$post": stopPost,
+      });
+
+      await expect(
+        runCommand(["thread", "stop", "thread-action", ...flags], register),
+      ).rejects.toThrow("process.exit:1");
+
+      expect(destinationGet).not.toHaveBeenCalled();
+      expect(stopPost).not.toHaveBeenCalled();
+      expect(collectLogLines(vi.mocked(console.error))).toContain(
+        "Error: --team-launch, --team-request and a nonnegative --team-generation must be supplied together.",
+      );
+    },
+  );
 
   it("bb thread retry defaults the turn and the reason at the boundary", async () => {
     const retryPost = vi.fn(async () => ({

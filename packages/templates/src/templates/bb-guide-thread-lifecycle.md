@@ -46,6 +46,18 @@ Lifecycle:
   Hand off to new thread action and /handoff still prepare a new conversation.
 
   bb thread stop [id]                      Stop work and release the agent runtime
+    --team-launch <id>                     Retry Stop for this exact team launch
+    --team-request <id>                    Request identity for that launch
+    --team-generation <number>             Nonnegative admitted request generation
+
+  Stop reads the effective destination and captures the active team's exact
+  launch/request/generation before stopping it. Pass all three team flags to
+  repeat an earlier Stop safely after another request has started. A stale
+  identity cannot stop the newer request. Read the current tuple with
+  bb project team destination <threadId>. Native thread Stop keeps its existing
+  behavior. The SDK equivalent is threads.stop({ threadId, team: { launchId,
+  requestId, requestGeneration } }); omit team only for native Stop.
+
   bb thread compact [id]                   Request compaction of an idle or errored thread's context
   bb thread clear [id]                     Clear model context for an idle or failed thread
   bb thread cancel-plan [id]               Exit the provider's active Plan mode

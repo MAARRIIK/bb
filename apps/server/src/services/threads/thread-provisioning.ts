@@ -1,6 +1,10 @@
 import type { SendThreadMessageTransactionPreflight } from "./thread-send.js";
 import {
+  assertProviderThreadMessageMutationClaimInTransaction,
+  commitProviderThreadMessageMutationInTransaction,
+  type ProviderThreadMessageMutationClaim,
   getLatestThreadSequence,
+  type DbQueryConnection,
   getNonDestroyedHostByLaunchKey,
 } from "@bb/db";
 import { sweepProviderMachine } from "../machines/provider-orchestration.js";
@@ -65,6 +69,7 @@ import { runtimeErrorLogFields } from "../lib/error-log-fields.js";
 import { recordAcceptedPromptHistoryEntry } from "../prompt-history.js";
 
 interface RequestThreadProvisionArgs {
+  mutationClaim?: ProviderThreadMessageMutationClaim;
   author: DispatchAuthor;
   environmentIntent: ThreadProvisionEnvironmentIntent;
   execution: ResolvedThreadExecutionOptions;
@@ -80,6 +85,7 @@ interface RequestThreadProvisionArgs {
 }
 
 interface RequestThreadTargetReprovisionArgs {
+  mutationClaim?: ProviderThreadMessageMutationClaim;
   beforeRequestAppendInTransaction?: SendThreadMessageTransactionPreflight;
   environment: EnvironmentRow;
   execution: ResolvedThreadExecutionOptions;
@@ -310,7 +316,12 @@ export function requestThreadProvision(
   deps: Pick<AppDeps, "db" | "hub">,
   args: RequestThreadProvisionArgs,
 ): RequestedThreadProvision {
-  return deps.db.transaction(() => {
+  return deps.db.transaction((tx) => {
+    if (args.mutationClaim !== undefined)
+      assertProviderThreadMessageMutationClaimInTransaction(tx, {
+        claim: args.mutationClaim,
+        now: Date.now(),
+      });
     const { initiator, senderThreadId } = args.author;
     const target: TurnRequestTarget = { kind: "thread-start" };
     const request = appendClientTurnEvent(deps, {
@@ -361,13 +372,25 @@ export function requestThreadProvision(
       threadId: args.thread.id,
       context,
     });
+    if (args.mutationClaim !== undefined)
+      commitProviderThreadMessageMutationInTransaction(tx, {
+        claim: args.mutationClaim,
+        nativeRequestId: request.requestId,
+        queuedMessageId: null,
+        providerId: args.thread.providerId,
+        now: Date.now(),
+      });
     return { context, messageSequence: request.sequence };
   });
 }
 
-export function requestThreadEnvironmentRestore(
-  deps: Pick<AppDeps, "db" | "hub" | "logger">,
-  args: RequestThreadEnvironmentRestoreArgs,
+export function requestThreadEnvironmentOnlyProvision(
+  deps: Pick<AppDeps, "hub" | "logger"> & { db: DbQueryConnection },
+  args: {
+    thread: Thread;
+    environmentIntent: ThreadProvisionEnvironmentIntent;
+    titleProvided: boolean;
+  },
 ): ThreadProvisionContext | null {
   return deps.db.transaction(
     (tx) => {
@@ -376,24 +399,16 @@ export function requestThreadEnvironmentRestore(
         args.thread.id,
         { type: "provisioning.started" },
       );
-      if (prepared.refusal !== null) {
-        return null;
-      }
+      if (prepared.refusal !== null) return null;
       const context = createThreadStartup({
         clientRequestId: createClientTurnRequestId(),
-        environmentIntent: {
-          type: "provider",
-          environmentProviderId: args.provider.environmentProviderId,
-          machine: { type: "existing", hostId: args.environment.hostId },
-          inputs: args.provider.selection.inputs,
-          selectionResolved: true,
-        },
+        environmentIntent: args.environmentIntent,
         execution: null,
         fork: null,
         input: [],
         initiator: "user",
         seedWithoutRun: true,
-        titleProvided: true,
+        titleProvided: args.titleProvided,
       });
       saveThreadProvisionContext({
         replace: true,
@@ -407,11 +422,33 @@ export function requestThreadEnvironmentRestore(
   );
 }
 
+export function requestThreadEnvironmentRestore(
+  deps: Pick<AppDeps, "db" | "hub" | "logger">,
+  args: RequestThreadEnvironmentRestoreArgs,
+): ThreadProvisionContext | null {
+  return requestThreadEnvironmentOnlyProvision(deps, {
+    thread: args.thread,
+    environmentIntent: {
+      type: "provider",
+      environmentProviderId: args.provider.environmentProviderId,
+      machine: { type: "existing", hostId: args.environment.hostId },
+      inputs: args.provider.selection.inputs,
+      selectionResolved: true,
+    },
+    titleProvided: true,
+  });
+}
+
 export function requestThreadTargetReprovision(
   deps: Pick<AppDeps, "db" | "hub">,
   args: RequestThreadTargetReprovisionArgs,
 ): RequestedThreadProvision {
-  return deps.db.transaction(() => {
+  return deps.db.transaction((tx) => {
+    if (args.mutationClaim !== undefined)
+      assertProviderThreadMessageMutationClaimInTransaction(tx, {
+        claim: args.mutationClaim,
+        now: Date.now(),
+      });
     const request = appendReprovisionTurnRequest(deps, args);
     const context = createThreadStartup({
       clientRequestId: request.requestId,
@@ -447,6 +484,14 @@ export function requestThreadTargetReprovision(
       threadId: args.thread.id,
       context,
     });
+    if (args.mutationClaim !== undefined)
+      commitProviderThreadMessageMutationInTransaction(tx, {
+        claim: args.mutationClaim,
+        nativeRequestId: request.requestId,
+        queuedMessageId: null,
+        providerId: args.thread.providerId,
+        now: Date.now(),
+      });
     return { context, messageSequence: request.sequence };
   });
 }

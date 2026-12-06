@@ -143,6 +143,8 @@ describe("bb thread spawn command output", () => {
 
     expect(post).toHaveBeenCalledWith({
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         lifecycleOwnerThreadId: "owner-other-project",
         origin: "cli",
         startedOnBehalfOf: null,
@@ -371,6 +373,8 @@ describe("bb thread spawn command output", () => {
     expect(resolveLocalHostIdMock).not.toHaveBeenCalled();
     expect(post).toHaveBeenCalledWith({
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         origin: "cli",
         startedOnBehalfOf: null,
         originKind: null,
@@ -419,6 +423,8 @@ describe("bb thread spawn command output", () => {
 
     expect(post).toHaveBeenCalledWith({
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         origin: "cli",
         startedOnBehalfOf: null,
         originKind: null,
@@ -650,6 +656,8 @@ describe("bb thread spawn command output", () => {
 
     expect(post).toHaveBeenCalledWith({
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         origin: "cli",
         startedOnBehalfOf: null,
         originKind: null,
@@ -696,6 +704,8 @@ describe("bb thread spawn command output", () => {
 
     expect(post).toHaveBeenCalledWith({
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         origin: "cli",
         startedOnBehalfOf: null,
         originKind: null,
@@ -894,6 +904,8 @@ describe("bb thread spawn command output", () => {
 
     expect(post).toHaveBeenCalledWith({
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         origin: "cli",
         startedOnBehalfOf: null,
         originKind: null,
@@ -942,6 +954,8 @@ describe("bb thread spawn command output", () => {
     expect(resolveLocalHostIdMock).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith({
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         origin: "cli",
         startedOnBehalfOf: null,
         originKind: null,
@@ -1023,6 +1037,8 @@ describe("bb thread spawn command output", () => {
 
     expect(post).toHaveBeenCalledWith({
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         origin: "cli",
         startedOnBehalfOf: null,
         originKind: null,

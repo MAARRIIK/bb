@@ -11,7 +11,12 @@ import {
   type DbQueryConnection,
   type DbTransaction,
 } from "../connection.js";
-import { events, queuedTaskRuns, queuedThreadMessages } from "../schema.js";
+import {
+  agentTeamChatLaunches,
+  events,
+  queuedTaskRuns,
+  queuedThreadMessages,
+} from "../schema.js";
 import type { QueuedThreadMessageRow } from "./queued-thread-messages.js";
 import { queryInSqliteVariableBatches } from "./sqlite-variable-batches.js";
 
@@ -185,7 +190,22 @@ export function recordQueuedTaskRunsAdmittedInTransaction(
   },
 ): string[] {
   if (args.queuedMessages.some((row) => row.targetKind === "team"))
-    throw new Error("A team queue request cannot be admitted to a native provider turn");
+    throw new Error(
+      "A team queue request cannot be admitted to a native provider turn",
+    );
+  if (
+    tx
+      .select({ id: agentTeamChatLaunches.id })
+      .from(agentTeamChatLaunches)
+      .where(
+        and(
+          eq(agentTeamChatLaunches.originThreadId, args.threadId),
+          isNull(agentTeamChatLaunches.settledAt),
+        ),
+      )
+      .get() !== undefined
+  )
+    throw new Error("An unsettled team chat launch holds the origin queue");
   const ordinary = args.queuedMessages.filter(isQueuedAssistantTask);
   if (ordinary.length === 0) return [];
   for (const row of ordinary) ensureQueuedTaskRunInTransaction(tx, row);
@@ -203,6 +223,7 @@ export function recordQueuedTaskRunsAdmittedInTransaction(
     })
     .where(
       and(
+        eq(queuedTaskRuns.targetKind, "provider"),
         eq(queuedTaskRuns.threadId, args.threadId),
         eq(queuedTaskRuns.state, "queued"),
         inArray(
@@ -240,6 +261,7 @@ export function recordQueuedTaskRetryInTransaction(
     })
     .where(
       and(
+        eq(queuedTaskRuns.targetKind, "provider"),
         eq(queuedTaskRuns.threadId, args.threadId),
         eq(queuedTaskRuns.originalRequestId, args.originalRequestId),
         inArray(queuedTaskRuns.state, ["failed", "cancelled"]),
@@ -277,6 +299,7 @@ export function bindQueuedTaskRunsToTurnInTransaction(
     })
     .where(
       and(
+        eq(queuedTaskRuns.targetKind, "provider"),
         eq(queuedTaskRuns.threadId, args.threadId),
         eq(queuedTaskRuns.requestId, args.requestId),
         eq(queuedTaskRuns.state, "running"),
@@ -314,6 +337,7 @@ export function settleQueuedTaskRunsForTurnInTransaction(
     })
     .where(
       and(
+        eq(queuedTaskRuns.targetKind, "provider"),
         eq(queuedTaskRuns.threadId, args.threadId),
         eq(queuedTaskRuns.turnId, args.turnId),
         eq(queuedTaskRuns.state, "running"),
@@ -342,6 +366,7 @@ export function rejectQueuedTaskRunsInTransaction(
     })
     .where(
       and(
+        eq(queuedTaskRuns.targetKind, "provider"),
         eq(queuedTaskRuns.threadId, args.threadId),
         eq(queuedTaskRuns.requestId, args.requestId),
         eq(queuedTaskRuns.state, "running"),
@@ -389,6 +414,7 @@ export function interruptQueuedTaskRunsInTransaction(
     })
     .where(
       and(
+        eq(queuedTaskRuns.targetKind, "provider"),
         eq(queuedTaskRuns.threadId, args.threadId),
         eq(queuedTaskRuns.state, "running"),
         eq(queuedTaskRuns.providerId, args.source.providerId),

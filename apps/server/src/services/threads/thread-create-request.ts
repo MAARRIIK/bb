@@ -15,6 +15,8 @@ import type {
 } from "@bb/server-contract";
 
 export interface ThreadCreateServiceRequestInput {
+  clientMutationId?: string;
+  clientMessageId?: string;
   accountBindingId?: CreateThreadRequest["accountBindingId"];
   environment: CreateThreadEnvironmentArgs;
   executionInputSources?: CreateThreadRequest["executionInputSources"];

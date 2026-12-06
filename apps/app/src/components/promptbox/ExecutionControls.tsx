@@ -1,3 +1,6 @@
+import { useInterfaceTranslation } from "@/lib/interface-language";
+import { Button } from "@bb/shared-ui/button";
+import { Icon } from "@bb/shared-ui/icon";
 import { memo } from "react";
 import type {
   PermissionMode,
@@ -71,6 +74,8 @@ export interface ExecutionAgentOptionsConfig {
 }
 
 export interface ExecutionControlsProps {
+  teamDestination?: string;
+  teamStop?: { onStop: () => void; disabled: boolean };
   providerRouting?: SystemProvidersQuery;
   provider: ExecutionProviderConfig;
   model: ExecutionModelConfig;
@@ -83,6 +88,8 @@ export interface ExecutionControlsProps {
 }
 
 export const ExecutionControls = memo(function ExecutionControls({
+  teamDestination,
+  teamStop,
   provider,
   providerRouting,
   model,
@@ -93,6 +100,7 @@ export const ExecutionControls = memo(function ExecutionControls({
   providerSwitch,
   disabled,
 }: ExecutionControlsProps) {
+  const { t } = useInterfaceTranslation();
   const handleServiceTierChange = serviceTier?.onChange ?? (() => {});
   const selectedProviderId = provider.selectedId ?? "";
 
@@ -109,6 +117,33 @@ export const ExecutionControls = memo(function ExecutionControls({
     canSwitchProviders ||
     selectedProviderId.length > 0 ||
     handoff !== undefined;
+
+  const stopTeamControl =
+    teamStop === undefined ? null : (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-label={t("Stop team request")}
+        disabled={teamStop.disabled}
+        onClick={teamStop.onStop}
+      >
+        <Icon name="Square" className="size-3" />
+        {t("Stop")}
+      </Button>
+    );
+  if (teamDestination !== undefined)
+    return (
+      <span className="flex min-w-0 items-center gap-2">
+        <span
+          className="truncate text-xs text-muted-foreground"
+          title={teamDestination}
+        >
+          {t("Team · {name}", { name: teamDestination })}
+        </span>
+        {stopTeamControl}
+      </span>
+    );
 
   return (
     <>
@@ -147,6 +182,7 @@ export const ExecutionControls = memo(function ExecutionControls({
           providerSwitch={providerSwitch}
         />
       ) : null}
+      {stopTeamControl}
     </>
   );
 });

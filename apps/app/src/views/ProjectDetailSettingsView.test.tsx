@@ -19,6 +19,10 @@ import { ProjectDetailSettingsView } from "./ProjectDetailSettingsView";
 
 vi.mock("@/lib/sdk", () => ({
   sdk: {
+    experimental_agentTeams: {
+      list: vi.fn(async () => ({ teams: [], binding: null })),
+      bind: vi.fn(),
+    },
     hosts: {
       cloneDefaultPath: vi.fn(),
       directory: vi.fn(),

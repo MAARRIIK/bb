@@ -8,6 +8,28 @@ export type InterfaceTranslator = (
 const russian = new Map<string, string>(
   Object.entries({
     Configuration: "Настройки",
+    "Project team": "Команда проекта",
+    "Chat destination": "Кому отправлять сообщения",
+    "No team": "Без команды",
+    "Unavailable team": "Команда недоступна",
+    "Team unavailable": "Команда недоступна",
+    "Team · {name}": "Команда · {name}",
+    "Stop team request": "Остановить запрос команды",
+    Stop: "Остановить",
+    "Stop this team request": "Остановить этот запрос команды",
+    "New messages go to this team. Already accepted work keeps its original team settings.":
+      "Новые сообщения получает эта команда. Принятые запросы сохраняют прежние настройки команды.",
+    "Could not load project teams.": "Не удалось загрузить команды проекта.",
+    "Failed to update project team.": "Не удалось изменить команду проекта.",
+    "Create a team with bb project team save to attach it here.":
+      "Создай команду командой bb project team save, чтобы прикрепить её здесь.",
+    "Loading chat destination...": "Загрузка получателя сообщений…",
+    "Could not load the project's team configuration.":
+      "Не удалось загрузить настройки команды проекта.",
+    "Attach a project team to continue":
+      "Прикрепи команду проекта, чтобы продолжить",
+    "Chat destination is unavailable.": "Получатель сообщений недоступен.",
+    "Queued team request": "Запрос команды в очереди",
     "Owner session": "Сеанс владельца",
     "Sign out": "Выйти",
     "Sign out of this browser session.": "Выйти из сеанса в этом браузере.",
@@ -51,6 +73,8 @@ const russian = new Map<string, string>(
     Scheduled: "Запланировано",
     "Scheduled for {time}": "Отправка: {time}",
     "Waiting for workspace": "Ожидание рабочей папки",
+    "Team is processing the previous request":
+      "Команда выполняет предыдущий запрос",
     "Preparing team request": "Подготовка запроса команды",
     "Waiting for team capacity": "Команда занята · ожидание свободного места",
     "Waiting for parent task capacity":

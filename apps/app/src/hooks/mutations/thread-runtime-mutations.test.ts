@@ -2,8 +2,10 @@ import { MutationObserver, type QueryClient } from "@tanstack/react-query";
 import type { ThreadQueuedMessage } from "@bb/domain";
 import type {
   ExistingThreadExecutionInputSources,
+  SendMessageResponse,
   ThreadResponse,
   ThreadTimelineResponse,
+  UpdateQueuedMessageResponse,
 } from "@bb/server-contract";
 import { createDeferredPromise } from "@bb/test-helpers";
 import { makeThreadQueuedMessage as makeThreadQueuedMessageFixture } from "@bb/test-helpers/domain-fixtures";
@@ -29,6 +31,7 @@ import {
   sendThreadMessageMutationOptions,
   sendThreadQueuedMessageMutationOptions,
   setThreadQueuedMessageGroupBoundaryMutationOptions,
+  updateThreadQueuedMessageMutationOptions,
 } from "./thread-runtime-mutations";
 
 vi.mock("@/lib/sdk", async (importOriginal) => {
@@ -42,6 +45,7 @@ vi.mock("@/lib/sdk", async (importOriginal) => {
         editMessage: vi.fn(),
         queuedMessages: {
           delete: vi.fn(),
+          update: vi.fn(),
           list: vi.fn(),
           send: vi.fn(),
           setGroupBoundary: vi.fn(),
@@ -150,6 +154,9 @@ beforeEach(() => {
     ok: true,
     progress: "complete",
   });
+  vi.mocked(sdk.threads.queuedMessages.update).mockResolvedValue(
+    makeQueuedMessage(),
+  );
   vi.mocked(sdk.threads.queuedMessages.list).mockResolvedValue([
     makeQueuedMessage(),
   ]);
@@ -447,11 +454,227 @@ describe("thread runtime mutations", () => {
 
     expect(
       queryClient
-        .getQueryData<
-          ThreadQueuedMessage[]
-        >(threadQueuedMessagesQueryKey("thread-1"))
+        .getQueryData<ThreadQueuedMessage[]>(
+          threadQueuedMessagesQueryKey("thread-1"),
+        )
         ?.map((queuedMessage) => queuedMessage.id),
     ).toEqual(["qmsg-2"]);
+  });
+
+  it("retains a deleted team's original target and mutation ID after optimistic removal and retry", async () => {
+    const queryClient = createTestQueryClient();
+    const key = threadQueuedMessagesQueryKey("thread-1");
+    const original = makeQueuedMessage({
+      targetKind: "team",
+      teamIntentId: "intent-original",
+      updatedAt: 10,
+    });
+    queryClient.setQueryData(key, [original]);
+    const request = { id: "thread-1", queuedMessageId: original.id };
+    vi.mocked(sdk.threads.queuedMessages.delete).mockImplementationOnce(
+      async () => {
+        expect(queryClient.getQueryData(key)).toEqual([]);
+        throw new Error("lost delete response");
+      },
+    );
+    const mutation = new MutationObserver(
+      queryClient,
+      deleteThreadQueuedMessageMutationOptions(queryClient),
+    );
+    await expect(mutation.mutate(request)).rejects.toThrow(
+      "lost delete response",
+    );
+    const replacement = makeQueuedMessage({
+      targetKind: "team",
+      teamIntentId: "intent-newer",
+      updatedAt: 20,
+      content: [{ type: "text", text: "newer source", mentions: [] }],
+    });
+    queryClient.setQueryData(key, [replacement]);
+    await mutation.mutate(request);
+    const first = vi.mocked(sdk.threads.queuedMessages.delete).mock
+      .calls[0]![0];
+    const retry = vi.mocked(sdk.threads.queuedMessages.delete).mock
+      .calls[1]![0];
+    expect(first).toMatchObject({
+      threadId: "thread-1",
+      queuedMessageId: original.id,
+      expectedIntentId: "intent-original",
+      expectedUpdatedAt: 10,
+      clientMutationId: expect.any(String),
+    });
+    expect(retry).toEqual(first);
+    expect(queryClient.getQueryData(key)).toEqual([replacement]);
+    queryClient.clear();
+  });
+
+  it("retries a team update with its original identity and target without overwriting a newer queue row", async () => {
+    const queryClient = createTestQueryClient();
+    const key = threadQueuedMessagesQueryKey("thread-1");
+    const original = makeQueuedMessage({
+      targetKind: "team",
+      teamIntentId: "intent-original",
+      updatedAt: 10,
+    });
+    queryClient.setQueryData(key, [original]);
+    const request = {
+      id: "thread-1",
+      queuedMessageId: original.id,
+      expectedUpdatedAt: original.updatedAt,
+      input: [{ type: "text" as const, text: "edited original", mentions: [] }],
+    };
+    vi.mocked(sdk.threads.queuedMessages.update)
+      .mockRejectedValueOnce(new Error("lost update response"))
+      .mockResolvedValueOnce({
+        kind: "historical-team-mutation",
+        receipt: {
+          clientMutationId: "original-mutation",
+          clientMessageId: "original-message",
+          intentId: "intent-original",
+          queuedMessageId: original.id,
+          state: "cancelled",
+          cancelledReason: "replaced",
+        },
+      });
+    const mutation = new MutationObserver(
+      queryClient,
+      updateThreadQueuedMessageMutationOptions(queryClient),
+    );
+    await expect(mutation.mutate(request)).rejects.toThrow(
+      "lost update response",
+    );
+    const replacement = makeQueuedMessage({
+      targetKind: "team",
+      teamIntentId: "intent-newer",
+      updatedAt: 20,
+      content: [{ type: "text", text: "newer source", mentions: [] }],
+    });
+    queryClient.setQueryData(key, [replacement]);
+    await mutation.mutate(request);
+    const first = vi.mocked(sdk.threads.queuedMessages.update).mock
+      .calls[0]![0];
+    const retry = vi.mocked(sdk.threads.queuedMessages.update).mock
+      .calls[1]![0];
+    expect(first).toMatchObject({
+      threadId: "thread-1",
+      queuedMessageId: original.id,
+      expectedIntentId: "intent-original",
+      expectedUpdatedAt: 10,
+      clientMutationId: expect.any(String),
+      clientMessageId: expect.any(String),
+    });
+    expect(retry).toEqual(first);
+    expect(queryClient.getQueryData(key)).toEqual([replacement]);
+    queryClient.clear();
+  });
+
+  it.each(["historical", "canonical"] as const)(
+    "handles a delayed %s team acknowledgement without overwriting a newer queue row",
+    async (kind) => {
+      const queryClient = createTestQueryClient();
+      const key = threadQueuedMessagesQueryKey("thread-1");
+      const original = makeQueuedMessage({
+        targetKind: "team",
+        teamIntentId: "intent-original",
+        updatedAt: 10,
+      });
+      queryClient.setQueryData(key, [original]);
+      const pending = createDeferredPromise<UpdateQueuedMessageResponse>();
+      const started = createDeferredPromise<void>();
+      vi.mocked(sdk.threads.queuedMessages.update).mockImplementationOnce(
+        () => {
+          started.resolve();
+          return pending.promise;
+        },
+      );
+      const mutation = new MutationObserver(
+        queryClient,
+        updateThreadQueuedMessageMutationOptions(queryClient),
+      );
+      const operation = mutation.mutate({
+        id: "thread-1",
+        queuedMessageId: original.id,
+        expectedUpdatedAt: original.updatedAt,
+        input: [{ type: "text", text: "edited original", mentions: [] }],
+      });
+      await started.promise;
+      const replacement = makeQueuedMessage({
+        targetKind: "team",
+        teamIntentId: "intent-newer",
+        updatedAt: 20,
+        content: [{ type: "text", text: "newer source", mentions: [] }],
+      });
+      queryClient.setQueryData(key, [replacement]);
+      const acknowledgement = {
+        kind: "historical-team-mutation",
+        receipt: {
+          clientMutationId: "original-mutation",
+          clientMessageId: "original-message",
+          intentId: "intent-original",
+          queuedMessageId: original.id,
+          state: "cancelled",
+          cancelledReason: "replaced",
+        },
+      } satisfies UpdateQueuedMessageResponse;
+      const response =
+        kind === "historical"
+          ? acknowledgement
+          : {
+              ...original,
+              content: [
+                {
+                  type: "text" as const,
+                  text: "edited original",
+                  mentions: [],
+                },
+              ],
+              updatedAt: 11,
+            };
+      pending.resolve(response);
+      await expect(operation).resolves.toEqual(response);
+      expect(queryClient.getQueryData(key)).toEqual([replacement]);
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+      queryClient.clear();
+    },
+  );
+
+  it("preserves a newer team replacement when an initial send reply arrives after realtime", async () => {
+    const queryClient = createTestQueryClient();
+    const key = threadQueuedMessagesQueryKey("thread-1");
+    queryClient.setQueryData(key, []);
+    const pending = createDeferredPromise<SendMessageResponse>();
+    const started = createDeferredPromise<void>();
+    vi.mocked(sdk.threads.send).mockImplementationOnce(() => {
+      started.resolve();
+      return pending.promise;
+    });
+    const mutation = new MutationObserver(
+      queryClient,
+      sendThreadMessageMutationOptions(queryClient),
+    );
+    const operation = mutation.mutate({
+      id: "thread-1",
+      mode: "auto",
+      input: [{ type: "text", text: "initial source", mentions: [] }],
+    });
+    await started.promise;
+    const accepted = makeQueuedMessage({
+      targetKind: "team",
+      teamIntentId: "intent-accepted",
+      updatedAt: 10,
+      content: [{ type: "text", text: "initial source", mentions: [] }],
+    });
+    const replacement = makeQueuedMessage({
+      targetKind: "team",
+      teamIntentId: "intent-newer",
+      updatedAt: 20,
+      content: [{ type: "text", text: "newer source", mentions: [] }],
+    });
+    queryClient.setQueryData(key, [replacement]);
+    pending.resolve({ ok: true, delivery: "queued", queuedMessage: accepted });
+    await operation;
+    expect(queryClient.getQueryData(key)).toEqual([replacement]);
+    queryClient.clear();
   });
 
   it("sets the queued-message group boundary through the API", async () => {

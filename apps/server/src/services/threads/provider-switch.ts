@@ -1,3 +1,4 @@
+import { assertProviderThreadExecution } from "./thread-execution-guard.js";
 import { createHash } from "node:crypto";
 import {
   getEnvironment,
@@ -37,6 +38,7 @@ function fingerprint(
 }
 
 function switchableThread(deps: Deps, threadId: string) {
+  assertProviderThreadExecution(deps.db, threadId);
   if (getThreadProviderAccountBinding(deps.db, threadId) !== null)
     throw new ApiError(
       409,

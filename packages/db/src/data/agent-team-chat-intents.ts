@@ -281,6 +281,8 @@ export function getAgentTeamChatIntent(
     .get();
   if (row === undefined) return null;
   requireIdentifier(row.originThreadId);
+  if (row.originProvisioningId !== null) requireIdentifier(row.originProvisioningId);
+  if (row.resolvedOriginEnvironmentId !== null) requireIdentifier(row.resolvedOriginEnvironmentId);
   requireIdentifier(row.clientMessageId);
   requireIdentifier(row.queuedMessageId);
   requireHash(row.sourceHash);

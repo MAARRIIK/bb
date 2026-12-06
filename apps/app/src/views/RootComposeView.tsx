@@ -412,7 +412,11 @@ export function RootComposeView() {
 
   const handleSubmit = useCallback(
     async (request: NewThreadComposerSubmission) => {
-      const { sendAt, ...requestFields } = request;
+      const {
+        sendAt,
+        teamDestination: _teamDestination,
+        ...requestFields
+      } = request;
       const thread = await createThread.mutateAsync({
         ...requestFields,
         ...placement,

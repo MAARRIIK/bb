@@ -30,6 +30,8 @@ import {
   iterateThreadListCacheEntries,
 } from "./thread-list-cache-data";
 import {
+  projectAgentTeamsQueryKey,
+  agentTeamDestinationQueryKey,
   allHostQueryKeyPrefix,
   allMachineEnvironmentQueryKeyPrefix,
   allPluginCatalogSearchQueryKeyPrefix,
@@ -403,6 +405,11 @@ export const REALTIME_THREAD_CHANGE_REGISTRY = {
   "queue-changed": {
     flush: "debounced",
     dirty: [
+      ({ threadId }) => [
+        threadId === undefined
+          ? ["agentTeamDestination"]
+          : agentTeamDestinationQueryKey(threadId),
+      ],
       getThreadQueueContentInvalidationQueryKeys,
       dirtyActiveThreadListQueries,
     ],
@@ -493,7 +500,15 @@ export const REALTIME_PROJECT_CHANGE_REGISTRY = {
     dirty: [getProjectListInvalidationQueryKeys],
   },
   "project-updated": {
-    dirty: [getProjectListInvalidationQueryKeys],
+    dirty: [
+      getProjectListInvalidationQueryKeys,
+      ({ projectId }) => [
+        projectId === undefined
+          ? ["projectAgentTeams"]
+          : projectAgentTeamsQueryKey(projectId),
+        ["agentTeamDestination"],
+      ],
+    ],
   },
   "project-deleted": {
     dirty: [getProjectListInvalidationQueryKeys],

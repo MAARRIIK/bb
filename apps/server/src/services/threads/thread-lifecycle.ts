@@ -1,3 +1,4 @@
+import { assertProviderThreadExecution } from "./thread-execution-guard.js";
 import {
   requireCurrentProviderSession,
   isCurrentProviderSession,
@@ -392,6 +393,7 @@ export async function prepareReadyThreadTurnCommand(
   deps: LoggedWorkSessionDeps,
   args: Omit<ThreadStartCommandArgs, "fork"> & { mayJoinRunningTurn: boolean },
 ): Promise<PreparedReadyThreadTurnCommand> {
+  assertProviderThreadExecution(deps.db, args.thread.id);
   await ensureHostSessionReadyForWork(deps, {
     hostId: args.environment.hostId,
   });
@@ -713,6 +715,7 @@ export async function requestThreadStart(
   deps: CommandResultSideEffectsDeps,
   args: ThreadStartCommandArgs,
 ): Promise<void> {
+  assertProviderThreadExecution(deps.db, args.thread.id);
   if (hasThreadStartTurnRequest(deps.db, args.thread.id)) {
     return;
   }

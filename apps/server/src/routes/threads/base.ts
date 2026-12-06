@@ -396,9 +396,6 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
   });
 
   post(routes.create, async (context, payload) => {
-    if (payload.sectionId) {
-      requireThreadSection(deps, payload.sectionId);
-    }
     const thread = await createThreadFromRequest(deps, {
       ...payload,
       clientLanguage: requestClientLanguage(

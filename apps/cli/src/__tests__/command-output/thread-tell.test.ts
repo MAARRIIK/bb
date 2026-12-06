@@ -229,6 +229,8 @@ describe("bb thread tell command output", () => {
     expect(post).toHaveBeenCalledWith({
       param: { id: "thread-queue-tell" },
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         input: [{ type: "text", text: "hello", mentions: [] }],
         mode: "queue-if-active",
       },
@@ -247,6 +249,8 @@ describe("bb thread tell command output", () => {
     expect(post).toHaveBeenCalledWith({
       param: { id: "thread-auto-tell" },
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         input: [{ type: "text", text: "hello", mentions: [] }],
         mode: "auto",
       },
@@ -278,6 +282,8 @@ describe("bb thread tell command output", () => {
     expect(post).toHaveBeenCalledWith({
       param: { id: "thread-execution-options" },
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         input: [{ type: "text", text: "hello", mentions: [] }],
         mode: "steer-if-active",
         model: "gpt-5.5",
@@ -308,6 +314,8 @@ describe("bb thread tell command output", () => {
     expect(post).toHaveBeenCalledWith({
       param: { id: "thread-plan" },
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         input: [
           {
             type: "text",
@@ -411,6 +419,8 @@ describe("bb thread tell command output", () => {
         expect(post).toHaveBeenCalledWith({
           param: { id: "thread-attachments" },
           json: {
+            clientMutationId: expect.any(String),
+            clientMessageId: expect.any(String),
             input: [
               { type: "text", text: "review these", mentions: [] },
               { type: "localFile", path: "existing-report.pdf" },
@@ -438,6 +448,8 @@ describe("bb thread tell command output", () => {
     expect(post).toHaveBeenCalledWith({
       param: { id: "thread-receiver" },
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         input: [{ type: "text", text: "hello from sender", mentions: [] }],
         mode: "steer-if-active",
         senderThreadId: "thread-sender",
@@ -455,6 +467,8 @@ describe("bb thread tell command output", () => {
     expect(post).toHaveBeenCalledWith({
       param: { id: "thread-self" },
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         input: [{ type: "text", text: "self note", mentions: [] }],
         mode: "steer-if-active",
       },

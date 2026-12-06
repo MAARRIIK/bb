@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { publishedMigrationWhensByTag } from "../src/migration-history.js";
 import {
   dropProviderProvenanceColumns,
+  dropAgentTeamChatLaunchSchema,
   dropPluginEnabledFollowsDefaultColumn,
   dropIdleLifecycleIndexes,
   rewindThreadPruningWork,
@@ -3127,6 +3128,7 @@ describe("migrate", () => {
 
     try {
       migrate(db);
+      dropAgentTeamChatLaunchSchema(db);
       db.$client
         .prepare("DROP INDEX IF EXISTS `threads_source_origin_idx`")
         .run();

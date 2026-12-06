@@ -1,4 +1,22 @@
 import {
+  deleteQueuedMessageQuerySchema,
+  type UpdateQueuedMessageResponse,
+} from "./api/threads.js";
+import {
+  stopThreadRequestSchema,
+  type StopThreadRequest,
+} from "./api/threads.js";
+import {
+  saveAgentTeamRequestSchema,
+  setProjectAgentTeamRequestSchema,
+  type SaveAgentTeamRequest,
+  type SetProjectAgentTeamRequest,
+  type ProjectAgentTeamsResponse,
+  type ProjectAgentTeamBinding,
+  type AgentTeamDestination,
+} from "./api/agent-teams.js";
+import type { AgentTeamDefinition } from "@bb/domain";
+import {
   providerAccountBindingScopeSchema,
   type ProviderAccountBindingScope,
   type ProviderAccountBindingInfo,
@@ -464,6 +482,42 @@ export const publicApiRoutes = {
         promptHistoryListQuerySchema,
       ),
       response: jsonResponse<PromptHistoryListResponse>(),
+    }),
+  },
+  agentTeams: {
+    destination: defineRoute({
+      path: "/threads/:id/team-destination",
+      method: "get",
+      request: noRequest<PathProjectId>(),
+      response: jsonResponse<AgentTeamDestination>(),
+    }),
+    list: defineRoute({
+      path: "/projects/:id/agent-teams",
+      method: "get",
+      request: noRequest<PathProjectId>(),
+      response: jsonResponse<ProjectAgentTeamsResponse>(),
+    }),
+    get: defineRoute({
+      path: "/projects/:id/agent-teams/:teamId",
+      method: "get",
+      request: noRequest<{ param: { id: string; teamId: string } }>(),
+      response: jsonResponse<AgentTeamDefinition>(),
+    }),
+    save: defineRoute({
+      path: "/projects/:id/agent-teams",
+      method: "post",
+      request: jsonRequest<PathProjectId, SaveAgentTeamRequest>(
+        saveAgentTeamRequestSchema,
+      ),
+      response: jsonResponse<AgentTeamDefinition>(),
+    }),
+    bind: defineRoute({
+      path: "/projects/:id/agent-team",
+      method: "post",
+      request: jsonRequest<PathProjectId, SetProjectAgentTeamRequest>(
+        setProjectAgentTeamRequestSchema,
+      ),
+      response: jsonResponse<ProjectAgentTeamBinding | null>(),
     }),
   },
   projects: {
@@ -1568,7 +1622,7 @@ export const publicApiRoutes = {
         PathThreadAndQueuedMessage,
         UpdateQueuedMessageRequest
       >(updateQueuedMessageRequestSchema),
-      response: jsonResponse<ThreadQueuedMessage>(),
+      response: jsonResponse<UpdateQueuedMessageResponse>(),
     }),
     sendQueuedMessage: defineRoute({
       path: "/threads/:id/queued-messages/:queuedMessageId/send",
@@ -1630,13 +1684,23 @@ export const publicApiRoutes = {
     deleteQueuedMessage: defineRoute({
       path: "/threads/:id/queued-messages/:queuedMessageId",
       method: "delete",
-      request: noRequest<PathThreadAndQueuedMessage>(),
+      request: queryRequest<
+        PathThreadAndQueuedMessage,
+        {
+          clientMutationId?: string;
+          expectedIntentId?: string;
+          expectedUpdatedAt?: string;
+        },
+        typeof deleteQueuedMessageQuerySchema
+      >(deleteQueuedMessageQuerySchema),
       response: jsonResponse<OperationResponse>(),
     }),
     stop: defineRoute({
       path: "/threads/:id/stop",
       method: "post",
-      request: noRequest<PathId>(),
+      request: jsonRequest<PathId, StopThreadRequest>(stopThreadRequestSchema, {
+        allowEmptyBody: true,
+      }),
       response: jsonResponse<OperationResponse & { status: ThreadStatus }>(),
     }),
     compact: defineRoute({

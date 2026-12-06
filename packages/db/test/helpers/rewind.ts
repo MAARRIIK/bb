@@ -1,8 +1,198 @@
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import type { DbConnection } from "../../src/index.js";
+import { createConnection, type DbConnection } from "../../src/index.js";
+
+let beforeChatLaunchSchema: {
+  migrationWhen: number;
+  tables: Record<string, string>;
+  columnAdditions: string[];
+} | null = null;
+
+function schemaBeforeChatLaunch() {
+  if (beforeChatLaunchSchema !== null) return beforeChatLaunchSchema;
+  const migrations = readMigrationFiles({
+    migrationsFolder: fileURLToPath(new URL("../../drizzle", import.meta.url)),
+  });
+  const launch = migrations.find((migration) =>
+    migration.sql.some((statement) =>
+      statement.includes("CREATE TABLE `agent_team_chat_launches`"),
+    ),
+  );
+  if (launch === undefined)
+    throw new Error("Team chat launch migration missing");
+  const historical = createConnection(":memory:");
+  try {
+    historical.$client.pragma("foreign_keys = OFF");
+    historical.$client.exec(
+      "CREATE TEMP TABLE bb_migration_local_host (id TEXT PRIMARY KEY); CREATE TEMP TABLE bb_migration_existing_installation (existing INTEGER NOT NULL); INSERT INTO bb_migration_existing_installation VALUES (0); CREATE TEMP TABLE bb_migration_queued_message_groups (id TEXT PRIMARY KEY, group_with_next INTEGER NOT NULL)",
+    );
+    historical.transaction(() => {
+      for (const migration of migrations) {
+        if (migration.folderMillis >= launch.folderMillis) break;
+        for (const statement of migration.sql)
+          historical.$client.exec(statement);
+      }
+    });
+    const tables: Record<string, string> = {};
+    for (const table of [
+      "threads",
+      "queued_task_runs",
+      "thread_message_mutations",
+    ]) {
+      const row = historical.$client
+        .prepare<[string], { sql: string }>(
+          "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+        )
+        .get(table);
+      if (row === undefined)
+        throw new Error("Historical launch table missing: " + table);
+      tables[table] = row.sql;
+    }
+    beforeChatLaunchSchema = {
+      migrationWhen: launch.folderMillis,
+      tables,
+      columnAdditions: migrations
+        .filter((migration) => migration.folderMillis < launch.folderMillis)
+        .flatMap((migration) => migration.sql)
+        .filter((statement) =>
+          statement.trimStart().startsWith("ALTER TABLE "),
+        ),
+    };
+    return beforeChatLaunchSchema;
+  } finally {
+    historical.$client.close();
+  }
+}
+
+function restoreTableBeforeChatLaunch(
+  db: DbConnection,
+  table: string,
+  create: string,
+): void {
+  const columns = db.$client
+    .prepare<[], { name: string }>(`PRAGMA table_info(${table})`)
+    .all();
+  const originalNames = new Set(columns.map((column) => column.name));
+  const indexes = db.$client
+    .prepare<[string], { sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL",
+    )
+    .all(table);
+  db.$client.exec(
+    `CREATE TEMP TABLE __before_launch_rewind AS SELECT * FROM ${table}; DROP TABLE ${table}`,
+  );
+  db.$client.exec(create);
+  const historicalColumns = db.$client
+    .prepare<[], { name: string }>(`PRAGMA table_info(${table})`)
+    .all();
+  for (const column of historicalColumns) {
+    if (!originalNames.has(column.name))
+      db.$client.exec(`ALTER TABLE ${table} DROP COLUMN "${column.name}"`);
+  }
+  const historicalNames = new Set(
+    historicalColumns.map((column) => column.name),
+  );
+  const removed = new Set(
+    table === "threads"
+      ? ["execution_kind"]
+      : table === "queued_task_runs"
+        ? ["team_launch_id", "team_result_id"]
+        : [
+            "reservation_state",
+            "reservation_claim_token",
+            "reservation_lease_until",
+            "reservation_uncertainty",
+          ],
+  );
+  for (const column of columns) {
+    if (historicalNames.has(column.name) || removed.has(column.name)) continue;
+    const addition = schemaBeforeChatLaunch().columnAdditions.find(
+      (statement) =>
+        statement
+          .trimStart()
+          .startsWith("ALTER TABLE `" + table + "` ADD `" + column.name + "`"),
+    );
+    if (addition === undefined)
+      throw new Error(
+        "Historical column definition missing: " + table + "." + column.name,
+      );
+    db.$client.exec(addition);
+  }
+  const names = columns
+    .filter((column) => !removed.has(column.name))
+    .map((column) => `"${column.name}"`)
+    .join(", ");
+  db.$client.exec(
+    `INSERT INTO ${table} (${names}) SELECT ${names} FROM __before_launch_rewind; DROP TABLE __before_launch_rewind`,
+  );
+  for (const index of indexes) db.$client.exec(index.sql);
+}
+
+export function dropAgentTeamChatLaunchSchema(db: DbConnection): void {
+  const columns = db.$client
+    .prepare<[], { name: string }>("PRAGMA table_info(threads)")
+    .all();
+  if (!columns.some((column) => column.name === "execution_kind")) return;
+  if (db.$client.inTransaction)
+    throw new Error(
+      "Rewind launch schema before beginning the historical fixture transaction",
+    );
+  if (
+    db.$client
+      .prepare(
+        "SELECT 1 FROM threads WHERE execution_kind <> 'provider' LIMIT 1",
+      )
+      .get() ||
+    db.$client.prepare("SELECT 1 FROM agent_team_chat_launches LIMIT 1").get()
+  )
+    throw new Error("Cannot rewind populated team chat launches");
+  const mutationColumns = db.$client
+    .prepare<[], { name: string }>(
+      "PRAGMA table_info(thread_message_mutations)",
+    )
+    .all();
+  if (
+    mutationColumns.some((column) => column.name === "reservation_state") &&
+    db.$client
+      .prepare(
+        "SELECT 1 FROM thread_message_mutations WHERE reservation_state IS NOT NULL OR reservation_claim_token IS NOT NULL OR reservation_lease_until IS NOT NULL OR reservation_uncertainty IS NOT NULL LIMIT 1",
+      )
+      .get()
+  )
+    throw new Error("Cannot rewind provider mutation reservations");
+  const historical = schemaBeforeChatLaunch();
+  const foreignKeys = db.$client.pragma("foreign_keys", { simple: true });
+  db.$client.pragma("foreign_keys = OFF");
+  try {
+    db.transaction(
+      () => {
+        restoreTableBeforeChatLaunch(
+          db,
+          "queued_task_runs",
+          historical.tables.queued_task_runs!,
+        );
+        db.$client.exec(
+          "DROP TABLE IF EXISTS agent_team_chat_launch_members; DROP TABLE IF EXISTS agent_team_chat_launches",
+        );
+        restoreTableBeforeChatLaunch(
+          db,
+          "thread_message_mutations",
+          historical.tables.thread_message_mutations!,
+        );
+        restoreTableBeforeChatLaunch(db, "threads", historical.tables.threads!);
+        db.$client
+          .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
+          .run(historical.migrationWhen);
+      },
+      { behavior: "immediate" },
+    );
+  } finally {
+    db.$client.pragma(`foreign_keys = ${foreignKeys === 1 ? "ON" : "OFF"}`);
+  }
+}
 
 export function dropTeamChatQueueTargetSchema(db: DbConnection): void {
+  dropAgentTeamChatLaunchSchema(db);
   const columns = db.$client
     .prepare<[], { name: string }>("PRAGMA table_info(queued_thread_messages)")
     .all();
@@ -80,6 +270,7 @@ export function dropTeamChatQueueTargetSchema(db: DbConnection): void {
 }
 
 export function dropAgentTeamChatSchema(db: DbConnection): void {
+  dropAgentTeamChatLaunchSchema(db);
   db.$client.exec(
     "DROP TABLE IF EXISTS thread_message_mutations; DROP TABLE IF EXISTS agent_team_chat_source_attachment_refs; DROP TABLE IF EXISTS agent_team_chat_intents",
   );

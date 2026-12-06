@@ -1,3 +1,4 @@
+import { dropAgentTeamChatLaunchSchema } from "./helpers/rewind.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +15,51 @@ import {
 import { createMigratedConnection } from "../src/testing.js";
 
 describe("team chat queue migration", () => {
+  it("refuses to rewind provider reservation receipts and leaves their schema, ledger and data intact", () => {
+    const db = createMigratedConnection();
+    try {
+      const thread = createThread(db, noopNotifier, {
+        projectId: PERSONAL_PROJECT_ID,
+        providerId: "codex",
+      });
+      db.$client
+        .prepare(
+          "INSERT INTO thread_message_mutations (scope_key, client_mutation_id, operation, mutation_hash, thread_id, target_kind, client_message_id, reservation_state, reservation_claim_token, reservation_lease_until, created_at) VALUES (?, ?, 'send', ?, ?, 'provider', ?, 'reserved', ?, ?, ?)",
+        )
+        .run(
+          "thread:" + thread.id,
+          "reserved_mutation",
+          "a".repeat(64),
+          thread.id,
+          "reserved_message",
+          "reserved_claim",
+          2000,
+          1000,
+        );
+      const state = () => ({
+        mutations: db.$client
+          .prepare("SELECT * FROM thread_message_mutations")
+          .all(),
+        ledger: db.$client
+          .prepare("SELECT * FROM __drizzle_migrations ORDER BY 1")
+          .all(),
+        schema: db.$client
+          .prepare(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name",
+          )
+          .all(),
+      });
+      const before = state();
+      expect(() => dropAgentTeamChatLaunchSchema(db)).toThrow(
+        "Cannot rewind provider mutation reservations",
+      );
+      expect(state()).toEqual(before);
+      expect(db.$client.pragma("foreign_keys", { simple: true })).toBe(1);
+      expect(db.$client.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      db.$client.close();
+    }
+  });
   it("preserves populated 0184 native queue and task runs through 0185, rerun and reopen", async () => {
     const db = createMigratedConnection();
     const directory = mkdtempSync(join(tmpdir(), "team-queue-upgrade-"));
@@ -26,6 +72,15 @@ describe("team chat queue migration", () => {
       });
       await db.$client.backup(path);
       historical = createConnection(path);
+      dropAgentTeamChatLaunchSchema(historical);
+      expect(
+        historical.$client
+          .prepare<[], { name: string }>(
+            "PRAGMA table_info(thread_message_mutations)",
+          )
+          .all()
+          .some((column) => column.name.startsWith("reservation_")),
+      ).toBe(false);
       const migrations = readMigrationFiles({
         migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url)),
       });
@@ -134,7 +189,9 @@ describe("team chat queue migration", () => {
       const before = {
         queue: rows("queued_thread_messages"),
         tasks: rows("queued_task_runs"),
-        ledger: rows("__drizzle_migrations"),
+        ledger: db.$client
+          .prepare("SELECT * FROM __drizzle_migrations ORDER BY 1")
+          .all(),
       };
       expect(historical.$client.pragma("foreign_key_check")).toEqual([]);
       expect(
@@ -149,10 +206,19 @@ describe("team chat queue migration", () => {
         ledger: rows("__drizzle_migrations"),
       };
       const strip = (row: Record<string, unknown>) => {
-        const { target_kind, team_intent_id, route_hash, ...old } = row;
+        const {
+          target_kind,
+          team_intent_id,
+          route_hash,
+          team_launch_id,
+          team_result_id,
+          ...old
+        } = row;
         expect(target_kind).toBe("provider");
         expect(team_intent_id).toBeNull();
         if ("route_hash" in row) expect(route_hash).toBeNull();
+        if ("team_launch_id" in row) expect(team_launch_id).toBeNull();
+        if ("team_result_id" in row) expect(team_result_id).toBeNull();
         return old;
       };
       expect(

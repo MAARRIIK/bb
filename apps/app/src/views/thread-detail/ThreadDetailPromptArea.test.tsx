@@ -477,6 +477,11 @@ beforeEach(() => {
   testQueryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  mocks.teamDestination = {
+    kind: "provider",
+    reason: "project-default",
+    activeTeamLaunch: null,
+  };
   mocks.defaultExecutionOptions = null;
   mocks.executionInputSources = {};
   mocks.unknownReasoning = false;
@@ -2672,5 +2677,84 @@ describe("ThreadDetailPromptArea", () => {
         await created.promise;
       });
     });
+  });
+});
+
+it("submits a team follow-up while native execution defaults are unresolved", async () => {
+  mocks.teamDestination = {
+    kind: "team",
+    teamId: "project-team",
+    name: "Project team",
+    revision: 1,
+    entryRoleId: "lead",
+    activeTeamLaunch: null,
+  };
+  mocks.defaultExecutionOptions = undefined;
+  mocks.promptDraft.text = "team request";
+  mocks.sendMessageMutateAsync.mockResolvedValue(undefined);
+  renderPromptArea();
+  expect(screen.getByTestId("submit-mode").textContent).toBe("ready:");
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Submit composer" }));
+  });
+  await waitFor(() =>
+    expect(mocks.sendMessageMutateAsync).toHaveBeenCalledOnce(),
+  );
+  const request = mocks.sendMessageMutateAsync.mock.calls[0]![0];
+  expect(request).toMatchObject({
+    input: [{ type: "text", text: "team request", mentions: [] }],
+  });
+  for (const field of [
+    "model",
+    "reasoningLevel",
+    "executionInputSources",
+    "serviceTier",
+    "compactFirst",
+  ])
+    expect(request).not.toHaveProperty(field);
+});
+
+it("keeps native readiness for a managed execution destination", () => {
+  mocks.teamDestination = {
+    kind: "provider",
+    reason: "managed",
+    activeTeamLaunch: null,
+  };
+  mocks.defaultExecutionOptions = undefined;
+  renderPromptArea();
+  expect(screen.getByTestId("submit-mode").textContent).toBe(
+    "blocked:loading-execution-options",
+  );
+  expect(screen.getByTestId("selected-provider").textContent).toBe("codex");
+});
+
+it("stops the exact displayed launch using a copied request tuple", () => {
+  const activeTeamLaunch = {
+    launchId: "launch-captured",
+    requestId: "request-captured",
+    requestGeneration: 3,
+    rootTaskId: "task-captured",
+    rootTaskGeneration: 4,
+  };
+  mocks.teamDestination = {
+    kind: "team",
+    teamId: "team",
+    name: "Project team",
+    revision: 1,
+    entryRoleId: "lead",
+    activeTeamLaunch,
+  };
+  renderPromptArea();
+  fireEvent.click(screen.getByRole("button", { name: "Stop team request" }));
+  activeTeamLaunch.requestId = "new-request";
+  activeTeamLaunch.requestGeneration = 5;
+  expect(mocks.stopThreadMutate).toHaveBeenCalledOnce();
+  expect(mocks.stopThreadMutate).toHaveBeenCalledWith({
+    threadId: "thr_1",
+    team: {
+      launchId: "launch-captured",
+      requestId: "request-captured",
+      requestGeneration: 3,
+    },
   });
 });

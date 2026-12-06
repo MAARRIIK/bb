@@ -1,3 +1,7 @@
+import {
+  bindPendingAgentTeamChatOriginEnvironmentsInTransaction,
+  bindPendingAgentTeamChatOriginEnvironmentsBeforeStartupRewriteInTransaction,
+} from "./agent-team-chat-environments.js";
 import { prepareCachedQuery } from "../connection.js";
 import { markThreadPruningPolicyWork } from "./thread-pruning-work.js";
 import { copyProjectAttachmentOwnership } from "./project-attachments.js";
@@ -34,6 +38,9 @@ import type { DbConnection, DbTransaction } from "../connection.js";
 import type { DbQueryConnection } from "../connection.js";
 import type { DbNotifier } from "../notifier.js";
 import {
+  agentTeamChatLaunches,
+  agentTeamTaskExecutions,
+  agentTeamTasks,
   environments,
   events,
   pendingInteractions,
@@ -247,7 +254,10 @@ export function upsertThreadSearchSegments(
 
 export function upsertThreadSearchSegmentBatch(
   db: ThreadWriteConnection,
-  args: { segments: readonly UpsertThreadSearchSegmentInput[]; updatedAt: number },
+  args: {
+    segments: readonly UpsertThreadSearchSegmentInput[];
+    updatedAt: number;
+  },
 ): void {
   const segments = args.segments.flatMap((segment) => {
     const text = segment.text.trim();
@@ -315,6 +325,7 @@ function upsertThreadTitleSearchSegments(
 }
 
 export interface CreateThreadInput {
+  executionKind?: import("@bb/domain").ThreadExecutionKind;
   projectId: string;
   environmentId?: string | null;
   providerId: string;
@@ -376,6 +387,7 @@ export function createThread(
           id,
           projectId: input.projectId,
           environmentId: input.environmentId ?? null,
+          executionKind: input.executionKind ?? "provider",
           providerId: input.providerId,
           title: input.title ?? null,
           titleFallback: input.titleFallback ?? null,
@@ -915,7 +927,7 @@ function normalizeThreadSearchHighlightText(text: string): {
   const originalStarts: number[] = [];
   const originalEnds: number[] = [];
 
-  for (let index = 0; index < text.length; ) {
+  for (let index = 0; index < text.length;) {
     const codePoint = text.codePointAt(index);
     if (codePoint === undefined) {
       break;
@@ -2203,6 +2215,44 @@ export function deleteThread(
       .get()
   )
     return false;
+  if (
+    db
+      .select({ id: agentTeamChatLaunches.id })
+      .from(agentTeamChatLaunches)
+      .where(
+        and(
+          eq(agentTeamChatLaunches.originThreadId, id),
+          isNull(agentTeamChatLaunches.settledAt),
+        ),
+      )
+      .limit(1)
+      .get()
+  )
+    return false;
+  if (
+    db
+      .select({ id: agentTeamTaskExecutions.id })
+      .from(agentTeamTaskExecutions)
+      .innerJoin(
+        agentTeamTasks,
+        eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+      )
+      .innerJoin(
+        agentTeamChatLaunches,
+        eq(agentTeamChatLaunches.requestId, agentTeamTasks.requestId),
+      )
+      .where(
+        and(
+          eq(agentTeamTaskExecutions.threadId, id),
+          isNull(agentTeamChatLaunches.settledAt),
+        ),
+      )
+      .get() !== undefined
+  )
+    return false;
+  db.delete(agentTeamChatLaunches)
+    .where(eq(agentTeamChatLaunches.originThreadId, id))
+    .run();
   db.delete(threads).where(eq(threads.id, id)).run();
   notifier.notifyThread(id, ["thread-deleted"], {
     projectId: existing.projectId,
@@ -2549,23 +2599,45 @@ export function setStartingThreadProvisioningStartupContext(
     threadId: string;
   },
 ): boolean {
-  return (
-    db
-      .update(threads)
-      .set({ startupContext: args.startupContext })
-      .where(
-        and(
-          eq(threads.id, args.threadId),
-          eq(threads.status, "starting"),
-          args.replace
-            ? undefined
-            : or(
-                isNull(threads.startupContext),
-                sql`json_extract(${threads.startupContext}, '$.kind') = 'provisioning' AND json_extract(${threads.startupContext}, '$.state.provisioningId') = ${args.provisioningId}`,
-              ),
-        ),
+  return db.transaction(
+    (tx) => {
+      const target = and(
+        eq(threads.id, args.threadId),
+        eq(threads.status, "starting"),
+        args.replace
+          ? undefined
+          : or(
+              isNull(threads.startupContext),
+              sql`json_extract(${threads.startupContext}, '$.kind') = 'provisioning' AND json_extract(${threads.startupContext}, '$.state.provisioningId') = ${args.provisioningId}`,
+            ),
+      );
+      if (
+        tx.select({ id: threads.id }).from(threads).where(target).get() ===
+        undefined
       )
-      .run().changes > 0
+        return false;
+      const now = Date.now();
+      bindPendingAgentTeamChatOriginEnvironmentsBeforeStartupRewriteInTransaction(
+        tx,
+        { threadId: args.threadId, startupContext: args.startupContext, now },
+      );
+      const persisted =
+        tx
+          .update(threads)
+          .set({ startupContext: args.startupContext })
+          .where(target)
+          .run().changes > 0;
+      if (!persisted)
+        throw new Error(
+          "Thread startup changed while binding its team environment",
+        );
+      bindPendingAgentTeamChatOriginEnvironmentsInTransaction(tx, {
+        threadId: args.threadId,
+        now,
+      });
+      return persisted;
+    },
+    { behavior: "immediate" },
   );
 }
 

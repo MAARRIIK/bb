@@ -40,7 +40,7 @@ The original bounded ownership decision is closed by these proofs. They do not p
 
 ## Later gates
 
-M2a must pin the selected account and effective route across model lookup, admission, resume and restart. Current managed launch rejects non-null accountBindingId and is not an account-binding implementation.
+At this ADR evidence point, M2a still had to pin the selected account/effective route and managed launch rejected non-null accountBindingId. This historical limitation is superseded by the verified [M2a source gate](agent-team-account-binding.md). M3 ordinary chat entry remains WIP, with its current limits in [agent-team-chat-entry.md](agent-team-chat-entry.md).
 
 M3 owns public chat entry, common UI/SDK/CLI launch and user-dialog result presentation. M4 owns complete graph routing, rework, joins and per-role workspace policy. The present internal vertical supports a shared pinned environment; separate role worktrees are not advertised.
 

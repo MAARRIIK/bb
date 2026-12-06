@@ -8,7 +8,7 @@ import {
   type ThreadParentNotifications,
   type ThreadVisibility,
 } from "@bb/domain";
-import { threadEnvironmentUnavailableApiErrorSchema } from "@bb/server-contract";
+import { threadEnvironmentUnavailableApiErrorSchema, type StopThreadRequest } from "@bb/server-contract";
 import { action, CliExitError } from "../../action.js";
 import { createCliBbSdk } from "../../client.js";
 import { outputJson, reportOperation } from "../../command-result.js";
@@ -41,6 +41,10 @@ import {
   buildPromptInputs,
   uploadClientAttachmentInputs,
 } from "./helpers.js";
+import {
+  parseClientMessageIdentity,
+  type ClientMessageIdentityOptions,
+} from "./message-identity.js";
 import { SEND_AT_HELP, parseSendAt } from "./send-time.js";
 
 interface ThreadUpdateCommandOptions {
@@ -88,7 +92,7 @@ interface ThreadDeleteCommandOptions {
   json?: boolean;
 }
 
-interface ThreadTellCommandOptions {
+interface ThreadTellCommandOptions extends ClientMessageIdentityOptions {
   json?: boolean;
   messageFile?: string;
   model?: string;
@@ -106,6 +110,12 @@ interface ThreadTellCommandOptions {
 interface ThreadActionOptions {
   self?: boolean;
   json?: boolean;
+}
+
+interface ThreadStopOptions extends ThreadActionOptions {
+  teamLaunch?: string;
+  teamRequest?: string;
+  teamGeneration?: string;
 }
 
 interface ThreadRetryCommandOptions {
@@ -126,7 +136,7 @@ interface ThreadEditMessageCommandOptions {
 
 type ThreadTellDeliveryMode = "auto" | "queue" | "steer";
 
-interface PostThreadMessageArgs {
+interface PostThreadMessageArgs extends ClientMessageIdentityOptions {
   getUrl: () => string;
   threadId: string;
   message: string;
@@ -551,6 +561,14 @@ export function registerActionsCommands(
       "--message-file <path>",
       `Read the message from a file instead of [message]; ${TEXT_FILE_HELP_SUFFIX}`,
     )
+    .option(
+      "--client-mutation-id <id>",
+      "Stable submission ID; provide with --client-message-id for retry replay",
+    )
+    .option(
+      "--client-message-id <id>",
+      "Stable message ID; provide with --client-mutation-id",
+    )
     .option("--json", "Print machine-readable JSON output")
     .option("--model <model>", "Model ID for this message")
     .option("--service-tier <tier>", SERVICE_TIER_HELP)
@@ -588,6 +606,7 @@ export function registerActionsCommands(
           inlineMessage: string | undefined,
           opts: ThreadTellCommandOptions,
         ) => {
+          const identity = parseClientMessageIdentity(opts);
           const message = await requireTextInput({
             file: opts.messageFile,
             fileLabel: "--message-file",
@@ -596,6 +615,7 @@ export function registerActionsCommands(
           });
           const response = await postThreadMessage({
             getUrl,
+            ...identity,
             threadId: id,
             message,
             mode: resolveThreadMessageMode(opts.mode),
@@ -660,11 +680,28 @@ export function registerActionsCommands(
     .description("Stop work and release the loaded agent runtime")
     .option("--self", "Target the current thread (from BB_THREAD_ID)")
     .option("--json", "Print machine-readable JSON output")
+    .option("--team-launch <id>", "Stop this captured team launch instead of resolving the current one")
+    .option("--team-request <id>", "Exact request for --team-launch")
+    .option("--team-generation <number>", "Exact request generation for --team-launch")
     .action(
-      action(async (id: string | undefined, opts: ThreadActionOptions) => {
+      action(async (id: string | undefined, opts: ThreadStopOptions) => {
         const threadId = requireThreadIdOrSelf(id, opts);
-        const result = await createCliBbSdk(getUrl()).threads.stop({
+        const sdk = createCliBbSdk(getUrl());
+        let team: StopThreadRequest["team"];
+        if (opts.teamLaunch !== undefined || opts.teamRequest !== undefined || opts.teamGeneration !== undefined) {
+          if (opts.teamLaunch === undefined || opts.teamRequest === undefined || opts.teamGeneration === undefined || !/^[0-9]+$/u.test(opts.teamGeneration) || !Number.isSafeInteger(Number(opts.teamGeneration)))
+            throw new Error("--team-launch, --team-request and a nonnegative --team-generation must be supplied together.");
+          team = { launchId: opts.teamLaunch, requestId: opts.teamRequest, requestGeneration: Number(opts.teamGeneration) };
+        } else {
+          const destination = await sdk.experimental_agentTeams.destination({ threadId });
+          if (destination.activeTeamLaunch !== null) {
+            const active = destination.activeTeamLaunch;
+            team = { launchId: active.launchId, requestId: active.requestId, requestGeneration: active.requestGeneration };
+          }
+        }
+        const result = await sdk.threads.stop({
           threadId,
+          ...(team === undefined ? {} : { team }),
         });
         reportOperation(
           opts,
@@ -747,6 +784,7 @@ async function postThreadMessage(
   let response: ThreadSendResult;
   try {
     response = await sdk.threads.send({
+      ...parseClientMessageIdentity(args),
       threadId: args.threadId,
       input,
       mode:
@@ -828,6 +866,8 @@ export function describeQueueWait(row: {
 }): string {
   const waitingOn = row.waitingOn ?? { kind: "thread-busy" as const };
   switch (waitingOn.kind) {
+    case "team-busy":
+      return "team is processing the previous request";
     case "team-preparing":
       return "preparing team request";
     case "team-capacity":

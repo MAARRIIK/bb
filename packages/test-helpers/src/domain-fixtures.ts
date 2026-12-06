@@ -129,6 +129,7 @@ export function makeProviderInfo(
 
 export function makeThread(overrides: Partial<Thread> = {}): Thread {
   return {
+    executionKind: "provider",
     id: "thr_test",
     projectId: "proj_test",
     environmentId: "env_test",
@@ -209,6 +210,8 @@ export function makeThreadQueuedMessage(
 ): ThreadQueuedMessage {
   return {
     id: "qmsg_test",
+    targetKind: "provider",
+    teamIntentId: null,
     origin: null,
     originPluginId: null,
     initiator: "user",

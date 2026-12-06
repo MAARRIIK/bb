@@ -115,6 +115,7 @@ describe("assigning a provider to a queued task", () => {
                 expectedUpdatedAt: created.updatedAt,
                 providerSwitchPolicy: "recent-messages",
               });
+        if ("kind" in enabled) throw new Error("Expected native queued response");
         expect(
           (await api.list({ threadId: thread.id }))[0]?.providerSwitchPolicy,
         ).toBe("recent-messages");
@@ -127,6 +128,7 @@ describe("assigning a provider to a queued task", () => {
           model: "gpt-5",
           permissionMode: "accept-edits",
         });
+        if ("kind" in reassigned) throw new Error("Expected native queued response");
         expect(reassigned.providerSwitchPolicy).toBe("manual");
       });
     },
@@ -208,6 +210,7 @@ describe("assigning a provider to a queued task", () => {
                 expectedUpdatedAt: row.updatedAt,
                 ...target,
               });
+        if ("kind" in assigned) throw new Error("Expected native queued response");
         expect(assigned).toMatchObject({
           providerId: "claude-code",
           model: "assigned-model",
@@ -241,6 +244,7 @@ describe("assigning a provider to a queued task", () => {
             assigned.updatedAt,
           reasoningLevel: "medium",
         });
+        if ("kind" in edited) throw new Error("Expected native queued response");
         expect(edited.providerId).toBe("claude-code");
       });
     },

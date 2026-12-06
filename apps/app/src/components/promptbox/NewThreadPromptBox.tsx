@@ -280,7 +280,7 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
     });
   const submitTitle = isSubmitting
     ? "Submitting..."
-    : execution.model.isLoading
+    : execution.teamDestination === undefined && execution.model.isLoading
       ? "Loading models..."
       : "Submit (Enter)";
 
@@ -354,15 +354,17 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {modeConfig.sessionOptionsControl}
-          <PermissionModePicker
-            value={modeConfig.permission.value}
-            options={modeConfig.permission.options}
-            onChange={modeConfig.permission.onChange}
-            supported={modeConfig.permission.supported}
-            disabled={permissionPickerDisabledByPlanMode}
-            showChevronWhenDisabled={permissionPickerDisabledByPlanMode}
-            displayOverride={permissionDisplayOverride}
-          />
+          {execution.teamDestination === undefined ? (
+            <PermissionModePicker
+              value={modeConfig.permission.value}
+              options={modeConfig.permission.options}
+              onChange={modeConfig.permission.onChange}
+              supported={modeConfig.permission.supported}
+              disabled={permissionPickerDisabledByPlanMode}
+              showChevronWhenDisabled={permissionPickerDisabledByPlanMode}
+              displayOverride={permissionDisplayOverride}
+            />
+          ) : null}
         </div>
       </div>
     </div>

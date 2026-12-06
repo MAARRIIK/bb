@@ -8,6 +8,7 @@ import {
   type ExecutionControlsProps,
 } from "./ExecutionControls";
 import { ModelReasoningMenu } from "@/components/pickers/ModelReasoningMenuSplit";
+import { InterfaceLanguageProvider } from "@/lib/interface-language";
 
 function makeExecutionControlsProps(
   providerOnChange?: (value: string) => void,
@@ -54,6 +55,45 @@ afterEach(() => {
 });
 
 describe("ExecutionControls", () => {
+  it("translates the team controls while preserving the configured team name", () => {
+    render(
+      <InterfaceLanguageProvider preference="ru">
+        <ExecutionControls
+          {...makeExecutionControlsProps()}
+          teamDestination="Review team"
+          teamStop={{ onStop: vi.fn(), disabled: false }}
+        />
+      </InterfaceLanguageProvider>,
+    );
+    expect(screen.getByText("Команда · Review team")).not.toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Остановить запрос команды" })
+        .textContent,
+    ).toContain("Остановить");
+  });
+  it("shows the assigned team while omitting native model controls", () => {
+    renderExecutionControls({
+      ...makeExecutionControlsProps(vi.fn()),
+      teamDestination: "Review team",
+    });
+    expect(screen.getByText("Team · Review team")).not.toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Provider, model and reasoning" }),
+    ).toBeNull();
+  });
+  it("stops the team from its destination control while hiding native controls", () => {
+    const onStop = vi.fn();
+    renderExecutionControls({
+      ...makeExecutionControlsProps(vi.fn()),
+      teamDestination: "Review team",
+      teamStop: { onStop, disabled: false },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Stop team request" }));
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(
+      screen.queryByRole("button", { name: "Provider, model and reasoning" }),
+    ).toBeNull();
+  });
   it("hides provider tabs when the provider is locked", () => {
     renderExecutionControls(makeExecutionControlsProps());
 

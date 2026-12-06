@@ -12,6 +12,7 @@ import {
 import { Provider } from "jotai";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  agentTeamDefinitionSchema,
   defaultAppSettings,
   PERSONAL_PROJECT_ID,
   type ThreadListEntry,
@@ -39,6 +40,7 @@ import type {
   PluginEnvironmentProviderInputsProps,
 } from "@get-bb/plugin-sdk";
 import type {
+  ProjectAgentTeamsResponse,
   SystemEnvironmentProvider,
   SystemMachineProvider,
 } from "@bb/server-contract";
@@ -120,6 +122,7 @@ const mocks = vi.hoisted(() => ({
   plugins: [] as unknown[],
   serverAccessReady: true,
   machineProviders: [] as SystemMachineProvider[],
+  teamConfiguration: { teams: [], binding: null } as ProjectAgentTeamsResponse,
   modelsLoading: false,
   modelsLoadingListeners: new Set<() => void>(),
   permissionCeiling: undefined as "accept-edits" | "auto" | "full" | undefined,
@@ -191,6 +194,14 @@ vi.mock("@/components/promptbox/NewThreadPromptBox", () => ({
       </div>
     );
   },
+}));
+
+vi.mock("@/hooks/queries/agent-team-queries", () => ({
+  useProjectAgentTeams: () => ({
+    data: mocks.teamConfiguration,
+    isPending: false,
+    isError: false,
+  }),
 }));
 
 vi.mock("@/hooks/queries/environment-provider-queries", () => ({
@@ -761,6 +772,7 @@ describe("PluginNewThreadComposer seeding", () => {
     mocks.plugins = [];
     mocks.serverAccessReady = true;
     mocks.machineProviders = [];
+    mocks.teamConfiguration = { teams: [], binding: null };
     mocks.modelsLoading = false;
     mocks.permissionCeiling = undefined;
     mocks.openCreateDialogThen.mockReset();
@@ -1011,6 +1023,89 @@ describe("PluginNewThreadComposer seeding", () => {
     expect(submitted[0]?.executionInputSources?.reasoningLevel).toBe(
       STORED_REQUEST.executionInputSources?.reasoningLevel,
     );
+  });
+
+  it("submits to the configured entry role while the native catalog is unavailable", async () => {
+    const team = agentTeamDefinitionSchema.parse({
+      id: "uncatalogued-team",
+      projectId: "proj_1",
+      name: "Project team",
+      revision: 1,
+      entryRoleId: "lead",
+      instructions: { rules: "", revision: 0 },
+      limits: { maxConcurrentExecutions: 1, maxTasks: 1, maxDepth: 0 },
+      roles: [
+        {
+          id: "lead",
+          name: "Lead",
+          kind: "orchestrator",
+          providerId: "unavailable-provider",
+          model: "uncatalogued-model",
+          reasoningLevel: "high",
+          permissionMode: "full",
+          accountBindingId: null,
+          instructions: {
+            systemPrompt: "private instructions",
+            rules: "",
+            revision: 0,
+          },
+          delegation: {
+            enabled: false,
+            allowedRoleIds: [],
+            maxChildren: 0,
+            maxConcurrentChildren: 0,
+          },
+        },
+      ],
+      edges: [],
+    });
+    mocks.teamConfiguration = {
+      teams: [team],
+      binding: {
+        projectId: "proj_1",
+        teamId: team.id,
+        revision: 2,
+        updatedAt: 123,
+      },
+    };
+    mocks.modelsLoading = true;
+    const onSubmit = vi.fn<(request: NewThreadRequest) => void>();
+    renderComposer(
+      {
+        ...STORED_REQUEST,
+        serviceTier: "fast",
+        sessionOptions: { oldNativeOption: true },
+      },
+      onSubmit,
+      "team-without-native-catalog",
+    );
+    await waitFor(() => expect(latestPromptBoxProps().disabled).toBe(false));
+    expect(latestPromptBoxProps().execution.teamDestination).toBe(team.name);
+    expect(
+      latestPromptBoxProps().pluginComposerHost.getSelection(),
+    ).toMatchObject({
+      providerId: "unavailable-provider",
+      model: "uncatalogued-model",
+      reasoningLevel: "high",
+      permissionMode: "full",
+    });
+    await submit();
+    expect(onSubmit).toHaveBeenCalledOnce();
+    const request = onSubmit.mock.calls[0]![0];
+    expect(request).toMatchObject({
+      projectId: "proj_1",
+      providerId: "unavailable-provider",
+      model: "uncatalogued-model",
+      reasoningLevel: "high",
+      permissionMode: "full",
+      executionInputSources: {},
+      environment: STORED_REQUEST.environment,
+      input: STORED_REQUEST.input,
+    });
+    expect(request).not.toHaveProperty("sessionOptions");
+    expect(request).not.toHaveProperty("serviceTier");
+    expect(request).not.toHaveProperty("teamDestination");
+    expect(JSON.stringify(request)).not.toContain("private instructions");
   });
 
   it("round-trips a stored request submitted untouched", async () => {

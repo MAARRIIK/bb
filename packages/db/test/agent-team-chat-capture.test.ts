@@ -1,10 +1,21 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  rmSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  copyFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { migrate as drizzleMigrate } from "drizzle-orm/better-sqlite3/migrator";
 import { afterEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import {
   PERSONAL_PROJECT_ID,
+  clientTurnRequestIdSchema,
+  jsonObjectSchema,
   agentTeamDefinitionSchema,
   encodeClientTurnRequestIdNumber,
   type AgentTeamChatVisiblePromptInput,
@@ -13,6 +24,19 @@ import {
 } from "@bb/domain";
 import {
   acceptAgentTeamRequestInTransaction,
+  setStartingThreadProvisioningStartupContext,
+  bindAgentTeamChatOriginEnvironmentInTransaction,
+  materializeFrozenAgentTeamChatRequestInTransaction,
+  getPublicThreadMessageMutationReplay,
+  reserveProviderThreadMessageMutationInTransaction,
+  bindProviderThreadMessageMutationThreadInTransaction,
+  assertProviderThreadMessageMutationClaimInTransaction,
+  commitProviderThreadMessageMutationInTransaction,
+  commitProviderThreadCreatedMutationInTransaction,
+  markProviderThreadMessageMutationUncertainInTransaction,
+  createQueuedThreadMessageInTransaction,
+  appendStoredThreadEventInTransaction,
+  type DbTransaction,
   agentTeamChatIntents,
   agentTeamChatSourceAttachmentRefs,
   agentTeamRequests,
@@ -24,6 +48,8 @@ import {
   claimProjectAttachments,
   completeAgentTeamChatPreparationInTransaction,
   createConnection,
+  migrate,
+  getThreadMessageMutationReplay,
   createProject,
   createThread,
   deleteThread,
@@ -415,6 +441,58 @@ describe("atomic initial team chat capture", () => {
         identity: { operation: "send", clientMutationId: "different_mutation" },
       }),
     ).toThrow("The team chat message identity has already been used");
+  });
+
+  it("keeps the published capture hash when no full request identity was supplied", () => {
+    const data = fixture();
+    const accepted = requireCreated(capture(data, command(data, "create")));
+    expect(accepted.mutation.mutationHash).toBe(
+      "181e71b44ba27b3485081242657b328808b032d84d535aae6e65894872d0e68d",
+    );
+  });
+
+  it("includes create metadata in stable request replay before current route resolution", () => {
+    const data = fixture();
+    const args = {
+      ...command(data, "create"),
+      requestIdentity: { title: "Release plan", sectionId: null, pinned: true },
+    };
+    const accepted = requireCreated(capture(data, args));
+    data.db.delete(projectAgentTeamBindings).run();
+    expect(
+      getAgentTeamChatCaptureReplay(data.db, {
+        ...args,
+        originThreadId: "not_allocated",
+        requestIdentity: {
+          pinned: true,
+          sectionId: null,
+          title: "Release plan",
+        },
+      }),
+    ).toMatchObject({ kind: "replayed", mutation: accepted.mutation });
+    for (const requestIdentity of [
+      { title: "Changed title", sectionId: null, pinned: true },
+      { title: "Release plan", sectionId: "new-section", pinned: true },
+      { title: "Release plan", sectionId: null, pinned: false },
+    ]) {
+      expect(() =>
+        getAgentTeamChatCaptureReplay(data.db, { ...args, requestIdentity }),
+      ).toThrow("The thread message mutation identity has already been used");
+    }
+    expect(data.db.select().from(agentTeamChatIntents).all()).toHaveLength(1);
+    expect(data.db.select().from(queuedThreadMessages).all()).toHaveLength(1);
+  });
+
+  it("rejects malformed full request identity before accepting a team mutation", () => {
+    const data = fixture();
+    expect(() =>
+      capture(data, {
+        ...command(data),
+        requestIdentity: { title: Number.NaN },
+      }),
+    ).toThrow("Invalid team chat request identity");
+    expect(data.db.select().from(threadMessageMutations).all()).toEqual([]);
+    expect(data.db.select().from(agentTeamChatIntents).all()).toEqual([]);
   });
 
   it("does not recreate a removed queue or a hard-purged accepted origin", () => {
@@ -878,6 +956,22 @@ describe("atomic initial team chat capture", () => {
     };
     args.route = { ...data.route, originEnvironmentIntent: environment };
     args.source.requestedEnvironmentIntent = environment;
+    expect(() => capture(data, args)).toThrow(
+      "startup operation is unavailable",
+    );
+    assertNothingCaptured(data.db);
+    data.db
+      .update(threads)
+      .set({
+        status: "starting",
+        startupContext: JSON.stringify({
+          kind: "provisioning",
+          request: { environmentIntent: environment },
+          state: { provisioningId: "unplaced_capture", environmentId: null },
+        }),
+      })
+      .where(eq(threads.id, data.origin.id))
+      .run();
     expect(
       requireCreated(capture(data, args)).intent.originEnvironmentIntent,
     ).toEqual(environment);
@@ -942,4 +1036,902 @@ describe("atomic initial team chat capture", () => {
     expect(db.select().from(queuedThreadMessages).all()).toHaveLength(1);
     expect(db.$client.pragma("foreign_key_check")).toEqual([]);
   });
+});
+
+function publicIdentity(
+  data: Fixture,
+  operation: "create" | "send" | "queue-create" = "send",
+  suffix = "public",
+) {
+  return {
+    operation,
+    projectId: PERSONAL_PROJECT_ID,
+    ...(operation === "create" ? {} : { originThreadId: data.origin.id }),
+    clientMutationId: "public_mutation_" + suffix,
+    clientMessageId: "public_message_" + suffix,
+    requestIdentity: {
+      input: publicInput,
+      title: "Original title",
+      sectionId: null,
+      pinned: false,
+    },
+  };
+}
+function reserveProvider(
+  data: Fixture,
+  operation: "create" | "send" | "queue-create" = "send",
+  suffix = "provider",
+) {
+  const identity = publicIdentity(data, operation, suffix);
+  const reserved = data.db.transaction(
+    (tx) =>
+      reserveProviderThreadMessageMutationInTransaction(tx, {
+        ...identity,
+        now: 3000,
+        leaseUntil: 9000,
+      }),
+    { behavior: "immediate" },
+  );
+  if (reserved.kind !== "reserved")
+    throw new Error("Expected reservation winner");
+  return { identity, ...reserved };
+}
+function nativeRequested(
+  tx: DbTransaction,
+  data: Fixture,
+  requestId: string,
+  providerId = "codex",
+) {
+  appendStoredThreadEventInTransaction(tx, {
+    threadId: data.origin.id,
+    type: "client/turn/requested",
+    scope: { kind: "thread" },
+    data: {
+      direction: "outbound",
+      requestId: clientTurnRequestIdSchema.parse(requestId),
+      source: "tell",
+      initiator: "user",
+      senderThreadId: null,
+      input: publicInput,
+      target: { kind: "new-turn" },
+      request: { method: "turn/start", params: {} },
+      execution: {
+        model: "real-entry-model",
+        serviceTier: "default",
+        reasoningLevel: "medium",
+        permissionMode: "full",
+        source: "client/turn/requested",
+      },
+    },
+  });
+  if (providerId !== "codex")
+    tx.update(events)
+      .set({ providerId })
+      .where(eq(events.threadId, data.origin.id))
+      .run();
+}
+
+describe("public mutation identity and provider reservation admission", () => {
+  it("replays a full public create before allocation and ignores changed resolved defaults", () => {
+    const data = fixture();
+    const identity = publicIdentity(data, "create");
+    const args = {
+      ...command(data, "create"),
+      clientMessageId: identity.clientMessageId,
+      identity: {
+        operation: identity.operation,
+        clientMutationId: identity.clientMutationId,
+      },
+      requestIdentity: identity.requestIdentity,
+    };
+    const accepted = requireCreated(capture(data, args));
+    data.db.delete(projectAgentTeamBindings).run();
+    const changed = {
+      ...args,
+      source: {
+        ...args.source,
+        serviceTier: "",
+        clientLanguage: "en" as const,
+        input: [
+          {
+            type: "text" as const,
+            text: "Different resolved defaults",
+            mentions: [],
+          },
+        ],
+      },
+    };
+    expect(capture(data, changed)).toMatchObject({
+      kind: "replayed",
+      mutation: accepted.mutation,
+    });
+    expect(
+      getPublicThreadMessageMutationReplay(data.db, { ...identity, now: 4000 }),
+    ).toMatchObject({ kind: "replayed", mutation: accepted.mutation });
+    for (const body of [
+      { ...identity.requestIdentity, title: "Different" },
+      { ...identity.requestIdentity, sectionId: "new" },
+      { ...identity.requestIdentity, pinned: true },
+      {
+        ...identity.requestIdentity,
+        input: [{ type: "text", text: "Changed raw body", mentions: [] }],
+      },
+    ])
+      expect(() =>
+        getPublicThreadMessageMutationReplay(data.db, {
+          ...identity,
+          requestIdentity: body,
+          now: 4000,
+        }),
+      ).toThrow("identity has already been used");
+  });
+
+  it("admits one provider owner, never takes over expiry, and fences a late creator", () => {
+    const data = fixture();
+    const reserved = reserveProvider(data, "create");
+    expect(reserved.mutation.threadId).toMatch(/^thr_/);
+    expect(
+      getPublicThreadMessageMutationReplay(data.db, {
+        ...reserved.identity,
+        now: 4000,
+      }),
+    ).toMatchObject({ kind: "in-flight" });
+    expect(
+      data.db.transaction((tx) =>
+        reserveProviderThreadMessageMutationInTransaction(tx, {
+          ...reserved.identity,
+          now: 4000,
+          leaseUntil: 10000,
+        }),
+      ),
+    ).toMatchObject({ kind: "in-flight" });
+    expect(
+      data.db.transaction((tx) =>
+        reserveProviderThreadMessageMutationInTransaction(tx, {
+          ...reserved.identity,
+          now: 9000,
+          leaseUntil: 15000,
+        }),
+      ),
+    ).toMatchObject({ kind: "uncertain", reason: "expired" });
+    const count = data.db.select().from(threads).all().length;
+    expect(() =>
+      createThread(data.db, noopNotifier, {
+        projectId: PERSONAL_PROJECT_ID,
+        providerId: "codex",
+        beforeCommit: ({ tx, threadId }) => {
+          bindProviderThreadMessageMutationThreadInTransaction(tx, {
+            claim: reserved.claim,
+            threadId,
+            now: 9001,
+          });
+        },
+      }),
+    ).toThrow("uncertain or no longer owned");
+    expect(data.db.select().from(threads).all()).toHaveLength(count);
+    expect(() =>
+      data.db.transaction((tx) =>
+        assertProviderThreadMessageMutationClaimInTransaction(tx, {
+          claim: reserved.claim,
+          now: 9001,
+        }),
+      ),
+    ).toThrow("uncertain or no longer owned");
+    expect(data.db.select().from(threadMessageMutations).all()).toHaveLength(1);
+  });
+
+  it("binds a real created thread before commit and rejects missing native proof", () => {
+    const data = fixture();
+    const reserved = reserveProvider(data, "create");
+    const created = createThread(data.db, noopNotifier, {
+      projectId: PERSONAL_PROJECT_ID,
+      providerId: "codex",
+      beforeCommit: ({ tx, threadId }) => {
+        bindProviderThreadMessageMutationThreadInTransaction(tx, {
+          claim: reserved.claim,
+          threadId,
+          now: 4000,
+        });
+      },
+    });
+    expect(created.id).not.toBe(reserved.mutation.threadId);
+    expect(
+      getPublicThreadMessageMutationReplay(data.db, {
+        ...reserved.identity,
+        now: 4001,
+      })?.mutation.threadId,
+    ).toBe(created.id);
+    expect(() =>
+      data.db.transaction((tx) =>
+        commitProviderThreadMessageMutationInTransaction(tx, {
+          claim: reserved.claim,
+          nativeRequestId: encodeClientTurnRequestIdNumber({ value: 91 }),
+          queuedMessageId: null,
+          providerId: "codex",
+          now: 4002,
+        }),
+      ),
+    ).toThrow("native request admission is unavailable");
+    expect(data.db.select().from(threadTurnRequests).all()).toEqual([]);
+    expect(data.db.select().from(events).all()).toEqual([]);
+  });
+
+  it("commits an exact canonical native request in its admission transaction and preserves rollback", () => {
+    const data = fixture();
+    const reserved = reserveProvider(data);
+    const requestId = encodeClientTurnRequestIdNumber({ value: 92 });
+    expect(() =>
+      data.db.transaction((tx) => {
+        assertProviderThreadMessageMutationClaimInTransaction(tx, {
+          claim: reserved.claim,
+          now: 4000,
+        });
+        nativeRequested(tx, data, requestId);
+        commitProviderThreadMessageMutationInTransaction(tx, {
+          claim: reserved.claim,
+          nativeRequestId: requestId,
+          queuedMessageId: null,
+          providerId: "codex",
+          now: 4000,
+        });
+        throw new Error("Rollback native admission");
+      }),
+    ).toThrow("Rollback native admission");
+    expect(data.db.select().from(events).all()).toEqual([]);
+    expect(
+      getPublicThreadMessageMutationReplay(data.db, {
+        ...reserved.identity,
+        now: 4001,
+      }),
+    ).toMatchObject({ kind: "in-flight", mutation: { nativeRequestId: null } });
+    data.db.transaction((tx) => {
+      nativeRequested(tx, data, requestId);
+      commitProviderThreadMessageMutationInTransaction(tx, {
+        claim: reserved.claim,
+        nativeRequestId: requestId,
+        queuedMessageId: null,
+        providerId: "codex",
+        now: 4002,
+      });
+    });
+    data.db.delete(projectAgentTeamBindings).run();
+    expect(
+      getPublicThreadMessageMutationReplay(data.db, {
+        ...reserved.identity,
+        now: 20000,
+      }),
+    ).toMatchObject({
+      kind: "replayed",
+      mutation: {
+        targetKind: "provider",
+        reservationState: "committed",
+        nativeRequestId: requestId,
+      },
+    });
+    expect(() =>
+      data.db.transaction((tx) =>
+        assertProviderThreadMessageMutationClaimInTransaction(tx, {
+          claim: reserved.claim,
+          now: 4003,
+        }),
+      ),
+    ).toThrow("uncertain or no longer owned");
+  });
+
+  it("rejects wrong-provider canonical events even when a pending request exists", () => {
+    const data = fixture();
+    const reserved = reserveProvider(data);
+    const requestId = encodeClientTurnRequestIdNumber({ value: 93 });
+    data.db.transaction((tx) => {
+      nativeRequested(tx, data, requestId, "other-provider");
+      tx.insert(threadTurnRequests)
+        .values({
+          requestId,
+          threadId: data.origin.id,
+          kind: "new-turn",
+          phase: "accepted",
+          hostId: "host",
+          syncTitle: false,
+          sentAt: 4000,
+        })
+        .run();
+    });
+    expect(() =>
+      data.db.transaction((tx) =>
+        commitProviderThreadMessageMutationInTransaction(tx, {
+          claim: reserved.claim,
+          nativeRequestId: requestId,
+          queuedMessageId: null,
+          providerId: "codex",
+          now: 4001,
+        }),
+      ),
+    ).toThrow("native request admission is unavailable");
+    expect(
+      data.db.transaction((tx) =>
+        markProviderThreadMessageMutationUncertainInTransaction(tx, {
+          claim: reserved.claim,
+          reason: "failed",
+          now: 4002,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      getPublicThreadMessageMutationReplay(data.db, {
+        ...reserved.identity,
+        now: 4003,
+      }),
+    ).toMatchObject({ kind: "uncertain", reason: "failed" });
+  });
+
+  it("commits a durable provider queue without inventing a native request", () => {
+    const data = fixture();
+    const reserved = reserveProvider(data, "queue-create");
+    const queue = data.db.transaction((tx) => {
+      assertProviderThreadMessageMutationClaimInTransaction(tx, {
+        claim: reserved.claim,
+        now: 4000,
+      });
+      const queue = createQueuedThreadMessageInTransaction(tx, {
+        threadId: data.origin.id,
+        providerId: "future-provider",
+        providerSessionId: null,
+        providerSwitchPolicy: "manual",
+        dependsOnQueuedMessageIds: [],
+        content: publicInput,
+        model: "real-entry-model",
+        reasoningLevel: "medium",
+        permissionMode: "full",
+        serviceTier: "default",
+        waitingOn: null,
+        sendAt: null,
+        payload: { kind: "inline" },
+        systemNotice: null,
+      });
+      commitProviderThreadMessageMutationInTransaction(tx, {
+        claim: reserved.claim,
+        nativeRequestId: null,
+        queuedMessageId: queue.id,
+        providerId: "future-provider",
+        now: 4000,
+      });
+      return queue;
+    });
+    expect(
+      getPublicThreadMessageMutationReplay(data.db, {
+        ...reserved.identity,
+        now: 20000,
+      }),
+    ).toMatchObject({
+      kind: "replayed",
+      mutation: { queuedMessageId: queue.id, nativeRequestId: null },
+    });
+    expect(data.db.select().from(threadTurnRequests).all()).toEqual([]);
+  });
+
+  it("commits only an actually empty create without native work and accepts legacy null receipts", () => {
+    const data = fixture();
+    const identity = {
+      ...publicIdentity(data, "create"),
+      requestIdentity: { input: [], originKind: "system" },
+    };
+    const reserved = data.db.transaction((tx) =>
+      reserveProviderThreadMessageMutationInTransaction(tx, {
+        ...identity,
+        now: 3000,
+        leaseUntil: 9000,
+      }),
+    );
+    if (reserved.kind !== "reserved") throw new Error("Expected reservation");
+    createThread(data.db, noopNotifier, {
+      projectId: PERSONAL_PROJECT_ID,
+      providerId: "codex",
+      beforeCommit: ({ tx, threadId }) => {
+        bindProviderThreadMessageMutationThreadInTransaction(tx, {
+          claim: reserved.claim,
+          threadId,
+          now: 4000,
+        });
+        commitProviderThreadCreatedMutationInTransaction(tx, {
+          claim: reserved.claim,
+          identity,
+          now: 4000,
+        });
+      },
+    });
+    expect(
+      getPublicThreadMessageMutationReplay(data.db, {
+        ...identity,
+        now: 20000,
+      }),
+    ).toMatchObject({
+      kind: "replayed",
+      mutation: {
+        nativeRequestId: null,
+        queuedMessageId: null,
+        reservationState: "committed",
+      },
+    });
+    data.db
+      .update(threadMessageMutations)
+      .set({
+        reservationState: null,
+        reservationClaimToken: null,
+        reservationLeaseUntil: null,
+        reservationUncertainty: null,
+      })
+      .run();
+    expect(
+      getPublicThreadMessageMutationReplay(data.db, {
+        ...identity,
+        now: 20000,
+      }),
+    ).toMatchObject({
+      kind: "replayed",
+      mutation: { reservationState: null, nativeRequestId: null },
+    });
+  });
+  it("rolls back a newly allocated team origin when a provider reservation won the create identity", () => {
+    const data = fixture();
+    const reserved = reserveProvider(data, "create");
+    const count = data.db.select().from(threads).all().length;
+    expect(() =>
+      createThread(data.db, noopNotifier, {
+        projectId: PERSONAL_PROJECT_ID,
+        providerId: "codex",
+        beforeCommit: ({ tx, threadId }) => {
+          captureAgentTeamChatIntentInTransaction(tx, {
+            ...command(data, "create"),
+            originThreadId: threadId,
+            identity: {
+              operation: "create",
+              clientMutationId: reserved.identity.clientMutationId,
+            },
+            clientMessageId: reserved.identity.clientMessageId,
+            requestIdentity: reserved.identity.requestIdentity,
+          });
+        },
+      }),
+    ).toThrow("still pending or uncertain");
+    expect(data.db.select().from(threads).all()).toHaveLength(count);
+    expect(data.db.select().from(agentTeamChatIntents).all()).toEqual([]);
+    expect(
+      getPublicThreadMessageMutationReplay(data.db, {
+        ...reserved.identity,
+        now: 4000,
+      }),
+    ).toMatchObject({ kind: "in-flight" });
+  });
+});
+
+it("upgrades populated 0186 legacy provider receipts without inventing reservation ownership", () => {
+  const directory = mkdtempSync(
+    join(tmpdir(), "m3-provider-reservation-upgrade-"),
+  );
+  directories.push(directory);
+  const historical = join(directory, "migrations");
+  mkdirSync(join(historical, "meta"), { recursive: true });
+  const current = resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../drizzle",
+  );
+  const journal = JSON.parse(
+    readFileSync(join(current, "meta/_journal.json"), "utf8"),
+  );
+  journal.entries = journal.entries.filter(
+    (entry: { idx: number }) => entry.idx < 187,
+  );
+  for (const entry of journal.entries)
+    copyFileSync(
+      join(current, entry.tag + ".sql"),
+      join(historical, entry.tag + ".sql"),
+    );
+  writeFileSync(
+    join(historical, "meta/_journal.json"),
+    JSON.stringify(journal),
+  );
+  const path = join(directory, "legacy.sqlite");
+  const old = createConnection(path);
+  old.$client.exec(
+    "CREATE TEMP TABLE bb_migration_local_host (id TEXT PRIMARY KEY); CREATE TEMP TABLE bb_migration_existing_installation (existing INTEGER NOT NULL); INSERT INTO bb_migration_existing_installation VALUES (0); CREATE TEMP TABLE bb_migration_queued_message_groups (id TEXT PRIMARY KEY, group_with_next INTEGER NOT NULL)",
+  );
+  old.$client.pragma("foreign_keys = OFF");
+  drizzleMigrate(old, { migrationsFolder: historical });
+  old.$client.pragma("foreign_keys = ON");
+  old.$client
+    .prepare(
+      "INSERT INTO thread_message_mutations (scope_key, client_mutation_id, operation, mutation_hash, thread_id, target_kind, client_message_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .run(
+      "project:" + PERSONAL_PROJECT_ID,
+      "legacy_provider",
+      "create",
+      "e".repeat(64),
+      "purged_original_thread",
+      "provider",
+      "legacy_message",
+      1,
+    );
+  old.$client.close();
+  const upgraded = createConnection(path);
+  opened.push(upgraded);
+  migrate(upgraded);
+  const receipt = getThreadMessageMutationReplay(upgraded, {
+    scopeKey: "project:" + PERSONAL_PROJECT_ID,
+    clientMutationId: "legacy_provider",
+    operation: "create",
+    mutationHash: "e".repeat(64),
+  });
+  expect(receipt).toMatchObject({
+    mutation: {
+      targetKind: "provider",
+      threadId: "purged_original_thread",
+      mutationHash: "e".repeat(64),
+      nativeRequestId: null,
+      reservationState: null,
+      reservationClaimToken: null,
+      reservationLeaseUntil: null,
+      reservationUncertainty: null,
+    },
+    intent: null,
+  });
+  expect(upgraded.$client.pragma("foreign_key_check")).toEqual([]);
+});
+
+function providerPlacementFixture(withStartup = true) {
+  const data = fixture(false);
+  const raw = {
+    type: "provider" as const,
+    environmentProviderId: "workspace-provider",
+    machine: { type: "existing" as const, hostId: "host" },
+    inputs: { folder: "raw-user-path" },
+    selectionResolved: false,
+  };
+  const normalized = {
+    ...raw,
+    inputs: { folder: "/normalized/workspace" },
+    selectionResolved: true,
+  };
+  const context = (
+    environmentId: string | null,
+    resolved = false,
+    provisioningId = "startup_188",
+  ) =>
+    JSON.stringify({
+      kind: "provisioning",
+      request: {
+        clientRequestId: encodeClientTurnRequestIdNumber({ value: 188 }),
+        environmentIntent: resolved ? normalized : raw,
+        execution: null,
+        fork: null,
+        input: [],
+        titleProvided: true,
+        seedWithoutRun: true,
+        initiator: "user",
+      },
+      state: {
+        environmentId,
+        provisionEventSequence: null,
+        provisioningId,
+        workspaceReadyEventSequence: null,
+      },
+    });
+  data.db
+    .update(threads)
+    .set({
+      status: "starting",
+      startupContext: withStartup ? context(null) : null,
+    })
+    .where(eq(threads.id, data.origin.id))
+    .run();
+  const args = command(data);
+  args.route = { ...data.route, originEnvironmentIntent: raw };
+  args.source.requestedEnvironmentIntent = raw;
+  const accepted = requireCreated(capture(data, args));
+  prepared(data, accepted);
+  data.db
+    .update(environments)
+    .set({
+      environmentProviderId: raw.environmentProviderId,
+      environmentProviderSelection: {
+        machine: raw.machine,
+        inputs: normalized.inputs,
+      },
+    })
+    .where(eq(environments.id, "environment"))
+    .run();
+  return { ...data, raw, normalized, context, accepted };
+}
+
+describe("durable project detachment and team provider environment ownership", () => {
+  it("retains a detached binding revision and rejects attach-detach ABA without changing captured replay", () => {
+    const data = fixture();
+    const accepted = requireCreated(capture(data));
+    expect(
+      setProjectAgentTeam(data.db, {
+        projectId: PERSONAL_PROJECT_ID,
+        teamId: null,
+        expectedRevision: 1,
+      }),
+    ).toMatchObject({ teamId: null, revision: 2 });
+    expect(() => capture(data, command(data, "send", "detached"))).toThrow(
+      "attached team changed",
+    );
+    expect(capture(data)).toMatchObject({
+      kind: "replayed",
+      mutation: accepted.mutation,
+    });
+    expect(
+      setProjectAgentTeam(data.db, {
+        projectId: PERSONAL_PROJECT_ID,
+        teamId: data.definition.id,
+        expectedRevision: 2,
+      }),
+    ).toMatchObject({ teamId: data.definition.id, revision: 3 });
+    expect(() =>
+      setProjectAgentTeam(data.db, {
+        projectId: PERSONAL_PROJECT_ID,
+        teamId: null,
+        expectedRevision: 1,
+      }),
+    ).toThrow("binding changed");
+  });
+
+  it("binds a transformed raw provider selection only from its exact normalized persisted startup", () => {
+    const data = providerPlacementFixture();
+    const before = getAgentTeamChatIntent(data.db, data.accepted.intent.id)!;
+    expect(before).toMatchObject({
+      originProvisioningId: "startup_188",
+      resolvedOriginEnvironmentId: null,
+    });
+    data.db.transaction((tx) => {
+      tx.update(threads)
+        .set({ environmentId: "environment" })
+        .where(eq(threads.id, data.origin.id))
+        .run();
+      expect(
+        setStartingThreadProvisioningStartupContext(tx, {
+          threadId: data.origin.id,
+          provisioningId: "startup_188",
+          replace: false,
+          startupContext: data.context("environment", true),
+        }),
+      ).toBe(true);
+    });
+    const bound = getAgentTeamChatIntent(data.db, data.accepted.intent.id)!;
+    expect(bound).toMatchObject({
+      originProvisioningId: "startup_188",
+      resolvedOriginEnvironmentId: "environment",
+      sourceHash: before.sourceHash,
+      routeHash: before.routeHash,
+      originEnvironmentIntent: data.raw,
+    });
+    data.db
+      .update(threads)
+      .set({ startupContext: null, status: "idle" })
+      .where(eq(threads.id, data.origin.id))
+      .run();
+    expect(
+      data.db.transaction((tx) =>
+        materializeFrozenAgentTeamChatRequestInTransaction(tx, {
+          launchId: "pinned_launch",
+          intentIds: [bound.id],
+          originEnvironmentId: "environment",
+          now: Date.now(),
+        }),
+      ).request.originEnvironmentId,
+    ).toBe("environment");
+  });
+
+  it("rolls back environment attachment and startup writes for another provisioning operation or provider", () => {
+    for (const mismatch of ["provisioning", "provider", "selection"] as const) {
+      const data = providerPlacementFixture();
+      if (mismatch === "provider")
+        data.db
+          .update(environments)
+          .set({ environmentProviderId: "substituted-provider" })
+          .run();
+      if (mismatch === "selection")
+        data.db
+          .update(environments)
+          .set({
+            environmentProviderSelection: {
+              machine: data.raw.machine,
+              inputs: { folder: "/substituted/path" },
+            },
+          })
+          .run();
+      const original = data.db
+        .select()
+        .from(threads)
+        .where(eq(threads.id, data.origin.id))
+        .get()!;
+      expect(() =>
+        data.db.transaction((tx) => {
+          tx.update(threads)
+            .set({ environmentId: "environment" })
+            .where(eq(threads.id, data.origin.id))
+            .run();
+          setStartingThreadProvisioningStartupContext(tx, {
+            threadId: data.origin.id,
+            provisioningId:
+              mismatch === "provisioning" ? "another_startup" : "startup_188",
+            replace: true,
+            startupContext: data.context(
+              "environment",
+              true,
+              mismatch === "provisioning" ? "another_startup" : "startup_188",
+            ),
+          });
+        }),
+      ).toThrow();
+      expect(
+        data.db
+          .select()
+          .from(threads)
+          .where(eq(threads.id, data.origin.id))
+          .get(),
+      ).toMatchObject({
+        environmentId: null,
+        startupContext: original.startupContext,
+      });
+      expect(
+        getAgentTeamChatIntent(data.db, data.accepted.intent.id)
+          ?.resolvedOriginEnvironmentId,
+      ).toBeNull();
+      expect(data.db.select().from(agentTeamRequests).all()).toEqual([]);
+    }
+  });
+
+  it("never rebinds an immutable pin and fails closed for legacy provider intents without owned startup", () => {
+    const data = providerPlacementFixture();
+    data.db.transaction((tx) => {
+      tx.update(threads)
+        .set({ environmentId: "environment" })
+        .where(eq(threads.id, data.origin.id))
+        .run();
+      setStartingThreadProvisioningStartupContext(tx, {
+        threadId: data.origin.id,
+        provisioningId: "startup_188",
+        replace: false,
+        startupContext: data.context("environment", true),
+      });
+    });
+    data.db
+      .insert(environments)
+      .values({
+        id: "another_environment",
+        projectId: PERSONAL_PROJECT_ID,
+        hostId: "host",
+        status: "ready",
+        environmentProviderId: data.raw.environmentProviderId,
+        environmentProviderSelection: {
+          machine: data.raw.machine,
+          inputs: data.normalized.inputs,
+        },
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    data.db
+      .update(threads)
+      .set({ environmentId: "another_environment" })
+      .where(eq(threads.id, data.origin.id))
+      .run();
+    expect(() =>
+      data.db.transaction((tx) =>
+        bindAgentTeamChatOriginEnvironmentInTransaction(tx, {
+          intentId: data.accepted.intent.id,
+          environmentId: "another_environment",
+          now: Date.now(),
+        }),
+      ),
+    ).toThrow("cannot be rebound");
+    expect(() => providerPlacementFixture(false)).toThrow(
+      "startup operation is unavailable",
+    );
+  });
+});
+
+it("upgrades populated 0187 bindings and provider intents without manufacturing environment ownership", () => {
+  const data = providerPlacementFixture();
+  const original = getAgentTeamChatIntent(data.db, data.accepted.intent.id)!;
+  const directory = mkdtempSync(join(tmpdir(), "m3-provider-pin-upgrade-"));
+  directories.push(directory);
+  const historical = join(directory, "migrations");
+  mkdirSync(join(historical, "meta"), { recursive: true });
+  const current = resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../drizzle",
+  );
+  const journal = JSON.parse(
+    readFileSync(join(current, "meta/_journal.json"), "utf8"),
+  );
+  journal.entries = journal.entries.filter(
+    (entry: { idx: number }) => entry.idx < 188,
+  );
+  for (const entry of journal.entries)
+    copyFileSync(
+      join(current, entry.tag + ".sql"),
+      join(historical, entry.tag + ".sql"),
+    );
+  writeFileSync(
+    join(historical, "meta/_journal.json"),
+    JSON.stringify(journal),
+  );
+  const path = join(directory, "old187.sqlite");
+  const old = createConnection(path);
+  old.$client.exec(
+    "CREATE TEMP TABLE bb_migration_local_host (id TEXT PRIMARY KEY); CREATE TEMP TABLE bb_migration_existing_installation (existing INTEGER NOT NULL); INSERT INTO bb_migration_existing_installation VALUES (0); CREATE TEMP TABLE bb_migration_queued_message_groups (id TEXT PRIMARY KEY, group_with_next INTEGER NOT NULL)",
+  );
+  old.$client.pragma("foreign_keys = OFF");
+  drizzleMigrate(old, { migrationsFolder: historical });
+  for (const table of [
+    "hosts",
+    "environments",
+    "threads",
+    "provider_account_bindings",
+    "agent_teams",
+    "project_agent_team_bindings",
+    "agent_team_chat_intents",
+  ]) {
+    const columns = old.$client
+      .prepare<[], { name: string }>(`PRAGMA table_info(${table})`)
+      .all()
+      .map((column) => column.name);
+    const rows = data.db.$client.prepare(`SELECT * FROM ${table}`).all();
+    const insert = old.$client.prepare(
+      `INSERT INTO ${table} (${columns.map((name) => '"' + name + '"').join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+    );
+    for (const row of rows) {
+      const object = jsonObjectSchema.parse(row);
+      insert.run(...columns.map((column) => object[column]));
+    }
+  }
+  old.$client.pragma("foreign_keys = ON");
+  expect(old.$client.pragma("foreign_key_check")).toEqual([]);
+  old.$client.close();
+  const upgraded = createConnection(path);
+  migrate(upgraded);
+  expect(getAgentTeamChatIntent(upgraded, original.id)).toMatchObject({
+    sourceHash: original.sourceHash,
+    routeHash: original.routeHash,
+    snapshot: original.snapshot,
+    originProvisioningId: null,
+    resolvedOriginEnvironmentId: null,
+  });
+  expect(() =>
+    upgraded.transaction((tx) =>
+      materializeFrozenAgentTeamChatRequestInTransaction(tx, {
+        launchId: "legacy_unbound_after_188",
+        intentIds: [original.id],
+        originEnvironmentId: "environment",
+        now: Date.now(),
+      }),
+    ),
+  ).toThrow("not durably bound");
+  expect(upgraded.select().from(agentTeamRequests).all()).toEqual([]);
+  expect(
+    setProjectAgentTeam(upgraded, {
+      projectId: PERSONAL_PROJECT_ID,
+      teamId: null,
+      expectedRevision: 1,
+    }),
+  ).toMatchObject({ teamId: null, revision: 2 });
+  expect(upgraded.$client.pragma("foreign_key_check")).toEqual([]);
+  upgraded.$client.close();
+  const reopened = createConnection(path);
+  opened.push(reopened);
+  migrate(reopened);
+  expect(
+    reopened
+      .select()
+      .from(projectAgentTeamBindings)
+      .where(eq(projectAgentTeamBindings.projectId, PERSONAL_PROJECT_ID))
+      .get(),
+  ).toMatchObject({ teamId: null, revision: 2 });
+  expect(
+    getAgentTeamChatIntent(reopened, original.id)?.resolvedOriginEnvironmentId,
+  ).toBeNull();
+  expect(reopened.$client.pragma("foreign_key_check")).toEqual([]);
 });

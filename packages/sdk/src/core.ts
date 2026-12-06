@@ -1,4 +1,8 @@
 import {
+  createAgentTeamsArea,
+  type ExperimentalAgentTeamsArea,
+} from "./areas/agent-teams.js";
+import {
   createOwnerAuthArea,
   type ExperimentalOwnerAuthArea,
 } from "./areas/owner-auth.js";
@@ -51,6 +55,7 @@ export interface CreateBbSdkWithGuideArgs extends CreateBbSdkArgs {
 }
 
 export interface BbSdkAreas extends BbRealtime {
+  experimental_agentTeams: ExperimentalAgentTeamsArea;
   experimental_ownerAuth: ExperimentalOwnerAuthArea;
   experimental_desktopBrowsers: ExperimentalDesktopBrowsersArea;
   experimental_promptHistory: ExperimentalPromptHistoryArea;
@@ -84,6 +89,7 @@ export function createBbSdk(
     transport: args.transport,
   });
   const areas: BbSdkAreas = {
+    experimental_agentTeams: createAgentTeamsArea(sdkContext),
     experimental_ownerAuth: createOwnerAuthArea(sdkContext),
     experimental_desktopBrowsers: createDesktopBrowsersArea(sdkContext),
     experimental_promptHistory: createPromptHistoryArea(sdkContext),
@@ -107,3 +113,5 @@ export function createBbSdk(
   };
   return "guide" in args ? { ...areas, guide: args.guide } : areas;
 }
+
+export { withThreadMessageIdentity } from "./areas/threads.js";

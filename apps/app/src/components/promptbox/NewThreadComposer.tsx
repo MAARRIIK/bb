@@ -1,3 +1,5 @@
+import { useInterfaceTranslation } from "@/lib/interface-language";
+import { useProjectAgentTeams } from "@/hooks/queries/agent-team-queries";
 import { createCoreComposerActions } from "@/lib/plugin-composer-handle";
 import {
   readPendingAttachmentUploads,
@@ -273,6 +275,7 @@ export function resolveSubmittedExecutionSources(
 }
 
 export interface NewThreadComposerSubmission extends NewThreadRequest {
+  teamDestination?: true;
   pluginSubmission?: CreateThreadRequest["pluginSubmission"];
   sendAt?: number;
 }
@@ -792,6 +795,7 @@ export function NewThreadComposer({
   children,
 }: NewThreadComposerProps) {
   const navigate = useNavigate();
+  const { t } = useInterfaceTranslation();
   const [localPromptBoxFocusRequest, setLocalPromptBoxFocusRequest] = useState<
     number | null
   >(null);
@@ -820,6 +824,24 @@ export function NewThreadComposer({
     return candidateKnown ? requestedCandidate : PERSONAL_PROJECT_ID;
   }, [candidateKnown, projects, replayKnowsCandidate, requestedCandidate]);
   const isProjectless = isProjectlessProjectId(projectId);
+  const teamQuery = useProjectAgentTeams(projectId);
+  const attachedTeam = teamQuery.data?.teams.find(
+    (team) => team.id === teamQuery.data.binding?.teamId,
+  );
+  const entryRole = attachedTeam?.roles.find(
+    (role) => role.id === attachedTeam.entryRoleId,
+  );
+  const teamConfigurationPending = !isProjectless && teamQuery.isPending;
+  const teamConfigurationError =
+    !isProjectless &&
+    (teamQuery.isError ||
+      (teamQuery.data?.binding?.teamId != null && entryRole === undefined));
+  const teamMode = entryRole !== undefined;
+  const projectTeamLabel =
+    attachedTeam?.name ??
+    (teamQuery.data?.binding?.teamId != null
+      ? t("Team unavailable")
+      : undefined);
   const currentProject = useMemo(() => {
     if (isProjectless) {
       const personalProject = sidebarNavigationQuery.data?.personalProject;
@@ -1862,24 +1884,32 @@ export function NewThreadComposer({
     : (selectedEnvironment ??
       (selectionScope === "new-thread" ? seed?.environment : undefined) ??
       null);
-  const submissionBlocker = resolveNewThreadBlocker({
+  const nativeSubmissionBlocker = resolveNewThreadBlocker({
     environmentProviderInputsBlocker:
       machineProviderInputs.blockedReason ?? environmentProviderInputsBlocker,
     environmentSetupRequiredReason:
       environmentSetupRequiredReason ?? machineServerAccessReason,
     isCopyingAttachments,
-    isLoadingModels,
+    isLoadingModels: teamMode ? false : isLoadingModels,
     isSubmitting,
     isUploading,
-    modelLoadError,
-    projectDefaultsStatus: projectDefaultsState.status,
-    projectDefaultsUnavailable,
+    modelLoadError: teamMode ? null : modelLoadError,
+    projectDefaultsStatus: teamMode ? "resolved" : projectDefaultsState.status,
+    projectDefaultsUnavailable: teamMode ? false : projectDefaultsUnavailable,
     promptInputEmpty: false,
     providerDisplayName: selectedProviderDisplayName,
-    selectedProviderId,
-    selectedThreadModel,
+    selectedProviderId: entryRole?.providerId ?? selectedProviderId,
+    selectedThreadModel: entryRole?.model ?? selectedThreadModel,
     submissionEnvironmentUnavailable: submissionEnvironment === null,
   });
+  const submissionBlocker: NewThreadBlocker | null = teamConfigurationPending
+    ? { message: t("Loading chat destination..."), reason: null }
+    : teamConfigurationError
+      ? {
+          message: t("Could not load the project's team configuration."),
+          reason: "project_setup",
+        }
+      : nativeSubmissionBlocker;
   const submissionReadinessReason = submissionBlocker?.message ?? null;
   const submissionBlockerReason = submissionBlocker?.reason ?? null;
   const submitDisabledReason =
@@ -1897,10 +1927,9 @@ export function NewThreadComposer({
         submissionReadinessReason !== null ||
         input.length === 0 ||
         isSubmittingRef.current ||
-        projectDefaultsUnavailable ||
+        (!teamMode && projectDefaultsUnavailable) ||
         submissionEnvironment === null ||
-        !selectedProviderId ||
-        !selectedThreadModel
+        (!teamMode && (!selectedProviderId || !selectedThreadModel))
       ) {
         throw new Error(
           blockedReason ??
@@ -1916,18 +1945,20 @@ export function NewThreadComposer({
       };
       const request: NewThreadComposerSubmission = {
         projectId,
-        providerId: selectedProviderId,
-        model: selectedThreadModel,
-        reasoningLevel,
-        permissionMode,
-        ...(supportsServiceTier && serviceTier ? { serviceTier } : {}),
-        ...(Object.keys(sessionOptionSelections).length > 0
+        ...(teamMode ? { teamDestination: true as const } : {}),
+        providerId: entryRole?.providerId ?? selectedProviderId,
+        model: entryRole?.model ?? selectedThreadModel,
+        reasoningLevel: entryRole?.reasoningLevel ?? reasoningLevel,
+        permissionMode: entryRole?.permissionMode ?? permissionMode,
+        ...(!teamMode && supportsServiceTier && serviceTier
+          ? { serviceTier }
+          : {}),
+        ...(!teamMode && Object.keys(sessionOptionSelections).length > 0
           ? { sessionOptions: sessionOptionSelections }
           : {}),
-        executionInputSources: resolveSubmittedExecutionSources(
-          submissionEnvironment,
-          sources,
-        ),
+        executionInputSources: teamMode
+          ? {}
+          : resolveSubmittedExecutionSources(submissionEnvironment, sources),
         environment: submissionEnvironment,
         input,
         ...(sendAt === undefined ? {} : { sendAt }),
@@ -1946,6 +1977,8 @@ export function NewThreadComposer({
     },
     [
       clearReuseEnvironment,
+      entryRole,
+      teamMode,
       executionInputSources,
       onSubmit,
       permissionMode,
@@ -2011,15 +2044,19 @@ export function NewThreadComposer({
   const selectionState =
     useCommittedComposerState<NewThreadComposerSelectionState>((version) => ({
       version,
-      isSettled: modelCatalogIsSettled && !environmentInputsPending,
+      isSettled:
+        (teamMode || modelCatalogIsSettled) &&
+        !environmentInputsPending &&
+        !teamConfigurationPending &&
+        !teamConfigurationError,
       requestedProjectId: requestedCandidate,
       projectId,
-      selectedProviderId,
-      selectedThreadModel,
-      reasoningLevel,
-      serviceTier,
-      supportsServiceTier,
-      permissionMode,
+      selectedProviderId: entryRole?.providerId ?? selectedProviderId,
+      selectedThreadModel: entryRole?.model ?? selectedThreadModel,
+      reasoningLevel: entryRole?.reasoningLevel ?? reasoningLevel,
+      serviceTier: teamMode ? undefined : serviceTier,
+      supportsServiceTier: !teamMode && supportsServiceTier,
+      permissionMode: entryRole?.permissionMode ?? permissionMode,
       submissionEnvironment,
       providerIds,
       changeProject,
@@ -2037,15 +2074,17 @@ export function NewThreadComposer({
         ? {}
         : { environment: submissionEnvironment }),
       ...readExecutionSelection({
-        selectedProviderId,
-        selectedThreadModel,
-        reasoningLevel,
-        serviceTier,
-        supportsServiceTier,
-        permissionMode,
+        selectedProviderId: entryRole?.providerId ?? selectedProviderId,
+        selectedThreadModel: entryRole?.model ?? selectedThreadModel,
+        reasoningLevel: entryRole?.reasoningLevel ?? reasoningLevel,
+        serviceTier: teamMode ? undefined : serviceTier,
+        supportsServiceTier: !teamMode && supportsServiceTier,
+        permissionMode: entryRole?.permissionMode ?? permissionMode,
       }),
     }),
     [
+      entryRole,
+      teamMode,
       permissionMode,
       projectId,
       reasoningLevel,
@@ -2193,7 +2232,7 @@ export function NewThreadComposer({
               supported: supportsPermissionModeSelection,
             },
             sessionOptionsControl:
-              placedSessionOptions.footer.length === 0 ? null : (
+              teamMode || placedSessionOptions.footer.length === 0 ? null : (
                 <SessionOptionsMenu
                   options={placedSessionOptions.footer}
                   choices={NO_SESSION_OPTION_CHOICES}
@@ -2259,6 +2298,7 @@ export function NewThreadComposer({
             showChevronWhenDisabled: !locks.project,
           }}
           execution={{
+            teamDestination: projectTeamLabel,
             providerRouting: executionOptionsRouting,
             provider: {
               options: providerOptions,
@@ -2302,6 +2342,8 @@ export function NewThreadComposer({
       );
     },
     [
+      projectTeamLabel,
+      teamMode,
       activeModel,
       attachmentError,
       commandSource,

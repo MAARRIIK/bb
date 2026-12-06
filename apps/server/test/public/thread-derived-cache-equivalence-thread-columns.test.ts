@@ -27,6 +27,7 @@ function otherThreadId({ fixture, harness }: ChangeContext): string {
 const THREAD_COLUMN_CHANGES: {
   [K in keyof ThreadRow]-?: ColumnChange<K>;
 } = {
+  executionKind: () => ({ executionKind: "team-origin", providerSessionId: null }),
   id: { excluded: "the thread's identity; another id is another thread" },
   projectId: ({ fixture, harness }) => ({
     projectId: seedProjectWithSource(harness.deps, {

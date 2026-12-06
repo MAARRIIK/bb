@@ -41,12 +41,16 @@ import {
   SERVICE_TIER_HELP,
 } from "./helpers.js";
 import { parseSpawnSessionOptions } from "./session-state.js";
+import {
+  parseClientMessageIdentity,
+  type ClientMessageIdentityOptions,
+} from "./message-identity.js";
 import { SEND_AT_HELP, parseSendAt } from "./send-time.js";
 
 const PROVIDER_HELP =
   "Provider ID for the thread. Omit to use the project's remembered provider choice";
 
-interface ThreadSpawnCommandOptions {
+interface ThreadSpawnCommandOptions extends ClientMessageIdentityOptions {
   prompt?: string;
   promptFile?: string;
   json?: boolean;
@@ -339,6 +343,14 @@ export function registerSpawnCommand(
       "--lifecycle-owner-thread <id>",
       "Archive/delete this thread with its lifecycle owner",
     )
+    .option(
+      "--client-mutation-id <id>",
+      "Stable submission ID; provide with --client-message-id for retry replay",
+    )
+    .option(
+      "--client-message-id <id>",
+      "Stable message ID; provide with --client-mutation-id",
+    )
     .option("--json", "Print machine-readable JSON output")
     .requiredOption("--project <id>", "Project ID")
     .option(
@@ -426,6 +438,7 @@ export function registerSpawnCommand(
     )
     .action(
       action(async (opts: ThreadSpawnCommandOptions) => {
+        const identity = parseClientMessageIdentity(opts);
         const prompt = await requireTextInput({
           file: opts.promptFile,
           fileLabel: "--prompt-file",
@@ -605,6 +618,7 @@ export function registerSpawnCommand(
             sdk,
           });
           thread = await sdk.threads.spawn({
+            ...identity,
             ...(opts.accountBinding !== undefined
               ? { accountBindingId: opts.accountBinding }
               : {}),

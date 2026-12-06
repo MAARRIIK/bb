@@ -16,6 +16,8 @@ function retryRow(
 ): ThreadQueuedMessage {
   return {
     id: "queued-retry",
+    targetKind: "provider",
+    teamIntentId: null,
     origin: null,
     originPluginId: null,
     initiator: "system",

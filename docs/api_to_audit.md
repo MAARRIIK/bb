@@ -1,5 +1,51 @@
 # APIs To Audit
 
+## Project agent team configuration
+
+`bb.sdk.experimental_agentTeams` exposes `list`, `get`, `save`, `bind` and `destination`.
+Destination metadata uses the normal public thread authorization policy and
+contains no definition instructions or account details. Managed execution
+threads report provider routing. A team origin without a binding reports
+team-unconfigured. The optional active launch carries exact admitted Stop
+correlations; it is read from existing durable launch facts.
+The core project attachment UI and `bb project team` use these same public
+routes and server configuration service. Save accepts the strict domain
+definition and an expected revision. Bind checks the selected team revision
+and binding revision transactionally; a null team detaches while retaining
+a revision tombstone. Accepted chats keep their frozen settings. Read responses
+include account binding IDs but no account identity or credentials. Configuration routes
+require owner access and reject machine credentials.
+
+Before stabilization, audit UI/SDK/CLI parity, cross-project access, stale
+definition/binding conflicts, detach/reattach ABA protection and durable
+accepted-request isolation. Docs: Plugin Guide, The bb SDK.
+
+## Team chat submission and queue mutation identities
+
+Normal create/send/queue-create accept paired `clientMutationId` and
+`clientMessageId`. Legacy native clients may omit them; team submissions must
+supply both. SDK and core UI retain an automatically generated pair across
+retries of the same request object. CLI exposes the pair for retries across
+invocations. Replay resolves the original durable receipt before current
+project defaults or provider callbacks. A cancelled or replaced initial request
+that never reached the origin timeline returns HTTP409 `team_message_cancelled`;
+it is not sent again and does not return the replacement's payload.
+
+Team queue PATCH additionally requires the captured `expectedIntentId` and
+`expectedUpdatedAt`; DELETE uses the same target/version and a stable mutation ID.
+Native queue edits/deletes reject team mutation identities. Replacement preserves
+the logical queue/task identity, order and dependency/group semantics while
+creating a new captured intent. Mutation replay can return a
+`historical-team-mutation` acknowledgement instead of a current queue row.
+Admission and edits race through the same transaction fences; an admitted
+request cannot be rewritten through the queue API.
+
+Thread Stop accepts an optional exact team launch/request/generation tuple.
+An active team request requires this tuple; stale targets never stop a newer
+request and never fall back to a native Stop. A legacy empty native Stop body
+remains accepted. Audit identity retention, replay after removal/rebinding,
+concurrent queue/admission and UI/SDK/CLI error parity before stabilization.
+
 ## Shared Pi runtime bridge
 
 `PluginProviderDeclaration.env.experimental_private` names environment keys
@@ -5719,7 +5765,6 @@ plugin views, mobile web, SSR fallback and future language additions. Decide
 whether the public contract should expand the union or expose language tags
 before additional translations ship. Then rename project-wide and remove this
 entry. No server/daemon wire fields change.
-
 
 ## Owner authentication (`bb.sdk.experimental_ownerAuth`)
 

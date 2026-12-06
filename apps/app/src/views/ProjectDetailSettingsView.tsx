@@ -1,3 +1,4 @@
+import { ProjectTeamSettings } from "@/components/settings/ProjectTeamSettings";
 import { ScopedMachineEnvironmentSettings } from "@/components/settings/MachineEnvironmentSettings";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -463,6 +464,8 @@ export function ProjectDetailSettingsView() {
             </button>
           ) : null}
         </SettingsSection>
+
+        <ProjectTeamSettings projectId={project.id} />
 
         <SettingsSection
           title="Thread defaults"

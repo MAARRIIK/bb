@@ -14,6 +14,13 @@ import {
   printBorderlessTable,
   truncateCell,
 } from "../../table.js";
+import {
+  parseClientMessageIdentity,
+  parseClientMutationId,
+  parseExpectedTeamQueueIdentity,
+  type ClientMessageIdentityOptions,
+  type ExpectedTeamQueueOptions,
+} from "./message-identity.js";
 import { describeQueueWait } from "./actions.js";
 import { formatQueueSendCountdown, parseSendAt } from "./send-time.js";
 import { action } from "../../action.js";
@@ -62,7 +69,7 @@ interface QueueListOptions extends JsonOptions {
   waitHolder?: string;
 }
 
-interface QueueCreateOptions extends JsonOptions {
+interface QueueCreateOptions extends JsonOptions, ClientMessageIdentityOptions {
   dependsOn?: string[];
   provider?: string;
   providerSwitchPolicy?: string;
@@ -75,7 +82,8 @@ interface QueueCreateOptions extends JsonOptions {
   model?: string;
 }
 
-interface QueueUpdateOptions extends JsonOptions {
+interface QueueUpdateOptions
+  extends JsonOptions, ClientMessageIdentityOptions, ExpectedTeamQueueOptions {
   dependsOn?: string[];
   clearDependencies?: boolean;
   provider?: string;
@@ -89,6 +97,10 @@ interface QueueUpdateOptions extends JsonOptions {
   reasoningLevel?: string;
   sendAt?: string;
   serviceTier?: string;
+}
+
+interface QueueDeleteOptions extends JsonOptions, ExpectedTeamQueueOptions {
+  clientMutationId?: string;
 }
 
 interface QueueSendOptions extends JsonOptions {
@@ -423,6 +435,14 @@ export function registerOrganizationCommands(
       collectOption,
       [],
     )
+    .option(
+      "--client-mutation-id <id>",
+      "Stable submission ID; provide with --client-message-id for retry replay",
+    )
+    .option(
+      "--client-message-id <id>",
+      "Stable message ID; provide with --client-mutation-id",
+    )
     .option("--json", "Print machine-readable JSON output")
     .action(
       action(
@@ -431,6 +451,7 @@ export function registerOrganizationCommands(
           inlineMessage: string | undefined,
           opts: QueueCreateOptions,
         ) => {
+          const identity = parseClientMessageIdentity(opts);
           const message = await requireTextInput({
             file: opts.messageFile,
             fileLabel: "--message-file",
@@ -450,6 +471,7 @@ export function registerOrganizationCommands(
           });
           const result = await sdk.threads.queuedMessages.create({
             threadId,
+            ...identity,
             ...((opts.dependsOn?.length ?? 0) > 0
               ? { dependsOnQueuedMessageIds: opts.dependsOn }
               : {}),
@@ -529,6 +551,22 @@ export function registerOrganizationCommands(
     )
     .option("--permission-mode <mode>", PERMISSION_MODE_HELP)
     .option("--service-tier <tier>", SERVICE_TIER_HELP)
+    .option(
+      "--client-mutation-id <id>",
+      "Stable submission ID; provide with --client-message-id for retry replay",
+    )
+    .option(
+      "--client-message-id <id>",
+      "Stable message ID; provide with --client-mutation-id",
+    )
+    .option(
+      "--expected-intent-id <id>",
+      "Original team intent ID for an exact retry; provide with --expected-updated-at",
+    )
+    .option(
+      "--expected-updated-at <timestamp>",
+      "Original queue update timestamp for an exact retry; provide with --expected-intent-id",
+    )
     .option("--json", "Print machine-readable JSON output")
     .action(
       action(
@@ -538,6 +576,8 @@ export function registerOrganizationCommands(
           inlineMessage: string | undefined,
           opts: QueueUpdateOptions,
         ) => {
+          const identity = parseClientMessageIdentity(opts);
+          const explicitExpected = parseExpectedTeamQueueIdentity(opts);
           if (opts.sendAt !== undefined && opts.clearSendAt === true) {
             throw new Error(
               "Provide only one of --send-at or --clear-send-at.",
@@ -591,14 +631,37 @@ export function registerOrganizationCommands(
               : await resolveTextInput(textInput);
           const sdk = createCliBbSdk(getUrl());
           const queuedMessages = sdk.threads.queuedMessages;
-          const existing = (await queuedMessages.list({ threadId })).find(
-            (queuedMessage) => queuedMessage.id === messageId,
-          );
-          if (!existing) {
+          const existing =
+            explicitExpected === null
+              ? (await queuedMessages.list({ threadId })).find(
+                  (queuedMessage) => queuedMessage.id === messageId,
+                )
+              : undefined;
+          if (!existing && explicitExpected === null) {
             throw new Error(
               `Queued message ${messageId} not found on thread ${threadId}.`,
             );
           }
+          if (
+            explicitExpected === null &&
+            existing?.targetKind !== "team" &&
+            identity.clientMutationId !== undefined
+          )
+            throw new Error(
+              "Stable queue edit identities are supported only for captured team messages.",
+            );
+          if (existing?.targetKind === "team" && existing.teamIntentId == null)
+            throw new Error(
+              "The queued team message has no captured intent identity.",
+            );
+          const expected =
+            explicitExpected ??
+            (existing?.targetKind === "team"
+              ? {
+                  expectedIntentId: existing.teamIntentId!,
+                  expectedUpdatedAt: existing.updatedAt,
+                }
+              : { expectedUpdatedAt: existing!.updatedAt });
           const input =
             message === undefined
               ? undefined
@@ -615,7 +678,8 @@ export function registerOrganizationCommands(
           const result = await queuedMessages.update({
             threadId,
             queuedMessageId: messageId,
-            expectedUpdatedAt: existing.updatedAt,
+            ...expected,
+            ...identity,
             ...(dependsOnQueuedMessageIds === undefined
               ? {}
               : { dependsOnQueuedMessageIds }),
@@ -641,6 +705,12 @@ export function registerOrganizationCommands(
               : { serviceTier: execution.serviceTier }),
           });
           if (outputJson(opts, result)) return;
+          if ("kind" in result) {
+            console.log(
+              `Team mutation ${result.receipt.clientMutationId} acknowledged for queued message ${result.receipt.queuedMessageId}; historical intent ${result.receipt.intentId} is ${result.receipt.state}${result.receipt.cancelledReason === null ? "" : " (" + result.receipt.cancelledReason + ")"}`,
+            );
+            return;
+          }
           console.log(
             sendAt === undefined
               ? `Queued message ${messageId} updated`
@@ -682,18 +752,69 @@ export function registerOrganizationCommands(
   queue
     .command("delete <threadId> <messageId>")
     .description("Delete a queued message")
+    .option(
+      "--client-mutation-id <id>",
+      "Stable deletion ID for retry replay of a captured team message",
+    )
+    .option(
+      "--expected-intent-id <id>",
+      "Original team intent ID for an exact retry; provide with --expected-updated-at",
+    )
+    .option(
+      "--expected-updated-at <timestamp>",
+      "Original queue update timestamp for an exact retry; provide with --expected-intent-id",
+    )
     .option("--json", "Print machine-readable JSON output")
     .action(
-      action(async (threadId: string, messageId: string, opts: JsonOptions) => {
-        const result = await createCliBbSdk(
-          getUrl(),
-        ).threads.queuedMessages.delete({
-          threadId,
-          queuedMessageId: messageId,
-        });
-        if (outputJson(opts, result)) return;
-        console.log(`Queued message ${messageId} deleted`);
-      }),
+      action(
+        async (
+          threadId: string,
+          messageId: string,
+          opts: QueueDeleteOptions,
+        ) => {
+          const clientMutationId = parseClientMutationId(opts.clientMutationId);
+          const explicitExpected = parseExpectedTeamQueueIdentity(opts);
+          const sdk = createCliBbSdk(getUrl());
+          const existing =
+            explicitExpected === null
+              ? (await sdk.threads.queuedMessages.list({ threadId })).find(
+                  (row) => row.id === messageId,
+                )
+              : undefined;
+          if (explicitExpected === null && !existing)
+            throw new Error(
+              `Queued message ${messageId} not found on thread ${threadId}.`,
+            );
+          if (
+            explicitExpected === null &&
+            existing?.targetKind !== "team" &&
+            clientMutationId !== undefined
+          )
+            throw new Error(
+              "Stable queue deletion identities are supported only for captured team messages.",
+            );
+          if (existing?.targetKind === "team" && existing.teamIntentId == null)
+            throw new Error(
+              "The queued team message has no captured intent identity.",
+            );
+          const expected =
+            explicitExpected ??
+            (existing?.targetKind === "team"
+              ? {
+                  expectedIntentId: existing.teamIntentId!,
+                  expectedUpdatedAt: existing.updatedAt,
+                }
+              : {});
+          const result = await sdk.threads.queuedMessages.delete({
+            threadId,
+            queuedMessageId: messageId,
+            ...expected,
+            ...(clientMutationId === undefined ? {} : { clientMutationId }),
+          });
+          if (outputJson(opts, result)) return;
+          console.log(`Queued message ${messageId} deleted`);
+        },
+      ),
     );
   queue
     .command("reorder <threadId> <messageId>")

@@ -138,3 +138,5 @@ export type {
 } from "./transport.js";
 export type { BbHttpErrorArgs } from "./http-error.js";
 export type * from "./public-types.js";
+
+export { withThreadMessageIdentity } from "./areas/threads.js";

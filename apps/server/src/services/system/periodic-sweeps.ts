@@ -1,3 +1,6 @@
+import { agentTeamChatPreparationRecoverySweep } from "../agent-team-chat-preparation-recovery.js";
+import { agentTeamChatLaunchRecoverySweep } from "../teams/agent-team-launch.js";
+import { agentTeamChatSettlementRecoverySweep } from "../teams/agent-team-chat-lifecycle.js";
 import { providerTransitionRecoverySweep } from "../threads/provider-transitions.js";
 import { agentTeamStopRecoverySweep } from "../teams/agent-team-stop.js";
 import {
@@ -771,6 +774,27 @@ export const PERIODIC_SWEEP_JOBS: readonly PeriodicSweepJob[] = [
   {
     cadenceMs: 1000,
     category: "durable-intent-retry",
+    name: "agent-team-chat-preparation-recovery",
+    background: true,
+    sweep: agentTeamChatPreparationRecoverySweep,
+  },
+  {
+    cadenceMs: 1000,
+    category: "durable-intent-retry",
+    name: "agent-team-chat-launch-recovery",
+    background: true,
+    sweep: agentTeamChatLaunchRecoverySweep,
+  },
+  {
+    cadenceMs: 1000,
+    category: "durable-intent-retry",
+    name: "agent-team-chat-settlement-recovery",
+    background: true,
+    sweep: agentTeamChatSettlementRecoverySweep,
+  },
+  {
+    cadenceMs: 1000,
+    category: "durable-intent-retry",
     name: "agent-team-stop-recovery",
     background: true,
     sweep: agentTeamStopRecoverySweep,
@@ -935,6 +959,19 @@ export async function runStartupRecoverySweep(
   });
   await runStartupRecoveryStep(deps, "legacy-deferred-messages", () =>
     deliverLegacyDeferredThreadMessages(deps),
+  );
+  await runStartupRecoveryStep(
+    deps,
+    "agent-team-chat-preparation-recovery",
+    () => agentTeamChatPreparationRecoverySweep(deps).run(deps, Date.now()),
+  );
+  await runStartupRecoveryStep(deps, "agent-team-chat-launch-recovery", () =>
+    agentTeamChatLaunchRecoverySweep(deps).run(deps, Date.now()),
+  );
+  await runStartupRecoveryStep(
+    deps,
+    "agent-team-chat-settlement-recovery",
+    () => agentTeamChatSettlementRecoverySweep(deps).run(deps, Date.now()),
   );
   await runStartupRecoveryStep(deps, "agent-team-stop-recovery", () =>
     agentTeamStopRecoverySweep(deps).run(deps, Date.now()),

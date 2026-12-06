@@ -1,6 +1,18 @@
-import { and, asc, eq, inArray, notExists, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  notExists,
+  notInArray,
+  isNull,
+  sql,
+} from "drizzle-orm";
 import type { DbQueryConnection } from "../connection.js";
 import {
+  agentTeamChatLaunches,
+  agentTeamTaskExecutions,
+  agentTeamTasks,
   events,
   threadProviderTransitions,
   threadPurges,
@@ -38,6 +50,39 @@ export function nextThreadPurge(
             : notInArray(threadPurges.threadId, [...args.excludedThreadIds]),
           notExists(
             db
+              .select({ id: agentTeamChatLaunches.id })
+              .from(agentTeamChatLaunches)
+              .where(
+                and(
+                  eq(
+                    agentTeamChatLaunches.originThreadId,
+                    threadPurges.threadId,
+                  ),
+                  isNull(agentTeamChatLaunches.settledAt),
+                ),
+              ),
+          ),
+          notExists(
+            db
+              .select({ id: agentTeamTaskExecutions.id })
+              .from(agentTeamTaskExecutions)
+              .innerJoin(
+                agentTeamTasks,
+                eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+              )
+              .innerJoin(
+                agentTeamChatLaunches,
+                eq(agentTeamChatLaunches.requestId, agentTeamTasks.requestId),
+              )
+              .where(
+                and(
+                  eq(agentTeamTaskExecutions.threadId, threadPurges.threadId),
+                  isNull(agentTeamChatLaunches.settledAt),
+                ),
+              ),
+          ),
+          notExists(
+            db
               .select({ id: threads.id })
               .from(threads)
               .where(eq(threads.lifecycleOwnerThreadId, threadPurges.threadId)),
@@ -70,6 +115,37 @@ export function deleteThreadPurgeBatch(
     threadId: string;
   },
 ): number {
+  if (
+    db
+      .select({ id: agentTeamChatLaunches.id })
+      .from(agentTeamChatLaunches)
+      .where(
+        and(
+          eq(agentTeamChatLaunches.originThreadId, args.threadId),
+          isNull(agentTeamChatLaunches.settledAt),
+        ),
+      )
+      .get() !== undefined ||
+    db
+      .select({ id: agentTeamTaskExecutions.id })
+      .from(agentTeamTaskExecutions)
+      .innerJoin(
+        agentTeamTasks,
+        eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+      )
+      .innerJoin(
+        agentTeamChatLaunches,
+        eq(agentTeamChatLaunches.requestId, agentTeamTasks.requestId),
+      )
+      .where(
+        and(
+          eq(agentTeamTaskExecutions.threadId, args.threadId),
+          isNull(agentTeamChatLaunches.settledAt),
+        ),
+      )
+      .get() !== undefined
+  )
+    return 0;
   const candidates = db.all<{ bytes: number; id: string }>(sql`
     SELECT id, octet_length(data) AS bytes FROM events
     WHERE thread_id = ${args.threadId}

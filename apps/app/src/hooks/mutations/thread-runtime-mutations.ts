@@ -5,16 +5,25 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { ThreadQueuedMessage } from "@bb/domain";
+import {
+  isStandaloneBuiltinClearCommand,
+  isStandaloneBuiltinCompactCommand,
+  type PromptInput,
+} from "@bb/domain";
+import { withThreadMessageIdentity } from "@bb/sdk/browser";
 import type {
   CreateQueuedMessageRequest,
   SendQueuedMessageMode,
   SendQueuedMessageResponse,
   ThreadQueuedMessageListResponse,
   UpdateQueuedMessageRequest,
+  StopThreadRequest,
+  DeleteQueuedMessageQuery,
+  UpdateQueuedMessageResponse,
 } from "@bb/server-contract";
 import type { AppCreateThreadRequest } from "@bb/client-core";
 import { BbHttpError, sdk } from "@/lib/sdk";
+import { invalidateAgentTeamDestinationQuery } from "../cache-owners/agent-team-cache-owner";
 import { wsManager } from "@/lib/ws";
 import type { QueuedMessageReorderRequest } from "@/lib/queued-message-reorder";
 import type {
@@ -30,6 +39,8 @@ import {
   applySendThreadMessageSuccess,
   applyThreadPlanCancellationResult,
   beginCreateThreadTransaction,
+  captureQueueMutationTarget,
+  getCapturedQueueMutationTarget,
   beginRemoveQueuedMessageTransaction,
   beginReorderQueuedMessageTransaction,
   beginSetQueuedMessageGroupBoundaryTransaction,
@@ -67,7 +78,7 @@ interface SendThreadQueuedMessageMutationRequest {
   queuedMessageId: string;
 }
 
-interface DeleteThreadQueuedMessageMutationRequest {
+interface DeleteThreadQueuedMessageMutationRequest extends DeleteQueuedMessageQuery {
   id: string;
   queuedMessageId: string;
 }
@@ -107,15 +118,33 @@ function isQueuedMessageNotFoundError(error: unknown): boolean {
 async function deleteThreadQueuedMessageOrConfirmMissing({
   id,
   queuedMessageId,
+  ...query
 }: DeleteThreadQueuedMessageMutationRequest): Promise<void> {
   try {
-    await sdk.threads.queuedMessages.delete({ threadId: id, queuedMessageId });
+    await sdk.threads.queuedMessages.delete({
+      threadId: id,
+      queuedMessageId,
+      ...query,
+    });
   } catch (error) {
     if (isQueuedMessageNotFoundError(error)) {
       return;
     }
     throw error;
   }
+}
+
+function withStableMessageIdentity<
+  T extends {
+    input: PromptInput[];
+    clientMutationId?: string;
+    clientMessageId?: string;
+  },
+>(request: T): T {
+  return isStandaloneBuiltinClearCommand(request.input) ||
+    isStandaloneBuiltinCompactCommand(request.input)
+    ? request
+    : withThreadMessageIdentity(request);
 }
 
 export function createThreadMutationOptions(queryClient: QueryClient) {
@@ -126,7 +155,7 @@ export function createThreadMutationOptions(queryClient: QueryClient) {
     },
     mutationFn: (request: AppCreateThreadRequest) =>
       sdk.threads.spawn({
-        ...request,
+        ...withStableMessageIdentity(request),
         origin: "app",
         originKind: request.originKind ?? null,
         startedOnBehalfOf: request.startedOnBehalfOf ?? null,
@@ -169,8 +198,10 @@ export function sendThreadMessageMutationOptions(queryClient: QueryClient) {
       lifecycleOperation: "send_message",
       showErrorToast: false,
     },
-    mutationFn: async ({ id, ...request }: SendThreadMessageMutationRequest) =>
-      await sdk.threads.send({ threadId: id, ...request }),
+    mutationFn: async (variables: SendThreadMessageMutationRequest) => {
+      const { id, ...request } = withStableMessageIdentity(variables);
+      return await sdk.threads.send({ threadId: id, ...request });
+    },
     onMutate: async (variables): Promise<SendThreadMessageTransaction> =>
       beginSendThreadMessageTransaction({
         queryClient,
@@ -209,11 +240,10 @@ export function useCreateThreadQueuedMessage() {
       lifecycleOperation: "queue_message",
       showErrorToast: false,
     },
-    mutationFn: ({
-      id,
-      ...request
-    }: CreateQueuedMessageRequest & { id: string }) =>
-      sdk.threads.queuedMessages.create({ threadId: id, ...request }),
+    mutationFn: (variables: CreateQueuedMessageRequest & { id: string }) => {
+      const { id, ...request } = withThreadMessageIdentity(variables);
+      return sdk.threads.queuedMessages.create({ threadId: id, ...request });
+    },
     onSuccess: (_queuedMessage, variables) => {
       notifyComposerSubmitted({ kind: "thread", threadId: variables.id });
       invalidateThreadQueueQueries({ queryClient, threadId: variables.id });
@@ -247,25 +277,32 @@ export function useEditThreadMessage() {
   return useMutation(editThreadMessageMutationOptions(queryClient));
 }
 
-export function useUpdateThreadQueuedMessage() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
+export function updateThreadQueuedMessageMutationOptions(
+  queryClient: QueryClient,
+) {
+  return mutationOptions({
     meta: {
       errorMessage: "Failed to update queued message.",
       lifecycleOperation: "update_queued_message",
       showErrorToast: false,
     },
-    mutationFn: ({
-      id,
-      ...request
-    }: UpdateThreadQueuedMessageMutationRequest): Promise<ThreadQueuedMessage> =>
-      sdk.threads.queuedMessages.update({ ...request, threadId: id }),
-    onMutate: async (variables): Promise<UpdateQueuedMessageTransaction> =>
-      beginUpdateQueuedMessageTransaction({
+    mutationFn: (
+      variables: UpdateThreadQueuedMessageMutationRequest,
+    ): Promise<UpdateQueuedMessageResponse> => {
+      const target = captureQueueMutationTarget(queryClient, variables);
+      const { id, ...request } =
+        target === null
+          ? variables
+          : { ...withThreadMessageIdentity(variables), ...target };
+      return sdk.threads.queuedMessages.update({ ...request, threadId: id });
+    },
+    onMutate: async (variables): Promise<UpdateQueuedMessageTransaction> => {
+      const target = captureQueueMutationTarget(queryClient, variables);
+      return beginUpdateQueuedMessageTransaction({
         queryClient,
-        request: variables,
-      }),
+        request: target === null ? variables : { ...variables, ...target },
+      });
+    },
     onError: (_error, variables, context) => {
       rollbackUpdateQueuedMessageTransaction({
         queryClient,
@@ -273,14 +310,25 @@ export function useUpdateThreadQueuedMessage() {
         transaction: context,
       });
     },
-    onSuccess: (queuedMessage, variables) => {
+    onSuccess: (queuedMessage, variables, transaction) => {
+      if ("kind" in queuedMessage) {
+        invalidateThreadQueueQueries({ queryClient, threadId: variables.id });
+        return;
+      }
       applyQueuedMessageUpdateResult({
         queryClient,
         queuedMessage,
         threadId: variables.id,
+        target: getCapturedQueueMutationTarget(variables),
+        transaction,
       });
     },
   });
+}
+
+export function useUpdateThreadQueuedMessage() {
+  const queryClient = useQueryClient();
+  return useMutation(updateThreadQueuedMessageMutationOptions(queryClient));
 }
 
 export function sendThreadQueuedMessageMutationOptions(
@@ -432,12 +480,27 @@ export function deleteThreadQueuedMessageMutationOptions(
       errorMessage: "Failed to delete queued message.",
       showErrorToast: false,
     },
-    mutationFn: deleteThreadQueuedMessageOrConfirmMissing,
-    onMutate: async (variables): Promise<RemoveQueuedMessageTransaction> =>
-      beginRemoveQueuedMessageTransaction({
+    mutationFn: (variables: DeleteThreadQueuedMessageMutationRequest) => {
+      const target = captureQueueMutationTarget(queryClient, variables);
+      return deleteThreadQueuedMessageOrConfirmMissing(
+        target === null
+          ? variables
+          : {
+              ...variables,
+              ...target,
+              clientMutationId:
+                variables.clientMutationId ??
+                withThreadMessageIdentity(variables).clientMutationId,
+            },
+      );
+    },
+    onMutate: async (variables): Promise<RemoveQueuedMessageTransaction> => {
+      const target = captureQueueMutationTarget(queryClient, variables);
+      return beginRemoveQueuedMessageTransaction({
         queryClient,
-        request: variables,
-      }),
+        request: target === null ? variables : { ...variables, ...target },
+      });
+    },
     onError: (_error, variables, context) => {
       rollbackRemoveQueuedMessageTransaction({
         queryClient,
@@ -467,24 +530,35 @@ export function useStopThread() {
       errorMessage: "Failed to stop thread.",
       lifecycleOperation: "stop_thread",
     },
-    mutationFn: async (threadId: string) => {
-      await sdk.threads.stop({ threadId });
+    mutationFn: async (
+      request:
+        | string
+        | { threadId: string; team: NonNullable<StopThreadRequest["team"]> },
+    ) => {
+      await sdk.threads.stop(
+        typeof request === "string" ? { threadId: request } : request,
+      );
     },
-    onMutate: async (threadId): Promise<StopThreadTransaction> =>
-      beginStopThreadTransaction({
-        queryClient,
-        requestedAt: Date.now(),
-        threadId,
-      }),
-    onError: (_error, threadId, context) => {
+    onMutate: async (request): Promise<StopThreadTransaction | undefined> =>
+      typeof request !== "string"
+        ? undefined
+        : beginStopThreadTransaction({
+            queryClient,
+            requestedAt: Date.now(),
+            threadId: request,
+          }),
+    onError: (_error, request, context) => {
+      if (typeof request !== "string") return;
       rollbackStopThreadTransaction({
         queryClient,
-        threadId,
+        threadId: request,
         transaction: context,
       });
     },
-    onSettled: (_data, _error, _threadId, context) => {
+    onSettled: (_data, _error, request, context) => {
       settleStopThreadTransaction({ queryClient, transaction: context });
+      if (typeof request !== "string")
+        void invalidateAgentTeamDestinationQuery(queryClient, request.threadId);
     },
   });
 }

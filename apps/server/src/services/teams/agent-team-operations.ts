@@ -1,7 +1,11 @@
+import { eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   AgentTeamStateError,
+  agentTeamTaskResults,
+  getAgentTeamTask,
+  type DbNotifier,
   getAgentTeamExecutionByTask,
   getThread,
   listAgentTeamCancellationsForInput,
@@ -34,6 +38,8 @@ export {
   agentTeamVerifyInputSchema,
   agentTeamResultsInputSchema,
 };
+
+import { projectAgentTeamChatRequestStatus } from "./agent-team-chat-status.js";
 
 export type AgentTeamOperation = keyof typeof AGENT_TEAM_TOOL_NAMES;
 type OperationDeps = LoggedPendingInteractionWorkSessionDeps;
@@ -293,6 +299,7 @@ function yieldOperation(
 
 function verifyOperation(
   tx: DbTransaction,
+  notifier: DbNotifier,
   callerArgs: CallerArgs,
   input: z.infer<typeof agentTeamVerifyInputSchema>,
 ) {
@@ -314,6 +321,7 @@ function verifyOperation(
       "conflict",
       "The result verdict was not recorded",
     );
+  projectAgentTeamChatRequestStatus(tx, notifier, caller.context.request.id);
   return {
     operation: "verify" as const,
     taskId: result.taskId,
@@ -383,6 +391,37 @@ export type AgentTeamOperationResult =
   | ReturnType<typeof verifyOperation>
   | ReturnType<typeof resultsOperation>;
 
+export function verifyAgentTeamResultForOwner(
+  deps: OperationDeps,
+  args: z.infer<typeof agentTeamVerifyInputSchema>,
+) {
+  const input = agentTeamVerifyInputSchema.parse(args);
+  return deps.db.transaction(
+    (tx) => {
+      const stored = tx
+        .select()
+        .from(agentTeamTaskResults)
+        .where(eq(agentTeamTaskResults.id, input.resultId))
+        .get();
+      if (stored === undefined)
+        throw new AgentTeamStateError("not_found", "Managed result not found");
+      const task = getAgentTeamTask(tx, stored.taskId);
+      if (task === null || task.parentTaskId !== null)
+        throw new AgentTeamStateError(
+          "invalid",
+          "Owner verification requires the root report",
+        );
+      const result = verifyAgentTeamResultInTransaction(tx, {
+        ...input,
+        verifier: { kind: "owner" },
+      });
+      projectAgentTeamChatRequestStatus(tx, deps.hub, task.requestId);
+      return result;
+    },
+    { behavior: "immediate" },
+  );
+}
+
 export async function executeAgentTeamOperation(
   deps: OperationDeps,
   args: {
@@ -419,7 +458,7 @@ export async function executeAgentTeamOperation(
     case "verify": {
       const input = agentTeamVerifyInputSchema.parse(args.input);
       return deps.db.transaction(
-        (tx) => verifyOperation(tx, args.callerArgs, input),
+        (tx) => verifyOperation(tx, deps.hub, args.callerArgs, input),
         { behavior: "immediate" },
       );
     }

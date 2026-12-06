@@ -1,3 +1,4 @@
+import { assertProviderThreadExecution } from "./thread-execution-guard.js";
 import { assertEnvironmentPathAvailable } from "../environments/path-admission.js";
 import type { EnvironmentRow } from "@bb/db";
 import type { Thread } from "@bb/domain";
@@ -56,6 +57,7 @@ export async function requireThreadCommandEnvironment(
   deps: WorkSessionDeps,
   args: RequireThreadCommandEnvironmentArgs,
 ): Promise<EnvironmentRow> {
+  assertProviderThreadExecution(deps.db, args.thread.id);
   if (args.thread.environmentId !== null) {
     const environment = requireEnvironment(deps.db, args.thread.environmentId);
     const goneDetails = goneThreadEnvironmentDetails(environment);

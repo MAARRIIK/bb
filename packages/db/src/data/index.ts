@@ -3,6 +3,7 @@ export * from "./provider-account-bindings.js";
 export * from "./agent-teams.js";
 export * from "./agent-team-chat-intents.js";
 export * from "./agent-team-chat-capture.js";
+export * from "./agent-team-chat-queue-mutations.js";
 export * from "./agent-team-origin-deliveries.js";
 export * from "./agent-team-tool-callers.js";
 export * from "./app-theme.js";
@@ -55,3 +56,9 @@ export * from "./thread-tabs.js";
 export * from "./threads.js";
 export * from "./ui-preferences.js";
 export * from "./thread-run-dispatches.js";
+
+export * from "./agent-team-chat-launches.js";
+
+export * from "./thread-message-mutations.js";
+
+export * from "./agent-team-chat-environments.js";

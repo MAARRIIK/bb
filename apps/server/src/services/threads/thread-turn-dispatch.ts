@@ -8,7 +8,11 @@ import type {
   Thread,
   ThreadTurnInitiator,
 } from "@bb/domain";
-import { getThread, type EnvironmentRow } from "@bb/db";
+import {
+  getThread,
+  type EnvironmentRow,
+  type ProviderThreadMessageMutationClaim,
+} from "@bb/db";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
 import {
   goneThreadEnvironmentDetails,
@@ -29,6 +33,7 @@ export interface ReadyThreadEnvironment extends EnvironmentRow {
 }
 
 interface DispatchTurnDuringReprovisionArgs {
+  mutationClaim?: ProviderThreadMessageMutationClaim;
   beforeRequestAppendInTransaction?: SendThreadMessageTransactionPreflight;
   deps: LoggedPendingInteractionWorkSessionDeps;
   environment: EnvironmentRow;
@@ -76,6 +81,9 @@ export async function dispatchTurnDuringReprovision(
     args.environment.status !== "destroyed"
   ) {
     const { messageSequence } = requestThreadTargetReprovision(args.deps, {
+      ...(args.mutationClaim === undefined
+        ? {}
+        : { mutationClaim: args.mutationClaim }),
       beforeRequestAppendInTransaction: ({ tx, requestId }) => {
         args.beforeRequestAppendInTransaction?.({ tx, requestId });
         const prepared = runThreadLifecycleInTransaction(

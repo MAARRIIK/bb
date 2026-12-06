@@ -8,6 +8,7 @@ import type {
   ThreadTimelineActivePromptMode,
 } from "@bb/domain";
 import type {
+  AgentTeamDestination,
   ExistingThreadExecutionInputSources,
   TimelineWorkflowWorkRow,
 } from "@bb/server-contract";
@@ -24,7 +25,15 @@ export const promptAreaMocks = {
   unknownReasoning: false,
   cancelThreadPlanMutateAsync: vi.fn(),
   createThreadMutateAsync: vi.fn(),
-  defaultExecutionOptions: null as ResolvedThreadExecutionOptions | null,
+  defaultExecutionOptions: null as
+    | ResolvedThreadExecutionOptions
+    | null
+    | undefined,
+  teamDestination: {
+    kind: "provider",
+    reason: "project-default",
+    activeTeamLaunch: null,
+  } as AgentTeamDestination,
   executionInputSources: {} as ExistingThreadExecutionInputSources,
   deleteQueuedMessageMutateAsync: vi.fn(),
   navigate: vi.fn(),
@@ -164,6 +173,7 @@ vi.mock("@/components/promptbox/FollowUpPromptBox", async () => {
       } | null;
       environmentSummary?: ReactNode;
       execution: {
+        teamStop?: { onStop: () => void; disabled: boolean };
         providerRouting: { environmentId?: string; hostId?: string };
         model: {
           active?: { model: string } | null;
@@ -251,6 +261,15 @@ vi.mock("@/components/promptbox/FollowUpPromptBox", async () => {
           {suppressPluginComposerCustomizations ? "true" : "false"}
         </div>
         <div data-testid="active-permission-mode">{activePromptMode?.mode}</div>
+        {execution.teamStop ? (
+          <button
+            type="button"
+            disabled={execution.teamStop.disabled}
+            onClick={execution.teamStop.onStop}
+          >
+            Stop team request
+          </button>
+        ) : null}
         <div data-testid="selected-provider">
           {execution.provider.selectedId}
         </div>
@@ -766,6 +785,14 @@ vi.mock("@/hooks/mutations/thread-state-mutations", () => ({
 
 vi.mock("@/hooks/queries/sidebar-navigation-query", () => ({
   useProjectDisplayName: () => null,
+}));
+
+vi.mock("@/hooks/queries/agent-team-queries", () => ({
+  useAgentTeamDestination: () => ({
+    data: promptAreaMocks.teamDestination,
+    isPending: false,
+    isError: false,
+  }),
 }));
 
 vi.mock("@/hooks/queries/thread-default-execution-options-query", () => ({

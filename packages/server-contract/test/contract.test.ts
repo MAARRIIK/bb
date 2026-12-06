@@ -46,9 +46,32 @@ interface OptionalServerFieldGroup {
   reason: string;
 }
 
-const OPTIONAL_SERVER_FIELD_GROUP_LIMIT = 47;
+const OPTIONAL_SERVER_FIELD_GROUP_LIMIT = 49;
 
 const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
+  {
+    reason:
+      "Legacy native submissions may omit stable identities. Team submissions require both IDs; current clients retain the same pair across retries so server acceptance cannot duplicate the request.",
+    fields: [
+      "createQueuedMessageRequestSchema.clientMessageId",
+      "createQueuedMessageRequestSchema.clientMutationId",
+      "createThreadRequestSchema.clientMessageId",
+      "createThreadRequestSchema.clientMutationId",
+      "sendMessageRequestSchema.clientMessageId",
+      "sendMessageRequestSchema.clientMutationId",
+    ],
+  },
+  {
+    reason:
+      "Only canonical team events carry team request/status projections. Native and historical timeline rows omit these fields rather than inventing a team identity or state.",
+    fields: [
+      "threadTimelineResponseSchema.pendingSteers.teamRequest",
+      "threadTimelineResponseSchema.rows.teamRequest",
+      "threadTimelineResponseSchema.rows.teamStatus",
+      "threadTimelineResponseSchema.timelinePage.olderRowUpdates.teamRequest",
+      "threadTimelineResponseSchema.timelinePage.olderRowUpdates.teamStatus",
+    ],
+  },
   {
     reason:
       "Client language is omitted by clients without a resolved interface language and by older queued payloads. Forks and continuations may inherit the source turn's captured language. Explicit null prevents that inheritance and supplies no client language hint; response-language settings still resolve on the server.",

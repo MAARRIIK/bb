@@ -18,6 +18,10 @@ const HOST_DIRECTORY_QUERY_KEY = "hostDirectory";
 const HOST_DISCOVERED_REPOS_QUERY_KEY = "hostDiscoveredRepos";
 const HOST_CLONE_DEFAULT_PATH_QUERY_KEY = "hostCloneDefaultPath";
 const PROJECTS_QUERY_KEY = "projects";
+export const projectAgentTeamsQueryKey = (projectId: string) =>
+  ["projectAgentTeams", projectId] as const;
+export const agentTeamDestinationQueryKey = (threadId: string) =>
+  ["agentTeamDestination", threadId] as const;
 const PROJECT_PATHS_QUERY_KEY = "projectPaths";
 const PROJECT_FILE_PREVIEW_QUERY_KEY = "projectFilePreview";
 const PROJECT_ATTACHMENT_PREVIEW_QUERY_KEY = "projectAttachmentPreview";
@@ -109,7 +113,8 @@ export interface ArchivedThreadsListFilters {
 export const ARCHIVED_THREADS_LIST_KIND = "archivedList";
 
 type HostsQueryKey =
-  readonly [typeof HOSTS_QUERY_KEY] | readonly [typeof HOSTS_QUERY_KEY, true];
+  | readonly [typeof HOSTS_QUERY_KEY]
+  | readonly [typeof HOSTS_QUERY_KEY, true];
 type HostQueryId = string | null | undefined;
 type HostQueryKey = readonly [typeof HOST_QUERY_KEY, HostQueryId];
 type AllHostQueryKeyPrefix = readonly [typeof HOST_QUERY_KEY];

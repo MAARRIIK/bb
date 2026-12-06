@@ -17,6 +17,8 @@ function queuedMessage(
 ): ThreadQueuedMessage {
   return {
     id: "queued-1",
+    targetKind: "provider",
+    teamIntentId: null,
     origin: null,
     originPluginId: null,
     initiator: "user",
@@ -112,6 +114,8 @@ describe("bb thread organization commands", () => {
       expect(create).toHaveBeenCalledWith({
         param: { id: "thread-1" },
         json: {
+          clientMutationId: expect.any(String),
+          clientMessageId: expect.any(String),
           input: [{ type: "text", text: "next task", mentions: [] }],
           ...options,
         },
@@ -146,6 +150,8 @@ describe("bb thread organization commands", () => {
     expect(create).toHaveBeenCalledExactlyOnceWith({
       param: { id: "thread-1" },
       json: {
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
         model: "gpt-5",
         input: [
           { type: "text", text: "review both", mentions: [] },
@@ -222,6 +228,8 @@ describe("bb thread organization commands", () => {
         expect(create).toHaveBeenCalledExactlyOnceWith({
           param: { id: "thread-1" },
           json: {
+            clientMutationId: expect.any(String),
+            clientMessageId: expect.any(String),
             input: [
               { type: "text", text: "review this", mentions: [] },
               { type, path: "durable-token" },

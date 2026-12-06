@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@bb/shared-ui/button";
 import { PersistentResponsiveDrawerShell } from "@bb/shared-ui/responsive-overlay";
 import { useNavigate } from "react-router-dom";
+import { applyCustomInstructionsReview } from "@/hooks/cache-owners/plugin-cache-owner";
 import { useResolvedInterfaceLanguage } from "@/lib/interface-language";
 import { getPluginDetailRoutePath } from "@/lib/route-paths";
 import { sdk } from "@/lib/sdk";
@@ -30,7 +31,8 @@ export function CustomInstructionsWelcome() {
         outputSchema: instructionsReviewStateSchema,
       });
     },
-    onSuccess: (next) => queryClient.setQueryData(queryKey, next),
+    onSuccess: (next) =>
+      applyCustomInstructionsReview({ queryClient, queryKey, review: next }),
   });
   const close = () => {
     if (!acknowledge.isPending) acknowledge.mutate();

@@ -46,6 +46,7 @@ export function isQueuedMessageSendNowAllowed({
   if (
     waitingOn?.kind === "dependency" ||
     waitingOn?.kind === "team-capacity" ||
+    waitingOn?.kind === "team-busy" ||
     waitingOn?.kind === "team-preparing"
   )
     return false;
@@ -95,6 +96,7 @@ export function queuedMessageWaitIcon(args: {
     case "turn-starting":
     case "team-capacity":
     case "team-preparing":
+    case "team-busy":
       return "TimeSchedule";
     case "time":
       return "TimeSchedule";
@@ -153,6 +155,8 @@ export function describeQueuedMessageWait(
 ): string | null {
   const t: InterfaceTranslator = (message, values) =>
     translateInterfaceText(message, args.language, values);
+  if (args.waitingOn?.kind === "team-busy")
+    return t("Team is processing the previous request");
   if (args.waitingOn?.kind === "team-preparing")
     return t("Preparing team request");
   if (args.waitingOn?.kind === "team-capacity")

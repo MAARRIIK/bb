@@ -1,8 +1,6 @@
+import type { NewThreadComposerSubmission } from "@/components/promptbox/NewThreadComposer";
 import { useContext, useState } from "react";
-import type {
-  NewThreadComposerProps as PluginComposerProps,
-  NewThreadRequest,
-} from "@get-bb/plugin-sdk";
+import type { NewThreadComposerProps as PluginComposerProps } from "@get-bb/plugin-sdk";
 import { cn } from "@bb/shared-ui/lib/utils";
 import {
   NewThreadComposer,
@@ -51,13 +49,18 @@ export function PluginNewThreadComposer({
     initialPrompt,
   };
   const composerKey = draftKey ?? pluginId ?? "default";
-  const handleSubmit = async (request: NewThreadRequest) => {
+  const handleSubmit = async ({
+    teamDestination,
+    ...request
+  }: NewThreadComposerSubmission) => {
     await onSubmit({
       ...request,
-      executionInputSources: {
-        ...request.executionInputSources,
-        providerId: "explicit",
-      },
+      executionInputSources: teamDestination
+        ? {}
+        : {
+            ...request.executionInputSources,
+            providerId: "explicit",
+          },
     });
   };
 

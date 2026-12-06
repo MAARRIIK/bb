@@ -1,3 +1,6 @@
+import { threadExecutionKindValues } from "@bb/domain";
+import { agentTeamChatLaunches } from "./agent-team-chat-launch-schema.js";
+import { agentTeamTaskResults } from "./agent-team-schema.js";
 import {
   blob,
   check,
@@ -58,6 +61,7 @@ import type {
 import type { RetainedEventOutputPath } from "./retained-event-output.js";
 export * from "./agent-team-schema.js";
 export * from "./agent-team-chat-schema.js";
+export * from "./agent-team-chat-launch-schema.js";
 export * from "./provider-account-bindings-schema.js";
 
 export const authUsers = sqliteTable(
@@ -632,6 +636,9 @@ export const threads = sqliteTable(
     environmentId: text("environment_id").references(() => environments.id, {
       onDelete: "set null",
     }),
+    executionKind: text("execution_kind", { enum: threadExecutionKindValues })
+      .notNull()
+      .default("provider"),
     providerId: text("provider_id").notNull(),
     providerSessionId: text("provider_session_id"),
     modelOverride: text("model_override"),
@@ -683,6 +690,10 @@ export const threads = sqliteTable(
     updatedAt: integer("updated_at").notNull(),
   },
   (table) => [
+    check(
+      "threads_execution_kind_check",
+      sql`${table.executionKind} IN ('provider','team-origin') AND (${table.executionKind} = 'provider' OR ${table.providerSessionId} IS NULL)`,
+    ),
     index("threads_project_id_idx").on(table.projectId, table.id),
     index("threads_project_updated_idx").on(table.projectId, table.updatedAt),
     index("threads_project_archived_deleted_idx").on(
@@ -1284,6 +1295,14 @@ export const queuedTaskRuns = sqliteTable(
       .notNull()
       .default("provider"),
     teamIntentId: text("team_intent_id"),
+    teamLaunchId: text("team_launch_id").references(
+      () => agentTeamChatLaunches.id,
+      { onDelete: "cascade" },
+    ),
+    teamResultId: text("team_result_id").references(
+      () => agentTeamTaskResults.id,
+      { onDelete: "restrict" },
+    ),
     state: text("state", { enum: queuedTaskRunStateValues }).notNull(),
     originalRequestId: text("original_request_id"),
     requestId: text("request_id"),
@@ -1307,8 +1326,8 @@ export const queuedTaskRuns = sqliteTable(
       .where(sql`${table.turnId} IS NOT NULL`),
     check(
       "queued_task_runs_target_check",
-      sql`(${table.targetKind} = 'provider' AND ${table.teamIntentId} IS NULL)
-        OR (${table.targetKind} = 'team' AND ${table.teamIntentId} IS NOT NULL AND ${table.originalRequestId} IS NULL AND ${table.requestId} IS NULL AND ${table.providerId} IS NULL AND ${table.providerSessionId} IS NULL AND ${table.turnId} IS NULL AND ${table.state} IN ('queued', 'failed', 'cancelled'))`,
+      sql`(${table.targetKind} = 'provider' AND ${table.teamIntentId} IS NULL AND ${table.teamLaunchId} IS NULL AND ${table.teamResultId} IS NULL)
+        OR (${table.targetKind} = 'team' AND ${table.teamIntentId} IS NOT NULL AND ${table.originalRequestId} IS NULL AND ${table.requestId} IS NULL AND ${table.providerId} IS NULL AND ${table.providerSessionId} IS NULL AND ${table.turnId} IS NULL AND (${table.state} NOT IN ('running','succeeded') OR ${table.teamLaunchId} IS NOT NULL) AND (${table.state} <> 'succeeded' OR ${table.teamResultId} IS NOT NULL))`,
     ),
     check(
       "queued_task_runs_request_check",
@@ -1318,8 +1337,8 @@ export const queuedTaskRuns = sqliteTable(
       "queued_task_runs_state_check",
       sql`CASE ${table.state}
         WHEN 'queued' THEN ${table.requestId} IS NULL AND ${table.turnId} IS NULL AND ${table.failureReason} IS NULL
-        WHEN 'running' THEN ${table.requestId} IS NOT NULL AND ${table.failureReason} IS NULL
-        WHEN 'succeeded' THEN ${table.requestId} IS NOT NULL AND ${table.turnId} IS NOT NULL AND ${table.failureReason} IS NULL
+        WHEN 'running' THEN (${table.requestId} IS NOT NULL OR (${table.targetKind} = 'team' AND ${table.teamLaunchId} IS NOT NULL)) AND ${table.failureReason} IS NULL
+        WHEN 'succeeded' THEN ((${table.requestId} IS NOT NULL AND ${table.turnId} IS NOT NULL) OR (${table.targetKind} = 'team' AND ${table.teamLaunchId} IS NOT NULL AND ${table.teamResultId} IS NOT NULL)) AND ${table.failureReason} IS NULL
         WHEN 'failed' THEN (${table.targetKind} = 'provider' AND ${table.requestId} IS NOT NULL) OR (${table.targetKind} = 'team' AND ${table.failureReason} IS NOT NULL)
         WHEN 'cancelled' THEN 1
         ELSE 0

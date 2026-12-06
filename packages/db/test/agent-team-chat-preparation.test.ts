@@ -943,8 +943,8 @@ describe("captured team chat preparation", () => {
     await data.db.$client.backup(historicalPath);
     const historical = createConnection(historicalPath);
     opened.push(historical);
-    historical.transaction((tx) => {
-      dropTeamChatQueueTargetSchema(historical);
+    dropTeamChatQueueTargetSchema(historical);
+    historical.transaction(() => {
       if (
         historical.$client
           .prepare(
@@ -984,7 +984,26 @@ describe("captured team chat preparation", () => {
       historical.$client.exec("DROP TABLE thread_message_mutations");
       for (const statement of historicalReceiptStatements)
         historical.$client.exec(statement);
-      tx.insert(threadMessageMutations).values(before.mutations).run();
+      const mutationColumns = historical.$client
+        .prepare<[], { name: string }>(
+          "PRAGMA table_info(thread_message_mutations)",
+        )
+        .all()
+        .map((column) => column.name);
+      const mutationNames = mutationColumns
+        .map((name) => `"${name}"`)
+        .join(", ");
+      const historicalMutations = data.db.$client
+        .prepare<[], Record<string, string | number | null>>(
+          `SELECT ${mutationNames} FROM thread_message_mutations`,
+        )
+        .all();
+      const insertMutation = historical.$client.prepare<
+        Record<string, string | number | null>
+      >(
+        `INSERT INTO thread_message_mutations (${mutationNames}) VALUES (${mutationColumns.map((name) => "@" + name).join(", ")})`,
+      );
+      for (const mutation of historicalMutations) insertMutation.run(mutation);
       const removed = historical.$client
         .prepare("DELETE FROM __drizzle_migrations WHERE created_at = ?")
         .run(upgradeMigration.folderMillis);

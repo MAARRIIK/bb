@@ -1,3 +1,5 @@
+import { dropAgentTeamChatLaunchSchema } from "../helpers/rewind.js";
+import { migrate } from "../../src/migrate.js";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
@@ -149,11 +151,13 @@ it("leaves existing helpers unowned and preserves their state during migration",
     "utf8",
   );
   const before = db.$client.prepare("SELECT * FROM threads ORDER BY id").all();
+  dropAgentTeamChatLaunchSchema(db);
   db.$client.exec(`
     DROP INDEX threads_lifecycle_owner_idx;
     ALTER TABLE threads DROP COLUMN lifecycle_owner_thread_id;
   `);
   db.$client.exec(migration);
+  migrate(db);
   expect(db.$client.prepare("SELECT * FROM threads ORDER BY id").all()).toEqual(
     before,
   );

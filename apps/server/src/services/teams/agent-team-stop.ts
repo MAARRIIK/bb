@@ -1,6 +1,11 @@
 import {
   cancelAgentTeamTaskTree,
   getAgentTeamExecutionStop,
+  getAgentTeamChatLaunchByRootTask,
+  getAgentTeamChatLaunchByRequest,
+  getAgentTeamTask,
+  closeAgentTeamChatLaunchInTransaction,
+  settleAgentTeamChatLaunchInTransaction,
   getEnvironment,
   getThread,
   listPendingAgentTeamExecutionStops,
@@ -20,7 +25,10 @@ import { isCurrentProviderSession } from "../../internal/provider-session.js";
 import {
   dispatchAgentTeamContinuations,
   reconcileAgentTeamTaskCancellationsInTransaction,
-} from "./agent-team-results.js";
+} from "./agent-team-continuations.js";
+import { requestQueuedMessageDispatch } from "../threads/queued-message-dispatch.js";
+
+import { projectAgentTeamChatLaunchStatus } from "./agent-team-chat-status.js";
 
 type StopDeps = LoggedPendingInteractionWorkSessionDeps;
 type StopReceipt = ReturnType<
@@ -157,11 +165,39 @@ function resumeAfterCancellation(
   taskIds: readonly string[],
 ): void {
   try {
-    const wake = deps.db.transaction(
-      (tx) => reconcileAgentTeamTaskCancellationsInTransaction(tx, taskIds),
+    const reconciled = deps.db.transaction(
+      (tx) => {
+        const wake = reconcileAgentTeamTaskCancellationsInTransaction(
+          tx,
+          taskIds,
+        );
+        const origins = new Set<string>();
+        const requests = new Set(
+          taskIds.flatMap((taskId) => {
+            const task = getAgentTeamTask(tx, taskId);
+            return task === null ? [] : [task.requestId];
+          }),
+        );
+        for (const requestId of requests) {
+          const launch = getAgentTeamChatLaunchByRequest(tx, requestId);
+          if (launch === null) continue;
+          const settled = settleAgentTeamChatLaunchInTransaction(tx, {
+            launchId: launch.id,
+            now: Date.now(),
+          });
+          projectAgentTeamChatLaunchStatus(tx, deps.hub, launch.id);
+          if (settled?.kind === "settled" && settled.created)
+            origins.add(settled.originThreadId);
+        }
+        return { wake, origins: [...origins] };
+      },
       { behavior: "immediate" },
     );
-    dispatchAgentTeamContinuations(deps, wake);
+    dispatchAgentTeamContinuations(deps, reconciled.wake);
+    for (const threadId of reconciled.origins) {
+      deps.hub.notifyThread(threadId, ["queue-changed"]);
+      requestQueuedMessageDispatch(deps, { kind: "thread-ready", threadId });
+    }
   } catch {
     deps.logger.warn(
       { taskIds },
@@ -170,7 +206,10 @@ function resumeAfterCancellation(
   }
 }
 
-async function attemptStop(deps: StopDeps, executionId: string): Promise<void> {
+export async function resumeAgentTeamExecutionStop(
+  deps: StopDeps,
+  executionId: string,
+): Promise<void> {
   await attemptRuntimeStop(deps, executionId);
   const receipt = getAgentTeamExecutionStop(deps.db, executionId);
   if (receipt?.stopSettledAt != null)
@@ -217,6 +256,15 @@ export async function stopAgentTeamTaskTree(
   const cancelled = cancelAgentTeamTaskTree(deps.db, {
     ...args,
     beforeCommit: ({ tx, executions }) => {
+      const launch = getAgentTeamChatLaunchByRootTask(tx, args.taskId);
+      if (launch !== null) {
+        closeAgentTeamChatLaunchInTransaction(tx, {
+          launchId: launch.id,
+          reason: "stop",
+          now: Date.now(),
+        });
+        projectAgentTeamChatLaunchStatus(tx, deps.hub, launch.id);
+      }
       for (const execution of executions) {
         const result = prepareStop(deps, tx, notifications, execution);
         if (result !== null)
@@ -237,7 +285,7 @@ export async function stopAgentTeamTaskTree(
       async () => {
         for (const execution of pending) {
           try {
-            await attemptStop(deps, execution.id);
+            await resumeAgentTeamExecutionStop(deps, execution.id);
           } catch {
             deps.logger.warn(
               { executionId: execution.id },
@@ -266,6 +314,6 @@ export function agentTeamStopRecoverySweep(deps: StopDeps) {
         excludeExecutionIds: [...excludedKeys],
       }),
     key: (receipt) => receipt.id,
-    process: (receipt) => attemptStop(deps, receipt.id),
+    process: (receipt) => resumeAgentTeamExecutionStop(deps, receipt.id),
   });
 }

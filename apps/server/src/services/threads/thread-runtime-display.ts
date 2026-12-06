@@ -144,6 +144,7 @@ function hasOpenDaemonSessionForHost(
 function toPublicThread(thread: Thread): Thread {
   return {
     id: thread.id,
+    executionKind: thread.executionKind,
     projectId: thread.projectId,
     environmentId: thread.environmentId,
     providerId: thread.providerId,

@@ -44,9 +44,9 @@ export const projectAgentTeamBindings = sqliteTable(
     projectId: text("project_id")
       .primaryKey()
       .references(() => projects.id, { onDelete: "cascade" }),
-    teamId: text("team_id")
-      .notNull()
-      .references(() => agentTeams.id, { onDelete: "cascade" }),
+    teamId: text("team_id").references(() => agentTeams.id, {
+      onDelete: "cascade",
+    }),
     revision: integer("revision").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },

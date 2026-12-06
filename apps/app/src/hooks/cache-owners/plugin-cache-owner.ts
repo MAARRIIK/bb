@@ -1,6 +1,8 @@
+import type { z } from "zod";
+import type { instructionsReviewStateSchema } from "../../../../../plugins/custom-instructions/review-schema";
 import type { PluginUpdateJob } from "@bb/server-contract";
 import { trackPluginUpdate } from "@/lib/plugin-update-tracking";
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import {
   pluginListQueryOptions,
   type PluginSettingsView,
@@ -152,4 +154,12 @@ export function applyPluginUpdateJob(args: {
         : [...jobs, args.job];
     },
   );
+}
+
+export function applyCustomInstructionsReview(args: {
+  queryClient: QueryClient;
+  queryKey: QueryKey;
+  review: z.infer<typeof instructionsReviewStateSchema>;
+}): void {
+  args.queryClient.setQueryData(args.queryKey, args.review);
 }

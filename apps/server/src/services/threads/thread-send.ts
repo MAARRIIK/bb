@@ -1,5 +1,8 @@
 import { requireProviderTransitionSettled } from "./provider-transition-guard.js";
 import {
+  assertProviderThreadMessageMutationClaimInTransaction,
+  commitProviderThreadMessageMutationInTransaction,
+  type ProviderThreadMessageMutationClaim,
   getEnvironment,
   getThread,
   getAgentTeamExecutionByThread,
@@ -18,6 +21,7 @@ import type {
 import {
   flattenPromptInputGroups,
   isStandaloneBuiltinClearCommand,
+  isStandaloneBuiltinCompactCommand,
 } from "@bb/domain";
 import type { SendMessageRequest } from "@bb/server-contract";
 import { renderTemplate } from "@bb/templates";
@@ -101,6 +105,7 @@ type SendThreadMessagePayload = SendMessageRequest & {
 };
 
 interface SendThreadMessageArgs {
+  mutationClaim?: ProviderThreadMessageMutationClaim;
   validateExecution?: (args: {
     input: PromptInput[];
     execution: ResolvedThreadExecutionOptions;
@@ -164,6 +169,7 @@ interface SendThreadMessageQueueRequest {
 }
 
 interface AppendAndQueueSendThreadMessageArgs {
+  mutationClaim?: ProviderThreadMessageMutationClaim;
   /** Retry provenance; absent for an original dispatch. */
   retryOf?: TurnRequestRetryMarker;
   beforeAppendInTransaction?: SendThreadMessageTransactionPreflight;
@@ -431,6 +437,7 @@ export function captureUserMessageSentTelemetry(
 
 function appendAndQueueSendThreadMessageInTransaction({
   retryOf,
+  mutationClaim,
   beforeAppendInTransaction,
   db,
   environmentId,
@@ -451,6 +458,11 @@ function appendAndQueueSendThreadMessageInTransaction({
   const request = db.transaction(
     (tx) => {
       assertThreadHostAcceptsWork(tx, thread);
+      if (mutationClaim !== undefined)
+        assertProviderThreadMessageMutationClaimInTransaction(tx, {
+          claim: mutationClaim,
+          now: Date.now(),
+        });
       beforeAppendInTransaction?.({ tx, requestId });
       const appended =
         appendPreparedClientTurnRequestedEventWithNotificationInTransaction(
@@ -494,6 +506,14 @@ function appendAndQueueSendThreadMessageInTransaction({
         tx,
       });
       lifecycle = queueResult.lifecycle;
+      if (mutationClaim !== undefined)
+        commitProviderThreadMessageMutationInTransaction(tx, {
+          claim: mutationClaim,
+          nativeRequestId: requestId,
+          queuedMessageId: null,
+          providerId: thread.providerId,
+          now: Date.now(),
+        });
       return appended;
     },
     { behavior: "immediate" },
@@ -533,10 +553,34 @@ function recordSentTurnRequestInTransaction(
   return outcome;
 }
 
+export function assertThreadMessageMutationClaim(
+  db: DbConnection,
+  claim: ProviderThreadMessageMutationClaim | undefined,
+): void {
+  if (claim !== undefined)
+    db.transaction((tx) =>
+      assertProviderThreadMessageMutationClaimInTransaction(tx, {
+        claim,
+        now: Date.now(),
+      }),
+    );
+}
+
 export async function sendThreadMessage(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: SendThreadMessageArgs,
 ): Promise<number | null> {
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
+  if (
+    args.mutationClaim !== undefined &&
+    (isStandaloneBuiltinClearCommand(args.payload.input) ||
+      isStandaloneBuiltinCompactCommand(args.payload.input))
+  )
+    throw new ApiError(
+      400,
+      "invalid_request",
+      "Standalone /clear and /compact commands do not support a stable message identity",
+    );
   if (isStandaloneBuiltinClearCommand(args.payload.input)) {
     await clearThreadContext(deps, {
       ...(args.beforeAppendInTransaction !== undefined
@@ -561,6 +605,7 @@ async function sendThreadMessageWithoutContextClear(
   args: SendThreadMessageArgs,
 ): Promise<number> {
   const { environment, payload, thread } = args;
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
   const managedExecution =
     getAgentTeamExecutionByThread(deps.db, thread.id) !== null;
   ensureThreadIsWritable(thread);
@@ -600,6 +645,7 @@ async function sendThreadMessageWithoutContextClear(
       input,
       ...(inputGroups !== undefined ? { inputGroups } : {}),
     }));
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
   const deferredFirstTurnContext =
     args.retryOf === undefined
       ? resolveDeferredFirstTurnContext(deps.db, thread.id)
@@ -612,6 +658,11 @@ async function sendThreadMessageWithoutContextClear(
     tx,
     requestId,
   }) => {
+    if (args.mutationClaim !== undefined)
+      assertProviderThreadMessageMutationClaimInTransaction(tx, {
+        claim: args.mutationClaim,
+        now: Date.now(),
+      });
     args.beforeAppendInTransaction?.({ tx, requestId });
     if (deferredFirstTurnContext) {
       requireDeferredFirstTurnContextCurrent(tx, {
@@ -629,6 +680,7 @@ async function sendThreadMessageWithoutContextClear(
         projectId: thread.projectId,
         hostId: threadTargetHostId(deps, thread),
       });
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
   const resolvedByInput = new Map(
     input.map((item, index) => [item, resolvedInput[index]!]),
   );
@@ -676,9 +728,11 @@ async function sendThreadMessageWithoutContextClear(
       thread,
     });
   }
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
   const execution = await buildExecutionOptions(deps, payload, {
     threadId: thread.id,
   });
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
   args.validateExecution?.({ input, execution });
   // No hook pass here. User messages are decided ONCE, at the dispatch
   // checkpoint in `attemptDispatch`, before they reach this function. The two
@@ -690,6 +744,9 @@ async function sendThreadMessageWithoutContextClear(
   });
 
   const reprovisionDispatch = await dispatchTurnDuringReprovision({
+    ...(args.mutationClaim === undefined
+      ? {}
+      : { mutationClaim: args.mutationClaim }),
     beforeRequestAppendInTransaction: beforeAppendInTransaction,
     deps,
     environment,
@@ -720,6 +777,7 @@ async function sendThreadMessageWithoutContextClear(
     }
     return reprovisionDispatch.messageSequence;
   }
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
   const readyEnvironment = requireReadyThreadEnvironment(
     getEnvironment(deps.db, environment.id) ?? environment,
   );
@@ -781,7 +839,11 @@ async function sendThreadMessageWithoutContextClear(
             args.retryOf === undefined &&
             !hasCommandMention(input),
         });
+    assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
     const queuedRequest = appendAndQueueSendThreadMessageInTransaction({
+      ...(args.mutationClaim === undefined
+        ? {}
+        : { mutationClaim: args.mutationClaim }),
       ...(args.retryOf !== undefined ? { retryOf: args.retryOf } : {}),
       beforeAppendInTransaction: ({ tx, requestId }) => {
         beforeAppendInTransaction({ tx, requestId });
@@ -848,6 +910,7 @@ async function sendThreadMessageWithoutContextClear(
   await ensureHostSessionReadyForWork(deps, {
     hostId: readyEnvironment.hostId,
   });
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
   const preparedCommand = await prepareTurnSubmitCommandPayload(deps, {
     thread,
     input,
@@ -870,7 +933,11 @@ async function sendThreadMessageWithoutContextClear(
     preparedCommand,
     requestId,
   });
+  assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
   const queuedRequest = appendAndQueueSendThreadMessageInTransaction({
+    ...(args.mutationClaim === undefined
+      ? {}
+      : { mutationClaim: args.mutationClaim }),
     ...(args.retryOf !== undefined ? { retryOf: args.retryOf } : {}),
     beforeAppendInTransaction,
     db: deps.db,

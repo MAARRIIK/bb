@@ -32,6 +32,7 @@ export interface QueryRouteRequest<Input, ParsedInput> {
 export interface JsonRouteRequest<Input, ParsedInput> {
   source: "json";
   schema: ZodType;
+  allowEmptyBody?: boolean;
   readonly input?: Input;
   readonly parsedInput?: ParsedInput;
 }
@@ -124,14 +125,16 @@ type RoutePath<Descriptor> =
 
 export type ApiSchemaFromRouteUnion<Routes extends RouteDefinition> = {
   [Path in RoutePath<Routes>]: {
-    [Descriptor in Routes as Descriptor extends RouteDefinition<
-      Path,
-      infer Method,
-      any,
-      any
-    >
-      ? MethodKeyFromRouteMethod<Method>
-      : never]: EndpointFromRouteDescriptor<Descriptor>;
+    [
+      Descriptor in Routes as Descriptor extends RouteDefinition<
+        Path,
+        infer Method,
+        any,
+        any
+      >
+        ? MethodKeyFromRouteMethod<Method>
+        : never
+    ]: EndpointFromRouteDescriptor<Descriptor>;
   };
 };
 
@@ -213,8 +216,13 @@ export function jsonRequest<
   Schema extends ZodType = ZodType<BodyInput>,
 >(
   schema: Schema,
+  options?: { allowEmptyBody?: boolean },
 ): JsonRouteRequest<InputPrefix & { json: BodyInput }, z.output<Schema>> {
-  return { source: "json", schema };
+  return {
+    source: "json",
+    schema,
+    ...(options?.allowEmptyBody === true ? { allowEmptyBody: true } : {}),
+  };
 }
 
 export function formRequest<InputPrefix, FormInput>(): FormRouteRequest<

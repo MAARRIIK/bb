@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   activeThinkingSchema,
+  agentTeamChatIdentifierSchema,
   callerExecutionInputSourceSchema,
   completedTurnDisplaySchema,
   environmentSchema,
@@ -131,8 +132,46 @@ export type ExistingThreadExecutionInputSources = z.infer<
   typeof existingThreadExecutionInputSourcesSchema
 >;
 
+const threadMessageIdentityFields = {
+  clientMutationId: agentTeamChatIdentifierSchema.optional(),
+  clientMessageId: agentTeamChatIdentifierSchema.optional(),
+};
+
+export const stopThreadRequestSchema = z
+  .strictObject({
+    team: z
+      .strictObject({
+        launchId: agentTeamChatIdentifierSchema,
+        requestId: agentTeamChatIdentifierSchema,
+        requestGeneration: z
+          .number()
+          .int()
+          .nonnegative()
+          .max(Number.MAX_SAFE_INTEGER),
+      })
+      .optional(),
+  })
+  .default({});
+export type StopThreadRequest = z.infer<typeof stopThreadRequestSchema>;
+
+function requirePairedThreadMessageIdentity(
+  value: { clientMutationId?: string; clientMessageId?: string },
+  ctx: z.RefinementCtx,
+) {
+  if (
+    (value.clientMutationId === undefined) !==
+    (value.clientMessageId === undefined)
+  )
+    ctx.addIssue({
+      code: "custom",
+      message: "clientMutationId and clientMessageId must be supplied together",
+      path: ["clientMutationId"],
+    });
+}
+
 export const createThreadRequestSchema = z
   .object({
+    ...threadMessageIdentityFields,
     projectId: z.string().min(1),
     providerId: z.string().min(1).optional(),
     accountBindingId: z.string().min(1).max(256).nullable().optional(),
@@ -177,6 +216,7 @@ export const createThreadRequestSchema = z
       .optional(),
   })
   .superRefine((value, ctx) => {
+    requirePairedThreadMessageIdentity(value, ctx);
     if (value.origin === "plugin" && value.originPluginId === undefined) {
       ctx.addIssue({
         code: "custom",
@@ -286,6 +326,7 @@ export const forkThreadRequestSchema = z
 export type ForkThreadRequest = z.infer<typeof forkThreadRequestSchema>;
 
 const sendMessageRequestFieldsSchema = z.object({
+  ...threadMessageIdentityFields,
   input: z.array(promptInputSchema).min(1),
   clientLanguage: resolvedInterfaceLanguageSchema.nullable().optional(),
   model: z.string().optional(),
@@ -315,7 +356,10 @@ const sendMessageRequestFieldsSchema = z.object({
   compactFirst: z.literal(true).optional(),
 });
 
-export const sendMessageRequestSchema = sendMessageRequestFieldsSchema;
+export const sendMessageRequestSchema =
+  sendMessageRequestFieldsSchema.superRefine(
+    requirePairedThreadMessageIdentity,
+  );
 export type SendMessageRequest = z.infer<typeof sendMessageRequestSchema>;
 
 /**
@@ -359,6 +403,8 @@ export type SendMessageResponse = z.infer<typeof sendMessageResponseSchema>;
 // already been dispatched, so there is nothing left to schedule.
 export const editMessageRequestSchema = sendMessageRequestFieldsSchema
   .omit({
+    clientMutationId: true,
+    clientMessageId: true,
     mode: true,
     sendAt: true,
     pluginSubmission: true,
@@ -439,25 +485,30 @@ export type RetryTurnResponse = z.infer<typeof retryTurnResponseSchema>;
 export const sendQueuedMessageModeSchema = z.enum(["auto", "steer"]);
 export type SendQueuedMessageMode = z.infer<typeof sendQueuedMessageModeSchema>;
 
-export const createQueuedMessageRequestSchema = z.object({
-  input: z.array(promptInputSchema).min(1),
-  clientLanguage: resolvedInterfaceLanguageSchema.nullable().optional(),
-  providerId: z.string().min(1).optional(),
-  providerSwitchPolicy: queuedMessageProviderSwitchPolicySchema.optional(),
-  dependsOnQueuedMessageIds: queuedMessageDependencyIdsSchema.optional(),
-  model: z.string().optional(),
-  serviceTier: serviceTierSchema.optional(),
-  reasoningLevel: reasoningLevelSchema.optional(),
-  permissionMode: permissionModeInputSchema.optional(),
-  executionInputSources: existingThreadExecutionInputSourcesSchema.optional(),
-  senderThreadId: z.string().min(1).optional(),
-});
+export const createQueuedMessageRequestSchema = z
+  .object({
+    ...threadMessageIdentityFields,
+    input: z.array(promptInputSchema).min(1),
+    clientLanguage: resolvedInterfaceLanguageSchema.nullable().optional(),
+    providerId: z.string().min(1).optional(),
+    providerSwitchPolicy: queuedMessageProviderSwitchPolicySchema.optional(),
+    dependsOnQueuedMessageIds: queuedMessageDependencyIdsSchema.optional(),
+    model: z.string().optional(),
+    serviceTier: serviceTierSchema.optional(),
+    reasoningLevel: reasoningLevelSchema.optional(),
+    permissionMode: permissionModeInputSchema.optional(),
+    executionInputSources: existingThreadExecutionInputSourcesSchema.optional(),
+    senderThreadId: z.string().min(1).optional(),
+  })
+  .superRefine(requirePairedThreadMessageIdentity);
 export type CreateQueuedMessageRequest = z.infer<
   typeof createQueuedMessageRequestSchema
 >;
 
 export const updateQueuedMessageRequestSchema = z
   .object({
+    ...threadMessageIdentityFields,
+    expectedIntentId: agentTeamChatIdentifierSchema.optional(),
     expectedUpdatedAt: z.number().int().nonnegative(),
     providerId: z.string().min(1).optional(),
     providerSwitchPolicy: queuedMessageProviderSwitchPolicySchema.optional(),
@@ -470,13 +521,47 @@ export const updateQueuedMessageRequestSchema = z
     serviceTier: serviceTierSchema.optional(),
   })
   .refine(
-    ({ expectedUpdatedAt: _expectedUpdatedAt, ...changes }) =>
-      Object.values(changes).some((value) => value !== undefined),
+    ({
+      expectedUpdatedAt: _expectedUpdatedAt,
+      expectedIntentId: _expectedIntentId,
+      clientMutationId: _clientMutationId,
+      clientMessageId: _clientMessageId,
+      ...changes
+    }) => Object.values(changes).some((value) => value !== undefined),
     {
       message:
         "Provide at least one of input, sendAt, providerId, providerSwitchPolicy, dependsOnQueuedMessageIds, model, reasoningLevel, permissionMode, or serviceTier",
     },
-  );
+  )
+  .superRefine(requirePairedThreadMessageIdentity);
+
+export const deleteQueuedMessageQuerySchema = z.strictObject({
+  clientMutationId: agentTeamChatIdentifierSchema.optional(),
+  expectedIntentId: agentTeamChatIdentifierSchema.optional(),
+  expectedUpdatedAt: z.coerce.number().int().nonnegative().optional(),
+});
+export type DeleteQueuedMessageQuery = z.infer<
+  typeof deleteQueuedMessageQuerySchema
+>;
+
+export const historicalTeamQueueMutationSchema = z.strictObject({
+  kind: z.literal("historical-team-mutation"),
+  receipt: z.strictObject({
+    clientMutationId: agentTeamChatIdentifierSchema,
+    clientMessageId: agentTeamChatIdentifierSchema,
+    intentId: agentTeamChatIdentifierSchema,
+    queuedMessageId: agentTeamChatIdentifierSchema,
+    state: z.enum(["accepted", "admitted", "cancelled"]),
+    cancelledReason: z.enum(["deleted", "replaced"]).nullable(),
+  }),
+});
+export const updateQueuedMessageResponseSchema = z.union([
+  threadQueuedMessageSchema,
+  historicalTeamQueueMutationSchema,
+]);
+export type UpdateQueuedMessageResponse = z.infer<
+  typeof updateQueuedMessageResponseSchema
+>;
 export type UpdateQueuedMessageRequest = z.infer<
   typeof updateQueuedMessageRequestSchema
 >;

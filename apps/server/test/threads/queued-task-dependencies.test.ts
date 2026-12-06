@@ -197,6 +197,7 @@ describe("queued task dependencies", () => {
         expectedUpdatedAt: child.updatedAt,
         dependsOnQueuedMessageIds: [],
       });
+      if ("kind" in cleared) throw new Error("Expected native queued response");
       expect(cleared.dependsOnQueuedMessageIds).toEqual([]);
     });
   });

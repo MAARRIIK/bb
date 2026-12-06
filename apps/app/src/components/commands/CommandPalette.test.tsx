@@ -309,6 +309,7 @@ function makeThread(
 ): ThreadListEntry {
   return {
     id,
+    executionKind: "provider",
     projectId: "project-1",
     environmentId: null,
     providerId: "codex",

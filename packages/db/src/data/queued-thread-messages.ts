@@ -60,6 +60,7 @@ import type {
 } from "../connection.js";
 import type { DbNotifier } from "../notifier.js";
 import {
+  agentTeamChatLaunches,
   environments,
   events,
   queuedThreadMessages,
@@ -504,7 +505,11 @@ function partitionQueuedMessageGroups(
  * who stopped a thread did not thereby ask for whatever was lined up behind
  * it.
  */
-const ORDINARY_TURN_END_WAIT_KINDS = ["thread-busy", "turn-starting"] as const;
+const ORDINARY_TURN_END_WAIT_KINDS = [
+  "thread-busy",
+  "turn-starting",
+  "team-busy",
+] as const;
 
 /**
  * Every wait an idle thread clears by being idle. `stopping` joins the
@@ -564,7 +569,7 @@ function stringArraysEqual(
   );
 }
 
-function queuedMessageGroupingEnvelopeMatches(
+export function queuedMessageGroupingEnvelopeMatches(
   firstQueuedMessage: QueuedThreadMessageRow | null,
   queuedMessage: QueuedThreadMessageRow,
 ): boolean {
@@ -708,7 +713,7 @@ function getPreviousUnclaimedQueuedThreadMessage(
   );
 }
 
-function clearPreviousQueuedMessageGroupEdgeInTransaction(
+export function clearPreviousQueuedMessageGroupEdgeInTransaction(
   db: DbTransaction,
   queuedMessage: QueuedThreadMessageRow,
   now = Date.now(),
@@ -724,7 +729,7 @@ function clearPreviousQueuedMessageGroupEdgeInTransaction(
     .run();
 }
 
-function clearQueuedMessageGroupEdgeInTransaction(
+export function clearQueuedMessageGroupEdgeInTransaction(
   db: DbTransaction,
   queuedMessage: QueuedThreadMessageRow,
   now = Date.now(),
@@ -974,10 +979,29 @@ export function finishAgentTeamChatQueuePreparationInTransaction(
     intent.originThreadId,
     projectAttachmentPaths(intent.executionInput),
   );
+  const now = Date.now();
+  const activeLaunch = tx
+    .select({ id: agentTeamChatLaunches.id })
+    .from(agentTeamChatLaunches)
+    .where(
+      and(
+        eq(agentTeamChatLaunches.originThreadId, intent.originThreadId),
+        isNull(agentTeamChatLaunches.settledAt),
+      ),
+    )
+    .get();
   transitionQueuedMessage(tx, {
     row,
-    transition: clearedWaitTransition(row, Date.now()),
-    now: Date.now(),
+    transition:
+      activeLaunch === undefined
+        ? clearedWaitTransition(row, now)
+        : {
+            event: "wait.recorded",
+            waitingOn: { kind: "team-busy", launchId: activeLaunch.id },
+            sendAt: row.sendAt !== null && row.sendAt > now ? row.sendAt : null,
+            recheckAt: null,
+          },
+    now,
   });
   return true;
 }
@@ -1903,6 +1927,127 @@ function isAutomaticQueuedThreadMessageGroupClaimAllowed(
   );
 }
 
+export function selectQueuedThreadMessageGroupInTransaction(
+  tx: DbTransaction,
+  args: {
+    threadId: string;
+    id?: string;
+    policy: QueuedThreadMessageGroupClaimPolicy;
+    now: number;
+    includeDue?: boolean;
+  },
+): QueuedThreadMessageRow[] | null {
+  if (
+    tx
+      .select({ id: agentTeamChatLaunches.id })
+      .from(agentTeamChatLaunches)
+      .where(
+        and(
+          eq(agentTeamChatLaunches.originThreadId, args.threadId),
+          isNull(agentTeamChatLaunches.settledAt),
+        ),
+      )
+      .get() !== undefined
+  )
+    return null;
+  if (
+    args.policy.kind === "automatic" &&
+    hasClaimedQueuedThreadMessages(tx, args.threadId)
+  )
+    return null;
+  const groups = partitionQueuedMessageGroups(
+    listQueuedThreadMessages(tx, args.threadId),
+  );
+  if (args.policy.kind === "explicit-send") {
+    const group = groups.find((rows) => rows.some((row) => row.id === args.id));
+    if (
+      group === undefined ||
+      !teamQueueGroupPrepared(tx, group) ||
+      group.some(isQueuedThreadMessageClaimed)
+    )
+      return null;
+    return group[0]?.id === args.id
+      ? group
+      : group.filter((row) => row.id === args.id);
+  }
+  const policy = args.policy;
+  const eligible = (rows: readonly QueuedThreadMessageRow[]) =>
+    teamQueueGroupPrepared(tx, rows) &&
+    policy.isGroupEligible(rows) &&
+    isAutomaticQueuedThreadMessageGroupClaimAllowed(
+      rows,
+      isThreadQueueAutoSendPaused(tx, args.threadId),
+      policy.retryingFailure,
+      args.now,
+    );
+  if (args.id !== undefined) {
+    const group = groups.find((rows) => rows.some((row) => row.id === args.id));
+    return group !== undefined && eligible(group) ? group : null;
+  }
+  const drainable = groups.filter((rows) =>
+    rows.some(
+      (row) =>
+        isIdleDrainableQueuedMessage(row) ||
+        (args.includeDue === true &&
+          ((row.sendAt !== null && row.sendAt <= args.now) ||
+            (row.recheckAt !== null && row.recheckAt <= args.now) ||
+            (row.nextAttemptAt !== null && row.nextAttemptAt <= args.now))),
+    ),
+  );
+  const held = drainable.findIndex((rows) =>
+    isQueuedThreadMessageGroupEditHeld(rows, args.now),
+  );
+  return (
+    drainable.slice(0, held === -1 ? undefined : held).find(eligible) ?? null
+  );
+}
+
+export function releaseQueuedMessageClaimsInTransaction(
+  tx: DbTransaction,
+  args: {
+    threadId: string;
+    claimed: readonly { id: string; claimToken: string }[];
+    now: number;
+  },
+): boolean {
+  const rows = args.claimed.map((claim) =>
+    getQueuedThreadMessage(tx, claim.id),
+  );
+  if (
+    rows.some(
+      (row, i) =>
+        row === null ||
+        row.threadId !== args.threadId ||
+        row.state !== "claimed" ||
+        row.claimToken !== args.claimed[i]?.claimToken,
+    )
+  )
+    return false;
+  for (const row of rows) {
+    if (
+      row === null ||
+      transitionQueuedMessage(tx, {
+        now: args.now,
+        row,
+        transition: { event: "claim.released" },
+      }) === null
+    )
+      throw new Error("Queue claim changed");
+  }
+  return true;
+}
+
+export function releaseQueuedMessageClaimsAfterHooksInTransaction(tx: DbTransaction, args: {threadId: string; claimed: readonly {id: string; claimToken: string}[]; now: number}): boolean {
+  if (!releaseQueuedMessageClaimsInTransaction(tx, args)) return false;
+  for (const claim of args.claimed) {
+    const row = getQueuedThreadMessage(tx, claim.id);
+    if (row === null || row.threadId !== args.threadId || row.claimToken !== null) throw new Error("Released queue ownership changed");
+    if (teamQueueWaitingOn(row)?.kind !== "plugin") continue;
+    if (transitionQueuedMessage(tx, {row, now: args.now, transition: clearedWaitTransition(row, args.now)}) === null) throw new Error("Plugin hold clearance changed");
+  }
+  return true;
+}
+
 export function claimQueuedThreadMessageGroup(
   db: DbConnection,
   notifier: DbNotifier,
@@ -1922,31 +2067,24 @@ export function claimQueuedThreadMessageGroup(
       ) {
         return null;
       }
-      const queuedMessages = listQueuedThreadMessages(tx, existing.threadId);
-      const group =
-        partitionQueuedMessageGroups(queuedMessages).find((rows) =>
-          rows.some((row) => row.id === id),
-        ) ?? null;
-      if (group === null || !teamQueueGroupPrepared(tx, group)) {
-        return null;
-      }
+      const group = selectQueuedThreadMessageGroupInTransaction(tx, {
+        threadId: existing.threadId,
+        id,
+        policy,
+        now: Date.now(),
+      });
+      if (group === null) return null;
       if (
-        (policy.kind === "automatic" &&
-          !isAutomaticQueuedThreadMessageGroupClaimAllowed(
-            group,
-            isThreadQueueAutoSendPaused(tx, existing.threadId),
-            policy.retryingFailure,
-            Date.now(),
-          )) ||
-        (policy.kind === "automatic" && !policy.isGroupEligible(group))
+        policy.kind === "explicit-send" &&
+        group.length === 1 &&
+        group[0]?.id === id
       ) {
-        return null;
-      }
-      if (policy.kind === "explicit-send" && group[0]?.id !== id) {
-        const now = Date.now();
-        clearPreviousQueuedMessageGroupEdgeInTransaction(tx, existing, now);
-        clearQueuedMessageGroupEdgeInTransaction(tx, existing, now);
-        return claimQueuedThreadMessagesInTransaction(tx, [existing]);
+        clearPreviousQueuedMessageGroupEdgeInTransaction(
+          tx,
+          existing,
+          Date.now(),
+        );
+        clearQueuedMessageGroupEdgeInTransaction(tx, existing, Date.now());
       }
       return claimQueuedThreadMessagesInTransaction(tx, group);
     },
@@ -1969,42 +2107,12 @@ export function claimNextQueuedThreadMessageGroup(
 ): ClaimedQueuedThreadMessageRow[] | null {
   const claimedQueuedMessages = db.transaction(
     (tx) => {
-      // The idle drain takes the first group whose EVERY member it may act
-      // on. A group with one waiting member is skipped whole — dispatching
-      // its drainable tail alone would split a batch the sender composed as
-      // one prompt — and skipping it does not block the independent rows
-      // behind it: the queue is a queue, not a pipeline. The one exception is
-      // a group someone is editing: the drainable rows behind it wait for the
-      // edit, so it still goes first once it is saved or cancelled.
-      if (hasClaimedQueuedThreadMessages(tx, threadId)) {
-        return null;
-      }
-      const queuedMessages = listQueuedThreadMessages(tx, threadId);
-      const pauseOrdinaryMessages = isThreadQueueAutoSendPaused(tx, threadId);
-      const now = Date.now();
-      const drainableGroups = partitionQueuedMessageGroups(
-        queuedMessages,
-      ).filter((rows) => rows.some(isIdleDrainableQueuedMessage));
-      const editHeldIndex = drainableGroups.findIndex((rows) =>
-        isQueuedThreadMessageGroupEditHeld(rows, now),
-      );
-      const group =
-        drainableGroups
-          .slice(0, editHeldIndex === -1 ? undefined : editHeldIndex)
-          .find(
-            (rows) =>
-              teamQueueGroupPrepared(tx, rows) &&
-              isGroupEligible(rows) &&
-              isAutomaticQueuedThreadMessageGroupClaimAllowed(
-                rows,
-                pauseOrdinaryMessages,
-                false,
-                now,
-              ),
-          ) ?? null;
-      if (group === null) {
-        return null;
-      }
+      const group = selectQueuedThreadMessageGroupInTransaction(tx, {
+        threadId,
+        policy: { kind: "automatic", isGroupEligible, retryingFailure: false },
+        now: Date.now(),
+      });
+      if (group === null) return null;
       return claimQueuedThreadMessagesInTransaction(tx, group);
     },
     { behavior: "immediate" },
@@ -2224,6 +2332,39 @@ export interface RequeueClaimedQueuedThreadMessagesArgs {
   waitingOn: QueuedMessageWaitingOn;
   sendAt: number | null;
   recheckAt: number | null;
+}
+
+export function recordQueuedThreadMessageWaitInTransaction(
+  tx: DbTransaction,
+  args: {
+    id: string;
+    threadId: string;
+    expectedClaimToken: string | null;
+    waitingOn: QueuedMessageWaitingOn;
+    recheckAt: number | null;
+    now: number;
+  },
+): QueuedThreadMessageRow | null {
+  const row = getQueuedThreadMessage(tx, args.id);
+  if (
+    row === null ||
+    row.threadId !== args.threadId ||
+    row.claimToken !== args.expectedClaimToken ||
+    (args.expectedClaimToken === null
+      ? row.state === "claimed"
+      : row.state !== "claimed")
+  )
+    return null;
+  return transitionQueuedMessage(tx, {
+    now: args.now,
+    row,
+    transition: {
+      event: "wait.recorded",
+      sendAt: row.sendAt !== null && row.sendAt > args.now ? row.sendAt : null,
+      recheckAt: args.recheckAt,
+      waitingOn: args.waitingOn,
+    },
+  });
 }
 
 export function requeueClaimedQueuedThreadMessages(

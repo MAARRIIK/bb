@@ -1,3 +1,5 @@
+import { getAgentTeamChatOriginProvisioningIdForCapture } from "./agent-team-chat-environments.js";
+import { getPublicThreadMessageMutationIdentity } from "./thread-message-mutations.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { nanoid } from "nanoid";
@@ -10,6 +12,7 @@ import {
   canonicalProjectAttachmentPath,
   isStandaloneBuiltinClearCommand,
   pathLooksRuntimeReadable,
+  type JsonObject,
   permissionModeSchema,
   providerAccountBindingSnapshotSchema,
   queuedMessageDeliveryModeSchema,
@@ -61,7 +64,7 @@ import {
   type QueuedThreadMessageRow,
 } from "./queued-thread-messages.js";
 
-type CaptureSource = {
+export type CaptureSource = {
   input: AgentTeamChatVisiblePromptInput[];
   deliveryMode: QueuedMessageDeliveryMode;
   sendAt: number | null;
@@ -73,6 +76,7 @@ type CaptureSource = {
 };
 
 type CaptureCommand = {
+  requestIdentity?: JsonObject;
   identity: {
     operation: "create" | "send" | "queue-create";
     clientMutationId: string;
@@ -83,7 +87,7 @@ type CaptureCommand = {
   source: CaptureSource;
 };
 
-type CaptureRoute = {
+export type CaptureRoute = {
   snapshot: AgentTeamDefinition;
   roleAccountBindings: Record<string, ProviderAccountBindingSnapshot>;
   originHostId: string;
@@ -160,25 +164,52 @@ function captureIdentity(command: CaptureCommand) {
   requireIdentifier(command.clientMessageId);
   if (!["create", "send", "queue-create"].includes(command.identity.operation))
     invalid("Invalid team chat capture operation");
-  if (command.identity.operation !== "create") requireIdentifier(command.originThreadId);
-  const source = parseSource(command.source);
-  const scopeKey = command.identity.operation === "create"
-    ? "project:" + command.projectId
-    : "thread:" + command.originThreadId;
-  const mutationHash = createHash("sha256")
-    .update(JSON.stringify({
+  if (command.identity.operation !== "create")
+    requireIdentifier(command.originThreadId);
+  if (command.requestIdentity !== undefined)
+    return getPublicThreadMessageMutationIdentity({
       operation: command.identity.operation,
       projectId: command.projectId,
-      originThreadId: command.identity.operation === "create" ? null : command.originThreadId,
+      originThreadId: command.originThreadId,
+      clientMutationId: command.identity.clientMutationId,
       clientMessageId: command.clientMessageId,
-      source,
-    }, (_key, value: unknown) => {
-      if (value !== null && typeof value === "object" && !Array.isArray(value))
-        return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0));
-      return value;
-    }))
+      requestIdentity: command.requestIdentity,
+    });
+  const source = parseSource(command.source);
+  const scopeKey =
+    command.identity.operation === "create"
+      ? "project:" + command.projectId
+      : "thread:" + command.originThreadId;
+  const mutationHash = createHash("sha256")
+    .update(
+      JSON.stringify(
+        {
+          operation: command.identity.operation,
+          projectId: command.projectId,
+          originThreadId:
+            command.identity.operation === "create"
+              ? null
+              : command.originThreadId,
+          clientMessageId: command.clientMessageId,
+          source,
+        },
+        (_key, value: unknown) => {
+          if (
+            value !== null &&
+            typeof value === "object" &&
+            !Array.isArray(value)
+          )
+            return Object.fromEntries(
+              Object.entries(value).sort(([left], [right]) =>
+                left < right ? -1 : left > right ? 1 : 0,
+              ),
+            );
+          return value;
+        },
+      ),
+    )
     .digest("hex");
-  return { source, scopeKey, mutationHash };
+  return { scopeKey, mutationHash };
 }
 
 function findCaptureReplay(
@@ -193,6 +224,7 @@ function findCaptureReplay(
     mutationHash: identity.mutationHash,
   });
   if (replay === null) return null;
+  if (replay.mutation.targetKind === "provider" && replay.mutation.reservationState !== null && replay.mutation.reservationState !== "committed") throw new AgentTeamStateError("stopped", "Provider mutation reservation is still pending or uncertain");
   const intent = replay.intent;
   if (intent === null)
     return { kind: "replayed", mutation: replay.mutation, intent: null, queuedMessage: null };
@@ -267,7 +299,7 @@ function sourceAttachmentRefs(
 
 function frozenRoute(
   tx: DbTransaction,
-  command: CaptureCommand,
+  command: Pick<CaptureCommand, "projectId">,
   source: CaptureSource,
   supplied: CaptureRoute,
 ) {
@@ -300,7 +332,7 @@ function frozenRoute(
   const routeHash = hashAgentTeamChatRoute(route);
   const binding = tx.select().from(projectAgentTeamBindings)
     .where(eq(projectAgentTeamBindings.projectId, command.projectId)).get();
-  const team = binding === undefined ? null : getAgentTeam(tx, binding.teamId);
+  const team = binding?.teamId == null ? null : getAgentTeam(tx, binding.teamId);
   if (team === null || team.archivedAt !== null || !isDeepStrictEqual(team.definition, route.snapshot))
     throw new AgentTeamStateError("conflict", "The attached team changed before capture");
   for (const value of Object.values(roleAccountBindings)) {
@@ -338,56 +370,118 @@ function requirePlacement(
   }
 }
 
-export function captureAgentTeamChatIntentInTransaction(
+export function insertCapturedAgentTeamChatIntentInTransaction(
   tx: DbTransaction,
-  args: CaptureCommand & { route: CaptureRoute; now: number },
-): CaptureResult {
-  const identity = captureIdentity(args);
-  const replay = findCaptureReplay(tx, args, identity);
-  if (replay !== null) return replay;
-  const source = identity.source;
+  args: Omit<CaptureCommand, "identity" | "requestIdentity"> & {
+    route: CaptureRoute;
+    queuedMessageId: string;
+    replacesIntentId: string | null;
+    now: number;
+  },
+) {
+  const source = parseSource(args.source);
   requireIdentifier(args.originThreadId);
+  requireIdentifier(args.clientMessageId);
   if (!Number.isSafeInteger(args.now) || args.now < 0)
     invalid("Invalid team chat capture timestamp");
   requireLiveProject(tx, args.projectId);
-  const origin = tx.select().from(threads).where(and(
-    eq(threads.id, args.originThreadId),
-    eq(threads.projectId, args.projectId),
-    isNull(threads.deletedAt),
-    isNull(threads.archivedAt),
-  )).get();
+  const origin = tx
+    .select()
+    .from(threads)
+    .where(
+      and(
+        eq(threads.id, args.originThreadId),
+        eq(threads.projectId, args.projectId),
+        isNull(threads.deletedAt),
+        isNull(threads.archivedAt),
+      ),
+    )
+    .get();
   if (origin === undefined)
-    throw new AgentTeamStateError("not_found", "Team chat origin is unavailable");
+    throw new AgentTeamStateError(
+      "not_found",
+      "Team chat origin is unavailable",
+    );
   if (getAgentTeamExecutionByThread(tx, origin.id) !== null)
-    throw new AgentTeamStateError("invalid", "Managed executions cannot capture project team input");
+    throw new AgentTeamStateError(
+      "invalid",
+      "Managed executions cannot capture project team input",
+    );
   if (isStandaloneBuiltinClearCommand(source.input))
     invalid("A conversation clear command cannot become a team request");
-  const existing = tx.select({ id: agentTeamChatIntents.id }).from(agentTeamChatIntents)
-    .where(and(eq(agentTeamChatIntents.originThreadId, origin.id), eq(agentTeamChatIntents.clientMessageId, args.clientMessageId))).get();
+  if (args.replacesIntentId !== null) {
+    const replaced = getAgentTeamChatIntent(tx, args.replacesIntentId);
+    if (
+      replaced === null ||
+      replaced.state !== "cancelled" ||
+      replaced.cancelledReason !== "replaced" ||
+      replaced.originThreadId !== args.originThreadId ||
+      replaced.queuedMessageId !== args.queuedMessageId
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "The replaced team intent is unavailable",
+      );
+  }
+  const existing = tx
+    .select({ id: agentTeamChatIntents.id })
+    .from(agentTeamChatIntents)
+    .where(
+      and(
+        eq(agentTeamChatIntents.originThreadId, origin.id),
+        eq(agentTeamChatIntents.clientMessageId, args.clientMessageId),
+      ),
+    )
+    .get();
   if (existing !== undefined)
-    throw new AgentTeamStateError("conflict", "The team chat message identity has already been used");
+    throw new AgentTeamStateError(
+      "conflict",
+      "The team chat message identity has already been used",
+    );
   const { route, routeHash } = frozenRoute(tx, args, source, args.route);
   requirePlacement(tx, origin.environmentId, route);
-  const refs = sourceAttachmentRefs(tx, source, args.projectId, route.originHostId);
-  const entry = route.snapshot.roles.find((role) => role.id === route.snapshot.entryRoleId);
-  if (entry === undefined) invalid("The selected team entry role is unavailable");
-  buildAgentTeamRoleInstructions({ definition: route.snapshot, roleId: entry.id, ancestorRoleIds: [] });
-  const queuedMessageId = createQueuedThreadMessageId();
+  const refs = sourceAttachmentRefs(
+    tx,
+    source,
+    args.projectId,
+    route.originHostId,
+  );
+  const entry = route.snapshot.roles.find(
+    (role) => role.id === route.snapshot.entryRoleId,
+  );
+  if (entry === undefined)
+    invalid("The selected team entry role is unavailable");
+  buildAgentTeamRoleInstructions({
+    definition: route.snapshot,
+    roleId: entry.id,
+    ancestorRoleIds: [],
+  });
+  requireIdentifier(args.queuedMessageId);
+  const queuedMessageId = args.queuedMessageId;
   const intentId = "team_intent_" + nanoid();
-  tx.insert(agentTeamChatIntents).values({
-    ...route,
-    id: intentId,
-    originThreadId: origin.id,
-    clientMessageId: args.clientMessageId,
-    queuedMessageId,
-    sourceInput: source.input,
-    sourceHash: hashAgentTeamChatInput(source.input),
-    routeHash,
-    createdAt: args.now,
-    updatedAt: args.now,
-  }).run();
+  tx.insert(agentTeamChatIntents)
+    .values({
+      ...route,
+      id: intentId,
+      replacesIntentId: args.replacesIntentId,
+      originThreadId: origin.id,
+      originProvisioningId: getAgentTeamChatOriginProvisioningIdForCapture(tx, {
+        originThreadId: origin.id,
+        environmentIntent: route.originEnvironmentIntent,
+      }),
+      clientMessageId: args.clientMessageId,
+      queuedMessageId,
+      sourceInput: source.input,
+      sourceHash: hashAgentTeamChatInput(source.input),
+      routeHash,
+      createdAt: args.now,
+      updatedAt: args.now,
+    })
+    .run();
   for (const ref of refs)
-    tx.insert(agentTeamChatSourceAttachmentRefs).values({ intentId, ...ref }).run();
+    tx.insert(agentTeamChatSourceAttachmentRefs)
+      .values({ intentId, ...ref })
+      .run();
   const queuedMessage = createQueuedThreadMessageInTransaction(tx, {
     id: queuedMessageId,
     target: { kind: "team", intentId, routeHash },
@@ -412,21 +506,41 @@ export function captureAgentTeamChatIntentInTransaction(
     deliveryMode: source.deliveryMode,
     coalesce: null,
   });
-  const mutation = tx.insert(threadMessageMutations).values({
-    scopeKey: identity.scopeKey,
-    clientMutationId: args.identity.clientMutationId,
-    operation: args.identity.operation,
-    mutationHash: identity.mutationHash,
-    threadId: origin.id,
-    targetKind: "team",
-    clientMessageId: args.clientMessageId,
-    queuedMessageId,
-    teamIntentId: intentId,
-    nativeRequestId: null,
-    preparationGeneration: null,
-    createdAt: args.now,
-  }).returning().get();
   const intent = getAgentTeamChatIntent(tx, intentId);
   if (intent === null) invalid("The captured team chat intent is missing");
+  return { intent, queuedMessage };
+}
+
+export function captureAgentTeamChatIntentInTransaction(
+  tx: DbTransaction,
+  args: CaptureCommand & { route: CaptureRoute; now: number },
+): CaptureResult {
+  const identity = captureIdentity(args);
+  const replay = findCaptureReplay(tx, args, identity);
+  if (replay !== null) return replay;
+  const { intent, queuedMessage } =
+    insertCapturedAgentTeamChatIntentInTransaction(tx, {
+      ...args,
+      queuedMessageId: createQueuedThreadMessageId(),
+      replacesIntentId: null,
+    });
+  const mutation = tx
+    .insert(threadMessageMutations)
+    .values({
+      scopeKey: identity.scopeKey,
+      clientMutationId: args.identity.clientMutationId,
+      operation: args.identity.operation,
+      mutationHash: identity.mutationHash,
+      threadId: args.originThreadId,
+      targetKind: "team",
+      clientMessageId: args.clientMessageId,
+      queuedMessageId: queuedMessage.id,
+      teamIntentId: intent.id,
+      nativeRequestId: null,
+      preparationGeneration: null,
+      createdAt: args.now,
+    })
+    .returning()
+    .get();
   return { kind: "created", mutation, intent, queuedMessage };
 }

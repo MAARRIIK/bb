@@ -1,4 +1,5 @@
 import {
+  afterCommit,
   moveQueuedThreadMessageToFrontInTransaction,
   clearQueuedThreadMessageWaitingOn,
   createQueuedThreadMessageInTransaction,
@@ -189,7 +190,7 @@ export function recordQueuedMessageWait(
     return null;
   }
   const entry = toThreadQueuedMessage(row);
-  emitPluginMessageQueued(entry);
+  afterCommit(deps.db, () => emitPluginMessageQueued(entry));
   deps.hub.notifyThread(args.thread.id, ["queue-changed"]);
   return entry;
 }

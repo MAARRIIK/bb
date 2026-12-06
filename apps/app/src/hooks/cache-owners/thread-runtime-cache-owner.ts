@@ -26,6 +26,7 @@ import type {
   TimelineConversationAttachments,
   TimelineRow,
   UpdateQueuedMessageRequest,
+  AgentTeamDestination,
 } from "@bb/server-contract";
 import type { AppCreateThreadRequest } from "@bb/client-core";
 import {
@@ -70,6 +71,68 @@ import {
   refetchThreadListsAfterComposerThreadCreate,
 } from "./mutation-cache-effects";
 import { readThreadBack } from "./thread-read-back";
+
+const capturedQueueTargets = new WeakMap<
+  object,
+  { expectedIntentId: string; expectedUpdatedAt: number } | null
+>();
+
+export function captureQueueMutationTarget(
+  queryClient: QueryClient,
+  request: {
+    id: string;
+    queuedMessageId: string;
+    expectedIntentId?: string;
+    expectedUpdatedAt?: number;
+  },
+) {
+  if (capturedQueueTargets.has(request))
+    return capturedQueueTargets.get(request) ?? null;
+  const row = queryClient
+    .getQueryData<ThreadQueuedMessageListResponse>(
+      threadQueuedMessagesQueryKey(request.id),
+    )
+    ?.find((candidate) => candidate.id === request.queuedMessageId);
+  if (request.expectedIntentId !== undefined) {
+    const expectedUpdatedAt =
+      request.expectedUpdatedAt ??
+      (row?.teamIntentId === request.expectedIntentId
+        ? row.updatedAt
+        : undefined);
+    if (expectedUpdatedAt === undefined)
+      throw new Error(
+        "The captured queue version is unavailable. Reload the queued message.",
+      );
+    const target = {
+      expectedIntentId: request.expectedIntentId,
+      expectedUpdatedAt,
+    };
+    capturedQueueTargets.set(request, target);
+    return target;
+  }
+  if (row?.targetKind !== "team") {
+    capturedQueueTargets.set(request, null);
+    return null;
+  }
+  if (
+    row.teamIntentId === null ||
+    (request.expectedUpdatedAt !== undefined &&
+      request.expectedUpdatedAt !== row.updatedAt)
+  )
+    throw new Error(
+      "The queued team request changed or is still being accepted. Reload it before editing.",
+    );
+  const target = {
+    expectedIntentId: row.teamIntentId,
+    expectedUpdatedAt: row.updatedAt,
+  };
+  capturedQueueTargets.set(request, target);
+  return target;
+}
+
+export function getCapturedQueueMutationTarget(request: object) {
+  return capturedQueueTargets.get(request);
+}
 
 interface ThreadIdCacheArgs {
   queryClient: QueryClient;
@@ -116,6 +179,8 @@ interface RollbackUpdateQueuedMessageTransactionArgs {
 }
 
 interface RemoveQueuedMessageRequest {
+  expectedIntentId?: string;
+  expectedUpdatedAt?: number;
   id: string;
   queuedMessageId: string;
 }
@@ -165,6 +230,11 @@ interface QueuedMessageResultArgs {
   queryClient: QueryClient;
   queuedMessage: ThreadQueuedMessage;
   threadId: string;
+}
+
+interface QueuedMessageUpdateResultArgs extends QueuedMessageResultArgs {
+  target?: { expectedIntentId: string; expectedUpdatedAt: number } | null;
+  transaction?: UpdateQueuedMessageTransaction;
 }
 
 interface ReorderQueuedMessageRequest extends QueuedMessageReorderRequest {
@@ -376,6 +446,14 @@ function buildOptimisticQueuedMessage({
 
   return {
     id: `optimistic-queued-${nanoid()}`,
+    targetKind:
+      queryClient.getQueryData<AgentTeamDestination>([
+        "agentTeamDestination",
+        request.id,
+      ])?.kind === "team"
+        ? "team"
+        : "provider",
+    teamIntentId: null,
     providerSwitchPolicy: "manual",
     dependsOnQueuedMessageIds: [],
     origin: null,
@@ -507,6 +585,15 @@ function reconcileAuthoritativeQueuedMessage({
         (currentQueuedMessage) => currentQueuedMessage.id === queuedMessage.id,
       );
       if (authoritativeIndex !== -1) {
+        const current = currentQueuedMessages[authoritativeIndex]!;
+        if (
+          current.targetKind === "team" &&
+          current.teamIntentId !== null &&
+          queuedMessage.targetKind === "team" &&
+          current.teamIntentId !== queuedMessage.teamIntentId &&
+          current.updatedAt >= queuedMessage.updatedAt
+        )
+          return currentQueuedMessages;
         const nextQueuedMessages = [...currentQueuedMessages];
         nextQueuedMessages[authoritativeIndex] = queuedMessage;
         return nextQueuedMessages;
@@ -537,6 +624,23 @@ function removeCachedQueuedMessage({
   const queryKey = threadQueuedMessagesQueryKey(request.id);
   const previousQueuedMessages =
     queryClient.getQueryData<ThreadQueuedMessageListResponse>(queryKey);
+
+  const currentTarget = previousQueuedMessages?.find(
+    (queuedMessage) => queuedMessage.id === request.queuedMessageId,
+  );
+  if (
+    request.expectedIntentId !== undefined &&
+    (currentTarget?.teamIntentId !== request.expectedIntentId ||
+      currentTarget.updatedAt !== request.expectedUpdatedAt)
+  )
+    return {
+      optimisticCreatedAt: null,
+      optimisticQueueDataUpdateCount:
+        queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0,
+      optimisticRowId: null,
+      prediction: null,
+      previousQueuedMessages,
+    };
 
   queryClient.setQueryData<ThreadQueuedMessageListResponse>(
     queryKey,
@@ -1014,6 +1118,12 @@ export async function beginUpdateQueuedMessageTransaction({
   const previousQueuedMessage = queryClient
     .getQueryData<ThreadQueuedMessageListResponse>(queryKey)
     ?.find((queuedMessage) => queuedMessage.id === request.queuedMessageId);
+  if (
+    request.expectedIntentId !== undefined &&
+    (previousQueuedMessage?.teamIntentId !== request.expectedIntentId ||
+      previousQueuedMessage.updatedAt !== request.expectedUpdatedAt)
+  )
+    return { optimisticUpdatedAt: null, previousQueuedMessage: undefined };
   const optimisticUpdatedAt = previousQueuedMessage
     ? Math.max(Date.now(), previousQueuedMessage.updatedAt + 1)
     : null;
@@ -1056,7 +1166,8 @@ export function rollbackUpdateQueuedMessageTransaction({
       (currentQueuedMessages) =>
         currentQueuedMessages?.map((queuedMessage) =>
           queuedMessage.id === request.queuedMessageId &&
-          queuedMessage.updatedAt === optimisticUpdatedAt
+          queuedMessage.updatedAt === optimisticUpdatedAt &&
+          queuedMessage.teamIntentId === previousQueuedMessage.teamIntentId
             ? {
                 ...queuedMessage,
                 content: previousQueuedMessage.content,
@@ -1077,15 +1188,29 @@ export function applyQueuedMessageUpdateResult({
   queryClient,
   queuedMessage,
   threadId,
-}: QueuedMessageResultArgs): void {
+  target,
+  transaction,
+}: QueuedMessageUpdateResultArgs): void {
   queryClient.setQueryData<ThreadQueuedMessageListResponse>(
     threadQueuedMessagesQueryKey(threadId),
-    (currentQueuedMessages) =>
-      currentQueuedMessages?.map((currentQueuedMessage) =>
-        currentQueuedMessage.id === queuedMessage.id
-          ? queuedMessage
-          : currentQueuedMessage,
-      ) ?? [queuedMessage],
+    (currentQueuedMessages) => {
+      if (!currentQueuedMessages)
+        return target ? currentQueuedMessages : [queuedMessage];
+      return currentQueuedMessages.map((current) => {
+        if (current.id !== queuedMessage.id) return current;
+        if (target) {
+          const isExpected =
+            current.teamIntentId === target.expectedIntentId &&
+            current.updatedAt ===
+              (transaction?.optimisticUpdatedAt ?? target.expectedUpdatedAt);
+          const isAccepted =
+            current.teamIntentId === queuedMessage.teamIntentId &&
+            current.updatedAt <= queuedMessage.updatedAt;
+          if (!isExpected && !isAccepted) return current;
+        }
+        return queuedMessage;
+      });
+    },
   );
   invalidateThreadQueueQueries({ queryClient, threadId });
 }

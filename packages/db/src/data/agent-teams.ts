@@ -1,3 +1,4 @@
+import { getAgentTeamChatIntent } from "./agent-team-chat-intents.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { nanoid } from "nanoid";
@@ -22,6 +23,7 @@ import {
   promptInputSchema,
   providerAccountBindingSnapshotSchema,
   agentTeamChatInputBudgetError,
+  flattenPromptInputGroups,
   type AgentTeamDefinition,
   type PermissionMode,
   type PromptInput,
@@ -44,6 +46,7 @@ import {
 import { createQueuedThreadMessageInTransaction } from "./queued-thread-messages.js";
 import { cancelQueuedTaskRunsInTransaction } from "./queued-task-runs.js";
 import {
+  agentTeamChatLaunches,
   agentTeams,
   projectAgentTeamBindings,
   agentTeamRequests,
@@ -284,7 +287,7 @@ export function setProjectAgentTeam(
   db: DbConnection,
   args: {
     projectId: string;
-    teamId: string;
+    teamId: string | null;
     expectedRevision: number | null;
   },
 ) {
@@ -297,11 +300,10 @@ export function setProjectAgentTeam(
         .get();
       if (!project)
         throw new AgentTeamStateError("not_found", "Project not found");
-      const team = getAgentTeam(tx, args.teamId);
+      const team = args.teamId === null ? null : getAgentTeam(tx, args.teamId);
       if (
-        !team ||
-        team.projectId !== args.projectId ||
-        team.archivedAt !== null
+        args.teamId !== null &&
+        (!team || team.projectId !== args.projectId || team.archivedAt !== null)
       ) {
         throw new AgentTeamStateError(
           "invalid",
@@ -459,7 +461,8 @@ export function acceptAgentTeamRequestInTransaction(
     .from(projectAgentTeamBindings)
     .where(eq(projectAgentTeamBindings.projectId, args.projectId))
     .get();
-  const team = binding ? getAgentTeam(tx, binding.teamId) : null;
+  const team =
+    binding?.teamId == null ? null : getAgentTeam(tx, binding.teamId);
   if (!team || team.projectId !== args.projectId || team.archivedAt !== null) {
     throw new AgentTeamStateError(
       "not_found",
@@ -498,22 +501,69 @@ export function acceptAgentTeamRequestInTransaction(
     roleId: entry.id,
     ancestorRoleIds: [],
   });
-  const now = Date.now();
+  return insertAgentTeamRequestAndRootInTransaction(tx, {
+    ...args,
+    input,
+    executionInput: executionInput ?? null,
+    originEnvironmentId,
+    originHostId,
+    teamId: team.id,
+    snapshot,
+    roleAccountBindings,
+    payloadHash,
+    now: Date.now(),
+  });
+}
+
+export function insertAgentTeamRequestAndRootInTransaction(
+  tx: DbTransaction,
+  args: {
+    projectId: string;
+    originThreadId: string;
+    originRequestId: string;
+    idempotencyKey: string;
+    input: PromptInput[];
+    executionInput: PromptInput[] | null;
+    permissionCeiling: PermissionMode;
+    originEnvironmentId: string | null;
+    originHostId: string | null;
+    teamId: string;
+    snapshot: AgentTeamDefinition;
+    roleAccountBindings: Record<
+      string,
+      import("@bb/domain").ProviderAccountBindingSnapshot
+    >;
+    payloadHash: string;
+    now: number;
+  },
+) {
+  const {
+    input,
+    executionInput,
+    snapshot,
+    roleAccountBindings,
+    originEnvironmentId,
+    originHostId,
+    payloadHash,
+    now,
+  } = args;
+  const entry = snapshot.roles.find((role) => role.id === snapshot.entryRoleId);
+  if (entry === undefined)
+    throw new AgentTeamStateError("invalid", "Root role is unavailable");
   const requestId = "team_request_" + nanoid();
   tx.insert(agentTeamRequests)
     .values({
       id: requestId,
       projectId: args.projectId,
-      teamId: team.id,
+      teamId: args.teamId,
       originThreadId: args.originThreadId,
       originEnvironmentId,
       originHostId,
       originRequestId: args.originRequestId,
       idempotencyKey: args.idempotencyKey,
       input: executionInput ?? input,
-      sourceInput: executionInput === undefined ? null : input,
-      executionHash:
-        executionInput === undefined ? null : inputHash(executionInput),
+      sourceInput: executionInput === null ? null : input,
+      executionHash: executionInput === null ? null : inputHash(executionInput),
       payloadHash,
       snapshot,
       roleAccountBindings,
@@ -546,6 +596,150 @@ export function acceptAgentTeamRequestInTransaction(
     .returning()
     .get();
   return { request: getAgentTeamRequest(tx, requestId)!, task, created: true };
+}
+
+export function assertAgentTeamRequestAcceptsWork(
+  db: DbQueryConnection,
+  requestId: string,
+): void {
+  const launch = db
+    .select()
+    .from(agentTeamChatLaunches)
+    .where(eq(agentTeamChatLaunches.requestId, requestId))
+    .get();
+  if (launch !== undefined && launch.workClosedAt !== null)
+    throw new AgentTeamStateError(
+      "stopped",
+      "The team chat launch no longer accepts work",
+    );
+}
+
+export function materializeFrozenAgentTeamChatRequestInTransaction(
+  tx: DbTransaction,
+  args: {
+    launchId: string;
+    intentIds: readonly string[];
+    originEnvironmentId: string;
+    now: number;
+  },
+) {
+  if (
+    args.intentIds.length === 0 ||
+    new Set(args.intentIds).size !== args.intentIds.length
+  )
+    throw new AgentTeamStateError(
+      "invalid",
+      "Invalid frozen team intent group",
+    );
+  const intents = args.intentIds.map((id) => getAgentTeamChatIntent(tx, id));
+  const lead = intents[0];
+  if (
+    lead == null ||
+    intents.some(
+      (intent) =>
+        intent === null ||
+        intent.state !== "accepted" ||
+        intent.preparationState !== "prepared" ||
+        intent.routeHash !== lead.routeHash ||
+        intent.originThreadId !== lead.originThreadId ||
+        intent.executionInput === null,
+    )
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Frozen team intents are unavailable",
+    );
+  const source: PromptInput[][] = [];
+  const execution: PromptInput[][] = [];
+  for (const intent of intents) {
+    if (intent === null || intent.executionInput === null)
+      throw new AgentTeamStateError("invalid", "Frozen input missing");
+    source.push(intent.sourceInput);
+    execution.push(intent.executionInput);
+  }
+  const input = flattenPromptInputGroups(source);
+  const executionInput = flattenPromptInputGroups(execution);
+  if (
+    agentTeamChatInputBudgetError(input) !== null ||
+    agentTeamChatInputBudgetError(executionInput) !== null
+  )
+    throw new AgentTeamStateError(
+      "limit",
+      "The aggregated team input exceeds its budget",
+    );
+  if (
+    intents.some(
+      (intent) =>
+        intent?.originEnvironmentIntent.type === "provider" &&
+        intent.resolvedOriginEnvironmentId !== args.originEnvironmentId,
+    )
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "The provider environment is not durably bound to every team intent",
+    );
+  const origin = getThread(tx, lead.originThreadId);
+  if (
+    origin === null ||
+    origin.environmentId !== args.originEnvironmentId ||
+    (lead.originEnvironmentIntent.type === "reuse" &&
+      lead.originEnvironmentIntent.environmentId !==
+        args.originEnvironmentId) ||
+    origin.deletedAt !== null ||
+    origin.archivedAt !== null
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "The frozen team origin is unavailable",
+    );
+  const environment = tx
+    .select()
+    .from(environments)
+    .where(eq(environments.id, args.originEnvironmentId))
+    .get();
+  if (
+    environment === undefined ||
+    environment.hostId !== lead.originHostId ||
+    environment.projectId !== lead.projectId ||
+    (lead.originEnvironmentIntent.type === "provider" &&
+      environment.environmentProviderId !==
+        lead.originEnvironmentIntent.environmentProviderId) ||
+    environment.status !== "ready"
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "The frozen team placement is unavailable",
+    );
+  for (const role of lead.snapshot.roles) {
+    const binding = lead.roleAccountBindings[role.id];
+    if (binding !== undefined) assertProviderAccountBindingCurrent(tx, binding);
+  }
+  const payloadHash = createHash("sha256")
+    .update(
+      JSON.stringify([
+        lead.projectId,
+        lead.originThreadId,
+        input,
+        lead.permissionCeiling,
+      ]),
+    )
+    .digest("hex");
+  return insertAgentTeamRequestAndRootInTransaction(tx, {
+    projectId: lead.projectId,
+    originThreadId: lead.originThreadId,
+    originRequestId: "chat-launch:" + args.launchId,
+    idempotencyKey: "chat-launch:" + args.launchId,
+    input,
+    executionInput,
+    permissionCeiling: lead.permissionCeiling,
+    originEnvironmentId: args.originEnvironmentId,
+    originHostId: lead.originHostId,
+    teamId: lead.teamId,
+    snapshot: lead.snapshot,
+    roleAccountBindings: lead.roleAccountBindings,
+    payloadHash,
+    now: args.now,
+  });
 }
 
 function requireLiveAgentTeamTask(
@@ -632,6 +826,7 @@ export function reserveAgentTeamChildTaskInTransaction(
     taskGeneration: args.parentGeneration,
     requestGeneration: args.requestGeneration,
   });
+  assertAgentTeamRequestAcceptsWork(tx, request.id);
   const delegationKey = JSON.stringify([parent.id, args.delegationKey]);
   const existing = tx
     .select()
@@ -752,6 +947,7 @@ export function assertAgentTeamTaskQueueInTransaction(
   const input = getAgentTeamManagedInputByQueue(tx, queuedMessageId);
   if (!input) return null;
   const { execution, task, request } = requireManagedInputLive(tx, input);
+  assertAgentTeamRequestAcceptsWork(tx, request.id);
   const queue = tx
     .select()
     .from(queuedThreadMessages)
@@ -945,6 +1141,7 @@ export function enqueueAgentTeamTaskInTransaction(
   },
 ) {
   const { task, request } = requireLiveAgentTeamTask(tx, args);
+  assertAgentTeamRequestAcceptsWork(tx, request.id);
   const accountBinding = requireAgentTeamRoleAccountBinding(tx, {
     request,
     roleId: task.roleId,
@@ -1075,6 +1272,14 @@ export function enqueueAgentTeamTaskInTransaction(
     roleId: role.id,
     threadId: thread.id,
   });
+  const launch =
+    task.parentTaskId === null
+      ? tx
+          .select()
+          .from(agentTeamChatLaunches)
+          .where(eq(agentTeamChatLaunches.requestId, request.id))
+          .get()
+      : undefined;
   const content: PromptInput[] =
     task.parentTaskId === null
       ? request.input
@@ -1084,7 +1289,7 @@ export function enqueueAgentTeamTaskInTransaction(
     model: role.model,
     reasoningLevel: role.reasoningLevel,
     permissionMode: role.permissionMode,
-    serviceTier: "default",
+    serviceTier: launch?.entryServiceTier ?? "default",
     providerSwitchPolicy: "manual" as const,
     content,
   };
@@ -1095,7 +1300,12 @@ export function enqueueAgentTeamTaskInTransaction(
     dependsOnQueuedMessageIds: [],
     waitingOn: null,
     sendAt: null,
-    payload: { kind: "inline" },
+    payload: {
+      kind: "inline",
+      ...(launch === undefined
+        ? {}
+        : { clientLanguage: launch.clientLanguage }),
+    },
     systemNotice: null,
     deliveryMode: "queue",
   });
@@ -1179,8 +1389,8 @@ function insertAgentTeamTaskCancellationInTransaction(
     .run();
 }
 
-export function cancelAgentTeamTaskTree(
-  db: DbConnection,
+export function cancelAgentTeamTaskTreeInTransaction(
+  tx: DbTransaction,
   args: {
     taskId: string;
     expectedGeneration: number;
@@ -1192,269 +1402,264 @@ export function cancelAgentTeamTaskTree(
     }) => void;
   },
 ) {
-  return db.transaction(
-    (tx) => {
-      const root = getAgentTeamTask(tx, args.taskId);
-      if (!root)
-        throw new AgentTeamStateError("not_found", "Team task not found");
-      if (
-        root.generation !== args.expectedGeneration &&
-        !(
-          root.status === "cancelled" &&
-          args.expectedGeneration === root.generation - 1
-        )
-      ) {
-        throw new AgentTeamStateError("conflict", "Task generation changed");
-      }
-      const ids = tx
-        .all<{ id: string }>(sql`WITH RECURSIVE tree(id) AS (
+  const root = getAgentTeamTask(tx, args.taskId);
+  if (!root) throw new AgentTeamStateError("not_found", "Team task not found");
+  if (
+    root.generation !== args.expectedGeneration &&
+    !(
+      root.status === "cancelled" &&
+      args.expectedGeneration === root.generation - 1
+    )
+  ) {
+    throw new AgentTeamStateError("conflict", "Task generation changed");
+  }
+  const ids = tx
+    .all<{ id: string }>(sql`WITH RECURSIVE tree(id) AS (
       SELECT id FROM agent_team_tasks WHERE id = ${args.taskId}
       UNION ALL SELECT child.id FROM agent_team_tasks child JOIN tree ON child.parent_task_id = tree.id
       WHERE child.request_id = ${root.requestId}
     ) SELECT id FROM tree`)
-        .map((row) => row.id);
-      const cancellationRequest = getAgentTeamRequest(tx, root.requestId);
-      if (!cancellationRequest)
-        throw new AgentTeamStateError("not_found", "Team request not found");
-      const transitioning = tx
-        .select()
-        .from(agentTeamTasks)
+    .map((row) => row.id);
+  const cancellationRequest = getAgentTeamRequest(tx, root.requestId);
+  if (!cancellationRequest)
+    throw new AgentTeamStateError("not_found", "Team request not found");
+  const transitioning = tx
+    .select()
+    .from(agentTeamTasks)
+    .where(
+      and(
+        inArray(agentTeamTasks.id, ids),
+        notInArray(agentTeamTasks.status, ["completed", "failed", "cancelled"]),
+      ),
+    )
+    .all();
+  const alreadyCancelled = tx
+    .select()
+    .from(agentTeamTasks)
+    .where(
+      and(
+        inArray(agentTeamTasks.id, ids),
+        eq(agentTeamTasks.status, "cancelled"),
+        gt(agentTeamTasks.generation, 0),
+      ),
+    )
+    .all();
+  const requestedAt = Date.now();
+  tx.update(agentTeamTasks)
+    .set({
+      status: "cancelled",
+      generation: sql`${agentTeamTasks.generation} + 1`,
+      updatedAt: Date.now(),
+    })
+    .where(
+      and(
+        inArray(agentTeamTasks.id, ids),
+        notInArray(agentTeamTasks.status, ["completed", "failed", "cancelled"]),
+      ),
+    )
+    .run();
+  if (root.parentTaskId === null) {
+    tx.update(agentTeamRequests)
+      .set({
+        status: "cancelled",
+        generation: sql`${agentTeamRequests.generation} + 1`,
+        updatedAt: Date.now(),
+      })
+      .where(
+        and(
+          eq(agentTeamRequests.id, root.requestId),
+          notInArray(agentTeamRequests.status, [
+            "completed",
+            "failed",
+            "cancelled",
+          ]),
+        ),
+      )
+      .run();
+  }
+  const request = getAgentTeamRequest(tx, root.requestId);
+  if (!request)
+    throw new AgentTeamStateError("not_found", "Team request not found");
+  const stopTargets = tx
+    .select({
+      execution: agentTeamTaskExecutions,
+      roleId: agentTeamTasks.roleId,
+      providerSessionId: threads.providerSessionId,
+    })
+    .from(agentTeamTaskExecutions)
+    .innerJoin(
+      agentTeamTasks,
+      eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+    )
+    .leftJoin(threads, eq(threads.id, agentTeamTaskExecutions.threadId))
+    .where(inArray(agentTeamTasks.id, ids))
+    .all();
+  const stopRequestedAt = Date.now();
+  for (const target of stopTargets) {
+    if (target.execution.stopRequestedAt !== null) continue;
+    const role = request.snapshot.roles.find(
+      (candidate) => candidate.id === target.roleId,
+    );
+    if (!role)
+      throw new AgentTeamStateError(
+        "invalid",
+        "Team execution role is unavailable",
+      );
+    tx.update(agentTeamTaskExecutions)
+      .set({
+        stopRequestedAt,
+        stopProviderId: role.providerId,
+        stopProviderSessionId: target.providerSessionId,
+      })
+      .where(
+        and(
+          eq(agentTeamTaskExecutions.id, target.execution.id),
+          isNull(agentTeamTaskExecutions.stopRequestedAt),
+        ),
+      )
+      .run();
+  }
+  const executions = Object.freeze(
+    tx
+      .select()
+      .from(agentTeamTaskExecutions)
+      .where(inArray(agentTeamTaskExecutions.taskId, ids))
+      .orderBy(agentTeamTaskExecutions.id)
+      .all()
+      .map((execution) => Object.freeze(execution)),
+  );
+  for (const execution of executions) {
+    const cancelledQueueIds = cancelQueuedTaskRunsInTransaction(tx, {
+      threadId: execution.threadId,
+      queuedMessageIds: tx
+        .select({ id: agentTeamManagedInputs.queuedMessageId })
+        .from(agentTeamManagedInputs)
+        .where(eq(agentTeamManagedInputs.executionId, execution.id))
+        .all()
+        .map((row) => row.id),
+    });
+    if (cancelledQueueIds.length > 0) {
+      tx.delete(queuedThreadMessages)
         .where(
           and(
-            inArray(agentTeamTasks.id, ids),
-            notInArray(agentTeamTasks.status, [
-              "completed",
-              "failed",
-              "cancelled",
-            ]),
-          ),
-        )
-        .all();
-      const alreadyCancelled = tx
-        .select()
-        .from(agentTeamTasks)
-        .where(
-          and(
-            inArray(agentTeamTasks.id, ids),
-            eq(agentTeamTasks.status, "cancelled"),
-            gt(agentTeamTasks.generation, 0),
-          ),
-        )
-        .all();
-      const requestedAt = Date.now();
-      tx.update(agentTeamTasks)
-        .set({
-          status: "cancelled",
-          generation: sql`${agentTeamTasks.generation} + 1`,
-          updatedAt: Date.now(),
-        })
-        .where(
-          and(
-            inArray(agentTeamTasks.id, ids),
-            notInArray(agentTeamTasks.status, [
-              "completed",
-              "failed",
-              "cancelled",
-            ]),
+            eq(queuedThreadMessages.threadId, execution.threadId),
+            inArray(queuedThreadMessages.id, cancelledQueueIds),
           ),
         )
         .run();
-      if (root.parentTaskId === null) {
-        tx.update(agentTeamRequests)
-          .set({
-            status: "cancelled",
-            generation: sql`${agentTeamRequests.generation} + 1`,
-            updatedAt: Date.now(),
-          })
-          .where(
-            and(
-              eq(agentTeamRequests.id, root.requestId),
-              notInArray(agentTeamRequests.status, [
-                "completed",
-                "failed",
-                "cancelled",
-              ]),
-            ),
-          )
-          .run();
-      }
-      const request = getAgentTeamRequest(tx, root.requestId);
-      if (!request)
-        throw new AgentTeamStateError("not_found", "Team request not found");
-      const stopTargets = tx
-        .select({
-          execution: agentTeamTaskExecutions,
-          roleId: agentTeamTasks.roleId,
-          providerSessionId: threads.providerSessionId,
-        })
-        .from(agentTeamTaskExecutions)
-        .innerJoin(
-          agentTeamTasks,
-          eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
-        )
-        .leftJoin(threads, eq(threads.id, agentTeamTaskExecutions.threadId))
-        .where(inArray(agentTeamTasks.id, ids))
-        .all();
-      const stopRequestedAt = Date.now();
-      for (const target of stopTargets) {
-        if (target.execution.stopRequestedAt !== null) continue;
-        const role = request.snapshot.roles.find(
-          (candidate) => candidate.id === target.roleId,
-        );
-        if (!role)
-          throw new AgentTeamStateError(
-            "invalid",
-            "Team execution role is unavailable",
-          );
-        tx.update(agentTeamTaskExecutions)
-          .set({
-            stopRequestedAt,
-            stopProviderId: role.providerId,
-            stopProviderSessionId: target.providerSessionId,
-          })
-          .where(
-            and(
-              eq(agentTeamTaskExecutions.id, target.execution.id),
-              isNull(agentTeamTaskExecutions.stopRequestedAt),
-            ),
-          )
-          .run();
-      }
-      const executions = Object.freeze(
+    }
+  }
+  for (const task of transitioning) {
+    insertAgentTeamTaskCancellationInTransaction(tx, {
+      taskId: task.id,
+      taskGeneration: task.generation,
+      cancelledGeneration: task.generation + 1,
+      requestGeneration: cancellationRequest.generation,
+      execution:
+        executions.find((candidate) => candidate.taskId === task.id) ?? null,
+      requestedAt,
+    });
+  }
+  if (!["completed", "failed", "cancelled"].includes(request.status)) {
+    for (const task of alreadyCancelled) {
+      if (
+        task.parentTaskId === null ||
         tx
-          .select()
-          .from(agentTeamTaskExecutions)
-          .where(inArray(agentTeamTaskExecutions.taskId, ids))
-          .orderBy(agentTeamTaskExecutions.id)
-          .all()
-          .map((execution) => Object.freeze(execution)),
-      );
-      for (const execution of executions) {
-        const cancelledQueueIds = cancelQueuedTaskRunsInTransaction(tx, {
-          threadId: execution.threadId,
-          queuedMessageIds: tx
-            .select({ id: agentTeamManagedInputs.queuedMessageId })
-            .from(agentTeamManagedInputs)
-            .where(eq(agentTeamManagedInputs.executionId, execution.id))
-            .all()
-            .map((row) => row.id),
-        });
-        if (cancelledQueueIds.length > 0) {
-          tx.delete(queuedThreadMessages)
-            .where(
-              and(
-                eq(queuedThreadMessages.threadId, execution.threadId),
-                inArray(queuedThreadMessages.id, cancelledQueueIds),
+          .select({ id: agentTeamTaskCancellations.id })
+          .from(agentTeamTaskCancellations)
+          .where(
+            and(
+              eq(agentTeamTaskCancellations.taskId, task.id),
+              eq(
+                agentTeamTaskCancellations.cancelledGeneration,
+                task.generation,
               ),
-            )
-            .run();
-        }
-      }
-      for (const task of transitioning) {
-        insertAgentTeamTaskCancellationInTransaction(tx, {
-          taskId: task.id,
-          taskGeneration: task.generation,
-          cancelledGeneration: task.generation + 1,
-          requestGeneration: cancellationRequest.generation,
-          execution:
-            executions.find((candidate) => candidate.taskId === task.id) ??
-            null,
-          requestedAt,
-        });
-      }
-      if (!["completed", "failed", "cancelled"].includes(request.status)) {
-        for (const task of alreadyCancelled) {
-          if (
-            task.parentTaskId === null ||
-            tx
-              .select({ id: agentTeamTaskCancellations.id })
-              .from(agentTeamTaskCancellations)
-              .where(
-                and(
-                  eq(agentTeamTaskCancellations.taskId, task.id),
-                  eq(
-                    agentTeamTaskCancellations.cancelledGeneration,
-                    task.generation,
-                  ),
-                ),
-              )
-              .get()
-          )
-            continue;
-          const parent = getAgentTeamTask(tx, task.parentTaskId);
-          if (!parent || parent.requestId !== request.id) continue;
-          try {
-            requireLiveAgentTeamTask(tx, {
-              taskId: parent.id,
-              taskGeneration: parent.generation,
-              requestGeneration: request.generation,
-            });
-          } catch (error) {
-            if (
-              error instanceof AgentTeamStateError &&
-              (error.code === "stopped" || error.code === "not_found")
-            )
-              continue;
-            throw error;
-          }
-          const taskExecutions = executions.filter(
-            (candidate) => candidate.taskId === task.id,
-          );
-          if (taskExecutions.length > 1) continue;
-          const execution = taskExecutions[0] ?? null;
-          const taskGeneration = task.generation - 1;
-          if (
-            execution !== null &&
-            (execution.taskGeneration !== taskGeneration ||
-              execution.requestGeneration !== request.generation ||
-              execution.stopRequestedAt === null)
-          )
-            continue;
-          insertAgentTeamTaskCancellationInTransaction(tx, {
-            taskId: task.id,
-            taskGeneration,
-            cancelledGeneration: task.generation,
-            requestGeneration: request.generation,
-            execution,
-            requestedAt: task.updatedAt,
-          });
-        }
-      }
-      const cancellations = tx
-        .select()
-        .from(agentTeamTaskCancellations)
-        .innerJoin(
-          agentTeamTasks,
-          eq(agentTeamTasks.id, agentTeamTaskCancellations.taskId),
-        )
-        .where(
-          and(
-            inArray(agentTeamTasks.id, ids),
-            eq(
-              agentTeamTaskCancellations.cancelledGeneration,
-              agentTeamTasks.generation,
             ),
-          ),
+          )
+          .get()
+      )
+        continue;
+      const parent = getAgentTeamTask(tx, task.parentTaskId);
+      if (!parent || parent.requestId !== request.id) continue;
+      try {
+        requireLiveAgentTeamTask(tx, {
+          taskId: parent.id,
+          taskGeneration: parent.generation,
+          requestGeneration: request.generation,
+        });
+      } catch (error) {
+        if (
+          error instanceof AgentTeamStateError &&
+          (error.code === "stopped" || error.code === "not_found")
         )
-        .orderBy(agentTeamTaskCancellations.id)
-        .all()
-        .map((row) => row.agent_team_task_cancellations);
-      const affectedYieldInputIds = [
-        ...new Set(
-          cancellations.flatMap((cancellation) =>
-            listAgentTeamYieldsWaitingForTask(tx, cancellation.taskId),
-          ),
+          continue;
+        throw error;
+      }
+      const taskExecutions = executions.filter(
+        (candidate) => candidate.taskId === task.id,
+      );
+      if (taskExecutions.length > 1) continue;
+      const execution = taskExecutions[0] ?? null;
+      const taskGeneration = task.generation - 1;
+      if (
+        execution !== null &&
+        (execution.taskGeneration !== taskGeneration ||
+          execution.requestGeneration !== request.generation ||
+          execution.stopRequestedAt === null)
+      )
+        continue;
+      insertAgentTeamTaskCancellationInTransaction(tx, {
+        taskId: task.id,
+        taskGeneration,
+        cancelledGeneration: task.generation,
+        requestGeneration: request.generation,
+        execution,
+        requestedAt: task.updatedAt,
+      });
+    }
+  }
+  const cancellations = tx
+    .select()
+    .from(agentTeamTaskCancellations)
+    .innerJoin(
+      agentTeamTasks,
+      eq(agentTeamTasks.id, agentTeamTaskCancellations.taskId),
+    )
+    .where(
+      and(
+        inArray(agentTeamTasks.id, ids),
+        eq(
+          agentTeamTaskCancellations.cancelledGeneration,
+          agentTeamTasks.generation,
         ),
-      ];
-      args.beforeCommit?.({ tx, executions });
-      return {
-        taskIds: ids,
-        threadIds: executions.map((execution) => execution.threadId),
-        executions,
-        cancellationIds: cancellations.map((cancellation) => cancellation.id),
-        affectedYieldInputIds,
-      };
-    },
+      ),
+    )
+    .orderBy(agentTeamTaskCancellations.id)
+    .all()
+    .map((row) => row.agent_team_task_cancellations);
+  const affectedYieldInputIds = [
+    ...new Set(
+      cancellations.flatMap((cancellation) =>
+        listAgentTeamYieldsWaitingForTask(tx, cancellation.taskId),
+      ),
+    ),
+  ];
+  args.beforeCommit?.({ tx, executions });
+  return {
+    taskIds: ids,
+    threadIds: executions.map((execution) => execution.threadId),
+    executions,
+    cancellationIds: cancellations.map((cancellation) => cancellation.id),
+    affectedYieldInputIds,
+  };
+}
+
+export function cancelAgentTeamTaskTree(
+  db: DbConnection,
+  args: Parameters<typeof cancelAgentTeamTaskTreeInTransaction>[1],
+) {
+  return db.transaction(
+    (tx) => cancelAgentTeamTaskTreeInTransaction(tx, args),
     { behavior: "immediate" },
   );
 }
@@ -1696,6 +1901,7 @@ export function recordManagedYieldInTransaction(
   if (!input)
     throw new AgentTeamStateError("not_found", "Managed input not found");
   const { execution, task, request } = requireManagedInputLive(tx, input);
+  assertAgentTeamRequestAcceptsWork(tx, request.id);
   const ids = [...args.awaitedTaskIds].sort();
   if (ids.length === 0 || ids.length > 1000 || new Set(ids).size !== ids.length)
     throw new AgentTeamStateError(
@@ -1992,7 +2198,7 @@ export type AgentTeamTaskCancellationObservation = CancellationRow & {
       };
 };
 
-function executionWasNeverAdmitted(
+export function executionWasNeverAdmitted(
   db: DbQueryConnection,
   execution: Readonly<typeof agentTeamTaskExecutions.$inferSelect>,
   taskGeneration: number,
@@ -2094,7 +2300,7 @@ function cancellationObservation(
   };
 }
 
-function listReadyCancellationsForTasks(
+export function listReadyCancellationsForTasks(
   db: DbQueryConnection,
   taskIds: readonly string[],
   requestGeneration: number,
@@ -2265,6 +2471,7 @@ export function enqueueAgentTeamContinuationInTransaction(
     tx,
     yieldInput,
   );
+  assertAgentTeamRequestAcceptsWork(tx, request.id);
   requireAgentTeamRoleAccountBinding(tx, {
     request,
     roleId: task.roleId,
@@ -2341,13 +2548,21 @@ export function enqueueAgentTeamContinuationInTransaction(
     (candidate) => candidate.id === task.roleId,
   )!;
   const content: PromptInput[] = [{ type: "text", text, mentions: [] }];
+  const launch =
+    task.parentTaskId === null
+      ? tx
+          .select()
+          .from(agentTeamChatLaunches)
+          .where(eq(agentTeamChatLaunches.requestId, request.id))
+          .get()
+      : undefined;
   const payload = {
     providerId: role.providerId,
     providerSessionId: thread.providerSessionId,
     model: role.model,
     reasoningLevel: role.reasoningLevel,
     permissionMode: role.permissionMode,
-    serviceTier: "default",
+    serviceTier: launch?.entryServiceTier ?? "default",
     providerSwitchPolicy: "manual" as const,
     content,
   };
@@ -2357,7 +2572,12 @@ export function enqueueAgentTeamContinuationInTransaction(
     dependsOnQueuedMessageIds: [],
     waitingOn: null,
     sendAt: null,
-    payload: { kind: "inline" },
+    payload: {
+      kind: "inline",
+      ...(launch === undefined
+        ? {}
+        : { clientLanguage: launch.clientLanguage }),
+    },
     systemNotice: null,
     deliveryMode: "queue",
   });

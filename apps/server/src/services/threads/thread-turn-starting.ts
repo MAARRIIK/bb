@@ -1,4 +1,9 @@
-import { getThread, type ClaimedQueuedThreadMessageRow } from "@bb/db";
+import {
+  getThread,
+  type ClaimedQueuedThreadMessageRow,
+  type DbQueryConnection,
+  type DbNotifier,
+} from "@bb/db";
 import type { Thread, ThreadQueuedMessage } from "@bb/domain";
 import type { AppDeps } from "../../types.js";
 import { NotificationBuffer } from "../lib/notification-buffer.js";
@@ -8,7 +13,10 @@ import {
 } from "./queue-waits.js";
 import { getActiveTurnId } from "./thread-events.js";
 
-type TurnStartingDeps = Pick<AppDeps, "db" | "hub" | "logger">;
+type TurnStartingDeps = Pick<AppDeps, "logger"> & {
+  db: DbQueryConnection;
+  hub: DbNotifier;
+};
 
 export type QueueInputForStartingTurnResult =
   | { kind: "dispatched"; messageSequence: null }

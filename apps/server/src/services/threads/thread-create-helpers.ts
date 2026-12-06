@@ -88,6 +88,7 @@ export function buildEnvironmentProvisionCommand(
 export function createThreadRecord(
   deps: Pick<AppDeps, "db"> & { hub: DbNotifier },
   args: {
+    executionKind?: CreateThreadInput["executionKind"];
     environmentId: string | null;
     startupContext?: string;
     beforeCommit?: CreateThreadInput["beforeCommit"];
@@ -101,6 +102,7 @@ export function createThreadRecord(
 
   try {
     const thread = createThread(deps.db, deps.hub, {
+      executionKind: args.executionKind,
       projectId: args.request.projectId,
       environmentId: args.environmentId,
       providerId: args.request.providerId,
@@ -125,8 +127,9 @@ export function createThreadRecord(
       startupContext: args.startupContext,
       beforeCommit: args.beforeCommit,
     });
-    emitPluginThreadCreated(thread);
-    return thread;
+    const current = getThread(deps.db, thread.id) ?? thread;
+    emitPluginThreadCreated(current);
+    return current;
   } catch (error) {
     if (error instanceof InvalidLifecycleOwnerError) {
       throw new ApiError(400, "invalid_request", error.message);

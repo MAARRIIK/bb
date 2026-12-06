@@ -190,7 +190,9 @@ async function saveInlineQueuedMessage({
       id: ownerThreadId,
       input,
       queuedMessageId,
-      ...changedExecutionFields(edit, queuedMessage),
+      ...(queuedMessage?.targetKind === "team"
+        ? { expectedIntentId: queuedMessage.teamIntentId ?? undefined }
+        : changedExecutionFields(edit, queuedMessage)),
       ...(edit.dependsOnQueuedMessageIds.length ===
         queuedMessage?.dependsOnQueuedMessageIds.length &&
       edit.dependsOnQueuedMessageIds.every(

@@ -40,3 +40,24 @@ describe("team preparation queue wait", () => {
     },
   );
 });
+
+describe("team busy queue wait", () => {
+  it("preserves the active launch ID", () => {
+    expect(
+      queuedMessageWaitingOnSchema.parse({
+        kind: "team-busy",
+        launchId: "launch-1",
+      }),
+    ).toEqual({ kind: "team-busy", launchId: "launch-1" });
+  });
+
+  it.each([undefined, null, "", 1])(
+    "rejects an invalid launch ID %s",
+    (launchId) => {
+      expect(
+        queuedMessageWaitingOnSchema.safeParse({ kind: "team-busy", launchId })
+          .success,
+      ).toBe(false);
+    },
+  );
+});

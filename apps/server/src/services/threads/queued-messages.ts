@@ -1,9 +1,19 @@
+import { dispatchClaimedAgentTeamChatGroup } from "../teams/agent-team-chat-dispatch.js";
+import {
+  acceptProjectTeamChatInput,
+  reserveProviderChatInput,
+  markProviderChatInputUncertain,
+  throwThreadMessageMutationError,
+} from "../teams/agent-team-chat-entry.js";
 import {
   isAppUpdateSendHoldSet,
   claimNextQueuedThreadMessageGroup,
   claimQueuedThreadMessageGroup,
   createQueuedThreadMessageInTransaction,
+  assertProviderThreadMessageMutationClaimInTransaction,
+  commitProviderThreadMessageMutationInTransaction,
   getEnvironment,
+  getActiveAgentTeamChatLaunchForOrigin,
   getHost,
   getQueuedThreadMessage,
   getStoredProviderSession,
@@ -15,6 +25,7 @@ import {
   releaseQueuedThreadMessageEditHold,
   releaseStaleQueuedMessageClaims,
   type DbQueryConnection,
+  type ProviderThreadMessageMutationClaim,
   type QueuedThreadMessageExecution,
   type QueuedThreadMessageGroupClaimPolicy,
   type QueuedThreadMessageGroupEligibility,
@@ -118,7 +129,6 @@ export function createAutomaticQueuedMessageGroupEligibility(
   const activeTurnId = getActiveTurnId(deps, args.thread.id);
   return (group) =>
     group.every((member) => {
-      if (member.targetKind === "team") return false;
       if (isQueuedMessageFailedState(member.state) && !args.retryingFailure)
         return false;
       const waitingOn = parseStoredQueuedThreadMessageWaitingOn(member);
@@ -126,6 +136,11 @@ export function createAutomaticQueuedMessageGroupEligibility(
         case undefined:
         case "plugin":
           return true;
+        case "team-busy":
+          return (
+            getActiveAgentTeamChatLaunchForOrigin(deps.db, args.thread.id) ===
+            null
+          );
         case "dependency":
         case "time":
           return member.sendAt !== null && member.sendAt <= args.now;
@@ -135,7 +150,8 @@ export function createAutomaticQueuedMessageGroupEligibility(
           return (
             args.thread.status === "idle" ||
             args.thread.status === "pending" ||
-            isActiveTurnMainRunIdle(deps, args.thread)
+            (member.targetKind === "provider" &&
+              isActiveTurnMainRunIdle(deps, args.thread))
           );
         case "stopping":
           return (
@@ -206,19 +222,55 @@ export async function createQueuedMessageForThread(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: CreateQueuedMessageForThreadArgs,
 ): Promise<ThreadQueuedMessage> {
-  return withThreadSendGuard(args.thread.id, () => {
-    requireProviderTransitionSettled(deps.db, args.thread.id);
-    requireQueuedMessageProvider(
-      requireThreadProviderSessionSource(deps.db, args.thread.id).providerId,
-      [args.thread],
-    );
-    return createQueuedMessageForCurrentProvider(deps, args);
-  });
+  return withThreadSendGuard(args.thread.id, async () => {
+    const teamResponse = await acceptProjectTeamChatInput(deps, {
+      ...args,
+      operation: "queue-create",
+    });
+    if (teamResponse !== null) {
+      if (teamResponse.delivery === "queued") return teamResponse.queuedMessage;
+      throw new ApiError(
+        409,
+        "queued_message_already_dispatched",
+        "This queued message has already been dispatched.",
+      );
+    }
+    const reservation = reserveProviderChatInput(deps, {
+      ...args,
+      operation: "queue-create",
+    });
+    if (reservation !== null && "response" in reservation) {
+      if (reservation.response.delivery === "queued")
+        return reservation.response.queuedMessage;
+      throw new ApiError(
+        409,
+        "queued_message_already_dispatched",
+        "This queued message has already been dispatched.",
+      );
+    }
+    try {
+      requireProviderTransitionSettled(deps.db, args.thread.id);
+      requireQueuedMessageProvider(
+        requireThreadProviderSessionSource(deps.db, args.thread.id).providerId,
+        [args.thread],
+      );
+      return await createQueuedMessageForCurrentProvider(
+        deps,
+        args,
+        reservation?.claim,
+      );
+    } catch (error) {
+      if (reservation?.claim !== undefined)
+        markProviderChatInputUncertain(deps, reservation.claim);
+      throw error;
+    }
+  }).catch(throwThreadMessageMutationError);
 }
 
 async function createQueuedMessageForCurrentProvider(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: CreateQueuedMessageForThreadArgs,
+  mutationClaim: ProviderThreadMessageMutationClaim | undefined,
 ): Promise<ThreadQueuedMessage> {
   const { payload, thread } = args;
   const clientLanguage = captureClientLanguage(
@@ -259,6 +311,11 @@ async function createQueuedMessageForCurrentProvider(
   const { currentThread, hasProviderSession, queuedMessage } =
     deps.db.transaction(
       (tx) => {
+        if (mutationClaim !== undefined)
+          assertProviderThreadMessageMutationClaimInTransaction(tx, {
+            claim: mutationClaim,
+            now: Date.now(),
+          });
         const currentThread = getThread(tx, thread.id);
         if (!currentThread) {
           throw new ApiError(404, "thread_not_found", "Thread not found");
@@ -305,6 +362,14 @@ async function createQueuedMessageForCurrentProvider(
           systemNotice: null,
           deliveryMode: "queue",
         });
+        if (mutationClaim !== undefined)
+          commitProviderThreadMessageMutationInTransaction(tx, {
+            claim: mutationClaim,
+            nativeRequestId: null,
+            queuedMessageId: queuedMessage.id,
+            providerId,
+            now: Date.now(),
+          });
         return { currentThread, hasProviderSession, queuedMessage };
       },
       { behavior: "immediate" },
@@ -632,12 +697,18 @@ async function sendClaimedQueuedMessageForThread(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: SendClaimedQueuedMessageForThreadArgs,
 ): Promise<ThreadQueuedMessage> {
-  if (args.queuedMessages.some((row) => row.targetKind === "team"))
-    throw new ApiError(
-      409,
-      "invalid_request",
-      "Team queue requests require team admission",
-    );
+  if (args.queuedMessages.some((row) => row.targetKind === "team")) {
+    const outcome = await dispatchClaimedAgentTeamChatGroup(deps, args);
+    if (args.sendNow && outcome.kind === "queued")
+      throw new ApiError(
+        409,
+        "queued_message_still_waiting",
+        `This message cannot be sent yet: ${describeCoreWait(outcome.entry.waitingOn)}.`,
+      );
+    return outcome.kind === "queued"
+      ? outcome.entry
+      : toThreadQueuedMessage(args.queuedMessages[0]!);
+  }
   const queuedMessages = args.queuedMessages.map(toThreadQueuedMessage);
   const queuedMessage = queuedMessages[0]!;
   const inputGroups = queuedMessages.map(
@@ -717,6 +788,8 @@ function describeCoreWait(waitingOn: QueuedMessageWaitingOn | null): string {
   switch (waitingOn?.kind) {
     case "team-preparing":
       return "Preparing team request";
+    case "team-busy":
+      return "the team is processing the previous request";
     case "team-capacity":
       return waitingOn.scope === "team"
         ? "the team execution limit is occupied"

@@ -73,13 +73,29 @@ Spawning:
     --visibility <visibility>      visible or hidden; a child inherits its parent by default
     --parent-notifications <value> auto (default), stuck, or off; which outcomes wake the parent
     --send-at <when>               Dispatch the first message at an ISO 8601 timestamp or a duration from now (30s, 10m, 2h, 7d)
+    --client-mutation-id <id>      Stable submission identity for an exact retry
+    --client-message-id <id>       Stable message identity; supply both identity flags together
     --file <path>                  CLI-local absolute path, file: URL, or uploaded file path
     --image <path>                 CLI-local absolute path, file: URL, or uploaded image path
     --origin-kind <kind>           Create a fork thread
     --source-thread <id>           Source thread for a fork
     --source-seq-end <seq>         Fork after the source turn containing this event sequence
 
-  Execution defaults resolve from explicit flags, live parent execution, and
+  An attached project team receives an ordinary spawn's initial message. The
+  origin has no native inference or catalog requirement; its environment is
+  prepared on the existing selected machine. Omit native provider/model and
+  session/account overrides: the configured entry role supplies execution
+  settings. An explicit provider, model or reasoning value must match that
+  role. The default permission ceiling is the entry role's configured mode;
+  an explicit ceiling still applies. Managed team execution threads keep their
+  own provider route. New-machine team origins are not supported.
+
+  Omitted identity flags generate a new pair for that CLI invocation. To retry
+  after losing a response, reuse both flags and the exact submitted source and
+  options. A changed payload conflicts instead of starting another request.
+  Inspect the existing thread before choosing a new identity for uncertain work.
+
+  For projects without a team, execution defaults resolve from explicit flags, live parent execution, and
   remembered project defaults. With no remembered model, bb uses the explicitly
   requested provider or Codex and resolves its provider-reported default model
   on the target machine (or the first catalog model when none is marked). The product reasoning and permission defaults are

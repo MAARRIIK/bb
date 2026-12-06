@@ -8,6 +8,14 @@ import {
 } from "../environments/path-admission.js";
 import {
   FORK_HISTORY_COPY_MARK,
+  AgentTeamStateError,
+  assertProviderThreadMessageMutationClaimInTransaction,
+  bindProviderThreadMessageMutationThreadInTransaction,
+  getPublicThreadMessageMutationReplay,
+  markProviderThreadMessageMutationUncertainInTransaction,
+  reserveProviderThreadMessageMutationInTransaction,
+  type PublicThreadMessageMutationIdentity,
+  type ProviderThreadMessageMutationClaim,
   assertProviderAccountBindingCurrent,
   bindThreadProviderAccountInTransaction,
   getProviderAccountBindingSnapshot,
@@ -23,6 +31,9 @@ import {
 } from "@bb/db";
 import {
   describeSessionOptionConflict,
+  jsonObjectSchema,
+  type JsonObject,
+  type AgentTeamDefinition,
   modelSessionOptionConflict,
   type Project,
   type ProviderAccountBindingSnapshot,
@@ -91,9 +102,13 @@ import {
   listEnvironmentCompositions,
 } from "../plugins/plugin-environment-provider-registry.js";
 
+import { createAgentTeamChatOrigin } from "../teams/agent-team-chat-origin-create.js";
+import { getAttachedProjectChatTeam } from "../teams/agent-team-chat-entry.js";
+
 type ThreadCreateDeps = LoggedPendingInteractionWorkSessionDeps;
 
 interface CreateProvisioningThreadArgs {
+  mutationClaim?: ProviderThreadMessageMutationClaim;
   accountBinding: ProviderAccountBindingSnapshot | null;
   managedTask?: {
     taskId: string;
@@ -642,10 +657,18 @@ async function createPendingThreadAndAttemptFirstDispatch(
   const thread = createThreadRecord(deps, {
     request: args.request,
     environmentId: args.environmentId,
-    ...(managedTask === undefined && args.accountBinding === null
+    ...(managedTask === undefined &&
+    args.accountBinding === null &&
+    args.mutationClaim === undefined
       ? {}
       : {
           beforeCommit: ({ tx, threadId }) => {
+            if (args.mutationClaim !== undefined)
+              bindProviderThreadMessageMutationThreadInTransaction(tx, {
+                claim: args.mutationClaim,
+                threadId,
+                now: Date.now(),
+              });
             if (args.accountBinding !== null) {
               if (placementHostId !== args.accountBinding.hostId)
                 throw new ApiError(
@@ -762,6 +785,9 @@ async function createPendingThreadAndAttemptFirstDispatch(
     );
     await attemptDispatch(deps, {
       thread,
+      ...(args.mutationClaim === undefined
+        ? {}
+        : { mutationClaim: args.mutationClaim }),
       payload: {
         input: args.request.input,
         clientLanguage: args.request.clientLanguage,
@@ -838,13 +864,20 @@ function resolveCreateThreadPluginMetadata(
   };
 }
 
-export async function createThreadFromRequest(
+async function createThreadFromRequestImpl(
   deps: ThreadCreateDeps,
   rawRequestInput: ThreadCreateServiceRequestInput,
   options: {
     providerInput?: ThreadCreateServiceRequestInput["input"];
     forkSourceEnvironmentId?: string;
     managedTask?: CreateProvisioningThreadArgs["managedTask"];
+    mutationClaim?: ProviderThreadMessageMutationClaim;
+    selectedTeamSnapshot?: AgentTeamDefinition | null;
+    publicMutation?: {
+      identity: PublicThreadMessageMutationIdentity;
+      requestIdentity: JsonObject;
+      clientMessageId: string;
+    };
   } = {},
 ) {
   const project = requirePublicProjectForThreadCreate(
@@ -892,10 +925,6 @@ export async function createThreadFromRequest(
         null,
     ),
   };
-  if (options.managedTask === undefined)
-    requestInput.input = (
-      await appendPluginMentionContext({ input: requestInput.input })
-    ).input;
   assertProjectWorkspaceCompatibility(project, requestInput);
   const originKind = requestInput.originKind ?? null;
   const sourceThreadId =
@@ -981,6 +1010,47 @@ export async function createThreadFromRequest(
       );
     }
   }
+  if (options.managedTask === undefined && originKind === null) {
+    const snapshot =
+      options.selectedTeamSnapshot === undefined
+        ? getAttachedProjectChatTeam(deps.db, requestInput.projectId)
+        : options.selectedTeamSnapshot;
+    if (snapshot !== null) {
+      if (
+        options.providerInput !== undefined ||
+        options.forkSourceEnvironmentId !== undefined
+      )
+        throw new ApiError(
+          409,
+          "team_create_options_unsupported",
+          "Team chat creation does not support native provider input or fork environment overrides",
+        );
+      if (options.publicMutation === undefined)
+        throw new ApiError(
+          400,
+          "client_identity_required",
+          "Team chat creation requires clientMutationId and clientMessageId",
+        );
+      return createAgentTeamChatOrigin(deps, {
+        request: requestInput,
+        parentThread,
+        pluginMetadata,
+        snapshot,
+        ...options.publicMutation,
+      });
+    }
+  }
+  if (options.mutationClaim !== undefined)
+    deps.db.transaction((tx) =>
+      assertProviderThreadMessageMutationClaimInTransaction(tx, {
+        claim: options.mutationClaim!,
+        now: Date.now(),
+      }),
+    );
+  if (options.managedTask === undefined)
+    requestInput.input = (
+      await appendPluginMentionContext({ input: requestInput.input })
+    ).input;
   await deps.providerRegistry.whenRegistrationsSettled();
   const {
     defaultModel: inheritedDefaultModel,
@@ -1168,6 +1238,13 @@ export async function createThreadFromRequest(
       projectId: request.projectId,
       requestedEnvironment: request.environment,
     });
+  if (options.mutationClaim !== undefined)
+    deps.db.transaction((tx) =>
+      assertProviderThreadMessageMutationClaimInTransaction(tx, {
+        claim: options.mutationClaim!,
+        now: Date.now(),
+      }),
+    );
   if (options.managedTask === undefined)
     request.input = await resolvePromptAttachmentReferences({
       db: deps.db,
@@ -1193,6 +1270,9 @@ export async function createThreadFromRequest(
   }
 
   const createArgs = {
+    ...(options.mutationClaim === undefined
+      ? {}
+      : { mutationClaim: options.mutationClaim }),
     accountBinding,
     ...(options.managedTask === undefined
       ? {}
@@ -1245,4 +1325,143 @@ export async function createThreadFromRequest(
     });
   }
   return thread;
+}
+
+export async function createThreadFromRequest(
+  deps: ThreadCreateDeps,
+  rawRequestInput: ThreadCreateServiceRequestInput,
+  options: {
+    providerInput?: ThreadCreateServiceRequestInput["input"];
+    forkSourceEnvironmentId?: string;
+    managedTask?: CreateProvisioningThreadArgs["managedTask"];
+  } = {},
+) {
+  const { clientMutationId, clientMessageId } = rawRequestInput;
+  if ((clientMutationId === undefined) !== (clientMessageId === undefined))
+    throw new ApiError(
+      400,
+      "invalid_request",
+      "clientMutationId and clientMessageId must be supplied together",
+    );
+  if (
+    options.managedTask !== undefined ||
+    clientMutationId === undefined ||
+    clientMessageId === undefined
+  )
+    return createThreadFromRequestImpl(deps, rawRequestInput, options);
+  const requestIdentity = jsonObjectSchema.parse(
+    JSON.parse(
+      JSON.stringify({
+        request: rawRequestInput,
+        ...(options.providerInput === undefined
+          ? {}
+          : { providerInput: options.providerInput }),
+        ...(options.forkSourceEnvironmentId === undefined
+          ? {}
+          : { forkSourceEnvironmentId: options.forkSourceEnvironmentId }),
+      }),
+    ),
+  );
+  const publicIdentity = {
+    operation: "create" as const,
+    projectId: rawRequestInput.projectId,
+    clientMutationId,
+    clientMessageId,
+    requestIdentity,
+  };
+  const replayThread = (
+    replay: NonNullable<
+      ReturnType<typeof getPublicThreadMessageMutationReplay>
+    >,
+  ) => {
+    if (replay.kind !== "replayed")
+      throw new ApiError(
+        409,
+        replay.kind === "uncertain"
+          ? "client_mutation_uncertain"
+          : "client_mutation_in_flight",
+        "The conversation creation has already been accepted and cannot be repeated",
+      );
+    const thread = getThread(deps.db, replay.mutation.threadId);
+    if (thread === null || thread.deletedAt !== null)
+      throw new ApiError(
+        404,
+        "thread_not_found",
+        "The accepted conversation is unavailable",
+      );
+    return thread;
+  };
+  let claim: ProviderThreadMessageMutationClaim | undefined;
+  try {
+    const replay = getPublicThreadMessageMutationReplay(deps.db, {
+      ...publicIdentity,
+      now: Date.now(),
+    });
+    if (replay !== null) return replayThread(replay);
+    const identity = publicIdentity;
+    const team =
+      rawRequestInput.originKind == null
+        ? getAttachedProjectChatTeam(deps.db, rawRequestInput.projectId)
+        : null;
+    if (team === null) {
+      const now = Date.now();
+      const reserved = deps.db.transaction(
+        (tx) => {
+          if (
+            rawRequestInput.originKind == null &&
+            getAttachedProjectChatTeam(tx, rawRequestInput.projectId) !== null
+          )
+            throw new ApiError(
+              409,
+              "project_team_changed",
+              "The attached project team changed before the request was captured",
+            );
+          return reserveProviderThreadMessageMutationInTransaction(tx, {
+            ...publicIdentity,
+            now,
+            leaseUntil: now + 5 * 60_000,
+          });
+        },
+        { behavior: "immediate" },
+      );
+      if (reserved.kind !== "reserved") return replayThread(reserved);
+      claim = reserved.claim;
+    }
+    return await createThreadFromRequestImpl(deps, rawRequestInput, {
+      ...options,
+      ...(claim === undefined ? {} : { mutationClaim: claim }),
+      selectedTeamSnapshot: team,
+      publicMutation: { identity, requestIdentity, clientMessageId },
+    });
+  } catch (error) {
+    if (
+      claim === undefined &&
+      error instanceof ApiError &&
+      error.body.code === "client_mutation_in_flight"
+    ) {
+      const replay = getPublicThreadMessageMutationReplay(deps.db, {
+        ...publicIdentity,
+        now: Date.now(),
+      });
+      if (replay !== null) return replayThread(replay);
+    }
+    const failedClaim = claim;
+    if (failedClaim !== undefined)
+      deps.db.transaction(
+        (tx) =>
+          markProviderThreadMessageMutationUncertainInTransaction(tx, {
+            claim: failedClaim,
+            reason: "failed",
+            now: Date.now(),
+          }),
+        { behavior: "immediate" },
+      );
+    if (error instanceof AgentTeamStateError)
+      throw new ApiError(
+        error.code === "not_found" ? 404 : 409,
+        "client_mutation_rejected",
+        error.message,
+      );
+    throw error;
+  }
 }

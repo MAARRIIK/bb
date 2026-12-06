@@ -1,3 +1,4 @@
+import { registerProjectTeamCommands } from "./project-team.js";
 import {
   outputJson,
   printJsonResult,
@@ -253,6 +254,7 @@ export function registerProjectCommands(
   const project = program
     .command("project")
     .description("Inspect and manage projects");
+  registerProjectTeamCommands(project, getUrl);
   const source = project
     .command("source")
     .description("Manage project sources");

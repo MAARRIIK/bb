@@ -83,7 +83,151 @@
         "F39",
         "F40"
       ],
-      "taskKey": "AIDE-13"
+      "taskKey": "AIDE-13",
+      "progress": {
+        "sourceHead": "fffbe06",
+        "sourceState": "uncommitted WIP; not a fully verified source snapshot",
+        "implementedWip": [
+          "ordinary create/send/queue/Stop through shared server paths",
+          "project-team configuration with SDK/CLI and minimal settings/composer UI",
+          "stable mutations, frozen destination and origin status/result correlation"
+        ],
+        "pendingAcceptance": [
+          "existing pending native-origin promotion without native inference, duplicate acceptance or placement drift",
+          "prepublication source-WIP checkpoint with exact source and evidence provenance; M3 remains in_progress"
+        ],
+        "explicitUnsupported": [
+          {
+            "scenario": "new machine target",
+            "httpStatus": 409,
+            "code": "agent_team_placement_unsupported"
+          },
+          {
+            "scenario": "graph edges at binding or fresh team input; graph execution deferred to M4",
+            "httpStatus": 409,
+            "code": "agent_team_graph_unsupported",
+            "preserved": [
+              "draft storage/read",
+              "unconfigured effective destination",
+              "exact accepted-work replay before mutable configuration validation"
+            ]
+          }
+        ],
+        "evidenceRoot": "thread-storage/thr_7ajygdhekk/team-implementation",
+        "readReports": [
+          {
+            "path": "m3-retry-db-final.json",
+            "result": "1057/1057 full DB"
+          },
+          {
+            "path": "m3-retry-server-final.json",
+            "result": "121/121 selected server"
+          },
+          {
+            "path": "m3-graph-capabilities-r1.json",
+            "result": "24/24 post-guard entry/create/public"
+          },
+          {
+            "path": "m3-preparation-recovery-r1.json",
+            "result": "33/33 recovery/periodic/preparation"
+          },
+          {
+            "path": "m3-preparation-recovery-r2.json",
+            "result": "5/5 focused recovery rerun, overlapping"
+          },
+          {
+            "path": "m3-origin-env-r3-tests.json",
+            "result": "3/3 environment integration, including negative rollback"
+          },
+          {
+            "path": "m3-provider-rewrite-db-tests.json",
+            "result": "46/46 rewrite DB"
+          },
+          {
+            "path": "m3-retry-domain.json",
+            "result": "462 passed"
+          },
+          {
+            "path": "m3-sdk-retry-r2.json",
+            "result": "147 passed"
+          },
+          {
+            "path": "m3-retry-server-contract-final.json",
+            "result": "110 passed; supersedes failed allowlist run"
+          },
+          {
+            "path": "m3-retry-hono-typed-routes.json",
+            "result": "4 passed"
+          },
+          {
+            "path": "m3-cli-team-mutations-tests-final.json",
+            "result": "106 passed"
+          },
+          {
+            "path": "m3-queue-mutation-client-final.json",
+            "result": "14 passed"
+          },
+          {
+            "path": "m3-retry-cache-boundaries-r2.json",
+            "result": "52 passed; supersedes earlier cache boundary failures"
+          },
+          {
+            "path": "m3-retry-types-final.log",
+            "result": "9 type tasks passed"
+          },
+          {
+            "path": "m3-graph-capabilities-typeslint-r1.log",
+            "result": "later server type/lint passed"
+          },
+          {
+            "path": "m3-retry-env-lint-final.log",
+            "result": "server/DB type-aware lint passed"
+          },
+          {
+            "path": "m3-retry-shared-lint-r1.log",
+            "result": "8 shared lint tasks passed"
+          },
+          {
+            "path": "m3-retry-app-lint.log",
+            "result": "qualified app lint on 6 files passed"
+          },
+          {
+            "path": "m3-retry-app-build-r2.log",
+            "result": "full app build passed after two compiler fixes"
+          },
+          {
+            "path": "m3-cache-fix-tests.log",
+            "result": "baseline cache-ownership relocation:10 passed"
+          },
+          {
+            "path": "m3-retry-app-checks-final.log",
+            "result": "2/2 full app typecheck/type-aware lint tasks passed; lint1974 files"
+          },
+          {
+            "path": "m3-retry-build-final.log",
+            "result": "3/3 server+SDK+app build tasks passed after the later cache fix"
+          }
+        ],
+        "evidenceLimits": "Read reports only; no new tests executed. Suites overlap and cover their recorded WIP source states. Earlier failed allowlist/type/cache runs have the named scoped green reruns. Final app type/lint and server+SDK+app builds passed after cache-ownership fixes. No open current registered selected-check failure; three earlier baseline dispatcher-path cases are outside selected121 and no full server green is claimed. No whole-product, live/install or release claim.",
+        "allFeatureRowsRemainOpen": true,
+        "liveCallsPerformed": false,
+        "workingIdeInstallationPerformed": false,
+        "verifiedAdditions": [
+          "pending0 recovery and uncertain expired-claim handling without callback replay",
+          "provider environment-only creation through actual provisioning and managed launch, ready reuse stays native-idle",
+          "previous normalized provider startup read inside DB transaction; actual selection validated; provider-to-reuse startup rewrite and resolved pin commit/rollback together"
+        ],
+        "scopedReviews": [
+          {
+            "path": "/tmp/m3-root-integration-review-r2.json",
+            "result": "no open concrete findings in inspected ordinary/public integration scope"
+          },
+          {
+            "path": "/tmp/m3-environment-recovery-review-r3.json",
+            "result": "no open concrete findings in inspected environment/recovery scope"
+          }
+        ]
+      }
     },
     {
       "id": "M4",

@@ -42,6 +42,13 @@ This index lists every command path that the core CLI registers, including alias
 ## project
 
 - `bb project`
+- `bb project team`
+- `bb project team destination`
+- `bb project team list`
+- `bb project team show`
+- `bb project team save`
+- `bb project team attach`
+- `bb project team detach`
 - `bb project source`
 - `bb project source add`
 - `bb project source update`
@@ -215,7 +222,7 @@ Use `--selected-model <model-id>` to discover its reasoning choices and include 
 - `bb thread message`
 - `bb thread send`
 - `bb thread retry`
-- `bb thread stop`
+- `bb thread stop` (current work or an exact team launch with `--team-launch`, `--team-request`, and `--team-generation`)
 - `bb thread compact`
 - `bb thread context`
 - `bb thread commands`

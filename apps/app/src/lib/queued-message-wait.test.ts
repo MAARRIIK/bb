@@ -489,3 +489,41 @@ describe("team preparation waits", () => {
     ).toBe("TimeSchedule");
   });
 });
+
+describe("team busy waits", () => {
+  it("explains the active request in both languages and prevents sending now even on failure", () => {
+    const waitingOn = { kind: "team-busy", launchId: "launch-1" } as const;
+    for (const failureReason of [null, "Provider unavailable"]) {
+      expect(isQueuedMessageSendNowAllowed({ waitingOn, failureReason })).toBe(
+        false,
+      );
+      expect(describeWait(waitingOn, { failureReason })).toBe(
+        "Team is processing the previous request",
+      );
+      expect(describeWait(waitingOn, { failureReason, language: "ru" })).toBe(
+        "Команда выполняет предыдущий запрос",
+      );
+    }
+    expect(
+      queuedMessageHasWaitLine({
+        waitingOn,
+        failureReason: null,
+        payload: { kind: "inline" },
+      }),
+    ).toBe(true);
+    expect(
+      queuedMessageWaitIcon({
+        waitingOn,
+        failureReason: null,
+        payload: { kind: "inline" },
+      }),
+    ).toBe("TimeSchedule");
+    expect(
+      queuedMessageCountdownInstant({
+        waitingOn,
+        payload: { kind: "inline" },
+        sendAt: NOW + HOUR,
+      }),
+    ).toBeNull();
+  });
+});

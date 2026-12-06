@@ -20,9 +20,14 @@ const STEP_COST_SMOOTHING = 0.2;
 
 type ThreadPurgeDeps = Pick<AppDeps, "db" | "hub" | "logger">;
 
-function purgeThreadBatch(deps: ThreadPurgeDeps, threadId: string): boolean {
+type PurgeBatchState = "more" | "finished" | "deferred";
+
+function purgeThreadBatch(
+  deps: ThreadPurgeDeps,
+  threadId: string,
+): PurgeBatchState {
   const notifications = new NotificationBuffer();
-  let finished = false;
+  let state: PurgeBatchState = "more";
   deps.db.transaction(
     (tx) => {
       const deleted = deleteThreadPurgeBatch(tx, {
@@ -32,13 +37,14 @@ function purgeThreadBatch(deps: ThreadPurgeDeps, threadId: string): boolean {
         threadId,
       });
       if (deleted > 0) return;
-      deleteThread(tx, notifications, threadId);
-      finished = true;
+      state = deleteThread(tx, notifications, threadId)
+        ? "finished"
+        : "deferred";
     },
     { behavior: "immediate" },
   );
   notifications.flushInto(deps.hub);
-  return finished;
+  return state;
 }
 
 export function threadPurgeSweep(deps: ThreadPurgeDeps): ItemSweep {
@@ -66,15 +72,15 @@ export function threadPurgeSweep(deps: ThreadPurgeDeps): ItemSweep {
           await new Promise<void>((resolve) => setTimeout(resolve, restMs));
         if (!mayContinue()) return;
         const sliceStartedAt = performance.now();
-        let finished = false;
+        let state: PurgeBatchState = "more";
         do {
           const stepStartedAt = performance.now();
-          finished = purgeThreadBatch(deps, threadId);
+          state = purgeThreadBatch(deps, threadId);
           stepCostMs +=
             STEP_COST_SMOOTHING *
             (performance.now() - stepStartedAt - stepCostMs);
         } while (
-          !finished &&
+          state === "more" &&
           performance.now() - sliceStartedAt + stepCostMs <=
             THREAD_PURGE_SLICE_MS
         );
@@ -84,7 +90,7 @@ export function threadPurgeSweep(deps: ThreadPurgeDeps): ItemSweep {
         resumeAt =
           performance.now() +
           Math.max(1, workedMs * (busy ? BUSY_REST_FACTOR : IDLE_REST_FACTOR));
-        if (finished) return;
+        if (state !== "more") return;
       }
     },
   });

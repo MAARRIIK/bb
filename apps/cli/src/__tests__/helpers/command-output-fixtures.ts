@@ -120,6 +120,7 @@ export function makePendingSteerTimelineRow(): TimelineUserConversationRow {
 
 export function makeThread(overrides: MakeThreadArgs): Thread {
   return {
+    executionKind: "provider",
     status: "idle",
     title: null,
     titleFallback: null,

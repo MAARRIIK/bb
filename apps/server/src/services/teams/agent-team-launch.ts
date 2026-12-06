@@ -2,6 +2,10 @@ import { and, eq, isNull } from "drizzle-orm";
 import {
   AgentTeamStateError,
   acceptAgentTeamRequestInTransaction,
+  afterCommit,
+  closeAgentTeamChatLaunchInTransaction,
+  getAgentTeamChatLaunch,
+  getThread,
   getAgentTeamExecutionByTask,
   getAgentTeamExecutionByThread,
   getAgentTeamRequestByOriginKey,
@@ -9,6 +13,9 @@ import {
   getHost,
   getSessionById,
   projects,
+  listAgentTeamChatLaunchesReady,
+  recordAgentTeamChatLaunchRunningInTransaction,
+  requireAgentTeamChatLaunchForStartInTransaction,
   requireAgentTeamTaskExecutionContext,
   threads,
   type DbTransaction,
@@ -21,19 +28,26 @@ import { isCompatibleHostDaemonProtocolVersion } from "@bb/host-daemon-contract"
 import { ApiError } from "../../errors.js";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
 import { createThreadFromRequest } from "../threads/thread-create.js";
+import { defineItemSweep } from "../system/item-sweep.js";
+import { requestAgentTeamChatLaunchReconciliation } from "./agent-team-chat-lifecycle.js";
 import { requestQueuedMessageDispatch } from "../threads/queued-message-dispatch.js";
 
+import { projectAgentTeamChatLaunchStatus } from "./agent-team-chat-status.js";
+
 type LaunchDeps = LoggedPendingInteractionWorkSessionDeps;
-export type StartAgentTeamRequestArgs = Parameters<
+type DirectStartAgentTeamRequestArgs = Parameters<
   typeof acceptAgentTeamRequestInTransaction
 >[1];
+export type StartAgentTeamRequestArgs =
+  | DirectStartAgentTeamRequestArgs
+  | { admittedLaunchId: string };
 type TaskContext = ReturnType<typeof requireAgentTeamTaskExecutionContext>;
 type Execution = NonNullable<ReturnType<typeof getAgentTeamExecutionByTask>>;
 
 function requireLaunchOrigin(
   deps: Pick<LaunchDeps, "hub">,
   tx: DbTransaction,
-  args: Pick<StartAgentTeamRequestArgs, "projectId" | "originThreadId">,
+  args: Pick<DirectStartAgentTeamRequestArgs, "projectId" | "originThreadId">,
 ) {
   const origin = tx
     .select({ thread: threads })
@@ -198,10 +212,10 @@ function wakeRootExecution(
   });
 }
 
-export async function startAgentTeamRequest(
+function prepareDirectLaunch(
   deps: LaunchDeps,
-  args: StartAgentTeamRequestArgs,
-): Promise<StartAgentTeamRequestResult> {
+  args: DirectStartAgentTeamRequestArgs,
+) {
   const previous = getAgentTeamRequestByOriginKey(deps.db, args);
   const needsPreparation = args.input.some(
     (item) => item.type !== "text" || item.mentions.length > 0,
@@ -210,7 +224,7 @@ export async function startAgentTeamRequest(
     args.executionInput !== undefined || needsPreparation || previous !== null
       ? args
       : { ...args, executionInput: args.input };
-  const prepared = deps.db.transaction(
+  return deps.db.transaction(
     (tx) => {
       const origin = requireLaunchOrigin(deps, tx, args);
       const accepted = acceptAgentTeamRequestInTransaction(tx, acceptedArgs);
@@ -241,12 +255,112 @@ export async function startAgentTeamRequest(
         origin,
         existing,
         dispatchAllowed: !legacy && !unprepared,
+        admittedLaunchId: null,
+        serviceTier: DEFAULT_SERVICE_TIER,
+        clientLanguage: null,
       };
     },
     { behavior: "immediate" },
   );
+}
+
+function prepareAdmittedLaunch(deps: LaunchDeps, admittedLaunchId: string) {
+  return deps.db.transaction(
+    (tx) => {
+      const admitted = requireAgentTeamChatLaunchForStartInTransaction(
+        tx,
+        admittedLaunchId,
+      );
+      const context = requireAgentTeamTaskExecutionContext(tx, {
+        taskId: admitted.task.id,
+        taskGeneration: admitted.launch.rootTaskGeneration,
+        requestGeneration: admitted.launch.admissionRequestGeneration,
+      });
+      const origin = requireLaunchOrigin(deps, tx, context.request);
+      requirePinnedOrigin(context, origin);
+      if (
+        admitted.launch.originEnvironmentId !== origin.environment.id ||
+        admitted.launch.originHostId !== origin.host.id
+      )
+        throw new AgentTeamStateError(
+          "conflict",
+          "The admitted origin placement changed",
+        );
+      return {
+        context,
+        role: requireEntryRole(context),
+        origin,
+        existing: getAgentTeamExecutionByTask(tx, context.task.id),
+        dispatchAllowed: true,
+        admittedLaunchId,
+        serviceTier: admitted.launch.entryServiceTier,
+        clientLanguage: admitted.launch.clientLanguage,
+      };
+    },
+    { behavior: "immediate" },
+  );
+}
+
+type PreparedLaunch =
+  | ReturnType<typeof prepareDirectLaunch>
+  | ReturnType<typeof prepareAdmittedLaunch>;
+
+function requirePreparedLaunch(tx: DbTransaction, prepared: PreparedLaunch) {
+  if (prepared.admittedLaunchId !== null) {
+    const admitted = requireAgentTeamChatLaunchForStartInTransaction(
+      tx,
+      prepared.admittedLaunchId,
+    );
+    if (
+      admitted.request.id !== prepared.context.request.id ||
+      admitted.task.id !== prepared.context.task.id ||
+      admitted.launch.originEnvironmentId !== prepared.origin.environment.id ||
+      admitted.launch.originHostId !== prepared.origin.host.id ||
+      admitted.launch.entryServiceTier !== prepared.serviceTier ||
+      admitted.launch.clientLanguage !== prepared.clientLanguage
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "The admitted root launch identity changed",
+      );
+  }
+  return requireAcceptedContext(tx, prepared.context);
+}
+
+function bindAdmittedLaunch(
+  deps: LaunchDeps,
+  tx: DbTransaction,
+  prepared: PreparedLaunch,
+  execution: Execution,
+) {
+  if (prepared.admittedLaunchId !== null) {
+    recordAgentTeamChatLaunchRunningInTransaction(tx, {
+      launchId: prepared.admittedLaunchId,
+      executionId: execution.id,
+      now: Date.now(),
+    });
+    projectAgentTeamChatLaunchStatus(tx, deps.hub, prepared.admittedLaunchId);
+  }
+}
+
+async function launchAgentTeamRequest(
+  deps: LaunchDeps,
+  args: StartAgentTeamRequestArgs,
+): Promise<StartAgentTeamRequestResult> {
+  const prepared =
+    "admittedLaunchId" in args
+      ? prepareAdmittedLaunch(deps, args.admittedLaunchId)
+      : prepareDirectLaunch(deps, args);
   if (prepared.existing !== null) {
-    const result = rootLaunchResult(prepared.context, prepared.existing, true);
+    const existing = prepared.existing;
+    const result = deps.db.transaction(
+      (tx) => {
+        requirePreparedLaunch(tx, prepared);
+        bindAdmittedLaunch(deps, tx, prepared, existing);
+        return rootLaunchResult(prepared.context, existing, true);
+      },
+      { behavior: "immediate" },
+    );
     if (prepared.dispatchAllowed) wakeRootExecution(deps, result);
     return result;
   }
@@ -266,7 +380,10 @@ export async function startAgentTeamRequest(
         model: prepared.role.model,
         reasoningLevel: prepared.role.reasoningLevel,
         permissionMode: prepared.role.permissionMode,
-        serviceTier: DEFAULT_SERVICE_TIER,
+        serviceTier: prepared.serviceTier,
+        ...(prepared.clientLanguage === null
+          ? {}
+          : { clientLanguage: prepared.clientLanguage }),
         input: prepared.context.request.input,
         origin: null,
         startedOnBehalfOf: null,
@@ -277,7 +394,7 @@ export async function startAgentTeamRequest(
           taskGeneration: prepared.context.task.generation,
           requestGeneration: prepared.context.request.generation,
           beforeCommit: (tx) => {
-            const current = requireAcceptedContext(tx, prepared.context);
+            const current = requirePreparedLaunch(tx, prepared);
             const origin = requireLaunchOrigin(deps, tx, current.request);
             requirePinnedOrigin(current, origin);
           },
@@ -287,13 +404,13 @@ export async function startAgentTeamRequest(
   } catch (error) {
     const replay = deps.db.transaction(
       (tx) => {
-        const current = requireAcceptedContext(tx, prepared.context);
+        const current = requirePreparedLaunch(tx, prepared);
         const origin = requireLaunchOrigin(deps, tx, current.request);
         requirePinnedOrigin(current, origin);
         const execution = getAgentTeamExecutionByTask(tx, current.task.id);
-        return execution === null
-          ? null
-          : rootLaunchResult(current, execution, true);
+        if (execution === null) return null;
+        bindAdmittedLaunch(deps, tx, prepared, execution);
+        return rootLaunchResult(current, execution, true);
       },
       { behavior: "immediate" },
     );
@@ -305,7 +422,7 @@ export async function startAgentTeamRequest(
   }
   const result = deps.db.transaction(
     (tx) => {
-      const current = requireAcceptedContext(tx, prepared.context);
+      const current = requirePreparedLaunch(tx, prepared);
       const origin = requireLaunchOrigin(deps, tx, current.request);
       requirePinnedOrigin(current, origin);
       const execution = getAgentTeamExecutionByTask(tx, current.task.id);
@@ -314,10 +431,90 @@ export async function startAgentTeamRequest(
           "conflict",
           "The accepted root execution was not committed",
         );
+      bindAdmittedLaunch(deps, tx, prepared, execution);
       return rootLaunchResult(current, execution, false);
     },
     { behavior: "immediate" },
   );
   wakeRootExecution(deps, result);
   return result;
+}
+
+function closeUnavailableAdmittedLaunch(
+  deps: LaunchDeps,
+  launchId: string,
+): boolean {
+  return deps.db.transaction(
+    (tx) => {
+      const launch = getAgentTeamChatLaunch(tx, launchId);
+      if (launch === null || launch.workClosedAt !== null) return false;
+      const origin = getThread(tx, launch.originThreadId);
+      if (
+        origin !== null &&
+        origin.deletedAt === null &&
+        origin.archivedAt === null
+      )
+        return false;
+      closeAgentTeamChatLaunchInTransaction(tx, {
+        launchId,
+        reason: "origin-unavailable",
+        now: Date.now(),
+      });
+      projectAgentTeamChatLaunchStatus(tx, deps.hub, launchId);
+      afterCommit(tx, () =>
+        requestAgentTeamChatLaunchReconciliation(deps, launchId),
+      );
+      return true;
+    },
+    { behavior: "immediate" },
+  );
+}
+
+export async function startAgentTeamRequest(
+  deps: LaunchDeps,
+  args: StartAgentTeamRequestArgs,
+): Promise<StartAgentTeamRequestResult> {
+  try {
+    if (
+      "admittedLaunchId" in args &&
+      closeUnavailableAdmittedLaunch(deps, args.admittedLaunchId)
+    )
+      throw new AgentTeamStateError(
+        "stopped",
+        "The originating conversation is permanently unavailable",
+      );
+    return await launchAgentTeamRequest(deps, args);
+  } catch (error) {
+    if ("admittedLaunchId" in args)
+      closeUnavailableAdmittedLaunch(deps, args.admittedLaunchId);
+    throw error;
+  }
+}
+
+export function agentTeamChatLaunchRecoverySweep(deps: LaunchDeps) {
+  return defineItemSweep({
+    name: "agent-team-chat-launch-recovery",
+    concurrency: 2,
+    list: ({ excludedKeys }) =>
+      listAgentTeamChatLaunchesReady(deps.db, {
+        limit: 128,
+        excludeLaunchIds: [...excludedKeys],
+      }),
+    key: (launch) => launch.id,
+    process: async (launch) => {
+      if (closeUnavailableAdmittedLaunch(deps, launch.id)) return;
+      try {
+        await startAgentTeamRequest(deps, { admittedLaunchId: launch.id });
+      } catch (error) {
+        if (
+          error instanceof AgentTeamStateError &&
+          error.code === "stopped" &&
+          getAgentTeamChatLaunch(deps.db, launch.id)?.closeReason ===
+            "origin-unavailable"
+        )
+          return;
+        throw error;
+      }
+    },
+  });
 }

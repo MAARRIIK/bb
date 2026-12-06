@@ -26,3 +26,12 @@ it("reports team request preparation without offering a schedule", () => {
     }),
   ).toBe("preparing team request");
 });
+
+it("reports the active team request without offering a schedule", () => {
+  expect(
+    describeQueueWait({
+      sendAt: Date.now() + 60_000,
+      waitingOn: { kind: "team-busy", launchId: "launch-1" },
+    }),
+  ).toBe("team is processing the previous request");
+});

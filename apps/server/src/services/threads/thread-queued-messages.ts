@@ -24,6 +24,8 @@ import { ApiError } from "../../errors.js";
 import { resolveDispatchAuthor } from "./dispatch-author.js";
 
 interface StoredQueuedThreadMessageRow {
+  targetKind: "provider" | "team";
+  teamIntentId: string | null;
   clientLanguage: ResolvedInterfaceLanguage | null;
   origin: ThreadCreateOrigin | null;
   originPluginId: string | null;
@@ -200,6 +202,8 @@ export function toThreadQueuedMessage(
   });
   return threadQueuedMessageSchema.parse({
     id: row.id,
+    targetKind: row.targetKind,
+    teamIntentId: row.teamIntentId,
     origin: row.origin,
     originPluginId: row.originPluginId,
     initiator: author.initiator,

@@ -16,6 +16,8 @@ import {
   type ThreadQueuedMessage,
   type ThreadStatus,
   validatePluginMetadata,
+  isStandaloneBuiltinClearCommand,
+  isStandaloneBuiltinCompactCommand,
 } from "@bb/domain";
 import {
   DEFAULT_TURN_RETRY_REASON,
@@ -75,6 +77,7 @@ import type {
   RetryTurnResponse,
   SendMessageRequest,
   SendMessageResponse,
+  StopThreadRequest,
   SendQueuedMessageRequest,
   SetQueuedMessageGroupBoundaryRequest,
   ThreadEventsQuery,
@@ -90,6 +93,8 @@ import type {
   UpdateThreadTabsRequest,
   UpdateThreadRequest,
   UpdateQueuedMessageRequest,
+  UpdateQueuedMessageResponse,
+  DeleteQueuedMessageQuery,
 } from "@bb/server-contract";
 import { signalRequestArgs, type CreateSdkAreaArgs } from "./common.js";
 
@@ -229,7 +234,7 @@ export type ThreadPinOrderResult = ThreadListResponse;
 export type ThreadPromptHistoryResult = PromptHistoryResponse;
 export type ThreadQueuedMessagesResult = ThreadQueuedMessageListResponse;
 export type ThreadQueuedMessageCreateResult = ThreadQueuedMessage;
-export type ThreadQueuedMessageUpdateResult = ThreadQueuedMessage;
+export type ThreadQueuedMessageUpdateResult = UpdateQueuedMessageResponse;
 export type ThreadQueuedMessageDeleteResult = OperationResponse;
 export type ThreadQueuedMessageEditHoldResult = QueuedMessageEditHoldResponse;
 export type ThreadQueuedMessageEditHoldReleaseResult = OperationResponse;
@@ -349,6 +354,8 @@ export interface ThreadActionArgs {
   threadId: string;
 }
 
+export interface ThreadStopArgs extends ThreadActionArgs, StopThreadRequest {}
+
 export interface ThreadStatusArgs extends ThreadActionArgs {
   signal?: AbortSignal;
 }
@@ -378,6 +385,9 @@ export interface ThreadQueuedMessageTargetArgs {
   queuedMessageId: string;
   threadId: string;
 }
+
+export interface ThreadQueuedMessageDeleteArgs
+  extends ThreadQueuedMessageTargetArgs, DeleteQueuedMessageQuery {}
 
 export interface ThreadQueuedMessageSendArgs
   extends ThreadQueuedMessageTargetArgs, SendQueuedMessageRequest {}
@@ -582,7 +592,7 @@ export interface ThreadQueuedMessagesArea {
     args: ThreadQueuedMessageCreateArgs,
   ): Promise<ThreadQueuedMessageCreateResult>;
   delete(
-    args: ThreadQueuedMessageTargetArgs,
+    args: ThreadQueuedMessageDeleteArgs,
   ): Promise<ThreadQueuedMessageDeleteResult>;
   experimental_holdForEdit(
     args: ThreadQueuedMessageTargetArgs,
@@ -747,7 +757,7 @@ export interface ThreadsArea {
    * cannot confirm it, the thread remains stopping. Inspect its status before
    * treating the stop as confirmed.
    */
-  stop(args: ThreadActionArgs): Promise<ThreadStopResult>;
+  stop(args: ThreadStopArgs): Promise<ThreadStopResult>;
   tabs: ThreadTabsArea;
   context(args: ThreadStatusArgs): Promise<ThreadContextResult>;
   /**
@@ -833,8 +843,52 @@ function updateJson(args: ThreadUpdateArgs): UpdateThreadRequest {
   };
 }
 
+const threadMessageIdentities = new WeakMap<
+  object,
+  { clientMutationId: string; clientMessageId: string }
+>();
+
+const queueDeleteMutationIds = new WeakMap<object, string>();
+
+export function withThreadMessageIdentity<
+  T extends { clientMutationId?: string; clientMessageId?: string },
+>(args: T): T & { clientMutationId: string; clientMessageId: string } {
+  if (
+    (args.clientMutationId === undefined) !==
+    (args.clientMessageId === undefined)
+  )
+    throw new Error(
+      "clientMutationId and clientMessageId must be supplied together.",
+    );
+  if (args.clientMutationId !== undefined && args.clientMessageId !== undefined)
+    return {
+      ...args,
+      clientMutationId: args.clientMutationId,
+      clientMessageId: args.clientMessageId,
+    };
+  let identity = threadMessageIdentities.get(args);
+  if (identity === undefined) {
+    identity = {
+      clientMutationId: crypto.randomUUID(),
+      clientMessageId: crypto.randomUUID(),
+    };
+    threadMessageIdentities.set(args, identity);
+  }
+  return { ...args, ...identity };
+}
+
 function sendJson(args: ThreadSendArgs): SendMessageRequest {
+  const identity =
+    isStandaloneBuiltinClearCommand(args.input) ||
+    isStandaloneBuiltinCompactCommand(args.input)
+      ? {
+          clientMutationId: args.clientMutationId,
+          clientMessageId: args.clientMessageId,
+        }
+      : withThreadMessageIdentity(args);
   return {
+    clientMutationId: identity.clientMutationId,
+    clientMessageId: identity.clientMessageId,
     input: args.input,
     clientLanguage: args.clientLanguage,
     mode: args.mode,
@@ -888,7 +942,7 @@ function spawnJson(args: ThreadSpawnArgs): CreateThreadRequest {
     prompt: _prompt,
     startedOnBehalfOf,
     ...request
-  } = args;
+  } = withThreadMessageIdentity(args);
   return {
     ...request,
     ...(args.pluginMetadata === undefined
@@ -1168,7 +1222,7 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
   };
   const queuedMessages: ThreadQueuedMessagesArea = {
     async create(input) {
-      const { threadId, ...json } = input;
+      const { threadId, ...json } = withThreadMessageIdentity(input);
       return transport.readJson(
         transport.api.v1.threads[":id"]["queued-messages"].$post({
           param: { id: threadId },
@@ -1177,6 +1231,17 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
       );
     },
     async delete(input) {
+      let clientMutationId = input.clientMutationId;
+      if (
+        clientMutationId === undefined &&
+        input.expectedIntentId !== undefined
+      ) {
+        clientMutationId = queueDeleteMutationIds.get(input);
+        if (clientMutationId === undefined) {
+          clientMutationId = crypto.randomUUID();
+          queueDeleteMutationIds.set(input, clientMutationId);
+        }
+      }
       return transport.readJson(
         transport.api.v1.threads[":id"]["queued-messages"][
           ":queuedMessageId"
@@ -1184,6 +1249,15 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
           param: {
             id: input.threadId,
             queuedMessageId: input.queuedMessageId,
+          },
+          query: {
+            ...(clientMutationId === undefined ? {} : { clientMutationId }),
+            ...(input.expectedIntentId === undefined
+              ? {}
+              : { expectedIntentId: input.expectedIntentId }),
+            ...(input.expectedUpdatedAt === undefined
+              ? {}
+              : { expectedUpdatedAt: String(input.expectedUpdatedAt) }),
           },
         }),
       );
@@ -1265,7 +1339,10 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
       );
     },
     async update(input) {
-      const { queuedMessageId, threadId, ...json } = input;
+      const { queuedMessageId, threadId, ...json } =
+        input.expectedIntentId === undefined
+          ? input
+          : withThreadMessageIdentity(input);
       return transport.readJson(
         transport.api.v1.threads[":id"]["queued-messages"][
           ":queuedMessageId"
@@ -1620,6 +1697,7 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
       return transport.readJson(
         transport.api.v1.threads[":id"].stop.$post({
           param: { id: input.threadId },
+          json: input.team === undefined ? {} : { team: input.team },
         }),
       );
     },

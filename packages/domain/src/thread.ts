@@ -55,6 +55,8 @@ export type ThreadActivityState = z.infer<typeof threadActivityStateSchema>;
 
 export const threadQueuedMessageSchema = z.object({
   id: z.string(),
+  targetKind: z.enum(["provider", "team"]).default("provider"),
+  teamIntentId: z.string().min(1).nullable().default(null),
   origin: threadCreateOriginSchema.nullable(),
   originPluginId: z.string().nullable(),
   initiator: z.enum(["user", "agent", "system"]),
@@ -114,7 +116,12 @@ export const threadQueuedMessageSchema = z.object({
 });
 export type ThreadQueuedMessage = z.infer<typeof threadQueuedMessageSchema>;
 
+export const threadExecutionKindValues = ["provider", "team-origin"] as const;
+export const threadExecutionKindSchema = z.enum(threadExecutionKindValues);
+export type ThreadExecutionKind = z.infer<typeof threadExecutionKindSchema>;
+
 export const threadSchema = z.object({
+  executionKind: threadExecutionKindSchema.default("provider"),
   id: z.string(),
   projectId: z.string(),
   environmentId: z.string().nullable(),

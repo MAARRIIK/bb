@@ -24,8 +24,24 @@ Messaging:
     --compact-first                        Compact the idle thread's context, then send when compaction finishes
     --file <path>                          CLI-local absolute path, file: URL, or uploaded file path
     --image <path>                         CLI-local absolute path, file: URL, or uploaded image path
+    --client-mutation-id <id>               Stable submission identity for an exact retry
+    --client-message-id <id>                Stable message identity; supply both flags together
 
-  Tell steers by default, delivering the message immediately into the active
+  In a project with an attached team, ordinary messages use that team. The
+  server freezes the selected definition, accounts and placement when it
+  accepts the source. Later team changes affect only later submissions.
+  auto, queue, scheduled sends and steer all preserve the ordinary queue;
+  steer becomes a deferred next team request, without steering the origin's
+  native provider. The origin may remain native-idle while the team is active;
+  read its separate team status or bb project team destination <id>.
+  Omit native model/reasoning overrides unless they match the entry role.
+
+  Tell, spawn and queue create generate message identities when omitted. For
+  retry replay across CLI invocations, reuse --client-mutation-id and
+  --client-message-id with the same source and options. A lost response is not
+  a reason to submit the same work with new identities.
+
+  Without an attached team, tell steers by default, delivering the message immediately into the active
   turn. Use --mode queue for non-urgent follow-ups that can wait until the agent
   is free; --mode auto steers a live turn and starts a new one on an idle
   thread. Input sent while a turn is starting stays in the queue with
@@ -128,6 +144,23 @@ Queued messages:
   bb thread queue reorder <thread-id> <message-id> [--after <id>] [--before <id>]
   bb thread queue group <thread-id> <boundary-id> --prefix <comma-separated-ids>
   bb thread queue delete <thread-id> <message-id>
+
+  create and update accept --client-mutation-id <id> together with
+  --client-message-id <id>. Captured team update/delete also accept
+  --expected-intent-id <id> with --expected-updated-at <timestamp>. The CLI
+  captures the current team intent and row version before editing or deleting;
+  provide the original pair explicitly to retry after that live row changed
+  or disappeared. Update retries reuse both message identity flags. Delete
+  retries reuse --client-mutation-id alone and the original intent/version.
+  A stale retry cannot target a newer replacement in the same queue position.
+  queue update --json may return kind: historical-team-mutation: this confirms
+  the earlier acceptance and does not describe or recreate a live queue row.
+
+  JSON queue rows expose targetKind (provider or team) and teamIntentId. A team
+  row keeps its accepted destination even after the project binding changes.
+  Editing an unadmitted team row cancels and replaces that intent atomically;
+  an admitted row rejects edits. Deleting an unadmitted team row cancels it.
+  Provider assignment controls apply only to provider rows.
 
   The `Sender` column identifies agent threads and system notices; user messages
   leave it blank. The SDK and `--json` include `initiator` and `senderThreadId`.

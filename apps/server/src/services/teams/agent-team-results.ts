@@ -2,14 +2,14 @@ import { z } from "zod";
 import {
   AgentTeamStateError,
   afterCommit,
+  closeAgentTeamChatLaunchInTransaction,
+  getAgentTeamChatLaunchByRequest,
   deliverAgentTeamResultToOriginInTransaction,
-  enqueueAgentTeamContinuationInTransaction,
   getAgentTeamResultByInput,
   getAgentTeamTurnFinalMessage,
   listAgentTeamInputsNeedingReconciliation,
   listAgentTeamResultsNeedingOriginDelivery,
   listAgentTeamTerminalInputsForThread,
-  listAgentTeamYieldsWaitingForTask,
   normalizeAgentTeamResultOutput,
   recordAgentTeamResultInTransaction,
   type DbTransaction,
@@ -22,7 +22,22 @@ import {
 } from "@bb/domain";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
 import { defineItemSweep } from "../system/item-sweep.js";
-import { requestQueuedMessageDispatch } from "../threads/queued-message-dispatch.js";
+import {
+  dispatchAgentTeamContinuations,
+  reconcileAgentTeamYieldsInTransaction,
+} from "./agent-team-continuations.js";
+export {
+  dispatchAgentTeamContinuations,
+  reconcileAgentTeamTaskCancellationsInTransaction,
+  reconcileAgentTeamYieldsInTransaction,
+} from "./agent-team-continuations.js";
+import { requestAgentTeamChatLaunchReconciliation } from "./agent-team-chat-lifecycle.js";
+
+import {
+  projectAgentTeamChatLaunchStatus,
+  projectAgentTeamChatRequestStatus,
+  projectAgentTeamChatThreadStatus,
+} from "./agent-team-chat-status.js";
 
 type TerminalInput = ReturnType<
   typeof listAgentTeamTerminalInputsForThread
@@ -52,50 +67,24 @@ function deliverOriginResult(
   });
 }
 
-export function reconcileAgentTeamYieldsInTransaction(
+function closeReportedLaunch(
   tx: DbTransaction,
-  yieldInputIds: readonly string[],
-  mode: ReconciliationMode,
-): string[] {
-  const wake = new Set<string>();
-  for (const yieldInputId of new Set(yieldInputIds)) {
-    try {
-      const continuation = enqueueAgentTeamContinuationInTransaction(tx, {
-        yieldInputId,
-      });
-      if (continuation !== null) wake.add(continuation.execution.threadId);
-    } catch (error) {
-      if (
-        mode === "event" &&
-        error instanceof AgentTeamStateError &&
-        (error.code === "stopped" || error.code === "not_found")
-      )
-        continue;
-      throw error;
-    }
-  }
-  return [...wake];
-}
-
-export function reconcileAgentTeamTaskCancellationsInTransaction(
-  tx: DbTransaction,
-  taskIds: readonly string[],
-): string[] {
-  return reconcileAgentTeamYieldsInTransaction(
-    tx,
-    taskIds.flatMap((taskId) => listAgentTeamYieldsWaitingForTask(tx, taskId)),
-    "event",
-  );
-}
-
-export function dispatchAgentTeamContinuations(
-  deps: LoggedPendingInteractionWorkSessionDeps,
-  threadIds: readonly string[],
+  requestId: string,
+  deps: LoggedPendingInteractionWorkSessionDeps | undefined,
 ): void {
-  for (const threadId of new Set(threadIds)) {
-    deps.hub.notifyThread(threadId, ["queue-changed"]);
-    requestQueuedMessageDispatch(deps, { kind: "thread-ready", threadId });
-  }
+  const launch = getAgentTeamChatLaunchByRequest(tx, requestId);
+  if (launch === null) return;
+  closeAgentTeamChatLaunchInTransaction(tx, {
+    launchId: launch.id,
+    reason: "root-report",
+    now: Date.now(),
+  });
+  if (deps !== undefined)
+    projectAgentTeamChatLaunchStatus(tx, deps.hub, launch.id);
+  if (deps !== undefined)
+    afterCommit(tx, () =>
+      requestAgentTeamChatLaunchReconciliation(deps, launch.id),
+    );
 }
 
 function reconcileInput(
@@ -103,10 +92,13 @@ function reconcileInput(
   entry: TerminalInput,
   mode: ReconciliationMode,
   originNotifier: DbNotifier | null,
+  deps?: LoggedPendingInteractionWorkSessionDeps,
 ): string[] {
   const { input, run } = entry;
   const existingResult = getAgentTeamResultByInput(tx, input.id);
   if (existingResult !== null) {
+    if (entry.task.parentTaskId === null)
+      closeReportedLaunch(tx, entry.task.requestId, deps);
     if (entry.task.parentTaskId === null && originNotifier !== null)
       deliverOriginResult(tx, existingResult.id, originNotifier);
     return [];
@@ -157,6 +149,8 @@ function reconcileInput(
     outputEventSequence: message?.sequence ?? null,
     ...normalizeAgentTeamResultOutput(output),
   });
+  if (recorded.result !== null && entry.task.parentTaskId === null)
+    closeReportedLaunch(tx, entry.task.requestId, deps);
   if (
     recorded.result !== null &&
     entry.task.parentTaskId === null &&
@@ -174,9 +168,10 @@ function reconcileCurrentInput(
   tx: DbTransaction,
   entry: TerminalInput,
   originNotifier: DbNotifier | null,
+  deps?: LoggedPendingInteractionWorkSessionDeps,
 ): string[] {
   try {
-    return reconcileInput(tx, entry, "event", originNotifier);
+    return reconcileInput(tx, entry, "event", originNotifier, deps);
   } catch (error) {
     if (
       error instanceof AgentTeamStateError &&
@@ -191,14 +186,17 @@ export function reconcileAgentTeamThreadInTransaction(
   tx: DbTransaction,
   threadId: string,
   originNotifier: DbNotifier | null,
+  deps?: LoggedPendingInteractionWorkSessionDeps,
 ): string[] {
-  return [
+  const wake = [
     ...new Set(
       listAgentTeamTerminalInputsForThread(tx, { threadId }).flatMap((entry) =>
-        reconcileCurrentInput(tx, entry, originNotifier),
+        reconcileCurrentInput(tx, entry, originNotifier, deps),
       ),
     ),
   ];
+  projectAgentTeamChatThreadStatus(tx, originNotifier, threadId);
+  return wake;
 }
 
 export function agentTeamResultRecoverySweep(
@@ -215,7 +213,11 @@ export function agentTeamResultRecoverySweep(
     key: (entry) => entry.input.id,
     process: (entry) => {
       const wake = deps.db.transaction(
-        (tx) => reconcileInput(tx, entry, "recovery", deps.hub),
+        (tx) => {
+          const wake = reconcileInput(tx, entry, "recovery", deps.hub, deps);
+          projectAgentTeamChatRequestStatus(tx, deps.hub, entry.task.requestId);
+          return wake;
+        },
         { behavior: "immediate" },
       );
       dispatchAgentTeamContinuations(deps, wake);
