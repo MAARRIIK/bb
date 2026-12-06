@@ -183,6 +183,13 @@ export const agentTeamTaskExecutions = sqliteTable(
     threadId: text("thread_id").notNull(),
     queuedMessageId: text("queued_message_id").notNull(),
     queuedContentHash: text("queued_content_hash").notNull(),
+    stopRequestedAt: integer("stop_requested_at"),
+    stopSettledAt: integer("stop_settled_at"),
+    stopOutcome: text("stop_outcome", {
+      enum: ["never-started", "runtime-ack", "runtime-gone"],
+    }),
+    stopProviderId: text("stop_provider_id"),
+    stopProviderSessionId: text("stop_provider_session_id"),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [
@@ -192,6 +199,19 @@ export const agentTeamTaskExecutions = sqliteTable(
     ),
     uniqueIndex("agent_team_task_executions_queue_idx").on(t.queuedMessageId),
     uniqueIndex("agent_team_task_executions_thread_idx").on(t.threadId),
+    index("agent_team_task_executions_pending_stop_idx")
+      .on(t.stopRequestedAt, t.id)
+      .where(
+        sql.raw(
+          '"stop_requested_at" IS NOT NULL AND "stop_settled_at" IS NULL',
+        ),
+      ),
+    check(
+      "agent_team_task_executions_stop_check",
+      sql.raw(
+        `("stop_requested_at" IS NULL) = ("stop_provider_id" IS NULL) AND ("stop_settled_at" IS NULL) = ("stop_outcome" IS NULL) AND ("stop_requested_at" IS NOT NULL OR ("stop_settled_at" IS NULL AND "stop_provider_session_id" IS NULL)) AND ("stop_requested_at" IS NULL OR "stop_requested_at" >= 0) AND ("stop_settled_at" IS NULL OR "stop_settled_at" >= "stop_requested_at") AND ("stop_outcome" IS NULL OR "stop_outcome" IN ('never-started','runtime-ack','runtime-gone'))`,
+      ),
+    ),
     check(
       "agent_team_task_executions_attempt_check",
       sql.raw(

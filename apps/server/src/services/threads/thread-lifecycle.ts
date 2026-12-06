@@ -1,4 +1,7 @@
-import { requireCurrentProviderSession } from "../../internal/provider-session.js";
+import {
+  requireCurrentProviderSession,
+  isCurrentProviderSession,
+} from "../../internal/provider-session.js";
 import type { ProviderSessionSource } from "@bb/domain";
 import { requireThreadProviderSessionSource } from "./thread-provider-session-source.js";
 import {
@@ -17,6 +20,9 @@ import {
   getLatestSessionForHost,
   getLatestThreadSequence,
   getThread,
+  readThreadRunState,
+  getAgentTeamExecutionStopByThread,
+  settleAgentTeamExecutionStopInTransaction,
   hasStoredProviderTurnCompletedSince,
   hasStoredThreadInterruptedSince,
   hasStoredTurnCompleted,
@@ -452,6 +458,36 @@ export function settleThreadStopCommandResult(
   args: SettleCommandResultArgs<ThreadStopCommand, "thread.stop">,
 ): CommandResultSideEffectsResult {
   const { command, report } = args;
+  const teamStop = getAgentTeamExecutionStopByThread(
+    args.deps.db,
+    command.threadId,
+  );
+  const stopOutcome = report.ok
+    ? report.result.activeTurnRetained === true
+      ? null
+      : "runtime-ack"
+    : report.errorCode === "unknown_environment"
+      ? "runtime-gone"
+      : null;
+  const currentThread = getThread(args.deps.db, command.threadId);
+  if (
+    teamStop?.stopRequestedAt != null &&
+    stopOutcome !== null &&
+    args.execution.createdAt >= teamStop.stopRequestedAt &&
+    command.source?.providerId !== undefined &&
+    command.source.providerSessionId !== undefined &&
+    currentThread !== null &&
+    isCurrentProviderSession(currentThread, command.source)
+  ) {
+    settleAgentTeamExecutionStopInTransaction(args.deps.db, {
+      executionId: teamStop.id,
+      stopRequestedAt: teamStop.stopRequestedAt,
+      providerId: command.source.providerId,
+      providerSessionId: command.source.providerSessionId,
+      outcome: stopOutcome,
+      settledAt: report.completedAt,
+    });
+  }
   if (command.intent === "release") {
     if (!report.ok) return emptyCommandResultSideEffects();
     return lifecycleSideEffects(
@@ -783,7 +819,7 @@ interface PreStartStopResult {
   outcomes: ThreadLifecycleOutcome[];
 }
 
-function requestThreadStopInTransaction(
+export function requestThreadStopInTransaction(
   deps: CommandResultSettlementDeps,
   threadId: string,
 ): PreStartStopResult {
@@ -839,7 +875,11 @@ function requestThreadStopInTransaction(
       environmentId: environment.id,
       threadId: thread.id,
     });
-  if (discarded && environment.environmentProviderId !== null && selection !== null) {
+  if (
+    discarded &&
+    environment.environmentProviderId !== null &&
+    selection !== null
+  ) {
     updateThread(deps.db, deps.hub, thread.id, { environmentId: null });
     context.request.environmentIntent = {
       type: "provider",
@@ -906,6 +946,19 @@ async function requestThreadStop(
     { behavior: "immediate" },
   );
   notifications.flushInto(deps.hub);
+  await finishThreadStopRequest(deps, {
+    threadId,
+    result,
+    skipSendStop: options.skipSendStop,
+  });
+  return result.outcomes[0]!;
+}
+
+export async function finishThreadStopRequest(
+  deps: LoggedPendingInteractionWorkSessionDeps,
+  args: { threadId: string; result: PreStartStopResult; skipSendStop: boolean },
+): Promise<void> {
+  const { threadId, result } = args;
   if (result.outcomes[0]?.stopRoute === "pre-start") {
     requestQueuedMessageDispatch(deps, {
       kind: "provisioning-ended",
@@ -916,7 +969,7 @@ async function requestThreadStop(
     await finishThreadLifecycle(
       deps,
       outcome,
-      options.skipSendStop ? { skip: SEND_STOP_SKIPPED } : {},
+      args.skipSendStop ? { skip: SEND_STOP_SKIPPED } : {},
     );
   }
   if (result.abandonedProvider) {
@@ -941,7 +994,6 @@ async function requestThreadStop(
       ),
     );
   }
-  return result.outcomes[0]!;
 }
 
 export function requestThreadStopForCurrentState(
@@ -966,10 +1018,16 @@ export async function stopThreadForCurrentState(
   deps: LoggedPendingInteractionWorkSessionDeps,
   thread: StopTarget,
   environment: StopEnvironment | null,
-  options?: { requireStopped: true },
+  options?: { requireStopped?: true; expectedSource?: ProviderSessionSource },
 ): Promise<void> {
   const source = requireThreadProviderSessionSource(deps.db, thread.id);
+  if (options?.expectedSource !== undefined)
+    requireCurrentProviderSession(source, options.expectedSource);
   await revokeThreadDesktopBrowserControl(deps, thread.id);
+  requireCurrentProviderSession(
+    requireThreadProviderSessionSource(deps.db, thread.id),
+    source,
+  );
   const key = JSON.stringify([thread.id, source]);
   let pending = threadStopRequestDeduper.get(key);
   if (pending === undefined) {
@@ -1215,12 +1273,35 @@ export function finalizeStoppedThreadInTransaction(
   deps: ThreadLifecycleTransactionDeps,
   args: FinalizeStoppedThreadArgs,
 ): ThreadLifecycleOutcome {
+  const before = getThread(deps.db, args.threadId);
+  const teamStop = getAgentTeamExecutionStopByThread(deps.db, args.threadId);
+  const neverStarted =
+    before !== null &&
+    (before.status === "pending" ||
+      getThreadProvisionContext(deps.db, args.threadId) !== null) &&
+    !hasThreadStartTurnRequest(deps.db, args.threadId) &&
+    getActiveStoredTurnId(deps.db, args.threadId) === null;
   const outcome = runThreadLifecycleInTransaction(deps, args.threadId, {
     type: "stop.finalized",
     fence: args.fence,
     providerCheckpointId: args.providerCheckpointId ?? null,
     now: Date.now(),
   });
+  if (
+    args.fence &&
+    neverStarted &&
+    teamStop?.stopRequestedAt != null &&
+    before !== null
+  ) {
+    settleAgentTeamExecutionStopInTransaction(deps.db, {
+      executionId: teamStop.id,
+      stopRequestedAt: teamStop.stopRequestedAt,
+      providerId: before.providerId,
+      providerSessionId: before.providerSessionId,
+      outcome: "never-started",
+      settledAt: Date.now(),
+    });
+  }
   const thread = getThread(deps.db, args.threadId);
   if (thread !== null && thread.deletedAt !== null) {
     finalizeDeletedThreadInTransaction(deps, thread);
@@ -1284,12 +1365,12 @@ export async function reconcileDaemonReportedThreads(
     hostId: args.hostId,
     statuses: ["active", "starting", "stopping", "idle", "error"],
   }).filter(
-      (thread) =>
-        running.has(thread.id) ||
-        thread.status === "active" ||
-        thread.status === "starting" ||
-        thread.status === "stopping",
-    );
+    (thread) =>
+      running.has(thread.id) ||
+      thread.status === "active" ||
+      thread.status === "starting" ||
+      thread.status === "stopping",
+  );
   const threadIds = new Set([
     ...candidates.map((thread) => thread.id),
     ...listThreadIdsWithTurnRequestsForHost(deps.db, { hostId: args.hostId }),
@@ -1311,6 +1392,40 @@ export async function reconcileDaemonReportedThreads(
       running: running.has(threadId),
       sameInstance: args.sameDaemonInstance,
     });
+    if (
+      !running.has(threadId) &&
+      !eventsPending.has(threadId) &&
+      !commandsPending.has(threadId)
+    ) {
+      deps.db.transaction(
+        (tx) => {
+          const receipt = getAgentTeamExecutionStopByThread(tx, threadId);
+          const current = getThread(tx, threadId);
+          if (
+            receipt === null ||
+            receipt.stopRequestedAt > now ||
+            current === null ||
+            (current.status !== "idle" && current.status !== "error") ||
+            readThreadRunState(tx, threadId).requests.length > 0 ||
+            getActiveStoredTurnId(tx, threadId) !== null ||
+            !isCurrentProviderSession(current, {
+              providerId: receipt.stopProviderId,
+              providerSessionId: receipt.stopProviderSessionId,
+            })
+          )
+            return;
+          settleAgentTeamExecutionStopInTransaction(tx, {
+            executionId: receipt.id,
+            stopRequestedAt: receipt.stopRequestedAt,
+            providerId: receipt.stopProviderId,
+            providerSessionId: receipt.stopProviderSessionId,
+            outcome: "runtime-gone",
+            settledAt: now,
+          });
+        },
+        { behavior: "immediate" },
+      );
+    }
   }
 }
 

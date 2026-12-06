@@ -405,9 +405,12 @@ describe("managed team dispatch admission", () => {
             body: { code: "agent_team_dispatch_rejected" },
           });
         expect(requests(harness, two.thread.id)).toHaveLength(0);
-        expect(
-          getQueuedThreadMessage(harness.db, two.execution.queuedMessageId),
-        ).not.toBeNull();
+        const remaining = getQueuedThreadMessage(
+          harness.db,
+          two.execution.queuedMessageId,
+        );
+        if (change === "stop") expect(remaining).toBeNull();
+        else expect(remaining).not.toBeNull();
         if (change === "occupy")
           expect(
             JSON.parse(

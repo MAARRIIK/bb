@@ -1,4 +1,5 @@
 import { providerTransitionRecoverySweep } from "../threads/provider-transitions.js";
+import { agentTeamStopRecoverySweep } from "../teams/agent-team-stop.js";
 import {
   threadPruningSweep,
   THREAD_PRUNING_SWEEP_LIMITS,
@@ -489,7 +490,8 @@ async function runMachineAuthPruneSweep(
 }
 
 type CompletedEventOutputMigrationTarget =
-  (typeof RETAINED_EVENT_OUTPUT_TARGETS)[number] | "legacy-image-generation";
+  | (typeof RETAINED_EVENT_OUTPUT_TARGETS)[number]
+  | "legacy-image-generation";
 
 function completedEventOutputMigrationKey(
   target: CompletedEventOutputMigrationTarget,
@@ -763,6 +765,13 @@ export const PERIODIC_SWEEP_JOBS: readonly PeriodicSweepJob[] = [
       }),
   },
   {
+    cadenceMs: 1000,
+    category: "durable-intent-retry",
+    name: "agent-team-stop-recovery",
+    background: true,
+    sweep: agentTeamStopRecoverySweep,
+  },
+  {
     cadenceMs: 0,
     category: "durable-intent-retry",
     name: "queued-message-auto-send",
@@ -908,6 +917,9 @@ export async function runStartupRecoverySweep(
   });
   await runStartupRecoveryStep(deps, "legacy-deferred-messages", () =>
     deliverLegacyDeferredThreadMessages(deps),
+  );
+  await runStartupRecoveryStep(deps, "agent-team-stop-recovery", () =>
+    agentTeamStopRecoverySweep(deps).run(deps, Date.now()),
   );
   await runStartupRecoveryStep(deps, "environment-provisioning", () =>
     runEnvironmentProvisioningSweep(deps),

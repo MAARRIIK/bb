@@ -1,6 +1,6 @@
 # Agent team runtime: M1 implementation
 
-Status: foundation and queue admission slice implemented; the M1 hierarchy/Stop/crash spike is still open. This is not a shipped team execution feature. Existing prototype and prepared planning artifacts remain historical specifications.
+Status: foundation, queue admission and durable scoped Stop slices implemented; the M1 hierarchy/yield/terminal-acceptance spike is still open. This is not a shipped team execution feature. Existing prototype and prepared planning artifacts remain historical specifications.
 
 ## Ownership decision
 
@@ -70,3 +70,17 @@ The ephemeral caller registry supplies random hashed, expiring, revocable execut
 Admission evidence in thread-storage/thr_7ajygdhekk/team-implementation: m1-admission-db-all.json has821 passing DB cases; m1-admission-server-expanded.json has281 passing server cases across creation, queue dependencies, Stop/interleavings, recovery and existing operations. After the edit review fix, m1-edit-guard-final.json has65 passing cases and m1-edit-final-r2.json has9 passing managed admission cases with corrected command capture assertions. Ten package typecheck/type-aware tasks passed in m1-admission-final-checks.log; final server checks passed in m1-edit-final-checks-r2.log. Caller14, wait schema7, app28 and CLI2 focused cases passed. These suites overlap and must not be added as unique coverage.
 
 Three existing dispatcher-paths assertions at lines209,237 and281 fail because buildTurnFailedEvent returns undefined. The same three failures were reproduced with HEAD f0bdb67 source overrides for every changed imported module; full-head-manifest.json, full-head-baseline-tests.json and full-head-baseline-test.log under m1-admission-review preserve the comparison. They remain open baseline failures and are not represented as a passing full server suite.
+
+## Durable scoped Stop slice
+
+Execution receipts now retain the first Stop intent, captured provider/session, settlement time and outcome. Cancellation targets come from the immutable task subtree and execution ledger, including completed tasks that still own a live runtime. Their accepted results remain intact. Repeated cancellation accepts only the current or original cancelled generation; an unrelated generation is rejected. Only owned, unadmitted queue input is cancelled and removed in the same transaction. Running queue receipts remain under existing lifecycle settlement.
+
+The core service prepares existing thread Stop intents in that cancellation transaction and buffers notifications until commit. Runtime effects reuse the normal thread lifecycle and command path. A never-admitted pending thread can settle without contacting a provider. Active, retained and idle runtime targets require the captured source and a confirmed answer. A successful function return or local idle state is insufficient: timeout remains unconfirmed. Stop replies settle the team receipt in the same transaction as the existing reply handler; authoritative daemon reconciliation can confirm absence only without running work, pending commands, undelivered events or a changed source.
+
+The existing item-sweep framework retries pending receipts at startup and periodically. Unconfirmed attempts enter its persisted backoff; excluded execution IDs are filtered before the bounded query limit so unavailable old targets do not starve later ones. This is an effect receipt in the current database, not another queue or provider scheduler. Missing or replacement sessions remain unavailable; they are never silently substituted.
+
+Migration0176_fine_randall was generated from Drizzle schema and snapshots. Its generated copy statement incorrectly selected the five newly introduced columns from the old table; the SQL backfill was corrected to five NULL values. Generated snapshot/journal were not manually edited. A populated0175-to0176 upgrade, repeat migration, preserved identity/hash/input and foreign-key check passed; the second generation command found no schema changes.
+
+Evidence: team-implementation/m1-stop-db-all.json has831 passing DB cases; m1-stop-server-final.json has99 passing server cases including the team service, ordinary Stop, public runtime Stop, queue interleavings and existing sweeps. Focused DB41 and server45 runs overlap these checks. Final server typecheck/type-aware lint/build passed in m1-stop-server-final-checks.log; DB typecheck/type-aware checks passed in m1-stop-final-checks.log. Independent review identified a fulfilled-but-unconfirmed recovery attempt that could starve the bounded list; receipt revalidation/backoff and a regression case close that finding. No live provider, login, reset or IDE installation was used.
+
+The fake-runtime Stop tests cover a specialist and grandchild while preserving their orchestrator and sibling. They do not prove actual recursive dispatch/yield, verified result acceptance or public chat-to-team integration. Those remain open alongside execution transport authority and native spawning policy.

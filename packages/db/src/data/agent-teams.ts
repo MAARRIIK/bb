@@ -7,6 +7,7 @@ import {
   inArray,
   isNull,
   notInArray,
+  isNotNull,
   or,
   sql,
 } from "drizzle-orm";
@@ -26,6 +27,7 @@ import type {
   DbTransaction,
 } from "../connection.js";
 import { createQueuedThreadMessageInTransaction } from "./queued-thread-messages.js";
+import { cancelQueuedTaskRunsInTransaction } from "./queued-task-runs.js";
 import {
   agentTeams,
   projectAgentTeamBindings,
@@ -889,7 +891,16 @@ export function enqueueAgentTeamTaskInTransaction(
 
 export function cancelAgentTeamTaskTree(
   db: DbConnection,
-  args: { taskId: string; expectedGeneration: number },
+  args: {
+    taskId: string;
+    expectedGeneration: number;
+    beforeCommit?: (args: {
+      tx: DbTransaction;
+      executions: readonly Readonly<
+        typeof agentTeamTaskExecutions.$inferSelect
+      >[];
+    }) => void;
+  },
 ) {
   return db.transaction(
     (tx) => {
@@ -898,7 +909,10 @@ export function cancelAgentTeamTaskTree(
         throw new AgentTeamStateError("not_found", "Team task not found");
       if (
         root.generation !== args.expectedGeneration &&
-        root.status !== "cancelled"
+        !(
+          root.status === "cancelled" &&
+          args.expectedGeneration === root.generation - 1
+        )
       ) {
         throw new AgentTeamStateError("conflict", "Task generation changed");
       }
@@ -945,23 +959,203 @@ export function cancelAgentTeamTaskTree(
           )
           .run();
       }
-      const threadIds = tx
-        .select({ id: agentTeamTaskExecutions.threadId })
+      const request = getAgentTeamRequest(tx, root.requestId);
+      if (!request)
+        throw new AgentTeamStateError("not_found", "Team request not found");
+      const stopTargets = tx
+        .select({
+          execution: agentTeamTaskExecutions,
+          roleId: agentTeamTasks.roleId,
+          providerSessionId: threads.providerSessionId,
+        })
         .from(agentTeamTaskExecutions)
         .innerJoin(
           agentTeamTasks,
           eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
         )
-        .where(
-          and(
-            inArray(agentTeamTasks.id, ids),
-            eq(agentTeamTasks.status, "cancelled"),
-          ),
-        )
-        .all()
-        .map((row) => row.id);
-      return { taskIds: ids, threadIds };
+        .leftJoin(threads, eq(threads.id, agentTeamTaskExecutions.threadId))
+        .where(inArray(agentTeamTasks.id, ids))
+        .all();
+      const stopRequestedAt = Date.now();
+      for (const target of stopTargets) {
+        if (target.execution.stopRequestedAt !== null) continue;
+        const role = request.snapshot.roles.find(
+          (candidate) => candidate.id === target.roleId,
+        );
+        if (!role)
+          throw new AgentTeamStateError(
+            "invalid",
+            "Team execution role is unavailable",
+          );
+        tx.update(agentTeamTaskExecutions)
+          .set({
+            stopRequestedAt,
+            stopProviderId: role.providerId,
+            stopProviderSessionId: target.providerSessionId,
+          })
+          .where(
+            and(
+              eq(agentTeamTaskExecutions.id, target.execution.id),
+              isNull(agentTeamTaskExecutions.stopRequestedAt),
+            ),
+          )
+          .run();
+      }
+      const executions = Object.freeze(
+        tx
+          .select()
+          .from(agentTeamTaskExecutions)
+          .where(inArray(agentTeamTaskExecutions.taskId, ids))
+          .orderBy(agentTeamTaskExecutions.id)
+          .all()
+          .map((execution) => Object.freeze(execution)),
+      );
+      for (const execution of executions) {
+        const cancelledQueueIds = cancelQueuedTaskRunsInTransaction(tx, {
+          threadId: execution.threadId,
+          queuedMessageIds: [execution.queuedMessageId],
+        });
+        if (cancelledQueueIds.length > 0) {
+          tx.delete(queuedThreadMessages)
+            .where(
+              and(
+                eq(queuedThreadMessages.threadId, execution.threadId),
+                inArray(queuedThreadMessages.id, cancelledQueueIds),
+              ),
+            )
+            .run();
+        }
+      }
+      args.beforeCommit?.({ tx, executions });
+      return {
+        taskIds: ids,
+        threadIds: executions.map((execution) => execution.threadId),
+        executions,
+      };
     },
     { behavior: "immediate" },
+  );
+}
+
+export function getAgentTeamExecutionStop(
+  db: DbQueryConnection,
+  executionId: string,
+) {
+  const row = db
+    .select()
+    .from(agentTeamTaskExecutions)
+    .where(
+      and(
+        eq(agentTeamTaskExecutions.id, executionId),
+        isNotNull(agentTeamTaskExecutions.stopRequestedAt),
+      ),
+    )
+    .get();
+  if (!row || row.stopRequestedAt === null || row.stopProviderId === null)
+    return null;
+  return {
+    ...row,
+    stopRequestedAt: row.stopRequestedAt,
+    stopProviderId: row.stopProviderId,
+  };
+}
+
+export function getAgentTeamExecutionStopByThread(
+  db: DbQueryConnection,
+  threadId: string,
+) {
+  const row = db
+    .select()
+    .from(agentTeamTaskExecutions)
+    .where(
+      and(
+        eq(agentTeamTaskExecutions.threadId, threadId),
+        isNotNull(agentTeamTaskExecutions.stopRequestedAt),
+      ),
+    )
+    .get();
+  if (!row || row.stopRequestedAt === null || row.stopProviderId === null)
+    return null;
+  return {
+    ...row,
+    stopRequestedAt: row.stopRequestedAt,
+    stopProviderId: row.stopProviderId,
+  };
+}
+
+export function listPendingAgentTeamExecutionStops(
+  db: DbQueryConnection,
+  args: { limit: number; excludeExecutionIds?: readonly string[] },
+) {
+  if (!Number.isSafeInteger(args.limit) || args.limit < 1 || args.limit > 1000)
+    throw new AgentTeamStateError(
+      "invalid",
+      "Invalid pending Stop receipt limit",
+    );
+  return db
+    .select()
+    .from(agentTeamTaskExecutions)
+    .where(
+      and(
+        isNotNull(agentTeamTaskExecutions.stopRequestedAt),
+        isNull(agentTeamTaskExecutions.stopSettledAt),
+        ...(args.excludeExecutionIds === undefined ||
+        args.excludeExecutionIds.length === 0
+          ? []
+          : [
+              notInArray(agentTeamTaskExecutions.id, [
+                ...args.excludeExecutionIds,
+              ]),
+            ]),
+      ),
+    )
+    .orderBy(
+      agentTeamTaskExecutions.stopRequestedAt,
+      agentTeamTaskExecutions.id,
+    )
+    .limit(args.limit)
+    .all();
+}
+
+export function settleAgentTeamExecutionStopInTransaction(
+  tx: DbTransaction,
+  args: {
+    executionId: string;
+    stopRequestedAt: number;
+    providerId: string;
+    providerSessionId: string | null;
+    outcome: NonNullable<
+      typeof agentTeamTaskExecutions.$inferSelect.stopOutcome
+    >;
+    settledAt: number;
+  },
+): boolean {
+  if (
+    !Number.isSafeInteger(args.stopRequestedAt) ||
+    args.stopRequestedAt < 0 ||
+    !Number.isSafeInteger(args.settledAt) ||
+    args.settledAt < args.stopRequestedAt
+  )
+    throw new AgentTeamStateError("invalid", "Invalid Stop receipt timestamps");
+  return (
+    tx
+      .update(agentTeamTaskExecutions)
+      .set({ stopSettledAt: args.settledAt, stopOutcome: args.outcome })
+      .where(
+        and(
+          eq(agentTeamTaskExecutions.id, args.executionId),
+          eq(agentTeamTaskExecutions.stopRequestedAt, args.stopRequestedAt),
+          eq(agentTeamTaskExecutions.stopProviderId, args.providerId),
+          args.providerSessionId === null
+            ? isNull(agentTeamTaskExecutions.stopProviderSessionId)
+            : eq(
+                agentTeamTaskExecutions.stopProviderSessionId,
+                args.providerSessionId,
+              ),
+          isNull(agentTeamTaskExecutions.stopSettledAt),
+        ),
+      )
+      .returning({ id: agentTeamTaskExecutions.id })
+      .get() !== undefined
   );
 }

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import {
@@ -21,6 +24,8 @@ import {
   queuedThreadMessages,
   projects,
   threads,
+  threadRunStates,
+  readThreadRunState,
   type DbConnection,
 } from "../src/index.js";
 import {
@@ -32,6 +37,10 @@ import {
   cancelAgentTeamTaskTree,
   getAgentTeamRequest,
   getAgentTeamTask,
+  getAgentTeamExecutionStop,
+  getAgentTeamExecutionStopByThread,
+  listPendingAgentTeamExecutionStops,
+  settleAgentTeamExecutionStopInTransaction,
   reserveAgentTeamChildTaskInTransaction,
   saveAgentTeamDefinition,
   setProjectAgentTeam,
@@ -951,4 +960,451 @@ describe("core-owned team persistence", () => {
     expect(db.select().from(queuedThreadMessages).all()).toHaveLength(0);
     expect(db.select().from(agentTeamTaskExecutions).all()).toHaveLength(1);
   });
+});
+
+describe("atomic team stop intents", () => {
+  it("rejects unrelated generations on a cancelled task but accepts its original and current generations", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const initial = cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+    expect(() =>
+      cancelAgentTeamTaskTree(db, {
+        taskId: root.task.id,
+        expectedGeneration: 999,
+      }),
+    ).toThrow("generation changed");
+    expect(() =>
+      cancelAgentTeamTaskTree(db, {
+        taskId: root.task.id,
+        expectedGeneration: -1,
+      }),
+    ).toThrow("generation changed");
+    expect(
+      cancelAgentTeamTaskTree(db, {
+        taskId: root.task.id,
+        expectedGeneration: 0,
+      }),
+    ).toEqual(initial);
+    expect(
+      cancelAgentTeamTaskTree(db, {
+        taskId: root.task.id,
+        expectedGeneration: 1,
+      }),
+    ).toEqual(initial);
+    expect(getAgentTeamTask(db, root.task.id)?.generation).toBe(1);
+    expect(getAgentTeamRequest(db, root.request.id)?.generation).toBe(1);
+  });
+
+  it("includes a terminal execution in stop targets while preserving its result and business status", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const parent = queueTask(db, root.task.id, origin.id);
+    const worker = child(db, root.task.id, "completed");
+    const bound = queueTask(db, worker.id, parent.thread.id);
+    db.update(agentTeamTasks)
+      .set({ status: "completed", result: "Verified result" })
+      .where(eq(agentTeamTasks.id, worker.id))
+      .run();
+    db.update(threads)
+      .set({ status: "active" })
+      .where(eq(threads.id, bound.thread.id))
+      .run();
+    const stopped = cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+    expect(stopped.threadIds).toContain(bound.thread.id);
+    expect(stopped.executions).toContainEqual(
+      expect.objectContaining({
+        id: bound.execution.id,
+        taskId: worker.id,
+        threadId: bound.thread.id,
+        queuedMessageId: bound.queue.id,
+      }),
+    );
+    expect(getAgentTeamTask(db, worker.id)).toMatchObject({
+      status: "completed",
+      result: "Verified result",
+      generation: 0,
+    });
+    expect(
+      db.select().from(threads).where(eq(threads.id, bound.thread.id)).get()
+        ?.status,
+    ).toBe("active");
+  });
+
+  it("cancels only owned queued input and preserves both sibling input and admitted receipt", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const parent = queueTask(db, root.task.id, origin.id);
+    const queuedWorker = child(db, root.task.id, "queued");
+    const liveWorker = child(db, root.task.id, "live");
+    const sibling = child(db, root.task.id, "sibling");
+    const queued = queueTask(db, queuedWorker.id, parent.thread.id);
+    const live = queueTask(db, liveWorker.id, parent.thread.id);
+    const untouched = queueTask(db, sibling.id, parent.thread.id);
+    db.transaction((tx) => {
+      recordQueuedTaskRunsAdmittedInTransaction(tx, {
+        queuedMessages: [live.queue],
+        requestId: encodeClientTurnRequestIdNumber({ value: 901 }),
+        source: { providerId: "codex", providerSessionId: null },
+        threadId: live.thread.id,
+      });
+      tx.delete(queuedThreadMessages)
+        .where(eq(queuedThreadMessages.id, live.queue.id))
+        .run();
+    });
+    cancelAgentTeamTaskTree(db, {
+      taskId: queuedWorker.id,
+      expectedGeneration: 0,
+    });
+    expect(getQueuedThreadMessage(db, queued.queue.id)).toBeNull();
+    expect(
+      db
+        .select()
+        .from(queuedTaskRuns)
+        .where(eq(queuedTaskRuns.queuedMessageId, queued.queue.id))
+        .get()?.state,
+    ).toBe("cancelled");
+    expect(getQueuedThreadMessage(db, untouched.queue.id)).not.toBeNull();
+    expect(
+      db
+        .select()
+        .from(queuedTaskRuns)
+        .where(eq(queuedTaskRuns.queuedMessageId, untouched.queue.id))
+        .get()?.state,
+    ).toBe("queued");
+    cancelAgentTeamTaskTree(db, {
+      taskId: liveWorker.id,
+      expectedGeneration: 0,
+    });
+    expect(
+      db
+        .select()
+        .from(queuedTaskRuns)
+        .where(eq(queuedTaskRuns.queuedMessageId, live.queue.id))
+        .get()?.state,
+    ).toBe("running");
+  });
+
+  it("rolls cancellation, queue removal and callback stop state back together", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    expect(() =>
+      cancelAgentTeamTaskTree(db, {
+        taskId: root.task.id,
+        expectedGeneration: 0,
+        beforeCommit: ({ tx, executions }) => {
+          expect(executions).toEqual([
+            expect.objectContaining({
+              id: bound.execution.id,
+              taskId: root.task.id,
+              threadId: bound.thread.id,
+              queuedMessageId: bound.queue.id,
+            }),
+          ]);
+          expect(getAgentTeamTask(tx, root.task.id)?.status).toBe("cancelled");
+          expect(getQueuedThreadMessage(tx, bound.queue.id)).toBeNull();
+          tx.insert(threadRunStates)
+            .values({
+              threadId: bound.thread.id,
+              stopReason: "manual-stop",
+              stopRequestedAt: 123,
+              stopSentAt: null,
+              stopAckedAt: null,
+              updatedAt: 123,
+            })
+            .run();
+          throw new Error("Stop intent preparation failed");
+        },
+      }),
+    ).toThrow("Stop intent preparation failed");
+    expect(getAgentTeamTask(db, root.task.id)).toMatchObject({
+      status: "queued",
+      generation: 0,
+    });
+    expect(getAgentTeamRequest(db, root.request.id)).toMatchObject({
+      status: "accepted",
+      generation: 0,
+    });
+    expect(getQueuedThreadMessage(db, bound.queue.id)).not.toBeNull();
+    expect(
+      db
+        .select()
+        .from(queuedTaskRuns)
+        .where(eq(queuedTaskRuns.queuedMessageId, bound.queue.id))
+        .get()?.state,
+    ).toBe("queued");
+    expect(readThreadRunState(db, bound.thread.id).stop).toBeNull();
+  });
+
+  it("commits cancellation with the callback's existing durable runtime Stop state before returning", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    const result = cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+      beforeCommit: ({ tx, executions }) => {
+        expect(Object.isFrozen(executions)).toBe(true);
+        expect(Object.isFrozen(executions[0])).toBe(true);
+        for (const execution of executions)
+          tx.insert(threadRunStates)
+            .values({
+              threadId: execution.threadId,
+              stopReason: "manual-stop",
+              stopRequestedAt: 456,
+              stopSentAt: null,
+              stopAckedAt: null,
+              updatedAt: 456,
+            })
+            .run();
+      },
+    });
+    expect(result.executions).toEqual([
+      expect.objectContaining({
+        id: bound.execution.id,
+        taskId: root.task.id,
+        threadId: bound.thread.id,
+        queuedMessageId: bound.queue.id,
+      }),
+    ]);
+    const reopened = createConnection(db.$client.serialize());
+    opened.push(reopened);
+    expect(getAgentTeamTask(reopened, root.task.id)?.status).toBe("cancelled");
+    expect(getQueuedThreadMessage(reopened, bound.queue.id)).toBeNull();
+    expect(readThreadRunState(reopened, bound.thread.id).stop).toEqual({
+      reason: "manual-stop",
+      requestedAt: 456,
+      sentAt: null,
+      ackedAt: null,
+    });
+  });
+});
+
+describe("team execution runtime Stop receipts", () => {
+  it("captures the first accepted provider and current session once, including terminal tasks", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    expect(getAgentTeamExecutionStop(db, bound.execution.id)).toBeNull();
+    db.update(threads)
+      .set({ providerSessionId: "source-one" })
+      .where(eq(threads.id, bound.thread.id))
+      .run();
+    db.update(agentTeamTasks)
+      .set({ status: "completed", result: "Verified" })
+      .where(eq(agentTeamTasks.id, root.task.id))
+      .run();
+    cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+    const first = getAgentTeamExecutionStopByThread(db, bound.thread.id)!;
+    expect(first).toMatchObject({
+      stopProviderId: "codex",
+      stopProviderSessionId: "source-one",
+      stopSettledAt: null,
+      stopOutcome: null,
+    });
+    expect(first.stopRequestedAt).toBeGreaterThan(0);
+    db.update(threads)
+      .set({ providerSessionId: "source-two" })
+      .where(eq(threads.id, bound.thread.id))
+      .run();
+    cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+    expect(getAgentTeamExecutionStop(db, bound.execution.id)).toEqual(first);
+    expect(getAgentTeamTask(db, root.task.id)).toMatchObject({
+      status: "completed",
+      result: "Verified",
+    });
+    expect(
+      listPendingAgentTeamExecutionStops(db, { limit: 10 }).map(
+        (row) => row.id,
+      ),
+    ).toContain(bound.execution.id);
+  });
+
+  it("settles only the exact execution, captured source and intent, and preserves acknowledgement on replay", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+    const receipt = getAgentTeamExecutionStop(db, bound.execution.id)!;
+    const valid = {
+      executionId: bound.execution.id,
+      stopRequestedAt: receipt.stopRequestedAt,
+      providerId: "codex",
+      providerSessionId: null,
+      outcome: "runtime-ack" as const,
+      settledAt: receipt.stopRequestedAt + 1,
+    };
+    for (const changed of [
+      { executionId: "missing" },
+      { stopRequestedAt: receipt.stopRequestedAt - 1 },
+      { providerId: "other" },
+      { providerSessionId: "other" },
+    ])
+      expect(
+        db.transaction((tx) =>
+          settleAgentTeamExecutionStopInTransaction(tx, {
+            ...valid,
+            ...changed,
+          }),
+        ),
+      ).toBe(false);
+    expect(
+      db.transaction((tx) =>
+        settleAgentTeamExecutionStopInTransaction(tx, valid),
+      ),
+    ).toBe(true);
+    const settled = getAgentTeamExecutionStopByThread(db, bound.thread.id)!;
+    expect(settled).toMatchObject({
+      stopOutcome: "runtime-ack",
+      stopSettledAt: valid.settledAt,
+    });
+    expect(
+      db.transaction((tx) =>
+        settleAgentTeamExecutionStopInTransaction(tx, {
+          ...valid,
+          outcome: "runtime-gone",
+        }),
+      ),
+    ).toBe(false);
+    cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+    expect(getAgentTeamExecutionStop(db, bound.execution.id)).toEqual(settled);
+    expect(listPendingAgentTeamExecutionStops(db, { limit: 10 })).toEqual([]);
+  });
+
+  it("enforces paired intent, captured source and settlement columns at the database boundary", () => {
+    const { db, origin } = setup();
+    const root = accept(db, origin.id);
+    const bound = queueTask(db, root.task.id, origin.id);
+    expect(() =>
+      db
+        .update(agentTeamTaskExecutions)
+        .set({ stopSettledAt: Date.now(), stopOutcome: "runtime-ack" })
+        .where(eq(agentTeamTaskExecutions.id, bound.execution.id))
+        .run(),
+    ).toThrow();
+    expect(() =>
+      db
+        .update(agentTeamTaskExecutions)
+        .set({ stopRequestedAt: Date.now() })
+        .where(eq(agentTeamTaskExecutions.id, bound.execution.id))
+        .run(),
+    ).toThrow();
+    expect(() =>
+      db
+        .update(agentTeamTaskExecutions)
+        .set({ stopProviderSessionId: "orphan" })
+        .where(eq(agentTeamTaskExecutions.id, bound.execution.id))
+        .run(),
+    ).toThrow();
+  });
+});
+
+it("excludes backed-off Stop executions before limiting the next recovery page", () => {
+  const { db, origin } = setup();
+  for (const key of ["offline-one", "offline-two", "ready"]) {
+    const root = accept(db, origin.id, key);
+    queueTask(db, root.task.id, origin.id);
+    cancelAgentTeamTaskTree(db, {
+      taskId: root.task.id,
+      expectedGeneration: 0,
+    });
+  }
+  const all = listPendingAgentTeamExecutionStops(db, { limit: 3 });
+  expect(all).toHaveLength(3);
+  expect(
+    listPendingAgentTeamExecutionStops(db, {
+      limit: 1,
+      excludeExecutionIds: all.slice(0, 2).map((row) => row.id),
+    }).map((row) => row.id),
+  ).toEqual([all[2]!.id]);
+  expect(
+    listPendingAgentTeamExecutionStops(db, {
+      limit: 1,
+      excludeExecutionIds: [],
+    }).map((row) => row.id),
+  ).toEqual([all[0]!.id]);
+});
+
+it("upgrades a populated 0175 execution to 0176 without changing identity or authorizing a Stop", () => {
+  const { db, origin } = setup();
+  const root = accept(db, origin.id);
+  const bound = queueTask(db, root.task.id, origin.id);
+  const original = bound.execution;
+  const oldStatements = readFileSync(
+    new URL("../drizzle/0175_tan_harry_osborn.sql", import.meta.url),
+    "utf8",
+  )
+    .split("--> statement-breakpoint")
+    .filter(
+      (statement) =>
+        statement.includes("CREATE TABLE `agent_team_task_executions`") ||
+        statement.includes("CREATE UNIQUE INDEX `agent_team_task_executions_"),
+    );
+  expect(oldStatements).toHaveLength(4);
+  db.$client.exec("DROP TABLE agent_team_task_executions");
+  for (const statement of oldStatements) db.$client.exec(statement);
+  db.$client
+    .prepare(
+      "INSERT INTO agent_team_task_executions (id, task_id, attempt, task_generation, request_generation, thread_id, queued_message_id, queued_content_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .run(
+      original.id,
+      original.taskId,
+      original.attempt,
+      original.taskGeneration,
+      original.requestGeneration,
+      original.threadId,
+      original.queuedMessageId,
+      original.queuedContentHash,
+      original.createdAt,
+    );
+  const migration = readMigrationFiles({
+    migrationsFolder: fileURLToPath(new URL("../drizzle", import.meta.url)),
+  }).find((entry) =>
+    entry.sql.some((statement) =>
+      statement.includes("agent_team_task_executions_stop_check"),
+    ),
+  );
+  if (!migration) throw new Error("Stop receipt migration not found");
+  db.$client
+    .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
+    .run(migration.folderMillis);
+  migrate(db);
+  migrate(db);
+  const upgraded = db
+    .select()
+    .from(agentTeamTaskExecutions)
+    .where(eq(agentTeamTaskExecutions.id, original.id))
+    .get();
+  expect(upgraded).toEqual({
+    ...original,
+    stopRequestedAt: null,
+    stopSettledAt: null,
+    stopOutcome: null,
+    stopProviderId: null,
+    stopProviderSessionId: null,
+  });
+  expect(getQueuedThreadMessage(db, original.queuedMessageId)?.content).toBe(
+    bound.queue.content,
+  );
+  expect(getAgentTeamExecutionStop(db, original.id)).toBeNull();
+  expect(db.$client.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 });
