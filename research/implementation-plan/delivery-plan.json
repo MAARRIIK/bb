@@ -62,9 +62,9 @@
       "features": ["F16", "F19", "F20", "F31", "F40"],
       "taskKey": "AIDE-12",
       "sourceCheckpoint": {
-        "commit": "767007d55845db843484bee494e88993c228861c",
-        "verifiedScope": "Private native sign-in wire291, isolated worker, durable auth192/capture fencing and internal owner service; full DB1129 and auth119 scoped checks.",
-        "remaining": "Public owner routes/SDK/CLI/UI, revoke/restart retirement recovery, three actual accounts and full conformance; capability OFF."
+        "commit": "bed6f686dc4fa3ea726323eba980068634d177d6",
+        "verifiedScope": "Private native sign-in plus owner-scoped public server/SDK/CLI snapshots, no-store and guarded revoke/capture. Server79/final ownerHTTP9/CLI5/SDK6/contract1; package types/lint and server/SDK/CLI builds passed; independent review closed plugin-revoke P1. Public start OFF.",
+        "remaining": "Native orphan retirement/restart adoption, three actual accounts, UI and full conformance; public start remains OFF until security/recovery acceptance."
       }
     },
     {
@@ -439,9 +439,9 @@
       ],
       "taskKey": "AIDE-14",
       "sourceCheckpoint": {
-        "commit": "767007d55845db843484bee494e88993c228861c",
-        "verifiedScope": "One actual chief planning/dispatch/yield to D, immutable native raw result, exact capacity release and crash recovery; internal11 plus applicable56 regressions.",
-        "remaining": "Managed S, canonical D continuation, same-chief review/F/final/origin, public controller Stop; then rework/cycles/fanout/join before public graph or complete M4."
+        "commit": "a40fc143",
+        "verifiedScope": "One actual chief planning to D plus managed S and canonical same-D continuation; exact claims/native provenance and fair recovery. DATA focused29/full1144/types/lint; server connected/public Stop/retained-marker final64/types/lint/build and independent review passed. Global capacity1 uses existing dispatch hook, team/stage1 from accepted graph.",
+        "remaining": "Same-chief review/F/final/origin; then rework/cycles/fanout/join before public graph or complete M4."
       }
     },
     {

@@ -4,6 +4,16 @@
 
 ## Текущий проверенный source checkpoint — 07.12.2026
 
+Последний опубликованный source HEAD — `a40fc143`. Предшествующий `f9b5272`: parser `/goal` с agent-only контекстом проверен 871 тестом, типами/lint; исследование сбросов расширено до 26 маршрутов. Живой parser ещё не обновлён. Реальные сбросы и автосбросы агентами не используются.
+
+DATA-срез M4 опубликован в `3c4e3c13`: D → managed S → continuation того же D, точное освобождение/повторное занятие слота, сохранение frozen membership при Stop и восстановление без starvation. Focused 29/29, полный DB 1144/1144, типы/lint; независимое ревью R4 без открытых замечаний. Доказательства: `team-implementation/m4-unit2-data-evidence/`. Серверный срез опубликован в `a40fc143`: dispatcher/RPC-путь, Stop во время S, exact ACK и retained release с заменой маркера прошли финальные 64/64, типы/lint и сборку сервера. Независимое ревью P2 закрыто. Global capacity1 проверена через существующий message.dispatch hook, team/stage1 — из принятого графа. Evidence: `team-implementation/m4-unit2-server-evidence/`. Тот же chief review, F/final/origin, rework/cycles/fanout/join остаются обязательными; следующий review producer проходит отдельный RED→GREEN и ещё не считается готовым.
+
+Публичный owner flow M2b опубликован в `bed6f686`: server/SDK/CLI, owner guard перед validation и защита revoke/capture от plugin credentials, `no-store` на отказах, явный nonzero CLI для failed/expired/uncertain. Серверный набор 79/79, после финальной правки типов owner HTTP 9/9, CLI 5/5, SDK 6/6, contract 1/1; семь package lint/typecheck прошли с финальным server rerun, сборки server/SDK/CLI и генерация templates прошли, server проверен после templates. Независимое ревью прежний P1 закрыло. Evidence: `team-implementation/m2b-owner-final-evidence/` и `m2b-owner-current-build.log`. Public start остаётся OFF до завершения security/recovery gate; фактические три аккаунта, orphan retirement/restart adoption и UI не закрыты. Этот срез не установлен в живую IDE.
+
+Распределение моделей для этой цели по явному правилу пользователя: `gpt-6-luna/medium` — рутина и повторяющийся код; `gpt-6.1-terra/medium` — однотипные изменения; `gpt-6.1-sol/medium` — обычный код, координатор, архитектор и оркестратор. Один владелец изменений на файл. Это правило задачи, не изменение глобального профиля IDE.
+
+Ниже — исторический проверенный checkpoint; его числа относятся к тому снимку исходников.
+
 Код опубликован в `767007d5` (102 файла), remote SHA и чистое дерево подтверждены. Внутренний M4 unit выполняет один настоящий chief planning → typed dispatch/yield → D; проверены raw result, освобождение слота и crash recovery, включая отозванный аккаунт D. M2b содержит private sign-in wire291, отдельный worker, durable auth192/capture fence и внутренний сервис. Начаты M5 editor инструкций существующей команды и M6 banked-reset adapter.
 
 Текущие проверки: DB1129; internal graph11 и ранее применимые56 регрессий; auth/capture/session119; protocol460 с5 прежними skips, host contract101, Codex861; daemon952 с13 skips, runtime378 с1 skip; типы/lint и5builds прошли, server пересобран после последнего DB fix. Наборы перекрываются. Evidence: `team-implementation/m4-auth-verified-checks.json`, immutable archive manifest `m4-auth-verified-source-manifest.json`.
