@@ -67,6 +67,7 @@ export * from "./thread-events.js";
 export * from "./thread-git-diff.js";
 export * from "./started-on-behalf-of.js";
 export * from "./thread-create-origin.js";
+export * from "./thread-provision-environment.js";
 export * from "./thread-lifecycle.js";
 export * from "./thread-run-state.js";
 export * from "./thread-name-tags.js";

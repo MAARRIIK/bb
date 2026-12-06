@@ -8,8 +8,7 @@ import {
   type DbTransaction,
 } from "@bb/db";
 import {
-  environmentMachineSelectionSchema,
-  jsonValueSchema,
+  threadProvisionEnvironmentIntentSchema,
   promptInputSchema,
   resolvedInterfaceLanguageSchema,
   resolvedThreadExecutionOptionsSchema,
@@ -17,23 +16,8 @@ import {
   threadTurnInitiatorSchema,
 } from "@bb/domain";
 
-const reuseIntentSchema = z.object({
-  type: z.literal("reuse"),
-  environmentId: z.string().min(1),
-});
-
-const providerIntentSchema = z.object({
-  type: z.literal("provider"),
-  environmentProviderId: z.string().min(1),
-  machine: environmentMachineSelectionSchema,
-  inputs: jsonValueSchema.nullable(),
-  selectionResolved: z.boolean().default(true),
-});
-
-export const threadProvisionEnvironmentIntentSchema = z.discriminatedUnion(
-  "type",
-  [reuseIntentSchema, providerIntentSchema],
-);
+export { threadProvisionEnvironmentIntentSchema } from "@bb/domain";
+export type { ThreadProvisionEnvironmentIntent } from "@bb/domain";
 
 export const threadForkDescriptorSchema = z.object({
   sourceProviderThreadId: z.string().min(1),
@@ -54,9 +38,6 @@ export const threadProvisionCommonPayloadSchema = z.object({
 });
 
 export type ThreadForkDescriptor = z.infer<typeof threadForkDescriptorSchema>;
-export type ThreadProvisionEnvironmentIntent = z.infer<
-  typeof threadProvisionEnvironmentIntentSchema
->;
 type ThreadProvisionOperationPayload = z.infer<
   typeof threadProvisionCommonPayloadSchema
 >;

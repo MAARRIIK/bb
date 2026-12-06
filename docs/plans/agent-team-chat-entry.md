@@ -12,6 +12,14 @@ After scoped review, two historical receipt regressions were fixed: rich pre0182
 
 Required next implementation: durable initial routing intents and client mutation identities, frozen queued destinations before asynchronous environment preparation, atomic eligible-group admission and launch-ready receipts, confirmed Stop/settlement gates and recovery wakes, shared create/send/queue/SDK/CLI paths and the minimal attach-team/composer UI. No automatic routing should be enabled before these invariants have integration evidence.
 
+## Capture and preparation prerequisites
+
+The next durable capture commits visible source, its hash, selected definition/account/host/environment snapshot and mutation identity before any mention or attachment resolver await. Execution input/hash remain nullable until a fenced preparation completes. Prepared input is immutable and is never resolved again. A plugin mention resolver is an arbitrary callback, not a proven read-only operation; attachment resolution can inventory or copy files. An expired unresolved preparation therefore becomes an explicit interrupted/uncertain error rather than automatically calling that callback again. A deliberate retry has a new durable mutation identity and preparation generation; retry replay cannot run the callback twice. No preparation step sends a model prompt.
+
+Before queue insertion can accept unresolved cross-project/legacy attachments, capture needs logical source-project/path pins. The existing queue helper requires ready ownership in the target project, so calling it unchanged before resolution is incorrect. Source pins must protect later inventory from deletion; prepared completion transfers target ownership. Same-project ownership checks must not be bypassed or changed into cross-project thread links.
+
+The existing environment startup intent schema is now shared by domain and server without changing persisted defaults. Environment-only startup uses the existing seeded provisioning branch and produces no native inference. Canonical team event append validates a whole batch before sibling effects, stores null provider/session/thread provenance, and indexes only visible source text. Selected checks: `m3-neutral-final.json` (108 DB cases), `m3-neutral-shared-checks-final.log` (six type/lint tasks), and `m3-intent/` (eight intent-schema and21 provisioning tests). These do not prove the subsequent capture/admission implementation.
+
 ## Review findings to resolve before implementation
 
 The first independent source review accepted the product direction and identified these required contract details. They are open implementation work, not an external blocker or a reason to pause the goal.

@@ -758,6 +758,7 @@ function listThreadSearchSegmentsForStoredEventArgs(args: {
 }): UpsertThreadSearchSegmentInput[] {
   switch (args.eventArgs.type) {
     case "client/turn/requested":
+    case "client/team/requested":
       return buildThreadEventSearchSegment({
         threadId: args.eventArgs.threadId,
         sequence: args.sequence,
@@ -792,6 +793,7 @@ function canProduceThreadSearchSegments(args: {
 }): boolean {
   switch (args.type) {
     case "client/turn/requested":
+    case "client/team/requested":
     case "system/manager/user_message":
       return true;
     case "item/completed":
@@ -807,6 +809,7 @@ function listThreadSearchSegmentsForThreadEvent(args: {
 }): UpsertThreadSearchSegmentInput[] {
   switch (args.event.type) {
     case "client/turn/requested":
+    case "client/team/requested":
       return buildThreadEventSearchSegment({
         threadId: args.event.threadId,
         sequence: args.sequence,
@@ -1230,6 +1233,22 @@ export function appendStoredThreadEventsInTransaction(
     return [];
   }
 
+  for (const args of eventArgs) {
+    if (
+      args.type !== "client/team/requested" &&
+      args.type !== "system/team/status"
+    )
+      continue;
+    if (args.providerThreadId != null)
+      throw new Error("Team chat events cannot claim a native provider thread");
+    parseStoredThreadEvent({
+      threadId: args.threadId,
+      type: args.type,
+      scope: args.scope,
+      data: args.data,
+    });
+  }
+
   const now = Date.now();
   const threadIds = [...new Set(eventArgs.map((args) => args.threadId))];
   const highWaterMarks = getHighWaterMarks(db, threadIds);
@@ -1257,6 +1276,9 @@ export function appendStoredThreadEventsInTransaction(
           : undefined,
     });
     const turnId = getThreadEventScopeTurnId(args.scope) ?? null;
+    const teamChatEvent =
+      args.type === "client/team/requested" ||
+      args.type === "system/team/status";
 
     insertStoredEventRow(db, {
       attachmentOwnership: "required",
@@ -1268,8 +1290,10 @@ export function appendStoredThreadEventsInTransaction(
       itemKind: itemFields.itemKind,
       parentToolCallId: itemFields.parentToolCallId,
       providerThreadId: args.providerThreadId ?? null,
-      providerId: eventProviderIdForThread(args.threadId),
-      providerSessionId: eventProviderSessionIdForThread(args.threadId),
+      providerId: teamChatEvent ? null : eventProviderIdForThread(args.threadId),
+      providerSessionId: teamChatEvent
+        ? null
+        : eventProviderSessionIdForThread(args.threadId),
       scopeKind: args.scope.kind,
       sequence,
       threadId: args.threadId,
