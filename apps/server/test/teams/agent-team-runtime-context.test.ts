@@ -31,8 +31,10 @@ import {
 } from "../helpers/seed.js";
 import { textInput } from "../helpers/prompt-input.js";
 import { withTestHarness, type TestAppHarness } from "../helpers/test-app.js";
+import { resolveThreadRuntimeCommandConfig } from "../../src/services/threads/thread-runtime-config.js";
+import { AGENT_TEAM_TOOL_NAMES } from "../../src/services/teams/agent-team-tool-definitions.js";
 
-async function fixture(harness: TestAppHarness) {
+async function fixture(harness: TestAppHarness, emptyInstructions = false) {
   const workspacePath = join(harness.config.dataDir, "role-workspace");
   await mkdir(join(workspacePath, ".bb"), { recursive: true });
   await writeFile(
@@ -66,7 +68,10 @@ async function fixture(harness: TestAppHarness) {
     projectId: project.id,
     revision: 1,
     entryRoleId: "lead",
-    instructions: { rules: "TEAM_RULE_FIXTURE", revision: 0 },
+    instructions: {
+      rules: emptyInstructions ? "" : "TEAM_RULE_FIXTURE",
+      revision: 0,
+    },
     limits: { maxConcurrentExecutions: 1, maxTasks: 10, maxDepth: 3 },
     roles: ["lead", "worker", "reviewer"].map((id, index) => {
       const next = ["worker", "reviewer"][index];
@@ -80,8 +85,8 @@ async function fixture(harness: TestAppHarness) {
         permissionMode: "accept-edits",
         accountBindingId: null,
         instructions: {
-          systemPrompt: "ROLE_" + id,
-          rules: "RULE_" + id,
+          systemPrompt: emptyInstructions ? "" : "ROLE_" + id,
+          rules: emptyInstructions ? "" : "RULE_" + id,
           revision: 0,
         },
         delegation: {
@@ -201,6 +206,69 @@ async function commandInstructions(
 }
 
 describe("accepted team role instructions on runtime commands", () => {
+  it("offers managed tools only to an accepted execution even when the role has no additional instructions", async () => {
+    await withTestHarness(async (harness) => {
+      const data = await fixture(harness, true);
+      saveAgentTeamDefinition(harness.db, {
+        definition: agentTeamDefinitionSchema.parse({
+          ...data.definition,
+          revision: 2,
+          roles: data.definition.roles.map((role) => ({
+            ...role,
+            delegation: {
+              enabled: false,
+              allowedRoleIds: [],
+              maxChildren: 0,
+              maxConcurrentChildren: 0,
+            },
+          })),
+        }),
+        expectedRevision: 1,
+      });
+      for (const thread of [data.origin, data.worker, data.reviewer]) {
+        const config = await resolveThreadRuntimeCommandConfig(harness.deps, {
+          thread,
+          model: "gpt-5",
+          environment: data.environment,
+        });
+        const managedTools = config.dynamicTools.filter((tool) =>
+          Object.values(AGENT_TEAM_TOOL_NAMES).some(
+            (name) => name === tool.name,
+          ),
+        );
+        expect(managedTools.map((tool) => tool.name).sort()).toEqual(
+          thread.id === data.origin.id
+            ? []
+            : Object.values(AGENT_TEAM_TOOL_NAMES)
+                .filter(
+                  (name) =>
+                    thread.id !== data.reviewer.id ||
+                    name !== AGENT_TEAM_TOOL_NAMES.delegate,
+                )
+                .sort(),
+        );
+        if (thread.id === data.worker.id) {
+          expect(
+            managedTools.find(
+              (tool) => tool.name === AGENT_TEAM_TOOL_NAMES.delegate,
+            )?.inputSchema,
+          ).toMatchObject({
+            properties: {
+              roleId: {
+                enum: ["reviewer"],
+                description: expect.stringContaining("reviewer: reviewer"),
+              },
+            },
+          });
+        }
+        expect(config.instructions).not.toContain(
+          "Accepted team role instructions:",
+        );
+        expect(config.instructions).toContain("WORKSPACE_RULE_FIXTURE");
+      }
+    });
+  });
+
   it("uses the immutable role path on cold and resumed commands while preserving global and workspace rules", async () => {
     await withTestHarness(async (harness) => {
       const data = await fixture(harness);

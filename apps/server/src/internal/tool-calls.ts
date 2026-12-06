@@ -4,6 +4,8 @@ import {
   type HostDaemonInternalSchema,
 } from "@bb/host-daemon-contract";
 import type { ToolCallResponse } from "@bb/domain";
+import { AgentTeamStateError } from "@bb/db";
+import { ZodError } from "zod";
 import type { Hono } from "hono";
 import type { AppDeps } from "../types.js";
 import { ApiError } from "../errors.js";
@@ -21,6 +23,8 @@ import {
 import { requireAuthenticatedDaemonSession } from "./session-state.js";
 import { requireCurrentProviderSession } from "./provider-session.js";
 import { acquireThreadSessionActivity } from "../services/threads/thread-session-guard.js";
+import { resolveAgentTeamOperationName } from "../services/teams/agent-team-tool-definitions.js";
+import { executeAgentTeamOperation } from "../services/teams/agent-team-operations.js";
 
 const textEncoder = new TextEncoder();
 
@@ -80,6 +84,52 @@ export function registerInternalToolCallRoutes(app: Hono, deps: AppDeps): void {
       const release = acquireThreadSessionActivity([thread.id]);
       try {
         requireCurrentProviderSession(thread, payload.source);
+
+        const teamOperation = resolveAgentTeamOperationName(payload.tool);
+        if (teamOperation !== null) {
+          try {
+            const result = await executeAgentTeamOperation(deps, {
+              callerArgs: {
+                authenticatedHostId: session.hostId,
+                sessionId: session.id,
+                threadId: thread.id,
+                providerThreadId: payload.providerThreadId,
+                turnId: payload.turnId,
+                source: payload.source,
+              },
+              callId: payload.callId,
+              operation: teamOperation,
+              input: payload.arguments,
+            });
+            return context.json({
+              success: true,
+              contentItems: [
+                { type: "inputText", text: JSON.stringify(result) },
+              ],
+            } satisfies ToolCallResponse);
+          } catch (error) {
+            if (
+              !(
+                error instanceof ZodError ||
+                error instanceof AgentTeamStateError ||
+                error instanceof ApiError
+              )
+            )
+              throw error;
+            return context.json({
+              success: false,
+              contentItems: [
+                {
+                  type: "inputText",
+                  text:
+                    error instanceof ZodError
+                      ? "Invalid managed team operation arguments"
+                      : error.message,
+                },
+              ],
+            } satisfies ToolCallResponse);
+          }
+        }
 
         if (payload.tool === UPDATE_ENVIRONMENT_DIRECTORY_TOOL_NAME) {
           return context.json(

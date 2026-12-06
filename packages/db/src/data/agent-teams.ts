@@ -471,18 +471,24 @@ export function reserveAgentTeamChildTaskInTransaction(
     }
     return existing;
   }
-  assertAgentTeamDelegation({
-    definition: request.snapshot,
-    parentRoleId: parent.roleId,
-    childRoleId: args.roleId,
-    depth: parent.depth + 1,
-    permissionCeiling: parent.permissionCeiling,
-  });
-  buildAgentTeamRoleInstructions({
-    definition: request.snapshot,
-    roleId: args.roleId,
-    ancestorRoleIds: [...ancestorRoleIds, parent.roleId],
-  });
+  try {
+    assertAgentTeamDelegation({
+      definition: request.snapshot,
+      parentRoleId: parent.roleId,
+      childRoleId: args.roleId,
+      depth: parent.depth + 1,
+      permissionCeiling: parent.permissionCeiling,
+    });
+    buildAgentTeamRoleInstructions({
+      definition: request.snapshot,
+      roleId: args.roleId,
+      ancestorRoleIds: [...ancestorRoleIds, parent.roleId],
+    });
+  } catch (error) {
+    if (error instanceof Error && error.constructor === Error)
+      throw new AgentTeamStateError("invalid", error.message);
+    throw error;
+  }
   const role = request.snapshot.roles.find(
     (candidate) => candidate.id === args.roleId,
   )!;
@@ -908,6 +914,47 @@ export function enqueueAgentTeamTaskInTransaction(
   return execution;
 }
 
+function insertAgentTeamTaskCancellationInTransaction(
+  tx: DbTransaction,
+  args: {
+    taskId: string;
+    taskGeneration: number;
+    cancelledGeneration: number;
+    requestGeneration: number;
+    execution: Readonly<typeof agentTeamTaskExecutions.$inferSelect> | null;
+    requestedAt: number;
+  },
+) {
+  const { execution } = args;
+  if (execution !== null && execution.stopRequestedAt === null)
+    throw new AgentTeamStateError(
+      "invalid",
+      "Cancellation has no captured Stop intent",
+    );
+  tx.insert(agentTeamTaskCancellations)
+    .values({
+      id: "team_cancellation_" + nanoid(),
+      taskId: args.taskId,
+      taskGeneration: args.taskGeneration,
+      cancelledGeneration: args.cancelledGeneration,
+      requestGeneration: args.requestGeneration,
+      executionId: execution?.id ?? null,
+      stopRequestedAt: execution?.stopRequestedAt ?? null,
+      admissionProof:
+        execution === null ||
+        executionWasNeverAdmitted(
+          tx,
+          execution,
+          args.taskGeneration,
+          args.requestGeneration,
+        )
+          ? "not-admitted"
+          : "requires-stop",
+      requestedAt: args.requestedAt,
+    })
+    .run();
+}
+
 export function cancelAgentTeamTaskTree(
   db: DbConnection,
   args: {
@@ -956,6 +1003,17 @@ export function cancelAgentTeamTaskTree(
               "failed",
               "cancelled",
             ]),
+          ),
+        )
+        .all();
+      const alreadyCancelled = tx
+        .select()
+        .from(agentTeamTasks)
+        .where(
+          and(
+            inArray(agentTeamTasks.id, ids),
+            eq(agentTeamTasks.status, "cancelled"),
+            gt(agentTeamTasks.generation, 0),
           ),
         )
         .all();
@@ -1069,36 +1127,74 @@ export function cancelAgentTeamTaskTree(
         }
       }
       for (const task of transitioning) {
-        const execution = executions.find(
-          (candidate) => candidate.taskId === task.id,
-        );
-        if (execution && execution.stopRequestedAt === null)
-          throw new AgentTeamStateError(
-            "invalid",
-            "Cancellation has no captured Stop intent",
-          );
-        tx.insert(agentTeamTaskCancellations)
-          .values({
-            id: "team_cancellation_" + nanoid(),
-            taskId: task.id,
-            taskGeneration: task.generation,
-            cancelledGeneration: task.generation + 1,
-            requestGeneration: cancellationRequest.generation,
-            executionId: execution?.id ?? null,
-            stopRequestedAt: execution?.stopRequestedAt ?? null,
-            admissionProof:
-              execution === undefined ||
-              executionWasNeverAdmitted(
-                tx,
-                execution,
-                task.generation,
-                cancellationRequest.generation,
+        insertAgentTeamTaskCancellationInTransaction(tx, {
+          taskId: task.id,
+          taskGeneration: task.generation,
+          cancelledGeneration: task.generation + 1,
+          requestGeneration: cancellationRequest.generation,
+          execution:
+            executions.find((candidate) => candidate.taskId === task.id) ??
+            null,
+          requestedAt,
+        });
+      }
+      if (!["completed", "failed", "cancelled"].includes(request.status)) {
+        for (const task of alreadyCancelled) {
+          if (
+            task.parentTaskId === null ||
+            tx
+              .select({ id: agentTeamTaskCancellations.id })
+              .from(agentTeamTaskCancellations)
+              .where(
+                and(
+                  eq(agentTeamTaskCancellations.taskId, task.id),
+                  eq(
+                    agentTeamTaskCancellations.cancelledGeneration,
+                    task.generation,
+                  ),
+                ),
               )
-                ? "not-admitted"
-                : "requires-stop",
-            requestedAt,
-          })
-          .run();
+              .get()
+          )
+            continue;
+          const parent = getAgentTeamTask(tx, task.parentTaskId);
+          if (!parent || parent.requestId !== request.id) continue;
+          try {
+            requireLiveAgentTeamTask(tx, {
+              taskId: parent.id,
+              taskGeneration: parent.generation,
+              requestGeneration: request.generation,
+            });
+          } catch (error) {
+            if (
+              error instanceof AgentTeamStateError &&
+              (error.code === "stopped" || error.code === "not_found")
+            )
+              continue;
+            throw error;
+          }
+          const taskExecutions = executions.filter(
+            (candidate) => candidate.taskId === task.id,
+          );
+          if (taskExecutions.length > 1) continue;
+          const execution = taskExecutions[0] ?? null;
+          const taskGeneration = task.generation - 1;
+          if (
+            execution !== null &&
+            (execution.taskGeneration !== taskGeneration ||
+              execution.requestGeneration !== request.generation ||
+              execution.stopRequestedAt === null)
+          )
+            continue;
+          insertAgentTeamTaskCancellationInTransaction(tx, {
+            taskId: task.id,
+            taskGeneration,
+            cancelledGeneration: task.generation,
+            requestGeneration: request.generation,
+            execution,
+            requestedAt: task.updatedAt,
+          });
+        }
       }
       const cancellations = tx
         .select()
@@ -2382,4 +2478,23 @@ export function getAgentTeamRuntimeContext(
     requestGeneration: execution.requestGeneration,
   });
   return { execution, ...context };
+}
+
+export function getAgentTeamExecutionByTask(
+  db: DbQueryConnection,
+  taskId: string,
+) {
+  const executions = db
+    .select()
+    .from(agentTeamTaskExecutions)
+    .where(eq(agentTeamTaskExecutions.taskId, taskId))
+    .limit(2)
+    .all();
+  const execution = executions[0] ?? null;
+  if (executions.length > 1 || (execution !== null && execution.attempt !== 1))
+    throw new AgentTeamStateError(
+      "conflict",
+      "Team task has ambiguous execution history",
+    );
+  return execution;
 }

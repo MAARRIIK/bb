@@ -2,7 +2,13 @@ import {
   resolveHostEnvironment,
   mergeHostAndProviderEnvironment,
 } from "../hosts/host-environment.js";
-import { getEnvironment, getHost, getProject, getThread } from "@bb/db";
+import {
+  getEnvironment,
+  getHost,
+  getProject,
+  getThread,
+  getAgentTeamRuntimeContext,
+} from "@bb/db";
 import { PLUGIN_DYNAMIC_INSTRUCTIONS_MAX_CHARS } from "@get-bb/plugin-sdk/internal/host-policy";
 import type {
   DynamicTool,
@@ -41,6 +47,10 @@ import { resolveDeprecatedWorkspaceProvisionType } from "../environments/environ
 import { markTurnTraceSpan } from "../system/turn-trace.js";
 import { sliceUtf16Head } from "@bb/text-utils";
 import { resolveAgentTeamRoleInstructions } from "../teams/agent-team-runtime-context.js";
+import {
+  buildAgentTeamTools,
+  resolveAgentTeamOperationName,
+} from "../teams/agent-team-tool-definitions.js";
 
 const UPDATE_ENVIRONMENT_DIRECTORY_INSTRUCTIONS =
   "If the user asks you to move this thread to another checkout, worktree, or directory, make sure the target directory exists, then call `update_environment_directory` with its absolute path. After it succeeds, end the current turn; bb starts the next turn in the updated environment automatically so you can continue there.";
@@ -95,6 +105,18 @@ interface DynamicToolContribution {
 function resolveDynamicTools(
   pluginTools: ReturnType<typeof listPluginAgentTools>,
 ): DynamicToolContribution[] {
+  if (
+    pluginTools.some(
+      (contribution) =>
+        resolveAgentTeamOperationName(contribution.tool.name) !== null,
+    )
+  ) {
+    throw new ApiError(
+      409,
+      "agent_team_tool_name_reserved",
+      "A plugin tool conflicts with a reserved team operation",
+    );
+  }
   return [
     {
       tool: UPDATE_ENVIRONMENT_DIRECTORY_TOOL,
@@ -288,6 +310,14 @@ export async function resolveThreadRuntimeCommandConfig(
     args.thread.id,
   );
   if (teamInstructions !== null) instructionSections.unshift(teamInstructions);
+  const teamContext = getAgentTeamRuntimeContext(deps.db, args.thread.id);
+  if (teamContext !== null)
+    dynamicTools.push(
+      ...buildAgentTeamTools(
+        teamContext.request.snapshot,
+        teamContext.task.roleId,
+      ),
+    );
   markTurnTraceSpan("runtimeConfig.built");
   return {
     additionalWorkspaceFolders,

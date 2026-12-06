@@ -13,6 +13,7 @@ import {
   markThreadDeleted,
   enqueueAgentTeamTaskInTransaction,
   assertAgentTeamDispatchInTransaction,
+  type DbTransaction,
 } from "@bb/db";
 import {
   describeSessionOptionConflict,
@@ -89,6 +90,7 @@ interface CreateProvisioningThreadArgs {
     taskId: string;
     taskGeneration: number;
     requestGeneration: number;
+    beforeCommit?: (tx: DbTransaction) => void;
   };
   environmentId: string | null;
   defaultModel: string | null;
@@ -526,8 +528,22 @@ async function createPendingThreadAndAttemptFirstDispatch(
                 "Managed task execution parameters must be explicit",
               );
             }
+            managedTask.beforeCommit?.(tx);
+            if (
+              args.request.parentThreadId !== undefined &&
+              args.request.parentThreadId !== null
+            ) {
+              assertValidParentThread(
+                { db: tx },
+                {
+                  parentThreadId: args.request.parentThreadId,
+                },
+              );
+            }
             const execution = enqueueAgentTeamTaskInTransaction(tx, {
-              ...managedTask,
+              taskId: managedTask.taskId,
+              taskGeneration: managedTask.taskGeneration,
+              requestGeneration: managedTask.requestGeneration,
               threadId,
             });
             assertAgentTeamDispatchInTransaction(tx, {

@@ -1,0 +1,153 @@
+import { z } from "zod";
+import type { AgentTeamDefinition, DynamicTool } from "@bb/domain";
+
+export const AGENT_TEAM_TOOL_NAMES = {
+  delegate: "managed_delegate",
+  yield: "managed_yield",
+  verify: "managed_verify",
+  results: "managed_results",
+} as const;
+
+const identifier = z
+  .string()
+  .min(1)
+  .max(128)
+  .refine((value) => value === value.trim());
+
+export const agentTeamDelegateInputSchema = z.strictObject({
+  roleId: identifier,
+  prompt: z
+    .string()
+    .min(1)
+    .max(100000)
+    .refine((value) => value.trim().length > 0),
+});
+
+export const agentTeamYieldInputSchema = z.strictObject({
+  awaitedTaskIds: z
+    .array(identifier)
+    .min(1)
+    .max(1000)
+    .refine((ids) => new Set(ids).size === ids.length),
+});
+
+export const agentTeamVerifyInputSchema = z.strictObject({
+  resultId: identifier,
+  verdict: z.enum(["accepted", "rejected"]),
+  evidence: z.strictObject({
+    summary: z.string().min(1).max(4000),
+    references: z.array(z.string().min(1).max(1000)).min(1).max(100),
+  }),
+});
+
+export const agentTeamResultsInputSchema = z.strictObject({
+  limit: z.number().int().min(1).max(10).default(1),
+  afterResultId: identifier.optional(),
+  afterCancellationId: identifier.optional(),
+});
+
+export function resolveAgentTeamOperationName(
+  name: string,
+): keyof typeof AGENT_TEAM_TOOL_NAMES | null {
+  switch (name) {
+    case AGENT_TEAM_TOOL_NAMES.delegate:
+      return "delegate";
+    case AGENT_TEAM_TOOL_NAMES.yield:
+      return "yield";
+    case AGENT_TEAM_TOOL_NAMES.verify:
+      return "verify";
+    case AGENT_TEAM_TOOL_NAMES.results:
+      return "results";
+    default:
+      return null;
+  }
+}
+
+export const AGENT_TEAM_TOOLS: DynamicTool[] = [
+  {
+    name: AGENT_TEAM_TOOL_NAMES.delegate,
+    description:
+      "Delegate a task to an allowed role in this accepted team. The server derives your current task and account scope. Repeat the same call ID only with the same arguments. After delegating, call managed_yield for the direct children you need and end this turn so their queued work can run.",
+    inputSchema: z.toJSONSchema(agentTeamDelegateInputSchema),
+    presentation: {
+      label: {
+        pending: "Delegating team task",
+        completed: "Delegated team task",
+      },
+      icon: { glyph: "GitBranch" },
+    },
+  },
+  {
+    name: AGENT_TEAM_TOOL_NAMES.yield,
+    description:
+      "Wait for the specified direct child tasks of your current accepted team task. Then end this turn to release capacity. The server resumes this same thread after their results or confirmed cancellations are available. A received report is not yet a verified result.",
+    inputSchema: z.toJSONSchema(agentTeamYieldInputSchema),
+    presentation: {
+      label: {
+        pending: "Waiting for child tasks",
+        completed: "Waiting for child tasks",
+      },
+      icon: { glyph: "Clock" },
+    },
+  },
+  {
+    name: AGENT_TEAM_TOOL_NAMES.results,
+    description:
+      "Read a bounded page of child results and confirmed cancellations included in your current team continuation. Use the independent returned cursors to inspect additional pages. Reports remain unverified until explicitly reviewed with managed_verify.",
+    inputSchema: z.toJSONSchema(agentTeamResultsInputSchema),
+    presentation: {
+      label: {
+        pending: "Reading team results",
+        completed: "Read team results",
+      },
+      icon: { glyph: "FileText" },
+    },
+  },
+  {
+    name: AGENT_TEAM_TOOL_NAMES.verify,
+    description:
+      "Accept or reject an included direct child's result after inspecting its evidence. Supply a concrete summary and references to checks or artifacts you actually reviewed. This does not grant owner authority or access to sibling tasks.",
+    inputSchema: z.toJSONSchema(agentTeamVerifyInputSchema),
+    presentation: {
+      label: {
+        pending: "Reviewing team result",
+        completed: "Reviewed team result",
+      },
+      icon: { glyph: "Check" },
+    },
+  },
+];
+
+export function buildAgentTeamTools(
+  definition: AgentTeamDefinition,
+  roleId: string,
+): DynamicTool[] {
+  const role = definition.roles.find((entry) => entry.id === roleId);
+  if (role === undefined) throw new Error("Accepted team role is unavailable");
+  const allowedRoles = role.delegation.enabled
+    ? definition.roles.filter((entry) =>
+        role.delegation.allowedRoleIds.includes(entry.id),
+      )
+    : [];
+  return AGENT_TEAM_TOOLS.flatMap((tool) => {
+    if (tool.name !== AGENT_TEAM_TOOL_NAMES.delegate) return [tool];
+    if (allowedRoles.length === 0) return [];
+    return [
+      {
+        ...tool,
+        inputSchema: z.toJSONSchema(
+          agentTeamDelegateInputSchema.extend({
+            roleId: z
+              .enum(allowedRoles.map((entry) => entry.id))
+              .describe(
+                "Allowed roles in this accepted team: " +
+                  allowedRoles
+                    .map((entry) => entry.id + ": " + entry.name)
+                    .join("; "),
+              ),
+          }),
+        ),
+      },
+    ];
+  });
+}

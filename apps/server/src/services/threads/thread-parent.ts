@@ -1,9 +1,14 @@
-import { getThread, listNonDeletedChildThreads } from "@bb/db";
+import {
+  getThread,
+  listNonDeletedChildThreads,
+  type DbQueryConnection,
+} from "@bb/db";
 import type { Thread, ThreadEventTurnStatus } from "@bb/domain";
-import type { AppDeps } from "../../types.js";
 import { throwParentThreadInvalid } from "../lib/lifecycle-api-errors.js";
 
 const MAX_THREAD_HIERARCHY_DEPTH = 4;
+
+type ParentThreadDeps = { db: DbQueryConnection };
 
 export type ParentNotificationOutcome =
   | ThreadEventTurnStatus
@@ -70,7 +75,7 @@ export function isLiveParentThread(args: IsLiveParentThreadArgs): boolean {
 }
 
 function resolveParentDepth(
-  deps: Pick<AppDeps, "db">,
+  deps: ParentThreadDeps,
   args: ResolveParentDepthArgs,
 ): number {
   let depth = 0;
@@ -100,7 +105,7 @@ function resolveParentDepth(
 }
 
 function resolveThreadSubtreeDepth(
-  deps: Pick<AppDeps, "db">,
+  deps: ParentThreadDeps,
   args: ResolveThreadSubtreeDepthArgs,
 ): number {
   if (args.visitedThreadIds.has(args.threadId)) {
@@ -129,7 +134,7 @@ interface CanThreadSpawnChildArgs {
 }
 
 export function canThreadSpawnChild(
-  deps: Pick<AppDeps, "db">,
+  deps: ParentThreadDeps,
   args: CanThreadSpawnChildArgs,
 ): boolean {
   const depth = resolveParentDepth(deps, {
@@ -139,7 +144,7 @@ export function canThreadSpawnChild(
 }
 
 export function assertValidParentThread(
-  deps: Pick<AppDeps, "db">,
+  deps: ParentThreadDeps,
   args: AssertValidParentThreadArgs,
 ): Thread {
   const parentThread = getThread(deps.db, args.parentThreadId);

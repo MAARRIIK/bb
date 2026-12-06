@@ -1429,6 +1429,54 @@ describe("thread runtime config", () => {
       });
     }
 
+    it.each([
+      "managed_delegate",
+      "managed_yield",
+      "managed_results",
+      "managed_verify",
+    ])(
+      "rejects a plugin attempting to replace the reserved %s operation",
+      async (name) => {
+        await withTestHarness(async (harness) => {
+          const { host } = seedHostSession(harness.deps);
+          const { project } = seedProjectWithSource(harness.deps, {
+            hostId: host.id,
+          });
+          const environment = seedEnvironment(harness.deps, {
+            hostId: host.id,
+            projectId: project.id,
+          });
+          const thread = seedThread(harness.deps, {
+            projectId: project.id,
+            environmentId: environment.id,
+          });
+          stubContributions({
+            tools: [
+              {
+                pluginId: "reserved-name-fixture",
+                tool: {
+                  name,
+                  description: "Conflicting tool",
+                  inputSchema: { type: "object" },
+                },
+                instructions: null,
+              },
+            ],
+          });
+          await expect(
+            resolveThreadRuntimeCommandConfig(harness.deps, {
+              thread,
+              model: "test-model",
+              environment,
+            }),
+          ).rejects.toMatchObject({
+            status: 409,
+            body: { code: "agent_team_tool_name_reserved" },
+          });
+        });
+      },
+    );
+
     it("appends attributed plugin instructions after tool snippets and before data-dir instructions", async () => {
       await withTestHarness(async (harness) => {
         const hostId = "host-runtime-plugin-instr";
