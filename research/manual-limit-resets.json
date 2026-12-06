@@ -1,5 +1,5 @@
 {
-  "verifiedDate": "2026-12-05",
+  "verifiedDate": "2026-12-07",
   "purpose": "Public-source capability research for AI IDE prototype; no account or live quota inspection",
   "statusSemantics": {
     "confirmed": "Supported by cited official source; not proof of this account eligibility or balance",
@@ -14,7 +14,11 @@
     "paidResetIncluded": false,
     "scheduledRefreshIncluded": false,
     "enableResetOnlyWithConfirmedAdapterAndKnownPositiveBalance": true,
-    "prototypeActionsMustBeMarkedSimulation": true
+    "prototypeActionsMustBeMarkedSimulation": true,
+    "userAutoresetEnabledByDefault": false,
+    "agentMayConsumeOrRedeemDuringQAOrM8": false,
+    "syntheticTestsOnlyForResetPaths": true,
+    "userInitiatedResetControlMayBeOffered": true
   },
   "providers": [
     {
@@ -75,7 +79,7 @@
       "countCapability": "unknown",
       "readCapability": "unknown",
       "actionCapability": "unknown",
-      "scope": "Official docs confirm scheduled quota refresh and paid/promotional overage credits, not user-redeemable banked quota-reset grants. /usage and /quota refresh observations/configuration, not allowance.",
+      "scope": "Official docs confirm scheduled quota refresh and paid/promotional overage credits, not user-redeemable banked quota-reset grants. /usage and /quota refresh observations/configuration, not allowance. Distinguish personal Antigravity plan quota/AI credits from Google Cloud Gemini Code Assist project quotas.",
       "sourceIds": [
         "antigravity-plans",
         "antigravity-usage"
@@ -89,10 +93,11 @@
       "countCapability": "unknown",
       "readCapability": "unknown",
       "actionCapability": "unknown",
-      "scope": "Qwen Account subscription, QwenCloud Token Plan, Alibaba ModelStudio Coding/Token Plans and standard API billing are separate routes. Subscription quota.reset_at describes scheduled recovery only. No official manual banked-reset grant/count/action located.",
+      "scope": "Qwen Account subscription, QwenCloud Token Plan, Alibaba ModelStudio Coding/Token Plans and standard API billing are separate routes. Subscription quota.reset_at describes scheduled recovery only. No official manual banked-reset grant/count/action located. Alibaba Model Studio Coding Plan is a distinct subscription route: 5-hour, weekly, and monthly quotas auto-reset; the console shows overall usage/remaining but not token or per-model usage. Reset API key means credential rotation, not quota reset.",
       "sourceIds": [
         "qwen-auth",
-        "qwen-subscription"
+        "qwen-subscription",
+        "alibaba-coding-plan-faq"
       ]
     },
     {
@@ -108,6 +113,60 @@
         "kimi-membership",
         "kimi-error",
         "kimi-overview"
+      ]
+    },
+    {
+      "provider": "opencode-go",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "countCapability": "unknown",
+      "readCapability": "unknown",
+      "actionCapability": "unknown",
+      "transport": "Official authenticated OpenCode Go usage endpoint; account key was not used. Only Go subscription route, not BYOK or Console balance.",
+      "scope": "Scheduled rolling 5-hour, weekly, and monthly Go allowances. Console Extra Usage spends Console credits when enabled; it is a separate paid-balance route, not a reset grant. No official manual grant inventory or consume action located.",
+      "implementation": "Candidate for a read-only exact-Go-key usage-window adapter. Show rolling/weekly/monthly as scheduled limits. Keep Go allowance distinct from Console credit balance and BYOK upstream billing. No manual reset action is proven.",
+      "sourceIds": [
+        "opencode-go-usage"
+      ],
+      "usageReadCapability": "confirmed_for_go_usage_windows",
+      "usageReadMethod": "GET https://opencode.ai/inference/go/v1/usage (Bearer Go key)",
+      "usageReadFields": [
+        "usage.rolling.status/percent/resetsAt",
+        "usage.weekly.status/percent/resetsAt",
+        "usage.monthly.status/percent/resetsAt"
+      ]
+    },
+    {
+      "provider": "openrouter",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "countCapability": "unknown_for_upstream_quotas",
+      "readCapability": "unknown_for_upstream_quotas",
+      "actionCapability": "unknown",
+      "transport": "OpenRouter API-key/credit platform, free-model rate caps, and upstream provider billing are distinct routes. No key was used.",
+      "scope": "OpenRouter docs distinguish paid-model upstream provider limits, OpenRouter free-model request caps, account credit balance, and configurable per-key spend caps. Credits are purchased balance, not reset grants. Upstream limit/reset varies by selected provider. No unified manual reset inventory/action documented.",
+      "implementation": "Do not present a single “available resets” number. Preserve source/limit classification: upstream provider cap, OpenRouter free request rate cap, key spend cap, credits balance. Keep any credits balance read separate from usage and never imply it resets upstream quota.",
+      "sourceIds": [
+        "openrouter-pricing",
+        "openrouter-support"
+      ]
+    },
+    {
+      "provider": "ollama",
+      "manualResetCapability": "unknown",
+      "availableResets": null,
+      "accountObservation": "not_checked",
+      "countCapability": "unknown",
+      "readCapability": "unknown_for_cloud_usage_api",
+      "actionCapability": "unknown",
+      "transport": "Local self-hosted inference vs Ollama Cloud plan and pay-as-you-go balance are distinct.",
+      "scope": "Current new Cloud Pro/Max/Team included token-priced usage is refreshed monthly; separately purchased usage credits form a balance. Local model runs are not cloud plan quota. The reviewed public docs do not document a banked/manual reset grant or public machine-readable usage read/consume API.",
+      "implementation": "Separate cloud included monthly usage, purchased credit balance, and local route. Account Usage page is a product-view fallback; do not claim a machine API, reset action, or account balance without a documented account-bound read.",
+      "sourceIds": [
+        "ollama-pricing",
+        "ollama-transparent-pricing"
       ]
     }
   ],
@@ -183,6 +242,55 @@
       "url": "https://www.kimi.com/en/help/membership/membership-overview",
       "title": "Kimi membership subscription benefits",
       "accessedDate": "2026-12-05"
+    },
+    {
+      "id": "opencode-go-usage",
+      "url": "https://opencode.ai/docs/console/go/",
+      "title": "OpenCode Go: Usage limits and Usage endpoint",
+      "accessedDate": "2026-12-07"
+    },
+    {
+      "id": "openrouter-pricing",
+      "url": "https://openrouter.ai/pricing",
+      "title": "OpenRouter pricing: Usage and Rate Limits",
+      "accessedDate": "2026-12-07"
+    },
+    {
+      "id": "openrouter-support",
+      "url": "https://openrouter.ai/support/",
+      "title": "OpenRouter support: credits and usage monitoring",
+      "accessedDate": "2026-12-07"
+    },
+    {
+      "id": "ollama-pricing",
+      "url": "https://ollama.com/pricing",
+      "title": "Ollama Pricing: Usage and monthly included usage",
+      "accessedDate": "2026-12-07"
+    },
+    {
+      "id": "ollama-transparent-pricing",
+      "url": "https://ollama.com/blog/transparent-pricing",
+      "title": "Ollama's transparent pricing",
+      "accessedDate": "2026-12-07"
+    },
+    {
+      "id": "alibaba-coding-plan-faq",
+      "url": "https://help.aliyun.com/en/model-studio/coding-plan-faq",
+      "title": "Coding Plan FAQ — Alibaba Cloud Model Studio",
+      "accessedDate": "2026-12-07"
     }
-  ]
+  ],
+  "reviewUpdate": {
+    "date": "2026-12-07",
+    "scope": "Official public source review of OpenCode Go, OpenRouter, Ollama Cloud/local, and Alibaba Coding Plan / Qwen route distinction. No account access or authenticated requests.",
+    "latestUserConstraint": {
+      "noAgentResetOrRedemption": true,
+      "noRealGrantConsumptionForQAOrM8": true,
+      "noEnablingUserAutoreset": true,
+      "syntheticTestsOnly": true,
+      "userInitiatedProductActionMayRemainAvailable": true,
+      "meaning": "Do not consume/redeem a real grant or enable user auto-reset in this research/QA/M8 work. This does not forbid offering a clearly user-initiated product action or opt-in UX, subject to the applicable confirmed adapter and user confirmation."
+    },
+    "importantCapabilitySemantics": "Do not label a provider or route machine reset unsupported unless an official source explicitly excludes that action/surface. Missing documentation is unknown. A usage-read endpoint is not a reset consume endpoint."
+  }
 }

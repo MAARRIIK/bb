@@ -576,7 +576,7 @@
         "F40",
         "F41"
       ],
-      "authorizedScope": "Existing local IDE integration/update, real configured sign-in and functional operations are authorized; no blanket separate-permission gate. Product confirmations and account/scope/safety guards remain.",
+      "authorizedScope": "Existing local IDE integration/update, real configured sign-in and functional operations are authorized. Latest user instruction prohibits agents from consuming/redeeming real user reset grants, including QA/M8; reset checks use fake/synthetic adapters. Auto-reset defaults OFF and only the user may enable it. Product confirmations and account/scope/safety guards remain.",
       "workPackages": [
         "Inventory actual installed source/build SHA, server/daemon/plugins/profile, PID/ports and data directories; create private installation/profile/data backup and verify a recovery path preserving projects/history/settings/skills/MCP/plugins/connections/secrets.",
         "Review code for all41 functions across UI, shared server/SDK/CLI, daemon/providers, SQLite/migrations, auth and journals; fix defects and verify concurrency, Stop/retry/restart/recovery and no duplicate work or spending.",
