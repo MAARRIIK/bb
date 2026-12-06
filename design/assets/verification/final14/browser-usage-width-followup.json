@@ -1,0 +1,25 @@
+{
+  "text": "{\"evidence\":[{\"width\":1512,\"minWidth\":\"1000px\",\"tableWidth\":1104,\"containerWidth\":1132,\"scrollWidth\":1132,\"scrollLeft\":0,\"first5\":[163.1875,163.1875,163.1875,163.1875,163.25],\"providers\":[{\"brand\":\"Codex\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Основной\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Codex\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Рабочий\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Codex\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Резервный\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Claude Code\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Основной\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Claude Code\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Рабочий\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Antigravity\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Основной\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Qwen Code\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Основной\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Kimi Code\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Основной\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Ollama\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Основной\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"}],\"actions\":{\"x\":1278,\"right\":1458,\"insideRight\":true},\"overflow\":\"auto\"},{\"width\":1280,\"minWidth\":\"1000px\",\"tableWidth\":1000,\"containerWidth\":900,\"scrollWidth\":1028,\"scrollLeft\":128,\"first5\":[142.390625,142.390625,142.390625,142.390625,142.4375],\"providers\":[{\"brand\":\"Codex\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Основной\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Codex\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Рабочий\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Codex\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Резервный\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Claude Code\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Основной\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Claude Code\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Рабочий\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Antigravity\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Основной\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Qwen Code\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Основной\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Kimi Code\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Основной\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"},{\"brand\":\"Ollama\",\"brandHeight\":20.796875,\"brandLineHeight\":\"20.8px\",\"profile\":\"Основной\",\"profileHeight\":19.1875,\"brandWrap\":\"nowrap\",\"wordBreak\":\"normal\"}],\"actions\":{\"x\":1046,\"right\":1226,\"insideRight\":true},\"overflow\":\"auto\"}]}\n\n{\n  picker: {\n    opacity: '1',\n    background: 'rgb(42, 42, 42)',\n    transform: 'matrix(1, 0, 0, 1, 0, 0)',\n    animation: 'none',\n    activeAnimations: 0\n  }\n}\n\n{\n  \"path\": \"[session storage]/tmp/shot-1796515100866-3.jpg\",\n  \"width\": 1280,\n  \"height\": 831,\n  \"scale\": 0.8466\n}",
+  "images": [
+    {
+      "path": "browser-usage-width-followup-1.jpg",
+      "mimeType": "image/jpeg",
+      "width": 1280,
+      "height": 762
+    },
+    {
+      "path": "browser-usage-width-followup-2.jpg",
+      "mimeType": "image/jpeg",
+      "width": 1280,
+      "height": 900
+    },
+    {
+      "path": "browser-usage-width-followup-3.jpg",
+      "mimeType": "image/jpeg",
+      "width": 1280,
+      "height": 831
+    }
+  ],
+  "exitCode": 0,
+  "hostId": "host_rmfs8j8ztw"
+}

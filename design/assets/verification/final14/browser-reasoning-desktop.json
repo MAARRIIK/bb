@@ -1,0 +1,19 @@
+{
+  "text": "{\n  popup: { x: 775.5, y: 17, w: 430, h: 658.6875, right: 1205.5, bottom: 675.6875 },\n  rail: [],\n  labels: [\n    { label: 'Низкая', rect: { x: 792.5, y: 544.75, w: 62.71875, h: 30, right: 855.21875, bottom: 574.75 } },\n    {\n      label: 'Средняя',\n      rect: { x: 859.21875, y: 544.75, w: 70.984375, h: 30, right: 930.203125, bottom: 574.75 }\n    },\n    {\n      label: 'Высокая',\n      rect: { x: 934.203125, y: 544.75, w: 70.90625, h: 30, right: 1005.109375, bottom: 574.75 }\n    },\n    {\n      label: 'Extra High',\n      rect: { x: 1009.109375, y: 544.75, w: 79.265625, h: 30, right: 1088.375, bottom: 574.75 }\n    },\n    { label: 'Max', rect: { x: 1092.375, y: 544.75, w: 44.046875, h: 30, right: 1136.421875, bottom: 574.75 } },\n    { label: 'Ultra', rect: { x: 1140.421875, y: 544.75, w: 48.078125, h: 30, right: 1188.5, bottom: 574.75 } }\n  ],\n  fast: 'row',\n  searchBorder: '1px',\n  inputBorder: '0px',\n  accountBorder: '1px'\n}\n\n{\n  narrow: {\n    viewport: 480,\n    popup: { x: 12, right: 442 },\n    buttons: [\n      { label: 'Низкая', x: 29, right: 91.71875, y: 557.109375, w: 62.71875 },\n      { label: 'Средняя', x: 95.71875, right: 166.703125, y: 557.109375, w: 70.984375 },\n      { label: 'Высокая', x: 170.703125, right: 241.609375, y: 557.109375, w: 70.90625 },\n      { label: 'Extra High', x: 245.609375, right: 324.875, y: 557.109375, w: 79.265625 },\n      { label: 'Max', x: 328.875, right: 372.921875, y: 557.109375, w: 44.046875 },\n      { label: 'Ultra', x: 376.921875, right: 425, y: 557.109375, w: 48.078125 }\n    ]\n  },\n  selected: 'Ultra'\n}\n\n{\n  \"path\": \"[session storage]/tmp/shot-1796514601689-2.jpg\",\n  \"width\": 480,\n  \"height\": 900,\n  \"scale\": 1\n}",
+  "images": [
+    {
+      "path": "browser-reasoning-desktop-1.jpg",
+      "mimeType": "image/jpeg",
+      "width": 1200,
+      "height": 779
+    },
+    {
+      "path": "browser-reasoning-desktop-2.jpg",
+      "mimeType": "image/jpeg",
+      "width": 480,
+      "height": 900
+    }
+  ],
+  "exitCode": 0,
+  "hostId": "host_rmfs8j8ztw"
+}

@@ -1,0 +1,62 @@
+[
+  {
+    "name": "Twelve providers have separate WEB group and no invented connections",
+    "status": "passed"
+  },
+  {
+    "name": "Reasoning capabilities are explicit per known model; unknown has no levels",
+    "status": "passed"
+  },
+  {
+    "name": "Auto reset OFF by default; enabling full/nonzero limit consumes nothing",
+    "status": "passed"
+  },
+  {
+    "name": "One exhaustion consumes one credit with identity isolation and shared log",
+    "status": "passed"
+  },
+  {
+    "name": "Duplicate stale zero/same epoch survives render/reload without a second credit",
+    "status": "passed"
+  },
+  {
+    "name": "New explicit exhaustion creates a new epoch; OFF remains available at zero credits",
+    "status": "passed"
+  },
+  {
+    "name": "Unknown/unsupported/expired auto reset never guesses or consumes",
+    "status": "passed"
+  },
+  {
+    "name": "Manual non-exhausted reset shares validation and is idempotent",
+    "status": "passed"
+  },
+  {
+    "name": "Picker model change validates unsupported depth without changing another chat",
+    "status": "passed"
+  },
+  {
+    "name": "Blank role validation prioritizes model/account before unsupported depth",
+    "status": "passed"
+  },
+  {
+    "name": "Legacy instructions are empty and never copied from memory",
+    "status": "passed"
+  },
+  {
+    "name": "Role form raw multiline text saves independently, revision only on normalized changes",
+    "status": "passed"
+  },
+  {
+    "name": "Manual start freezes all role instructions; later role edits cannot change a child execution",
+    "status": "passed"
+  },
+  {
+    "name": "Explicit manual retry captures a new request and preserves old execution history",
+    "status": "passed"
+  },
+  {
+    "name": "Escaped snapshot preview, legacy completion and reload preserve honest history",
+    "status": "passed"
+  }
+]

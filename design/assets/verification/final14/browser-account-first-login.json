@@ -1,0 +1,6 @@
+{
+  "text": "{\"routeField\":false,\"nameLabel\":\"Название аккаунта · необязательно\",\"centered\":true,\"routeBefore\":\"Профиль проекта\",\"routeAfter\":\"Профиль проекта\",\"nameBefore\":\"Рабочий\",\"nameAfter\":\"Рабочий\",\"created\":{\"id\":\"acc_cb8cb16f\",\"name\":\"Профиль 4\",\"route\":\"Напрямую\",\"status\":\"login\",\"autoReset\":false,\"availableResets\":null,\"quota\":null,\"reset\":\"не получен\",\"default\":false,\"checked\":null},\"finalStatus\":\"ready\",\"countBefore\":3,\"countAfter\":4,\"routeCells\":0,\"sensitiveInputs\":0,\"modal\":\"Вход · Codex×\\n  OpenAI\\n  \\n\\nПрофиль 4Отдельный профиль авторизацииПодключение показано как локальная демонстрация. Реальные CLI, API, OAuth и учётная запись не используются. Ключи и пароли здесь не запрашиваются. Кнопка меняет только учебный статус профиля.ОтменаЗавершить учебный вход\"}\n",
+  "images": [],
+  "exitCode": 0,
+  "hostId": "host_rmfs8j8ztw"
+}

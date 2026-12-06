@@ -1,0 +1,300 @@
+{
+  "title": "Независимая приёмка настроек интерактивного прототипа",
+  "version": "tag15",
+  "sourceBefore": {
+    "app": "d61c77e6cc6102d7e12610aeadba1eb93f1e3d6748b77bc0c08adc60d850cd4b",
+    "data": "e5bf49eaf92d9a52b1cc6a52ea0984bbd729ce8d6599faa1d70f4ffe6f141d43",
+    "instructions": "c6b2a5fc83a255a80fb37e3c80bbbb4b7acc9eaeaf2a610ce4b73b180226df84"
+  },
+  "sourceAfter": {
+    "app": "d61c77e6cc6102d7e12610aeadba1eb93f1e3d6748b77bc0c08adc60d850cd4b",
+    "data": "e5bf49eaf92d9a52b1cc6a52ea0984bbd729ce8d6599faa1d70f4ffe6f141d43",
+    "instructions": "c6b2a5fc83a255a80fb37e3c80bbbb4b7acc9eaeaf2a610ce4b73b180226df84"
+  },
+  "environment": "Независимые синтетические сценарии Node vm используют код актуального workspace, настоящие обработчики form/submit и действий, искусственный DOM и localStorage. Вторую браузерную сессию не открывали. Проверки R4 и событий I1 подкреплены фактической сессией автора и его файлами вывода. Источник обновлений квоты смоделирован.",
+  "checklist": "/tmp/team-controls-acceptance-ru.md",
+  "runner": "/tmp/controls-independent-run.mjs",
+  "vmEvidence": "/tmp/controls-independent-vm-retake.json",
+  "cases": [
+    {
+      "id": "A1",
+      "status": "passed",
+      "evidence": {
+        "first": "acc_7eee50bd",
+        "second": "acc_b60c9b23",
+        "default": false,
+        "enabledAfterReload": true,
+        "disabledAfterReload": false
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "A2",
+      "status": "passed",
+      "evidence": {
+        "ineligibleFixtures": 5,
+        "spendEvents": 0,
+        "offAlwaysAccessible": true,
+        "unsupportedProvider": "openrouter"
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "A3",
+      "status": "passed",
+      "evidence": {
+        "trajectory": [
+          100,
+          1,
+          null,
+          0
+        ],
+        "epoch": "A3-e1",
+        "remaining": 1
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "A4",
+      "status": "passed",
+      "evidence": {
+        "epochs": [
+          "A4-e1",
+          "A4-e2"
+        ],
+        "credits": 1
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "A5",
+      "status": "passed",
+      "evidence": {
+        "cancelled": true,
+        "immediateAndDelayedStaleConfirmationRejected": true
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "R1",
+      "status": "passed",
+      "evidence": {
+        "demoOnly": true,
+        "expandedModel": "gpt-6.2-sol",
+        "baselineModel": "gpt-6.1-sol",
+        "base": [
+          "Low",
+          "Medium",
+          "High"
+        ],
+        "expanded": [
+          "Low",
+          "Medium",
+          "High",
+          "Extra High",
+          "Max",
+          "Ultra"
+        ]
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "R2",
+      "status": "passed",
+      "evidence": {
+        "chatIds": [
+          "chat_7e280a8f",
+          "chat_9d9cc650"
+        ],
+        "levels": [
+          "Max",
+          "Extra High"
+        ],
+        "role": "role_430502c4",
+        "request": "request_38bb7408",
+        "roleLevel": "Ultra"
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "R3",
+      "status": "passed",
+      "evidence": {
+        "oldSoloDraft": "retained",
+        "unsupportedRoleSave": "rejected",
+        "legacyBadRequest": "failed"
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "R4",
+      "status": "passed",
+      "evidence": {
+        "labels": [
+          "Низкая",
+          "Средняя",
+          "Высокая",
+          "Extra High",
+          "Max",
+          "Ultra"
+        ],
+        "layout": "Проверены координаты и Enter Browser Automation, см. browserEvidence.R4"
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "I1",
+      "status": "passed",
+      "evidence": {
+        "roleIds": [
+          "role_242b4994",
+          "role_cf1399aa"
+        ],
+        "revisions": [
+          1,
+          1
+        ],
+        "providerTabAndEscape": "Проверена реальная смена на OpenRouter + Escape, см. browserEvidence.I1"
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "I2",
+      "status": "passed",
+      "evidence": {
+        "literal": "<b>роль</b>",
+        "multiline": true,
+        "emptyRoleRules": true,
+        "teamRulesRetained": true
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "I3",
+      "status": "passed",
+      "evidence": {
+        "accepted": [
+          20000,
+          10000
+        ],
+        "rejected": [
+          20001,
+          10001
+        ],
+        "revisionOnUnchangedNormalized": 1
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "I4",
+      "status": "passed",
+      "evidence": {
+        "request": "request_5354698b",
+        "source": "message_42bd8a7b",
+        "completedChildren": [
+          "task_e246f232",
+          "task_98037bd1"
+        ],
+        "newRequest": "request_97250855"
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "I5",
+      "status": "passed",
+      "evidence": {
+        "stopped": "request_7b8e96f1",
+        "unaffected": "request_44d5feac",
+        "manualBefore": "instruction-request_b02d6df6",
+        "manualAfter": "instruction-request_c63a421f",
+        "chatMessageCount": 6
+      },
+      "acceptance": "passed"
+    },
+    {
+      "id": "I6",
+      "status": "passed",
+      "evidence": {
+        "legacyTask": "task_f67e2d0c",
+        "revision": 0,
+        "graphAndMemoryUnchanged": true
+      },
+      "acceptance": "passed"
+    }
+  ],
+  "catalogEvidence": "/tmp/controls-independent-catalog-retake.json",
+  "vmPassed": 15,
+  "vmTotal": 15,
+  "ownerEvidence": "/Users/kirillmarisov/.ai-ide/thread-storage/thr_7ajygdhekk/prototype-final14/integration-tests.json",
+  "browserStatus": "Сверены исходные команды и фактические ответы Browser Automation владельца",
+  "findings": [
+    {
+      "id": "A5",
+      "status": "fixed",
+      "title": "Устаревший диалог ручного сброса списывает кредит после автосброса и обновления квоты",
+      "file": "design/ai-ide-prototype/app.js",
+      "line": 163,
+      "additionalLine": 164,
+      "observed": "credits 3→2→1, quota 0→100→49→100",
+      "scope": "Обновление после учебного автосброса смоделировано. Немедленное повторное подтверждение при 100% корректно отклоняется. Реальные квоты не затрагивались.",
+      "verified": "До исправления наблюдалось два лишних списания в двух сценариях. На d61c77e оба stale token недействительны. Положительные тесты свежего ручного подтверждения, ручного первого списания и одновременного сброса чужого профиля прошли."
+    }
+  ],
+  "initialSource": {
+    "app": "50650b148a25c95584008dab96276f2d8bc17bf9484e9428ef8cce8d37458def",
+    "data": "e5bf49eaf92d9a52b1cc6a52ea0984bbd729ce8d6599faa1d70f4ffe6f141d43",
+    "instructions": "c6b2a5fc83a255a80fb37e3c80bbbb4b7acc9eaeaf2a610ce4b73b180226df84"
+  },
+  "initialVmEvidence": "/tmp/controls-independent-vm.json",
+  "initialRaceEvidence": "/tmp/controls-independent-race-tag14.json",
+  "raceEvidence": "/tmp/controls-independent-race-retake.json",
+  "raceRunner": "/tmp/controls-independent-race.mjs",
+  "racePassed": 6,
+  "raceTotal": 6,
+  "browserEvidence": {
+    "I1": {
+      "source": "/tmp/prototype-final-ui-instructions.js",
+      "readback": "/tmp/prototype-final-ui-instructions-read.json",
+      "draftAfterSwitch": "Не сохранять",
+      "cancelledWith": "Escape",
+      "persisted": {
+        "systemPrompt": "",
+        "rules": "",
+        "revision": 0
+      },
+      "portalEmpty": true
+    },
+    "R4": {
+      "source": "/tmp/prototype-final-ui-layout.js",
+      "log": "/tmp/prototype-final-ui-layout.json",
+      "width": 360,
+      "height": 800,
+      "popupLeft": 12,
+      "popupRight": 348,
+      "firstRowY": 565.796875,
+      "secondRowY": 599.796875,
+      "secondRow": [
+        "Max",
+        "Ultra"
+      ],
+      "rowsMaxRight": 331,
+      "keyboard": "Enter",
+      "selected": "Ultra",
+      "width480": "/tmp/prototype-final-ui-picker.json"
+    },
+    "quota": "/tmp/prototype-final-ui-usage.json",
+    "providers": "/tmp/prototype-final-ui-providers.json"
+  },
+  "tag15": {
+    "appBefore": "6a29cadb975acdabddfdeca091a2a3096a3d464a94467bbf7d043f784a13c2f4",
+    "appAfter": "6a29cadb975acdabddfdeca091a2a3096a3d464a94467bbf7d043f784a13c2f4",
+    "dataBefore": "e5bf49eaf92d9a52b1cc6a52ea0984bbd729ce8d6599faa1d70f4ffe6f141d43",
+    "dataAfter": "e5bf49eaf92d9a52b1cc6a52ea0984bbd729ce8d6599faa1d70f4ffe6f141d43",
+    "instructions": "c6b2a5fc83a255a80fb37e3c80bbbb4b7acc9eaeaf2a610ce4b73b180226df84",
+    "cacheTagChanges": 4,
+    "normalizedAppSHA256": "d61c77e6cc6102d7e12610aeadba1eb93f1e3d6748b77bc0c08adc60d850cd4b",
+    "indexAndTeamPointAtTag15": true,
+    "loadSmoke": "/tmp/controls-independent-catalog-tag15.json",
+    "interpretation": "App после обратной замены четырёх тэгов байт-в-байт совпадает с проверенным исходником. На tag15 выполнена загрузка исходных модулей и проверка каталога. Повтор полного набора не потребовался."
+  }
+}

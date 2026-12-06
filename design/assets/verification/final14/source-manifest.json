@@ -1,0 +1,108 @@
+{
+  "cacheTag": "prototype-final-20261206-15",
+  "functionalBrowserEvidenceTag": "prototype-final-20261206-14 + final15 smoke; tag delta is URL cache release only except approved stale-reset fix included before checks",
+  "origin": "http://localhost:8767",
+  "storage": "ai-ide-prototype-v3",
+  "user127StorageTouched": false,
+  "runtimeSHA256": {
+    "design/ai-ide-prototype/team.html": "85a2c378096206f2cb2226f71498cd54dee118c996050771a0d5ba3606600f06",
+    "design/ai-ide-prototype/index.html": "1a4a7695b15e1f8985577a051a9a1d7ea3a452ba731d2d43453e1cd041796526",
+    "design/ai-ide-prototype/motion-study.html": "2a20c7c484e99e9df6c0b1da0ef41aa04d9165867d236f89f00113161ad2a2e0",
+    "design/ai-ide-prototype/teams.html": "280ae9259fcd229ba1146bfaa601d6990f79112865558af99a2884f41c61165e",
+    "design/ai-ide-prototype/diagnostics.html": "2ce9394c221d8ed246402c58f594b2ed648f400e34a329a0693e45154c4ba02a",
+    "design/ai-ide-prototype/models.html": "af66bacfac07f8e51e02e7b82f33a7112e7266950eab2b7ca1968876841088ac",
+    "design/ai-ide-prototype/automations.html": "b0981077e38b7e0d9e0e453f7a621cb6970dada014ef5f8314ee22e48e6983ba",
+    "design/ai-ide-prototype/usage.html": "ba7337cc36c3349094abc9a0efabec8f3db7dba743ff5e698efeb07251b42f5f",
+    "design/ai-ide-prototype/chat.html": "87bad9576e2229fb021107749a6c9784d7caead6ec6d5b53aa2f8b0ed6c4c448",
+    "design/ai-ide-prototype/app.js": "6a29cadb975acdabddfdeca091a2a3096a3d464a94467bbf7d043f784a13c2f4",
+    "design/ai-ide-prototype/data.js": "e5bf49eaf92d9a52b1cc6a52ea0984bbd729ce8d6599faa1d70f4ffe6f141d43",
+    "design/ai-ide-prototype/icons.js": "991a2d342771431c7431e32d9d6b5f56cf842136ee2fe4f22f01787ac438c7f8",
+    "design/ai-ide-prototype/instructions.js": "c6b2a5fc83a255a80fb37e3c80bbbb4b7acc9eaeaf2a610ce4b73b180226df84",
+    "design/ai-ide-prototype/graph-routing.js": "d6992df107f47f30955d2e3c1d0d91ecc66694851066a06ddd3ebacadf43bed3",
+    "design/ai-ide-prototype/custom-select.js": "fc57ea8cd29ebed171e1df29352766dc1f917a4ec1b48a7a6c7f328691eb9ca7",
+    "design/ai-ide-prototype/theme.css": "f08984d375e8086f8ab89341cfa9d199877d02e80272f4243a87552a5aed63d0",
+    "design/ai-ide-prototype/pickers.css": "d6747079e54d565ed16e502ec329e6af85dcf61f2c53f5f5265659441f236519",
+    "design/ai-ide-prototype/styles.css": "ca6383e0fb0bf2e06fba20b1f82880c19dc9ca216126b909a4811f96dc9f900e",
+    "design/ai-ide-prototype/assets/providers/openrouter-user.svg": "db91aead82a1a1024f2d32391010897b0b9847223fb266f157371687aeffde00",
+    "design/ai-ide-prototype/assets/providers/openrouter-user.png": "7edb9662e1d7e83e1fca780c79412c1c8e3c7c3b0cfbd13ab917dc231b5694c9",
+    "design/ai-ide-prototype/assets/providers/opencode-reviewed.svg": "7e411ab06762c1ebff6be4b96f33170a42a114bb94871f3f47552d74e007c216",
+    "design/ai-ide-prototype/assets/providers/deepseek-color.svg": "0a47d55e6449ef97fb2185020f8118d75ad1ffe5cd711bef6862699f50d5217b"
+  },
+  "entries": {
+    "team.html": {
+      "tag15": 8,
+      "oldTag14": 0
+    },
+    "index.html": {
+      "tag15": 8,
+      "oldTag14": 0
+    },
+    "teams.html": {
+      "tag15": 8,
+      "oldTag14": 0
+    },
+    "diagnostics.html": {
+      "tag15": 8,
+      "oldTag14": 0
+    },
+    "models.html": {
+      "tag15": 8,
+      "oldTag14": 0
+    },
+    "automations.html": {
+      "tag15": 8,
+      "oldTag14": 0
+    },
+    "usage.html": {
+      "tag15": 8,
+      "oldTag14": 0
+    },
+    "chat.html": {
+      "tag15": 8,
+      "oldTag14": 0
+    }
+  },
+  "openRouterOriginalPNGByteIdentity": true,
+  "syntaxChecks": {
+    "command": "node --check app.js data.js icons.js instructions.js graph-routing.js custom-select.js (each separately)",
+    "status": "passed"
+  },
+  "commands": [
+    "node /tmp/prototype-final-check.mjs",
+    "node /tmp/teamchat-check.mjs",
+    "node /tmp/controls-independent-run.mjs",
+    "bb browser-automation run <session> --script-file <copied fixture> --script-host host_rmfs8j8ztw --timeout-ms 45000 --json"
+  ],
+  "notes": [
+    "One stale-reset generation defect found and fixed; independent controls retake15/15.",
+    "One scoped search-focus double outline found and fixed; actual wrapper1px/inputnone.",
+    "Motion/router were frozen; historical motion/perimeter evidence remains separate, no claim of rerun.",
+    "15 owner VM integration cases +14 teamchat VM cases +15 independent controls retake + focused browser assertions saved here.",
+    "Actual visual follow-up: usage min-width1000px preserves provider/profile words;1512 no horizontal scroll,1280 scrollLeft128 exposes actions. Settled model picker opacity1/backgroundRGB42/no active animation. CSS only; app/data unchanged."
+  ],
+  "visualFollowup": {
+    "command": "bb browser-automation run <session> --script-file usage-final-width-qa.js --script-host host_rmfs8j8ztw --timeout-ms45000 --json",
+    "evidence": [
+      "browser-usage-width-followup.json",
+      "browser-usage-width-left.json"
+    ],
+    "checks": [
+      {
+        "name": "Usage1512:table1104/no scroll, first5columns equal",
+        "status": "passed"
+      },
+      {
+        "name": "Usage1280:table1000/scroll128/actionright1226 insidecontainer",
+        "status": "passed"
+      },
+      {
+        "name": "Provider/profile eachone line; no word-break",
+        "status": "passed"
+      },
+      {
+        "name": "Settled picker opacity1/backgroundRGB42/no activeAnimations",
+        "status": "passed"
+      }
+    ]
+  }
+}

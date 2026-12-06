@@ -1,0 +1,19 @@
+{
+  "text": "{\"rows\":[{\"width\":1512,\"activeBorder\":\"rgb(134, 197, 163)\",\"tableOutsideHead\":true,\"title\":{\"right\":488.203125,\"y\":200.296875,\"bottom\":218.296875},\"add\":{\"x\":504.203125,\"y\":191.796875,\"bottom\":226.796875},\"reset\":{\"x\":1344.421875,\"right\":1468},\"table\":{\"x\":364,\"y\":240.796875,\"right\":1468},\"assigneeInline\":true},{\"width\":1280,\"activeBorder\":null,\"tableOutsideHead\":true,\"title\":{\"right\":488.203125,\"y\":200.296875,\"bottom\":218.296875},\"add\":{\"x\":504.203125,\"y\":191.796875,\"bottom\":226.796875},\"reset\":{\"x\":1112.421875,\"right\":1236},\"table\":{\"x\":364,\"y\":240.796875,\"right\":1236},\"assigneeInline\":true}]}\n\n{\n  width: 360,\n  popup: { x: 12, right: 348 },\n  buttons: [\n    { label: 'Низкая', x: 29, y: 565.796875, right: 93.25 },\n    { label: 'Средняя', x: 97.25, y: 565.796875, right: 169.765625 },\n    { label: 'Высокая', x: 173.765625, y: 565.796875, right: 246.203125 },\n    { label: 'Extra High', x: 250.203125, y: 565.796875, right: 331 },\n    { label: 'Max', x: 29, y: 599.796875, right: 175.984375 },\n    { label: 'Ultra', x: 179.984375, y: 599.796875, right: 331 }\n  ],\n  selected: 'Ultra',\n  inputOutline: 'none',\n  inputShadow: 'none',\n  wrapperBorder: '1px',\n  wrapperShadow: 'none'\n}\n\n{\n  \"path\": \"[session storage]/tmp/shot-1796514763284-8.jpg\",\n  \"width\": 360,\n  \"height\": 800,\n  \"scale\": 1\n}",
+  "images": [
+    {
+      "path": "browser-layout-reasoning-narrow-1.jpg",
+      "mimeType": "image/jpeg",
+      "width": 1200,
+      "height": 844
+    },
+    {
+      "path": "browser-layout-reasoning-narrow-2.jpg",
+      "mimeType": "image/jpeg",
+      "width": 360,
+      "height": 800
+    }
+  ],
+  "exitCode": 0,
+  "hostId": "host_rmfs8j8ztw"
+}

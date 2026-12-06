@@ -1,0 +1,13 @@
+{
+  "text": "{\n  scrollLeft: 0,\n  brands: [\n    'Codex',\n    'Codex',\n    'Codex',\n    'Claude Code',\n    'Claude Code',\n    'Antigravity',\n    'Qwen Code',\n    'Kimi Code',\n    'Ollama'\n  ]\n}\n",
+  "images": [
+    {
+      "path": "browser-usage-width-left-1.jpg",
+      "mimeType": "image/jpeg",
+      "width": 1280,
+      "height": 900
+    }
+  ],
+  "exitCode": 0,
+  "hostId": "host_rmfs8j8ztw"
+}

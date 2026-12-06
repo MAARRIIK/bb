@@ -1,0 +1,13 @@
+{
+  "text": "{\"providers\":[{\"pid\":\"acp-opencode\",\"initialAccounts\":0,\"loginCentered\":true,\"sensitive\":0,\"webCopy\":false,\"providerSVG\":{\"title\":\"opencode\",\"image\":false,\"paths\":2},\"ready\":\"ready\"},{\"pid\":\"openrouter\",\"initialAccounts\":0,\"loginCentered\":true,\"sensitive\":0,\"webCopy\":false,\"providerSVG\":{\"title\":\"OpenRouter\",\"image\":true,\"paths\":0},\"ready\":\"ready\"},{\"pid\":\"claude-web\",\"initialAccounts\":0,\"loginCentered\":true,\"sensitive\":0,\"webCopy\":true,\"providerSVG\":{\"title\":\"Claude\",\"image\":false,\"paths\":1},\"ready\":\"ready\"},{\"pid\":\"kimi-web\",\"initialAccounts\":0,\"loginCentered\":true,\"sensitive\":0,\"webCopy\":true,\"providerSVG\":{\"title\":\"Kimi\",\"image\":false,\"paths\":2},\"ready\":\"ready\"},{\"pid\":\"qwen-web\",\"initialAccounts\":0,\"loginCentered\":true,\"sensitive\":0,\"webCopy\":true,\"providerSVG\":{\"title\":\"Qwen\",\"image\":false,\"paths\":1},\"ready\":\"ready\"},{\"pid\":\"deepseek-web\",\"initialAccounts\":0,\"loginCentered\":true,\"sensitive\":0,\"webCopy\":true,\"providerSVG\":{\"title\":\"DeepSeek\",\"image\":false,\"paths\":1},\"ready\":\"ready\"}],\"tasks\":[{\"text\":\"\\n  opencode\\n  \\n  \\n\\nacp-opencode QA\",\"display\":\"inline-flex\",\"title\":\"opencode\",\"image\":false,\"iconWidth\":18,\"childY\":[547.296875,546.296875]},{\"text\":\"OpenRouter\\nopenrouter QA\",\"display\":\"inline-flex\",\"title\":\"OpenRouter\",\"image\":true,\"iconWidth\":18,\"childY\":[609.296875,608.296875]}],\"tableOutsideHead\":true,\"state\":[{\"id\":\"role_59468d69\",\"provider\":\"acp-opencode\"},{\"id\":\"role_a79ea4fd\",\"provider\":\"openrouter\"}]}\n\n{\n  \"path\": \"[session storage]/tmp/shot-1796514632093-3.jpg\",\n  \"width\": 1200,\n  \"height\": 779,\n  \"scale\": 0.7937\n}",
+  "images": [
+    {
+      "path": "browser-providers-1.jpg",
+      "mimeType": "image/jpeg",
+      "width": 1200,
+      "height": 779
+    }
+  ],
+  "exitCode": 0,
+  "hostId": "host_rmfs8j8ztw"
+}

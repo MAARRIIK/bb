@@ -1,0 +1,13 @@
+{
+  "text": "{\"events\":{\"id\":\"acc_dbeaa794\",\"before\":{\"quota\":81,\"count\":1},\"enabled\":{\"checked\":true,\"quota\":81,\"count\":1},\"after\":{\"quota\":100,\"count\":0,\"epoch\":\"exhaustion_0fb1a868\",\"consumed\":\"exhaustion_0fb1a868\"},\"events\":[{\"id\":\"auto:exhaustion_0fb1a868\",\"epoch\":\"exhaustion_0fb1a868\",\"provider\":\"codex\",\"account\":\"acc_dbeaa794\",\"automatic\":true,\"time\":1796514702155,\"remaining\":0}]},\"reloaded\":{\"before\":{\"quota\":100,\"count\":0,\"events\":1,\"offEnabled\":true,\"checked\":\"true\"},\"off\":false,\"unsupported\":true}}\n\n{\"widths\":[{\"width\":1512,\"columns\":[\"Поставщик / профиль\",\"Состояние\",\"Осталось\",\"Сброс\",\"Доступных сбросов\",\"АвтосбросДемо\",\"\"],\"table\":{\"x\":364,\"right\":1468},\"buttons\":[{\"text\":\"Сброс лимита\",\"x\":1281.59375,\"right\":1383.609375,\"width\":102.015625},{\"text\":\"Открыть\",\"x\":1389.609375,\"right\":1458,\"width\":68.390625}],\"auto\":88},{\"width\":1280,\"columns\":[\"Поставщик / профиль\",\"Состояние\",\"Осталось\",\"Сброс\",\"Доступных сбросов\",\"АвтосбросДемо\",\"\"],\"table\":{\"x\":364,\"right\":1236},\"buttons\":[{\"text\":\"Сброс лимита\",\"x\":1049.59375,\"right\":1151.609375,\"width\":102.015625},{\"text\":\"Открыть\",\"x\":1157.609375,\"right\":1226,\"width\":68.390625}],\"auto\":88}]}\n\n{\n  \"path\": \"[session storage]/tmp/shot-1796514702228-5.jpg\",\n  \"width\": 1200,\n  \"height\": 844,\n  \"scale\": 0.9375\n}",
+  "images": [
+    {
+      "path": "browser-usage-1.jpg",
+      "mimeType": "image/jpeg",
+      "width": 1200,
+      "height": 844
+    }
+  ],
+  "exitCode": 0,
+  "hostId": "host_rmfs8j8ztw"
+}

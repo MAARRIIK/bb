@@ -1,0 +1,4 @@
+/* Preserve complete provider names; narrow layouts scroll this table. */
+.stats-table.usage-table {min-width:1000px}
+.usage-provider-cell b,.usage-provider-cell small {word-break:normal;overflow-wrap:normal}
+.usage-provider-cell b {white-space:nowrap}

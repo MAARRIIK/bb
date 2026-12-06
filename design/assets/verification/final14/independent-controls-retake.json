@@ -1,0 +1,192 @@
+[
+  {
+    "id": "A1",
+    "status": "passed",
+    "evidence": {
+      "first": "acc_d218f44f",
+      "second": "acc_67752a2f",
+      "default": false,
+      "enabledAfterReload": true,
+      "disabledAfterReload": false
+    }
+  },
+  {
+    "id": "A2",
+    "status": "passed",
+    "evidence": {
+      "ineligibleFixtures": 5,
+      "spendEvents": 0,
+      "offAlwaysAccessible": true,
+      "unsupportedProvider": "openrouter"
+    }
+  },
+  {
+    "id": "A3",
+    "status": "passed",
+    "evidence": {
+      "trajectory": [
+        100,
+        1,
+        null,
+        0
+      ],
+      "epoch": "A3-e1",
+      "remaining": 1
+    }
+  },
+  {
+    "id": "A4",
+    "status": "passed",
+    "evidence": {
+      "epochs": [
+        "A4-e1",
+        "A4-e2"
+      ],
+      "credits": 1
+    }
+  },
+  {
+    "id": "A5",
+    "status": "passed",
+    "evidence": {
+      "cancelled": true,
+      "immediateAndDelayedStaleConfirmationRejected": true
+    }
+  },
+  {
+    "id": "R1",
+    "status": "passed",
+    "evidence": {
+      "demoOnly": true,
+      "expandedModel": "gpt-6.2-sol",
+      "baselineModel": "gpt-6.1-sol",
+      "base": [
+        "Low",
+        "Medium",
+        "High"
+      ],
+      "expanded": [
+        "Low",
+        "Medium",
+        "High",
+        "Extra High",
+        "Max",
+        "Ultra"
+      ]
+    }
+  },
+  {
+    "id": "R2",
+    "status": "passed",
+    "evidence": {
+      "chatIds": [
+        "chat_14e9f468",
+        "chat_1984212a"
+      ],
+      "levels": [
+        "Max",
+        "Extra High"
+      ],
+      "role": "role_a56be0a3",
+      "request": "request_fa4b3a6e",
+      "roleLevel": "Ultra"
+    }
+  },
+  {
+    "id": "R3",
+    "status": "passed",
+    "evidence": {
+      "oldSoloDraft": "retained",
+      "unsupportedRoleSave": "rejected",
+      "legacyBadRequest": "failed"
+    }
+  },
+  {
+    "id": "R4",
+    "status": "passed",
+    "evidence": {
+      "labels": [
+        "Низкая",
+        "Средняя",
+        "Высокая",
+        "Extra High",
+        "Max",
+        "Ultra"
+      ],
+      "layout": "требуется браузерное доказательство владельца"
+    }
+  },
+  {
+    "id": "I1",
+    "status": "passed",
+    "evidence": {
+      "roleIds": [
+        "role_68e2da79",
+        "role_f5378d14"
+      ],
+      "revisions": [
+        1,
+        1
+      ],
+      "providerTabAndEscape": "требуется браузер владельца"
+    }
+  },
+  {
+    "id": "I2",
+    "status": "passed",
+    "evidence": {
+      "literal": "<b>роль</b>",
+      "multiline": true,
+      "emptyRoleRules": true,
+      "teamRulesRetained": true
+    }
+  },
+  {
+    "id": "I3",
+    "status": "passed",
+    "evidence": {
+      "accepted": [
+        20000,
+        10000
+      ],
+      "rejected": [
+        20001,
+        10001
+      ],
+      "revisionOnUnchangedNormalized": 1
+    }
+  },
+  {
+    "id": "I4",
+    "status": "passed",
+    "evidence": {
+      "request": "request_6d0f5216",
+      "source": "message_51c4ec38",
+      "completedChildren": [
+        "task_6196d44d",
+        "task_583d01b4"
+      ],
+      "newRequest": "request_cadbfcb4"
+    }
+  },
+  {
+    "id": "I5",
+    "status": "passed",
+    "evidence": {
+      "stopped": "request_d340fa94",
+      "unaffected": "request_f787c7c7",
+      "manualBefore": "instruction-request_f6fc2d2c",
+      "manualAfter": "instruction-request_53e53669",
+      "chatMessageCount": 6
+    }
+  },
+  {
+    "id": "I6",
+    "status": "passed",
+    "evidence": {
+      "legacyTask": "task_757c1c4c",
+      "revision": 0,
+      "graphAndMemoryUnchanged": true
+    }
+  }
+]

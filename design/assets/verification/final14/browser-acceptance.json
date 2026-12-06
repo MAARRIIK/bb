@@ -1,0 +1,77 @@
+[
+  {
+    "name": "12 провайдеров, WEB отдельной группой, 6 новых профилей исходно пусты",
+    "status": "passed",
+    "evidence": "browser-providers.json"
+  },
+  {
+    "name": "Шесть локальных входов без секретов, WEB текст только для WEB",
+    "status": "passed",
+    "evidence": "browser-providers.json"
+  },
+  {
+    "name": "OpenCode и OpenRouter: SVG в списке, picker, карточках и задачах",
+    "status": "passed",
+    "evidence": "browser-providers.json; browser-logos.json"
+  },
+  {
+    "name": "OpenRouter: оригинальные PNG байты, прозрачные углы, RGB211/253/81, уникальные ID",
+    "status": "passed",
+    "evidence": "browser-logos.json; source-manifest.json"
+  },
+  {
+    "name": "Reasoning430px: 6 целых подписей в одном ряду",
+    "status": "passed",
+    "evidence": "browser-reasoning-desktop.json"
+  },
+  {
+    "name": "Reasoning360px: 2 ряда, Max/Ultra во втором, keyboard Enter→Ultra",
+    "status": "passed",
+    "evidence": "browser-layout-reasoning-narrow.json"
+  },
+  {
+    "name": "Поиск: одна граница, input outline/shadow none; Fast и account row",
+    "status": "passed",
+    "evidence": "browser-layout-reasoning-narrow.json; browser-composer-widths.json"
+  },
+  {
+    "name": "Инструкции: blank new role раскрывает Main, draft не теряется",
+    "status": "passed",
+    "evidence": "browser-final15-smoke.json"
+  },
+  {
+    "name": "Смена провайдера + Escape: сохранённый текст неизменен, focus restored",
+    "status": "passed",
+    "evidence": "browser-final15-smoke.json"
+  },
+  {
+    "name": "Сохранение инструкций и manual execution snapshot; HTML показывается буквальным текстом",
+    "status": "passed",
+    "evidence": "browser-instructions-save.json"
+  },
+  {
+    "name": "Автосброс:81% без расхода, исчерпание→100%/0credit, reload exactly once, OFF доступен",
+    "status": "passed",
+    "evidence": "browser-usage.json"
+  },
+  {
+    "name": "Usage1512/1280:7колонок, reset+open рядом без пересечения",
+    "status": "passed",
+    "evidence": "browser-usage.json"
+  },
+  {
+    "name": "Chat composer8widths:32px iconcontrols,16px icons,font0,send внутри",
+    "status": "passed",
+    "evidence": "browser-composer-widths.json"
+  },
+  {
+    "name": "Account optional name, centered login, no route field; legacy route preserved",
+    "status": "passed",
+    "evidence": "browser-account-first-login.json"
+  },
+  {
+    "name": "Neutral sidebar==main RGB28, graph sibling layout, left add+right reset, active green preserved",
+    "status": "passed",
+    "evidence": "browser-layout-reasoning-narrow.json; browser-final15-smoke.json"
+  }
+]

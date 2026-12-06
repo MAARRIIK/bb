@@ -1,0 +1,13 @@
+{
+  "text": "{\n  cards: [\n    { pid: 'acp-opencode', title: 'opencode', image: false, paths: 2 },\n    { pid: 'openrouter', title: 'OpenRouter', image: true, paths: 0, alphaFilter: 'or-keyed-alpha-33' }\n  ],\n  picker: [\n    { pid: 'acp-opencode', title: 'opencode', image: false, paths: 2 },\n    { pid: 'openrouter', title: 'OpenRouter', image: true, paths: 0, alphaFilter: 'or-keyed-alpha-34' }\n  ],\n  groups: [\n    'Подключения\\n  OpenAI\\n  \\n\\nClaudeQwenKimi\\n  opencode\\n  \\n  \\n\\nOpenRouter\\nOllama',\n    'WEBClaudeKimiQwenDeepSeek'\n  ],\n  ids: [ 'or-keyed-alpha-35', 'or-keyed-alpha-36' ],\n  unique: true,\n  transparentCorners: [ 0, 0, 0, 0 ],\n  opaqueColor: [ 211, 253, 81 ],\n  imageBytes: 7382\n}\n",
+  "images": [
+    {
+      "path": "browser-logos-1.jpg",
+      "mimeType": "image/jpeg",
+      "width": 1200,
+      "height": 779
+    }
+  ],
+  "exitCode": 0,
+  "hostId": "host_rmfs8j8ztw"
+}

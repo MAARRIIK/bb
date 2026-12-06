@@ -1,6 +1,8 @@
 {
   "schemaVersion": 1,
-  "status": "draft-pending-prototype-freeze-and-final-review",
+  "status": "reviewed-ready-for-implementation",
+  "prototypeTag": "prototype-final-20261206-15",
+  "prototypeEvidence": "design/assets/verification/final14/source-manifest.json",
   "updatedOn": "2026-12-06",
   "goalTask": "AIDE-1",
   "planningStages": [
@@ -18,7 +20,7 @@
       "title": "Verified prototype and traceable action inventory",
       "dependsOn": [],
       "gate": "Prototype is checked with requested changes and explicit unresolved scenarios; no invented extra approval flow",
-      "status": "in_progress",
+      "status": "done",
       "features": [],
       "taskKey": "AIDE-2"
     },
@@ -988,6 +990,7 @@
         "Session/account/host isolation, user takeover, denied capability и regression CLI/API adapters проверены."
       ],
       "sourceRefs": [],
+      "artifactRefs": ["bb-ide-design/docs/handoffs/provider-connections-web-r1.patch"],
       "implementationStatus": "planned"
     },
     {

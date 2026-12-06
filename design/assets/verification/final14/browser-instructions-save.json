@@ -1,0 +1,13 @@
+{
+  "text": "{\"escaped\":{\"text\":true,\"images\":0},\"saved\":{\"systemPrompt\":\"Системный промпт\\n<img src=x onerror=alert(1)>\",\"rules\":\"Роль: строка 1\\nСтрока 2\",\"revision\":1},\"team\":{\"rules\":\"Правила команды\\n<b>Буквальный текст</b>\",\"revision\":1},\"task\":{\"id\":\"task_9ee86066\",\"status\":\"working\",\"captured\":true,\"revision\":1,\"historyText\":true,\"literalText\":true,\"historyImages\":0}}\n\n{\n  \"path\": \"[session storage]/tmp/shot-1796514739300-6.jpg\",\n  \"width\": 1200,\n  \"height\": 779,\n  \"scale\": 0.7937\n}",
+  "images": [
+    {
+      "path": "browser-instructions-save-1.jpg",
+      "mimeType": "image/jpeg",
+      "width": 1200,
+      "height": 779
+    }
+  ],
+  "exitCode": 0,
+  "hostId": "host_rmfs8j8ztw"
+}

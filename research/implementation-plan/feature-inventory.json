@@ -1636,6 +1636,6 @@
     "design/ai-ide-prototype/instructions.js": "c6b2a5fc83a255a80fb37e3c80bbbb4b7acc9eaeaf2a610ce4b73b180226df84",
     "research/manual-limit-resets.md": "1ef9c23d3a2bac046f6ceccc6c3e47eefd1e0167582dc21a4f1d53a95fcedff7"
   },
-  "prototypeFreezeStatus": "in-progress; UI owner is still changing prototype; do not treat current UI inventory as frozen acceptance."
+  "prototypeFreezeStatus": "frozen prototype-final-20261206-15; see design/assets/verification/final14/source-manifest.json. Local demonstration only; production gaps remain in delivery-plan.json."
 }
 

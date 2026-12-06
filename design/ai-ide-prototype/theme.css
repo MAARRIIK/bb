@@ -978,3 +978,55 @@ button.origin-button {overflow:hidden!important;isolation:isolate}
 .reasoning-segments>button {flex:1 0 auto;min-width:max-content}
 .box:has(>.usage-table) {overflow-x:auto}
 .usage-table {min-width:760px}
+/* Candidate only: append last in theme.css after review.
+   Neutral graphite surfaces; preserve brand/status colors, white actions and motion. */
+:root {
+  --bg:#1c1c1c; --surface:#232323; --raised:#2a2a2a;
+  --line:#3e3e3e; --line-strong:#4b4b4b;
+  --ui-selected:#333333; --ui-selected-border:#747474;
+  --ui-hover:#303030;
+}
+body {background:#222222}
+.app-shell,.sidebar,.main,.page {background:var(--bg)}
+.app-shell,.sidebar {border-color:var(--line)}
+.box,.provider-nav,.provider-header,.provider-summary button,.team-summary,
+.queue,.automation,.composer-outbox {background:var(--surface);border-color:var(--line)}
+.examples,.destination,.composer,.role-node,.custom-select-trigger,
+.dialog.team-dialog,.dialog.account-dialog,.dialog.center-dialog,
+.dialog.context-drawer,.inspector,.inspector.wide,
+.picker-popover,.custom-select-menu {background:var(--raised);border-color:var(--line-strong)}
+/* Background only: active/failed card contours and glows remain semantic. */
+.role-node.orchestrator {background:#303030}
+.provider-item.selected,.pill.selected,.team-tabs button.selected,
+.segmented button.selected,.queue-filters button.selected,.choice.selected,
+.outbox-tabs button.selected,.nav-row.active,.nav-row[aria-current=page],
+.thread-row.selected,.ide-selection-marker,
+.picker-option.selected,.picker-option[aria-selected=true],
+.picker-provider-icon.selected,.picker-provider-icon[aria-selected=true],
+.picker-provider-icon[aria-pressed=true] {
+  background:var(--ui-selected);border-color:var(--ui-selected-border)
+}
+.sidebar .nav-row.primary {background:#333333}
+.sidebar .nav-row.primary:hover {background:#3d3d3d}
+.nav-row[data-action=open-search],.nav-row[data-action=search] {
+  background:#191919;border-color:var(--line)
+}
+.nav-row:hover,.provider-summary button:hover,.team-summary:hover,
+.picker-option:hover,.picker-option:focus-visible,
+.custom-select-trigger[aria-expanded=true] {background:var(--ui-hover)}
+.provider-summary button:hover {border-color:#656565}
+.team-summary:hover {border-color:#787878}
+.picker-search {background:var(--raised);border-color:#676767}
+.account-table tbody tr:focus-within td {background:var(--ui-hover)}
+@media (hover:hover) and (pointer:fine) {
+  .account-table tbody tr:hover td {background:var(--ui-hover)}
+  .picker-provider-icon:not(:disabled):hover {background:var(--ui-hover);border-color:#626262}
+}
+
+/* Search uses one keyboard focus boundary around its icon and input. */
+.picker-search input:focus-visible {outline:none!important;box-shadow:none!important}
+.picker-search:focus-within {box-shadow:none}
+/* Preserve complete provider names; narrow layouts scroll this table. */
+.stats-table.usage-table {min-width:1000px}
+.usage-provider-cell b,.usage-provider-cell small {word-break:normal;overflow-wrap:normal}
+.usage-provider-cell b {white-space:nowrap}

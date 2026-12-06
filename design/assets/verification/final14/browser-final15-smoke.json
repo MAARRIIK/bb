@@ -1,0 +1,13 @@
+{
+  "text": "{\n  invalid: { mainVisible: true, prompt: 'Не потерять\\n<img src=x>', unchanged: true },\n  cacheScript: 'http://localhost:8767/design/ai-ide-prototype/app.js?v=prototype-final-20261206-15',\n  structure: { wrapParent: 'builder-layout', queueParent: 'builder-layout' }\n}\n\n{\n  draft: 'Unsaved <script>',\n  portalEmpty: true,\n  focusAction: 'role-edit',\n  persisted: { systemPrompt: '', rules: '', revision: 0 },\n  palette: { sidebar: 'rgb(28, 28, 28)', main: 'rgb(28, 28, 28)' }\n}\n\n{\n  \"path\": \"[session storage]/tmp/shot-1796514843330-10.jpg\",\n  \"width\": 1200,\n  \"height\": 779,\n  \"scale\": 0.7937\n}",
+  "images": [
+    {
+      "path": "browser-final15-smoke-1.jpg",
+      "mimeType": "image/jpeg",
+      "width": 1200,
+      "height": 779
+    }
+  ],
+  "exitCode": 0,
+  "hostId": "host_rmfs8j8ztw"
+}
