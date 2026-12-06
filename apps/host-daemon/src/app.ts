@@ -6,6 +6,12 @@ import {
 } from "@bb/process-utils";
 import { startDesktopBrowserBroker } from "./desktop-browser-broker.js";
 import { MachineEnvironment } from "./machine-environment.js";
+import {
+  ProviderProfileSignIn,
+  isProviderProfileSignInCommandType,
+  sanitizeProviderProfileSignInError,
+} from "./provider-profile-sign-in.js";
+import { resolveRuntimeBridgeLaunch } from "./command-dispatch-support.js";
 import { CommandRouter } from "./command-router.js";
 import { cancelEnvironmentHooks } from "./command-handlers/environment-hook.js";
 import { createDaemon, type HostDaemon } from "./daemon.js";
@@ -885,7 +891,23 @@ export async function createHostDaemonApp(
       requestServerMoveShutdown(reason, exitCode),
   });
 
+  const providerProfileSignIn = new ProviderProfileSignIn({
+    hostId: options.hostId,
+    dataDir: options.dataDir,
+    bridgeBundleDir: options.bridgeBundleDir,
+    resolveBridgeLaunch: (bridgeLaunch) =>
+      resolveRuntimeBridgeLaunch(bridgeLaunch, {
+        dataDir: options.dataDir,
+        logger: options.logger,
+        fetchPluginHostArtifact: (args) =>
+          runSessionRequest({
+            source: "fetchPluginHostArtifact",
+            request: () => serverClient.fetchPluginHostArtifact(args),
+          }),
+      }),
+  });
   const router = new CommandRouter({
+    providerProfileSignIn,
     hostId: options.hostId,
     providerAccountProfilesList: (args) =>
       runtimeManager.withProviderMaintenanceRuntime(
@@ -1007,7 +1029,13 @@ export async function createHostDaemonApp(
       }),
     getLoadedEnvironments: () => runtimeManager.listLoadedEnvironments(),
     onHostRpcRequest: async (message) => {
+      const isCurrentAuthSession = providerProfileSignIn.captureSessionFence();
       const response = await router.handleOnlineRpcRequest(message);
+      if (
+        isProviderProfileSignInCommandType(message.command.type) &&
+        !isCurrentAuthSession()
+      )
+        return;
       sendServerMessage(response);
     },
     onHostRpcCancel: (message) => router.cancelOnlineRpcRequest(message),
@@ -1071,6 +1099,7 @@ export async function createHostDaemonApp(
       void flushPendingInteractiveInterrupts();
     },
     setSession: (session) => {
+      providerProfileSignIn.setSession(session?.sessionId ?? null);
       sessionState.value = session?.sessionId ?? null;
       desktopBrowserBroker.setConnected(session !== null);
       if (session === null) {
@@ -1121,6 +1150,9 @@ export async function createHostDaemonApp(
       await eventSink.flush();
     },
     shutdownRuntimes: async () => {
+      const authFailure = await providerProfileSignIn
+        .shutdown()
+        .then(() => null, sanitizeProviderProfileSignInError);
       await desktopBrowserBroker.close();
       idleProviderSessionReaper.stop();
       eventLoopStallMonitor.stop();
@@ -1139,6 +1171,7 @@ export async function createHostDaemonApp(
       await eventSink.dispose();
       await connection.shutdown();
       machineEnvironment.replace([]);
+      if (authFailure !== null) throw authFailure;
     },
     onStart: async () => {
       options.logger.info(

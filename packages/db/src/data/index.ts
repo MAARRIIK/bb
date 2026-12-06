@@ -64,3 +64,6 @@ export * from "./thread-message-mutations.js";
 export * from "./agent-team-chat-environments.js";
 
 export * from "./agent-team-graph.js";
+
+export * from "./agent-team-controller-graph.js";
+export * from "./provider-account-profile-auth-runs.js";

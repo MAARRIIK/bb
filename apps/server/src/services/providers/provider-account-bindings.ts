@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   assertProviderAccountBindingCurrent,
   getProviderAccountProfileRevocation,
+  getProviderAccountProfileAuthCaptureFence,
   listProviderAccountProfileRevocations,
   requestProviderAccountProfileRevocationInTransaction,
   acknowledgeProviderAccountProfileRevocationInTransaction,
@@ -15,6 +16,7 @@ import {
   getThreadProviderAccountBinding,
   listActiveProviderAccountBindings,
   ProviderAccountBindingStateError,
+  ProviderAccountProfileAuthRunStateError,
   type DbQueryConnection,
 } from "@bb/db";
 import type {
@@ -71,7 +73,7 @@ export function listProviderAccountBindings(
   });
 }
 
-function requireBindingContext(
+export function requireProviderAccountBindingContext(
   deps: LoggedWorkSessionDeps,
   db: DbQueryConnection,
   args: BindingContextArgs,
@@ -152,14 +154,14 @@ function requireBindingContext(
   };
 }
 
-function requireSameContext(
+export function requireSameProviderAccountBindingContext(
   deps: LoggedWorkSessionDeps,
   db: DbQueryConnection,
   args: BindingContextArgs,
-  expected: ReturnType<typeof requireBindingContext>,
+  expected: ReturnType<typeof requireProviderAccountBindingContext>,
   purpose: "identity" | "profiles" = "identity",
 ) {
-  const current = requireBindingContext(deps, db, args, purpose);
+  const current = requireProviderAccountBindingContext(deps, db, args, purpose);
   if (!isDeepStrictEqual(current, expected))
     throw new ApiError(
       409,
@@ -169,7 +171,10 @@ function requireSameContext(
 }
 
 function bindingStateFailure(error: unknown): never {
-  if (error instanceof ProviderAccountBindingStateError)
+  if (
+    error instanceof ProviderAccountBindingStateError ||
+    error instanceof ProviderAccountProfileAuthRunStateError
+  )
     throw new ApiError(
       409,
       "account_binding_unavailable",
@@ -270,9 +275,9 @@ export async function captureCurrentProviderAccountBinding(
   const accountProfile = providerAccountProfileSelectorSchema.parse(
     args.accountProfile ?? { kind: "current" },
   );
-  const context = requireBindingContext(deps, deps.db, args);
+  const context = requireProviderAccountBindingContext(deps, deps.db, args);
   if (accountProfile.kind === "registered")
-    requireBindingContext(deps, deps.db, args, "profiles");
+    requireProviderAccountBindingContext(deps, deps.db, args, "profiles");
   requireExpectedProfileHost(
     accountProfile,
     args.expectedHostId,
@@ -284,15 +289,25 @@ export async function captureCurrentProviderAccountBinding(
     args.providerId,
     accountProfile,
   );
+  const authCaptureFence =
+    accountProfile.kind === "registered"
+      ? runBindingStateOperation(() =>
+          getProviderAccountProfileAuthCaptureFence(deps.db, {
+            hostId: context.hostId,
+            providerId: args.providerId,
+            profileId: accountProfile.profileId,
+          }),
+        )
+      : undefined;
   const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
   const contributedEnv = await resolveProviderExecutionEnvironment(deps, {
     ...args,
     hostId: context.hostId,
     projectId: context.projectId,
   });
-  requireSameContext(deps, deps.db, args, context);
+  requireSameProviderAccountBindingContext(deps, deps.db, args, context);
   if (accountProfile.kind === "registered")
-    requireBindingContext(deps, deps.db, args, "profiles");
+    requireProviderAccountBindingContext(deps, deps.db, args, "profiles");
   requireProfileNotRevoked(
     deps,
     context.hostId,
@@ -337,9 +352,9 @@ export async function captureCurrentProviderAccountBinding(
   try {
     return deps.db.transaction(
       (tx) => {
-        requireSameContext(deps, tx, args, context);
+        requireSameProviderAccountBindingContext(deps, tx, args, context);
         if (accountProfile.kind === "registered")
-          requireBindingContext(deps, tx, args, "profiles");
+          requireProviderAccountBindingContext(deps, tx, args, "profiles");
         requireProfileNotRevoked(
           { db: tx },
           context.hostId,
@@ -350,6 +365,7 @@ export async function captureCurrentProviderAccountBinding(
           hostId: context.hostId,
           providerId: args.providerId,
           identity,
+          ...(authCaptureFence === undefined ? {} : { authCaptureFence }),
         });
       },
       { behavior: "immediate" },
@@ -364,7 +380,12 @@ export async function listProviderAccountProfiles(
   args: ProviderAccountBindingScope & { providerId: string },
 ): Promise<ProviderAccountProfilesListResponse> {
   const scope = { ...args, threadId: null };
-  const context = requireBindingContext(deps, deps.db, scope, "profiles");
+  const context = requireProviderAccountBindingContext(
+    deps,
+    deps.db,
+    scope,
+    "profiles",
+  );
   const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
   const profiles = await callHostOnlineRpc(deps, {
     hostId: context.hostId,
@@ -381,7 +402,13 @@ export async function listProviderAccountProfiles(
       "The provider could not list registered account profiles",
     );
   });
-  requireSameContext(deps, deps.db, scope, context, "profiles");
+  requireSameProviderAccountBindingContext(
+    deps,
+    deps.db,
+    scope,
+    context,
+    "profiles",
+  );
   const visible = new Map<string, ProviderAccountProfileInfo>(
     profiles.map((profile) => [
       profile.profileId,
@@ -410,7 +437,12 @@ export async function createProviderAccountProfile(
   args: ProviderAccountBindingScope & { providerId: string },
 ): Promise<ProviderAccountProfileCreateResponse> {
   const scope = { ...args, threadId: null };
-  const context = requireBindingContext(deps, deps.db, scope, "profiles");
+  const context = requireProviderAccountBindingContext(
+    deps,
+    deps.db,
+    scope,
+    "profiles",
+  );
   const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
   const result = await callHostOnlineRpc(deps, {
     hostId: context.hostId,
@@ -427,7 +459,13 @@ export async function createProviderAccountProfile(
       "The provider could not confirm profile creation. List profiles before creating another",
     );
   });
-  requireSameContext(deps, deps.db, scope, context, "profiles");
+  requireSameProviderAccountBindingContext(
+    deps,
+    deps.db,
+    scope,
+    context,
+    "profiles",
+  );
   return {
     hostId: context.hostId,
     providerId: args.providerId,
@@ -444,7 +482,12 @@ export async function revokeProviderAccountProfile(
     providerId: args.providerId,
     threadId: null,
   };
-  const context = requireBindingContext(deps, deps.db, scope, "profiles");
+  const context = requireProviderAccountBindingContext(
+    deps,
+    deps.db,
+    scope,
+    "profiles",
+  );
   if (context.hostId !== args.expectedHostId)
     throw new ApiError(
       409,
@@ -455,7 +498,13 @@ export async function revokeProviderAccountProfile(
   const requested = runBindingStateOperation(() =>
     deps.db.transaction(
       (tx) => {
-        requireSameContext(deps, tx, scope, context, "profiles");
+        requireSameProviderAccountBindingContext(
+          deps,
+          tx,
+          scope,
+          context,
+          "profiles",
+        );
         return requestProviderAccountProfileRevocationInTransaction(tx, {
           hostId: context.hostId,
           providerId: args.providerId,
@@ -495,7 +544,13 @@ export async function revokeProviderAccountProfile(
       { behavior: "immediate" },
     ),
   );
-  requireSameContext(deps, deps.db, scope, context, "profiles");
+  requireSameProviderAccountBindingContext(
+    deps,
+    deps.db,
+    scope,
+    context,
+    "profiles",
+  );
   return {
     ok: true,
     hostId: context.hostId,
@@ -510,7 +565,7 @@ export function requestBoundProviderModels(
   args: BindingContextArgs & { bindingId: string; selectedModel?: string },
 ) {
   return requestModelsForBinding(deps, args, () =>
-    requireBindingContext(deps, deps.db, args),
+    requireProviderAccountBindingContext(deps, deps.db, args),
   );
 }
 

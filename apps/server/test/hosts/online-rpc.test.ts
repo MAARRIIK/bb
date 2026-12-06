@@ -705,3 +705,289 @@ describe("host online RPC retry semantics", () => {
     });
   });
 });
+
+describe("host online RPC session fencing", () => {
+  it("rejects the expected session after reconnect waiting without dispatching to its replacement", async () => {
+    await withTestHarness(async (harness) => {
+      const { host, session } = seedHostSession(harness.deps, {
+        id: "host-pinned-reconnect",
+      });
+      handleDaemonSocketClosed(harness.deps, { sessionId: session.id });
+      const requests: HostDaemonOnlineRpcRequestMessage[] = [];
+      const onDispatch = vi.fn();
+      const result = expect(
+        callHostOnlineRpc(harness.deps, {
+          hostId: host.id,
+          expectedSessionId: session.id,
+          onDispatch,
+          timeoutMs: 1000,
+          command: {
+            type: "provider.list_models",
+            providerId: "codex",
+            contributedEnv: [],
+            bridgeLaunch: TRANSPORT_TEST_BRIDGE_LAUNCH,
+          },
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        body: { code: "host_session_changed", retryable: false },
+      });
+      const reconnected = openSession(harness.db, {
+        hostId: host.id,
+        instanceId: session.instanceId,
+        hostName: host.name,
+        dataDir: session.dataDir,
+        protocolVersion: session.protocolVersion,
+        heartbeatIntervalMs: session.heartbeatIntervalMs,
+        leaseTimeoutMs: session.leaseTimeoutMs,
+      });
+      harness.hub.registerDaemon(reconnected.id, host.id, {
+        close() {},
+        send(data) {
+          const request = parseHostRpcRequest(data);
+          if (request !== null) requests.push(request);
+        },
+      });
+      try {
+        await result;
+        expect(onDispatch).not.toHaveBeenCalled();
+        expect(requests).toEqual([]);
+      } finally {
+        harness.hub.cancelPendingDaemonDisconnect(session.id);
+      }
+    });
+  });
+
+  it("keeps the expected session local while admitting an exact-session request", async () => {
+    await withTestHarness(async (harness) => {
+      const { host, session } = seedHostSession(harness.deps, {
+        id: "host-pinned-match",
+      });
+      const wire: string[] = [];
+      const onDispatch = vi.fn();
+      harness.hub.registerDaemon(session.id, host.id, {
+        close() {},
+        send(data) {
+          const request = parseHostRpcRequest(data);
+          if (request === null) return;
+          wire.push(data);
+          harness.hub.recordHostOnlineRpcResponse({
+            sessionId: session.id,
+            message: hostDaemonOnlineRpcResponseMessageSchema.parse({
+              type: "host-rpc.response",
+              requestId: request.requestId,
+              commandType: request.command.type,
+              ok: true,
+              result: { models: [], selectedOnlyModels: [] },
+            }),
+          });
+        },
+      });
+      await expect(
+        callHostOnlineRpc(harness.deps, {
+          hostId: host.id,
+          expectedSessionId: session.id,
+          onDispatch,
+          timeoutMs: 1000,
+          command: {
+            type: "provider.list_models",
+            providerId: "codex",
+            contributedEnv: [],
+            bridgeLaunch: TRANSPORT_TEST_BRIDGE_LAUNCH,
+          },
+        }),
+      ).resolves.toEqual({ models: [], selectedOnlyModels: [] });
+      expect(onDispatch).toHaveBeenCalledTimes(1);
+      expect(wire).toHaveLength(1);
+      expect(JSON.parse(wire[0]!)).not.toHaveProperty("expectedSessionId");
+      expect(JSON.parse(wire[0]!).command).not.toHaveProperty(
+        "expectedSessionId",
+      );
+    });
+  });
+
+  it("does not retry a pinned retryable RPC after its full response timeout", async () => {
+    await withTestHarness(async (harness) => {
+      const { host, session } = seedHostSession(harness.deps, {
+        id: "host-pinned-timeout",
+      });
+      const requests: HostDaemonOnlineRpcRequestMessage[] = [];
+      harness.hub.registerDaemon(session.id, host.id, {
+        close() {},
+        send(data) {
+          const message = hostDaemonServerWsMessageSchema.parse(
+            JSON.parse(data),
+          );
+          if (message.type === "host-rpc.request") requests.push(message);
+        },
+      });
+      vi.useFakeTimers();
+      try {
+        const result = expect(
+          callHostRetryableOnlineRpc(harness.deps, {
+            hostId: host.id,
+            expectedSessionId: session.id,
+            timeoutMs: 10,
+            command: {
+              type: "provider.list_models",
+              providerId: "codex",
+              contributedEnv: [],
+              bridgeLaunch: TRANSPORT_TEST_BRIDGE_LAUNCH,
+            },
+          }),
+        ).rejects.toMatchObject({
+          status: 504,
+          body: { code: "command_timeout" },
+        });
+        await vi.advanceTimersByTimeAsync(5);
+        expect(requests).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(5);
+        await result;
+        expect(requests).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it("does not replay pinned work when its socket drops even if the same session reconnects", async () => {
+    await withTestHarness(async (harness) => {
+      const { host, session } = seedHostSession(harness.deps, {
+        id: "host-pinned-no-replay",
+      });
+      const requests: HostDaemonOnlineRpcRequestMessage[] = [];
+      registerDropThenReplaceSocket({
+        hostId: host.id,
+        hub: harness.hub,
+        requests,
+        sessionId: session.id,
+        successResult: { models: [], selectedOnlyModels: [] },
+      });
+      await expect(
+        callHostRetryableOnlineRpcForWork(harness.deps, {
+          hostId: host.id,
+          expectedSessionId: session.id,
+          timeoutMs: 1000,
+          command: {
+            type: "provider.list_models",
+            providerId: "codex",
+            contributedEnv: [],
+            bridgeLaunch: TRANSPORT_TEST_BRIDGE_LAUNCH,
+          },
+        }),
+      ).rejects.toMatchObject({
+        status: 502,
+        body: { code: "host_unavailable" },
+      });
+      expect(requests).toHaveLength(1);
+    });
+  });
+});
+
+describe("profile sign-in cancellation during host removal", () => {
+  it.each([
+    "allowed",
+    "no_pin",
+    "wrong_command_host",
+    "wrong_command_session",
+    "expired_lease",
+    "closed_session",
+    "destroyed_host",
+    "start",
+    "status",
+  ] as const)(
+    "limits old-host cleanup to exact live cancellation: %s",
+    async (kind) => {
+      await withTestHarness(async (harness) => {
+        const { host, session } = seedHostSession(harness.deps, {
+          id: "host-signin-cleanup",
+        });
+        const admission = {
+          providerId: "codex" as const,
+          profileId: "profile_11111111-1111-4111-8111-111111111111",
+          profileFingerprint: "a".repeat(64),
+          hostId: kind === "wrong_command_host" ? "other-host" : host.id,
+          hostSessionId:
+            kind === "wrong_command_session" ? "other-session" : session.id,
+          runId: "signin-cleanup",
+          generation: 1,
+          bridgeEpoch: "11111111-1111-4111-8111-111111111111",
+          deadlineAt: 1234,
+          bridgeLaunch: TRANSPORT_TEST_BRIDGE_LAUNCH,
+        };
+        const requests: HostDaemonOnlineRpcRequestMessage[] = [];
+        const result = {
+          runId: admission.runId,
+          generation: admission.generation,
+          bridgeEpoch: admission.bridgeEpoch,
+          profileId: admission.profileId,
+          deadlineAt: admission.deadlineAt,
+          state: "cancelled",
+          quiescent: true,
+        };
+        harness.hub.registerDaemon(session.id, host.id, {
+          close() {},
+          send(data) {
+            const request = parseHostRpcRequest(data);
+            if (request === null) return;
+            requests.push(request);
+            harness.hub.recordHostOnlineRpcResponse({
+              sessionId: session.id,
+              message: hostDaemonOnlineRpcResponseMessageSchema.parse({
+                type: "host-rpc.response",
+                requestId: request.requestId,
+                commandType: request.command.type,
+                ok: true,
+                result,
+              }),
+            });
+          },
+        });
+        updateHost(harness.db, harness.hub, host.id, {
+          phase: "removing",
+          ...(kind === "destroyed_host" ? { destroyedAt: Date.now() } : {}),
+        });
+        if (kind === "expired_lease" || kind === "closed_session")
+          harness.db
+            .update(hostDaemonSessions)
+            .set(
+              kind === "expired_lease"
+                ? { leaseExpiresAt: Date.now() - 1 }
+                : { closedAt: Date.now() },
+            )
+            .where(eq(hostDaemonSessions.id, session.id))
+            .run();
+        const onDispatch = vi.fn();
+        const call = callHostOnlineRpc(harness.deps, {
+          hostId: host.id,
+          ...(kind === "no_pin" ? {} : { expectedSessionId: session.id }),
+          onDispatch,
+          timeoutMs: 1000,
+          command: {
+            type:
+              kind === "start"
+                ? "provider.profile.signin.start"
+                : kind === "status"
+                  ? "provider.profile.signin.status"
+                  : "provider.profile.signin.cancel",
+            ...admission,
+          },
+        });
+        if (kind === "allowed") {
+          await expect(call).resolves.toEqual(result);
+          expect(onDispatch).toHaveBeenCalledTimes(1);
+          expect(requests.map((request) => request.command.type)).toEqual([
+            "provider.profile.signin.cancel",
+          ]);
+        } else {
+          await expect(call).rejects.toMatchObject({
+            status: 502,
+            body: { code: "host_unavailable", retryable: false },
+          });
+          expect(onDispatch).not.toHaveBeenCalled();
+          expect(requests).toEqual([]);
+        }
+      });
+    },
+  );
+});

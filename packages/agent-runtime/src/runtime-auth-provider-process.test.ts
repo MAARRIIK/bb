@@ -57,6 +57,7 @@ async function fixture(source: string) {
   const diagnostics: string[] = [];
   const manager = new RuntimeAuthProviderProcessManager({
     workspacePath: root,
+    authScope: { hostId: randomUUID(), hostSessionId: randomUUID() },
     bridgeNodeExecutablePath: process.execPath,
     bridgeNodeEnv: { BB_PROVIDER_BRIDGE_RECORD_DIR: join(root, "record") },
     onDiagnostic: (category) => diagnostics.push(category),
@@ -218,6 +219,7 @@ it("does not run inherited Node preloads before the auth bootstrap", async () =>
   );
   const manager = new RuntimeAuthProviderProcessManager({
     workspacePath: f.root,
+    authScope: { hostId: randomUUID(), hostSessionId: randomUUID() },
     bridgeNodeExecutablePath: process.execPath,
     bridgeNodeEnv: { NODE_OPTIONS: `--require=${preload}` },
   });
@@ -284,4 +286,95 @@ it("preserves a cancellation slot when auth request admission is saturated", asy
   ).toEqual({ seen: 256 });
   await f.manager.shutdownProvider(f.scope);
   await Promise.all(pending);
+});
+
+it("snapshots trusted enrollment at construction and ignores request-supplied host fields", async () => {
+  const source = `let context;export const experimental_providerBridge={experimental_apiVersion:1,start(c){context=c;},handleLine(line){const r=JSON.parse(line);process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result:r.method==='initialize'?{protocolVersion:${PROVIDER_BRIDGE_PROTOCOL_VERSION}}:context.internal_DO_NOT_USE_authHost})+'\\n');}};`;
+  const f = await fixture(source);
+  const authScope = { hostId: randomUUID(), hostSessionId: randomUUID() };
+  const captured = { ...authScope };
+  const options = {
+    workspacePath: f.root,
+    bridgeNodeExecutablePath: process.execPath,
+    authScope,
+  };
+  const manager = new RuntimeAuthProviderProcessManager(options);
+  onTestFinished(() => manager.shutdown());
+  authScope.hostId = randomUUID();
+  options.authScope = { hostId: randomUUID(), hostSessionId: randomUUID() };
+  await manager.ensureProvider(f.scope);
+  expect(
+    await manager.request({
+      ...f.scope,
+      method: "provider/account/profiles/sign-in/context",
+      params: { authScope: options.authScope },
+      resultSchema: z.object({ hostId: z.string(), hostSessionId: z.string() }),
+    }),
+  ).toEqual(captured);
+  expect(
+    internal_DO_NOT_USE_authProviderProcessKey(f.scope, captured),
+  ).not.toBe(
+    internal_DO_NOT_USE_authProviderProcessKey(f.scope, options.authScope),
+  );
+});
+
+it("does not start a provider without trusted constructor enrollment", async () => {
+  const marker = randomUUID();
+  const f = await fixture(
+    `import {writeFileSync} from 'node:fs';import {join} from 'node:path';writeFileSync(join(process.argv[4],${JSON.stringify(marker)}),'effect');export const experimental_providerBridge={experimental_apiVersion:1,handleLine(){}};`,
+  );
+  const manager = new RuntimeAuthProviderProcessManager({
+    workspacePath: f.root,
+    bridgeNodeExecutablePath: process.execPath,
+  });
+  onTestFinished(() => manager.shutdown());
+  await expect(manager.ensureProvider(f.scope)).rejects.toMatchObject({
+    code: "startup_failed",
+  });
+  expect(existsSync(join(f.root, marker))).toBe(false);
+});
+
+it("binds opaque auth handles to the exact process object across worker retirement and replacement", async () => {
+  const f = await fixture(
+    `import {appendFileSync} from 'node:fs'; import {join} from 'node:path';let root; export const experimental_providerBridge={experimental_apiVersion:1,start(c){root=c.dataDir;},handleLine(line){const r=JSON.parse(line);appendFileSync(join(root,'lease-calls'),r.method+'\\n');process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result:r.method==='initialize'?{protocolVersion:${PROVIDER_BRIDGE_PROTOCOL_VERSION}}:{pid:process.pid}})+'\\n');}};`,
+  );
+  expect(f.manager.captureProviderHandle(f.scope)).toBeNull();
+  await expect(
+    f.manager.shutdownProvider({
+      ...f.scope,
+      expectedHandle: Object.freeze({}),
+    }),
+  ).rejects.toMatchObject({ code: "not_running" });
+  await f.manager.ensureProvider(f.scope);
+  const original = f.manager.captureProviderHandle(f.scope);
+  if (original === null) throw new Error("Expected process handle");
+  expect(Object.isFrozen(original)).toBe(true);
+  expect(Reflect.ownKeys(original)).toEqual([]);
+  const request = (expectedHandle: Readonly<object>) =>
+    f.manager.request({
+      ...f.scope,
+      expectedHandle,
+      method: "provider/account/profiles/sign-in/status",
+      params: {},
+      resultSchema: z.object({ pid: z.number() }),
+    });
+  const first = await request(original);
+  await f.manager.shutdownProvider(f.scope);
+  expect(f.manager.captureProviderHandle(f.scope)).toBeNull();
+  await f.manager.ensureProvider(f.scope);
+  const replacement = f.manager.captureProviderHandle(f.scope);
+  if (replacement === null) throw new Error("Expected replacement handle");
+  expect(replacement).not.toBe(original);
+  const calls = await readFile(join(f.root, "lease-calls"), "utf8");
+  await expect(request(original)).rejects.toMatchObject({
+    code: "not_running",
+  });
+  await expect(request(Object.freeze({}))).rejects.toMatchObject({
+    code: "not_running",
+  });
+  await expect(
+    f.manager.shutdownProvider({ ...f.scope, expectedHandle: original }),
+  ).rejects.toMatchObject({ code: "not_running" });
+  expect(await readFile(join(f.root, "lease-calls"), "utf8")).toBe(calls);
+  expect((await request(replacement)).pid).not.toBe(first.pid);
 });

@@ -6,6 +6,8 @@ import { setLocalServerOwnerPassword } from "@bb/config/server-owner-auth";
 import { HOST_API_AUTH_HEADER } from "@bb/host-daemon-contract";
 import {
   environments,
+  getActiveProviderAccountProfileAuthRun,
+  prepareProviderAccountProfileAuthRunInTransaction,
   getProviderAccountProfileRevocation,
   listActiveProviderAccountBindings,
 } from "@bb/db";
@@ -749,3 +751,73 @@ describe("registered account profiles public API", () => {
     }
   });
 });
+
+it.each(["before_rpc", "during_rpc"] as const)(
+  "fences generic registered capture against profile sign-in %s",
+  async (timing) => {
+    await withTestHarness(async (harness) => {
+      const f = fixture(harness);
+      const scope = {
+        hostId: f.host.id,
+        providerId: PROVIDER,
+        profileId: profiles[0],
+      };
+      const prepare = () =>
+        harness.db.transaction(
+          (tx) => {
+            const now = Date.now();
+            return prepareProviderAccountProfileAuthRunInTransaction(tx, {
+              ...scope,
+              projectId: f.environment.projectId,
+              environmentId: f.environment.id,
+              hostSessionId: f.session.id,
+              clientRequestId: "capture-race",
+              ownerServerEpoch: "11111111-1111-4111-8111-111111111111",
+              deadlineAt: now + 60_000,
+              now,
+            });
+          },
+          { behavior: "immediate" },
+        );
+      if (timing === "before_rpc") prepare();
+      const rpc = registerHostRpcResponder(harness, {
+        hostId: f.host.id,
+        sessionId: f.session.id,
+        handle: ({ command }) => {
+          if (command.type !== "provider.account.current")
+            throw new Error("Unexpected profile capture command");
+          const profile = command.accountProfile ?? {
+            kind: "current" as const,
+          };
+          if (profile.kind === "registered" && timing === "during_rpc")
+            prepare();
+          return { ok: true, result: identity(profile) };
+        },
+      });
+      const response = await post(harness, "account-bindings/capture", {
+        environmentId: f.environment.id,
+        accountProfile: { kind: "registered", profileId: profiles[0] },
+        expectedHostId: f.host.id,
+      });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: "account_binding_unavailable",
+      });
+      expect(bindings(harness, f.host.id)).toEqual([]);
+      expect(rpc.requests).toHaveLength(timing === "before_rpc" ? 0 : 1);
+      expect(
+        getActiveProviderAccountProfileAuthRun(harness.db, scope),
+      ).toMatchObject({
+        phase: "preparing",
+        releasedAt: null,
+      });
+      const current = await sdk(harness).providers.captureCurrentAccount(
+        f.scope,
+      );
+      expect(current.binding).toMatchObject({
+        profileKind: "current",
+        profileId: null,
+      });
+    });
+  },
+);

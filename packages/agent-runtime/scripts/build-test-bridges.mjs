@@ -23,6 +23,16 @@ await Promise.all([
     cleanDist: false,
     entryPoint: resolve(
       workspaceRoot,
+      "packages/provider-bridge-protocol/src/auth-bridge-worker-entry.ts",
+    ),
+    outfile: resolve(outputDir, "bb-provider-auth-bridge-worker.mjs"),
+    packageRoot,
+    sourcemap: false,
+  }),
+  buildNodeEsmEntry({
+    cleanDist: false,
+    entryPoint: resolve(
+      workspaceRoot,
       "tests/scripted-echo-provider/src/provider-bridge.ts",
     ),
     outfile: resolve(outputDir, "scripted-echo-provider.mjs"),

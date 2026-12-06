@@ -5851,3 +5851,28 @@ journaling/debug boundaries are integrated and verified. Stabilization or remova
 requires that integration, explicit callers, restart/cancel/revoke tests and
 separate authorized real-account setup; metadata recorder tests alone do not
 prove full auth privacy or user account usability.
+
+## Internal auth-worker startup identity
+
+`internal_DO_NOT_USE_isProviderAuthWorker()` reads the immutable core worker
+purpose. The ordinary entry locks false and the dedicated auth entry locks true
+before provider import. Providers cannot select this purpose through RPC params,
+provider options or an environment flag. The internal Codex sign-in guard is the
+intended caller; a missing trusted context rejects before registry/native work.
+
+`ProviderBridgeContext.internal_DO_NOT_USE_authHost` is startup-only and readonly.
+Core supplies a validated frozen hostId/hostSessionId snapshot from the auth
+transport constructor through private fixed-entry argv. The normal worker never
+honors it. The private process key includes that captured host scope. No public
+sign-in route, capability or daemon command is enabled by these primitives.
+Real daemon enrollment wiring, the next versioned host contract, packaged auth
+worker production, server admission/capture locks and journaling privacy remain
+separate gates before live use.
+
+## Private registered profile sign-in schema bridge
+
+`internal_DO_NOT_USE_providerProfileSignInAdmissionSchema` and `internal_DO_NOT_USE_providerProfileSignInViewSchema` in `@get-bb/plugin-sdk/provider-bridge` expose core-owned private auth metadata contracts to the first-party Codex auth bridge only. The caller is `plugins/provider-codex/src/bridge/account-profile-sign-in-bridge.ts`, validating exact incoming admission and outgoing native views before private worker transport. Core host/daemon validation uses the same schemas directly from `@bb/provider-bridge-protocol`. No user-facing sign-in capability is enabled. Stabilization requires durable server admission/capture exclusion, actual host-session fencing, complete prompt privacy/quiescence/restart proofs and SDK/CLI/UI parity; this internal plumbing is not a public provider extension surface.
+
+## Internal daemon profile sign-in runtime manager
+
+`internal_DO_NOT_USE_RuntimeAuthProviderProcessManager` from `@bb/agent-runtime` is private plumbing whose only core consumer is `apps/host-daemon/src/provider-profile-sign-in.ts`. The daemon supplies its actual enrollment host/session through a trusted constructor closure and captures an opaque process lease for each context/run operation. Status, cancellation and transport-abort cleanup target that captured live lease instead of ensuring or recreating a worker. The four versioned online RPC descriptors do not enable a public sign-in capability or generic plugin bridge access. Stabilization requires the server metadata admission/capture lock, exact session/run/quiescence proofs, complete prompt privacy and the actual end-to-end user-account setup; daemon-local fake proofs are not a complete sign-in feature.

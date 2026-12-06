@@ -25,8 +25,27 @@ async function run(
   source: string,
   lines: object[],
   recordingEnabled = true,
+  scopeOptions: {
+    authHost?: unknown;
+    omitAuthHost?: boolean;
+    extraNormalHost?: unknown;
+  } = {},
 ) {
   const f = await fixture(source);
+  const authHost = { hostId: randomUUID(), hostSessionId: randomUUID() };
+  const authArgs = auth
+    ? scopeOptions.omitAuthHost
+      ? []
+      : [
+          JSON.stringify(
+            Object.hasOwn(scopeOptions, "authHost")
+              ? scopeOptions.authHost
+              : authHost,
+          ) ?? "null",
+        ]
+    : Object.hasOwn(scopeOptions, "extraNormalHost")
+      ? [JSON.stringify(scopeOptions.extraNormalHost) ?? "null"]
+      : [];
   const result = await new Promise<{
     stdout: string;
     stderr: string;
@@ -47,6 +66,7 @@ async function run(
         f.artifact,
         "auth-test",
         f.root,
+        ...authArgs,
       ],
       {
         env: {
@@ -74,7 +94,7 @@ async function run(
     for (const scope of await readdir(f.record))
       for (const file of await readdir(join(f.record, scope)))
         recording += await readFile(join(f.record, scope, file), "utf8");
-  return { ...result, ...f, recording };
+  return { ...result, ...f, recording, authHost };
 }
 const recorderModule = new URL(
   "./bridge-kit/bridge-recorder.ts",
@@ -216,4 +236,68 @@ it("reserves cancellation when ordinary auth requests saturate the worker", asyn
     id: 257,
     result: { seen: 256 },
   });
+});
+
+it.each([true, false])(
+  "exposes immutable bootstrap purpose auth=%s and honors only validated auth startup scope",
+  async (auth) => {
+    const source = `import {internal_DO_NOT_USE_isProviderAuthWorker as purpose} from ${JSON.stringify(recorderModule)};let context;try{Object.defineProperty(globalThis,Symbol.for('bb.providerAuthMetadataOnly'),{value:${!auth}});}catch{}export const experimental_providerBridge={experimental_apiVersion:1,start(c){context=c;},handleLine(line){const r=JSON.parse(line);process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result:{auth:purpose(),host:context.internal_DO_NOT_USE_authHost??null,frozen:Object.isFrozen(context)&&Object.isFrozen(context.internal_DO_NOT_USE_authHost)}})+'\\n');}};`;
+    const f = await run(
+      auth,
+      source,
+      [
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: { authScope: { hostId: "forged", hostSessionId: "forged" } },
+        },
+      ],
+      true,
+      { extraNormalHost: { hostId: "forged", hostSessionId: "forged" } },
+    );
+    expect(JSON.parse(f.stdout.trim()).result).toEqual({
+      auth,
+      host: auth ? f.authHost : null,
+      frozen: auth,
+    });
+  },
+);
+
+it.each([
+  {},
+  null,
+  { hostId: "host", hostSessionId: "session", cwd: "/ignored" },
+  { hostId: "https://example.invalid", hostSessionId: "session" },
+])(
+  "rejects invalid private startup scope before provider import",
+  async (authHost) => {
+    const marker = randomUUID();
+    const source = `import {writeFileSync} from 'node:fs';import {join} from 'node:path';writeFileSync(join(process.argv[4],${JSON.stringify(marker)}),'effect');export const experimental_providerBridge={experimental_apiVersion:1,handleLine(){}};`;
+    const f = await run(
+      true,
+      source,
+      [{ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }],
+      true,
+      { authHost },
+    );
+    expect(f.code).toBe(1);
+    expect(f.stdout).toBe("");
+    expect(existsSync(join(f.root, marker))).toBe(false);
+  },
+);
+
+it("rejects an auth worker without private host scope before import", async () => {
+  const marker = randomUUID();
+  const source = `import {writeFileSync} from 'node:fs';import {join} from 'node:path';writeFileSync(join(process.argv[4],${JSON.stringify(marker)}),'effect');export const experimental_providerBridge={experimental_apiVersion:1,handleLine(line){const r=JSON.parse(line);process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result:{ok:true}})+'\\n');}};`;
+  const f = await run(
+    true,
+    source,
+    [{ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }],
+    true,
+    { omitAuthHost: true },
+  );
+  expect(f.code).toBe(1);
+  expect(f.stdout).toBe("");
+  expect(existsSync(join(f.root, marker))).toBe(false);
 });

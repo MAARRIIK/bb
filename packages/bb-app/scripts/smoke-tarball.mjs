@@ -567,6 +567,11 @@ async function packTarball() {
     ) {
       throw new Error(`Unexpected npm pack entry: ${stdout}`);
     }
+    const authWorkerPath =
+      "host-daemon/dist/bb-provider-auth-bridge-worker.mjs";
+    if (!entry.files.some((file) => file.path === authWorkerPath)) {
+      throw new Error(`npm pack omitted ${authWorkerPath}`);
+    }
     const staleChunkPath = `host-daemon/dist/bb-chunks/${staleChunkName}`;
     if (entry.files.some((file) => file.path === staleChunkPath)) {
       throw new Error(`npm pack included stale CLI chunk ${staleChunkPath}`);

@@ -51,6 +51,26 @@ export function nextThreadPurge(
             : notInArray(threadPurges.threadId, [...args.excludedThreadIds]),
           notExists(
             db
+              .select({ id: agentTeamTaskExecutions.id })
+              .from(agentTeamTaskExecutions)
+              .innerJoin(
+                agentTeamTasks,
+                eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+              )
+              .innerJoin(
+                agentTeamGraphScopes,
+                eq(agentTeamGraphScopes.requestId, agentTeamTasks.requestId),
+              )
+              .where(
+                and(
+                  eq(agentTeamTaskExecutions.threadId, threadPurges.threadId),
+                  eq(agentTeamGraphScopes.graphVersion, 2),
+                  isNull(agentTeamGraphScopes.closedAt),
+                ),
+              ),
+          ),
+          notExists(
+            db
               .select({ id: agentTeamGraphScopes.id })
               .from(agentTeamGraphScopes)
               .where(
@@ -130,6 +150,28 @@ export function deleteThreadPurgeBatch(
     threadId: string;
   },
 ): number {
+  if (
+    db
+      .select({ id: agentTeamTaskExecutions.id })
+      .from(agentTeamTaskExecutions)
+      .innerJoin(
+        agentTeamTasks,
+        eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+      )
+      .innerJoin(
+        agentTeamGraphScopes,
+        eq(agentTeamGraphScopes.requestId, agentTeamTasks.requestId),
+      )
+      .where(
+        and(
+          eq(agentTeamTaskExecutions.threadId, args.threadId),
+          eq(agentTeamGraphScopes.graphVersion, 2),
+          isNull(agentTeamGraphScopes.closedAt),
+        ),
+      )
+      .get() !== undefined
+  )
+    return 0;
   if (
     db
       .select({ id: agentTeamGraphScopes.id })

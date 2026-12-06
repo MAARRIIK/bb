@@ -74,6 +74,24 @@ import {
   CodexAccountProfileError,
 } from "./account-profiles.js";
 
+import {
+  internal_DO_NOT_USE_isProviderAuthWorker,
+  internal_DO_NOT_USE_recordProviderAuthMetadata,
+} from "@get-bb/plugin-sdk/provider-bridge";
+import {
+  CodexProfileSignInBridge,
+  isCodexProfileSignInMethod,
+  type CodexProfileSignInBridgeStartup,
+} from "./account-profile-sign-in-bridge.js";
+
+let signInStartup: CodexProfileSignInBridgeStartup | null = null;
+const profileSignInBridge = new CodexProfileSignInBridge({
+  isAuthWorker: internal_DO_NOT_USE_isProviderAuthWorker,
+  startup: () => signInStartup,
+  resolveLaunch: resolveAppServerLaunch,
+  recordMetadata: internal_DO_NOT_USE_recordProviderAuthMetadata,
+});
+
 let bridgeDataDir: string | null = null;
 let accountProfileRegistry: Promise<CodexAccountProfileRegistry> | null = null;
 
@@ -3636,6 +3654,24 @@ function handleParsedMessage(parsed: unknown): void {
     }
   }
 
+  const authEnvelope = bridgeRequestEnvelopeSchema.safeParse(parsed);
+  if (
+    authEnvelope.success &&
+    isCodexProfileSignInMethod(authEnvelope.data.method)
+  ) {
+    const { id, method, params } = authEnvelope.data;
+    void profileSignInBridge.request(method, params ?? {}).then(
+      (result) => sendResult(id, result),
+      () =>
+        sendError(
+          id,
+          BRIDGE_JSON_RPC_ERRORS.BRIDGE_ERROR,
+          "Codex profile sign-in unavailable",
+        ),
+    );
+    return;
+  }
+
   const decoded = decodeCodexBridgeJsonRpcRequest(parsed);
   if (decoded.kind === "ignored") {
     return;
@@ -3687,22 +3723,45 @@ export const experimental_providerBridge = experimental_defineProviderBridge({
   handleLine,
   start(context) {
     if (bridgeDataDir !== null) {
+      if (
+        internal_DO_NOT_USE_isProviderAuthWorker() &&
+        signInStartup !== null &&
+        (signInStartup.tempDir !== context.tempDir ||
+          !isDeepStrictEqual(
+            signInStartup.host,
+            context.internal_DO_NOT_USE_authHost,
+          ))
+      )
+        throw new CodexBoundAccountError("profile_unavailable");
       if (bridgeDataDir !== context.dataDir)
         throw new CodexBoundAccountError("profile_unavailable");
       return;
     }
     bridgeDataDir = context.dataDir;
+    if (internal_DO_NOT_USE_isProviderAuthWorker())
+      signInStartup = Object.freeze({
+        dataDir: context.dataDir,
+        tempDir: context.tempDir,
+        host: context.internal_DO_NOT_USE_authHost,
+        env: Object.freeze({ ...process.env }),
+      });
   },
   onClose: () => {
-    killAllChildren();
-    process.exit(0);
+    void profileSignInBridge.close().finally(() => {
+      killAllChildren();
+      process.exit(0);
+    });
   },
   onSigterm: () => {
-    killAllChildren();
-    process.exit(0);
+    void profileSignInBridge.close().finally(() => {
+      killAllChildren();
+      process.exit(0);
+    });
   },
   onSigint: () => {
-    killAllChildren();
-    process.exit(0);
+    void profileSignInBridge.close().finally(() => {
+      killAllChildren();
+      process.exit(0);
+    });
   },
 });

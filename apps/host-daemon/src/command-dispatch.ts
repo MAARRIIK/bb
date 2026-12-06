@@ -738,6 +738,39 @@ const commandHandlers: CommandHandlerMap = {
 };
 
 const onlineRpcHandlers: OnlineRpcHandlerMap = {
+  "provider.profile.signin.context": (command, options, signal) => {
+    if (options.providerProfileSignIn === undefined)
+      throw new ExpectedCommandDispatchError(
+        "provider_profile_signin_unavailable",
+        "Profile sign-in is unavailable",
+      );
+    return options.providerProfileSignIn.context(command, signal);
+  },
+  "provider.profile.signin.start": (command, options, signal) => {
+    if (options.providerProfileSignIn === undefined)
+      throw new ExpectedCommandDispatchError(
+        "provider_profile_signin_unavailable",
+        "Profile sign-in is unavailable",
+      );
+    return options.providerProfileSignIn.start(command, signal);
+  },
+  "provider.profile.signin.status": (command, options, signal) => {
+    if (options.providerProfileSignIn === undefined)
+      throw new ExpectedCommandDispatchError(
+        "provider_profile_signin_unavailable",
+        "Profile sign-in is unavailable",
+      );
+    return options.providerProfileSignIn.status(command, signal);
+  },
+  "provider.profile.signin.cancel": (command, options, signal) => {
+    if (options.providerProfileSignIn === undefined)
+      throw new ExpectedCommandDispatchError(
+        "provider_profile_signin_unavailable",
+        "Profile sign-in is unavailable",
+      );
+    return options.providerProfileSignIn.cancel(command, signal);
+  },
+
   "desktop.broker.prove": async (command, options) => {
     if (!options.desktopBrowserBroker)
       throw new Error("Desktop browser broker unavailable");

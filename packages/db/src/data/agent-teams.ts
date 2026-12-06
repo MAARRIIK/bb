@@ -1,3 +1,9 @@
+import {
+  assertAgentTeamControllerManagedInputInTransaction,
+  getAgentTeamControllerStageConcurrencyLimit,
+  settleAgentTeamControllerStageTransportInTransaction,
+} from "./agent-team-controller-graph.js";
+import { fenceCancelledAgentTeamGraphScopeInTransaction } from "./agent-team-graph.js";
 import { assertThreadIsNotAgentTeamGraphControl } from "./agent-team-graph.js";
 import { getAgentTeamChatIntent } from "./agent-team-chat-intents.js";
 import { createHash } from "node:crypto";
@@ -19,6 +25,7 @@ import {
 import {
   agentTeamDefinitionSchema,
   isAgentTeamGraphDefinition,
+  isAgentTeamControllerGraphDefinition,
   assertAgentTeamDelegation,
   buildAgentTeamRoleInstructions,
   permissionModeRank,
@@ -48,6 +55,7 @@ import {
 import { createQueuedThreadMessageInTransaction } from "./queued-thread-messages.js";
 import { cancelQueuedTaskRunsInTransaction } from "./queued-task-runs.js";
 import {
+  agentTeamGraphScopes,
   agentTeamChatLaunches,
   agentTeams,
   projectAgentTeamBindings,
@@ -575,6 +583,7 @@ export function insertAgentTeamRequestAndRootInTransaction(
       sourceInput: executionInput === null ? null : input,
       executionHash: executionInput === null ? null : inputHash(executionInput),
       payloadHash,
+      permissionCeiling: args.permissionCeiling,
       snapshot,
       roleAccountBindings,
       status: "accepted",
@@ -952,6 +961,8 @@ function queuedExecutionHash(args: {
     .digest("hex");
 }
 
+export { queuedExecutionHash as hashAgentTeamQueuedExecution };
+
 export function assertAgentTeamTaskQueueInTransaction(
   tx: DbTransaction,
   queuedMessageId: string,
@@ -959,7 +970,9 @@ export function assertAgentTeamTaskQueueInTransaction(
   const input = getAgentTeamManagedInputByQueue(tx, queuedMessageId);
   if (!input) return null;
   const { execution, task, request } = requireManagedInputLive(tx, input);
-  assertManualAgentTeamExecution(request.snapshot);
+  if (isAgentTeamControllerGraphDefinition(request.snapshot))
+    assertAgentTeamControllerManagedInputInTransaction(tx, input.id);
+  else assertManualAgentTeamExecution(request.snapshot);
   assertAgentTeamRequestAcceptsWork(tx, request.id);
   const queue = tx
     .select()
@@ -1136,9 +1149,15 @@ export function agentTeamCapacityWaitInTransaction(
         "Managed execution parent is unavailable",
       );
     }
+    const graphStageLimit = isAgentTeamControllerGraphDefinition(
+      context.request.snapshot,
+    )
+      ? getAgentTeamControllerStageConcurrencyLimit(tx, context.input.id)
+      : null;
     if (
       active.filter((row) => row.parentTaskId === context.task.parentTaskId)
-        .length >= parentRole.delegation.maxConcurrentChildren
+        .length >=
+      (graphStageLimit ?? parentRole.delegation.maxConcurrentChildren)
     )
       return "parent";
   }
@@ -1659,6 +1678,29 @@ export function cancelAgentTeamTaskTreeInTransaction(
       ),
     ),
   ];
+  const cancelledRequest =
+    root.parentTaskId === null ? getAgentTeamRequest(tx, root.requestId) : null;
+  if (cancelledRequest?.status === "cancelled") {
+    const controllerScope = tx
+      .select()
+      .from(agentTeamGraphScopes)
+      .where(
+        and(
+          eq(agentTeamGraphScopes.requestId, root.requestId),
+          eq(
+            agentTeamGraphScopes.requestGeneration,
+            cancelledRequest.generation - 1,
+          ),
+          eq(agentTeamGraphScopes.graphVersion, 2),
+        ),
+      )
+      .get();
+    if (controllerScope !== undefined)
+      fenceCancelledAgentTeamGraphScopeInTransaction(tx, {
+        scopeId: controllerScope.id,
+        now: Date.now(),
+      });
+  }
   args.beforeCommit?.({ tx, executions });
   return {
     taskIds: ids,
@@ -1902,6 +1944,27 @@ function exactManagedRun(
   return run;
 }
 
+export function requireAgentTeamManagedInputRunInTransaction(
+  tx: DbTransaction,
+  args: {
+    inputId: string;
+    requestId: ClientTurnRequestId;
+    turnId: string | null;
+    source: ProviderSessionSource;
+  },
+) {
+  const input = getAgentTeamManagedInput(tx, args.inputId);
+  if (input === null)
+    throw new AgentTeamStateError("not_found", "Managed input is unavailable");
+  const context = requireManagedInputLive(tx, input);
+  return {
+    ...context,
+    input,
+    run: exactManagedRun(tx, input, args),
+    thread: getThread(tx, context.execution.threadId),
+  };
+}
+
 export function recordManagedYieldInTransaction(
   tx: DbTransaction,
   args: {
@@ -2091,6 +2154,10 @@ export function recordAgentTeamResultInTransaction(
         "conflict",
         "Managed result cannot be replaced",
       );
+    settleAgentTeamControllerStageTransportInTransaction(tx, {
+      inputId: input.id,
+      now: Date.now(),
+    });
     return {
       result: existing,
       created: false,
@@ -2190,6 +2257,10 @@ export function recordAgentTeamResultInTransaction(
     })
     .where(eq(agentTeamTasks.id, task.id))
     .run();
+  settleAgentTeamControllerStageTransportInTransaction(tx, {
+    inputId: input.id,
+    now: Date.now(),
+  });
   return {
     result,
     created: true,
@@ -2486,6 +2557,11 @@ export function enqueueAgentTeamContinuationInTransaction(
     tx,
     yieldInput,
   );
+  if (
+    isAgentTeamControllerGraphDefinition(request.snapshot) &&
+    task.parentTaskId === null
+  )
+    return null;
   assertManualAgentTeamExecution(request.snapshot);
   assertAgentTeamRequestAcceptsWork(tx, request.id);
   requireAgentTeamRoleAccountBinding(tx, {
@@ -2876,6 +2952,7 @@ export function listAgentTeamInputsNeedingReconciliation(
     .where(
       and(
         managedTerminalWhere(),
+        sql`NOT EXISTS (SELECT 1 FROM agent_team_graph_decisions handled JOIN agent_team_graph_scopes scope ON scope.id = handled.scope_id WHERE scope.graph_version = 2 AND handled.target_kind = 'control' AND handled.state = 'bound' AND handled.capacity_state = 'released' AND handled.target_input_id = ${agentTeamManagedInputs.id} AND handled.target_task_id = ${agentTeamTasks.id} AND handled.target_task_generation = ${agentTeamManagedInputs.taskGeneration} AND handled.request_generation = ${agentTeamManagedInputs.requestGeneration} AND handled.target_thread_id = ${agentTeamTaskExecutions.threadId} AND handled.target_queued_message_id = ${agentTeamManagedInputs.queuedMessageId})`,
         notInArray(agentTeamTasks.status, ["completed", "failed", "cancelled"]),
         notInArray(agentTeamRequests.status, [
           "completed",
@@ -2886,6 +2963,7 @@ export function listAgentTeamInputsNeedingReconciliation(
           ? undefined
           : notInArray(agentTeamManagedInputs.id, [...args.excludeInputIds]),
         or(
+          sql`EXISTS (SELECT 1 FROM agent_team_graph_decisions held JOIN agent_team_graph_scopes scope ON scope.id = held.scope_id LEFT JOIN agent_team_task_results result ON result.input_id = held.target_input_id JOIN threads quiet ON quiet.id = held.target_thread_id WHERE scope.graph_version = 2 AND ((held.target_kind = 'control' AND held.kind = 'bootstrap') OR (held.target_kind = 'stage' AND result.input_id IS NOT NULL)) AND held.state = 'bound' AND held.capacity_state = 'held' AND held.target_input_id = ${agentTeamManagedInputs.id} AND quiet.status IN ('idle','pending') AND NOT EXISTS (SELECT 1 FROM queued_thread_messages queued WHERE queued.thread_id = quiet.id) AND NOT EXISTS (SELECT 1 FROM thread_turn_requests request WHERE request.thread_id = quiet.id) AND NOT EXISTS (SELECT 1 FROM thread_run_dispatches dispatch WHERE dispatch.thread_id = quiet.id AND dispatch.state = 'uncertain') AND NOT EXISTS (SELECT 1 FROM thread_run_states state WHERE state.thread_id = quiet.id AND (state.held_turn_id IS NOT NULL OR (state.stop_requested_at IS NOT NULL AND state.stop_acked_at IS NULL))) AND NOT EXISTS (SELECT 1 FROM queued_task_runs active WHERE active.thread_id = quiet.id AND active.state NOT IN ('succeeded','failed','cancelled')))`,
           and(
             or(
               isNull(agentTeamManagedInputs.yieldRequestedAt),

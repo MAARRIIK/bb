@@ -153,6 +153,20 @@ export function dropAgentTeamGraphSchemaInTransaction(tx: DbTransaction): void {
 }
 
 export function dropAgentTeamChatLaunchSchema(db: DbConnection): void {
+  const authTable = db.$client
+    .prepare(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider_account_profile_auth_runs'",
+    )
+    .get();
+  if (
+    authTable !== undefined &&
+    db.$client
+      .prepare("SELECT 1 FROM provider_account_profile_auth_runs LIMIT 1")
+      .get() !== undefined
+  )
+    throw new Error(
+      "Cannot rewind populated provider profile authentication runs",
+    );
   const columns = db.$client
     .prepare<[], { name: string }>("PRAGMA table_info(threads)")
     .all();
@@ -191,6 +205,9 @@ export function dropAgentTeamChatLaunchSchema(db: DbConnection): void {
     db.transaction(
       (tx) => {
         dropAgentTeamGraphSchemaInTransaction(tx);
+        db.$client.exec(
+          "DROP TABLE IF EXISTS provider_account_profile_auth_runs",
+        );
         db.$client.exec(
           "DROP TABLE IF EXISTS provider_account_profile_revocations",
         );

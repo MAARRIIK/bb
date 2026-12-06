@@ -262,6 +262,13 @@ export class HostOnlineRpcUnavailableError extends Error {
   }
 }
 
+export class HostOnlineRpcSessionChangedError extends Error {
+  constructor() {
+    super("Host daemon session changed");
+    this.name = "HostOnlineRpcSessionChangedError";
+  }
+}
+
 export class HostOnlineRpcConnectionLostError extends HostOnlineRpcUnavailableError {
   constructor() {
     super();
@@ -1002,6 +1009,7 @@ export class NotificationHub implements DbNotifier {
 
   requestHostOnlineRpc(args: {
     hostId: string;
+    expectedSessionId?: string;
     message: HostDaemonOnlineRpcRequestMessage;
     onDispatch?: () => void;
     signal?: AbortSignal;
@@ -1014,6 +1022,12 @@ export class NotificationHub implements DbNotifier {
     const session = this.daemonSessions.get(sessionId);
     if (!session) {
       return Promise.reject(new HostOnlineRpcUnavailableError());
+    }
+    if (
+      args.expectedSessionId !== undefined &&
+      sessionId !== args.expectedSessionId
+    ) {
+      return Promise.reject(new HostOnlineRpcSessionChangedError());
     }
     const signal = args.signal;
     if (signal?.aborted) {
@@ -1046,6 +1060,14 @@ export class NotificationHub implements DbNotifier {
         this.hostOnlineRpcWaiters.set(requestId, waiter);
         try {
           args.onDispatch?.();
+          if (
+            args.expectedSessionId !== undefined &&
+            (this.daemonSessionIdsByHost.get(args.hostId) !==
+              args.expectedSessionId ||
+              this.daemonSessions.get(sessionId) !== session)
+          ) {
+            throw new HostOnlineRpcSessionChangedError();
+          }
           session.socket.send(JSON.stringify(args.message));
         } catch (error) {
           this.deleteHostOnlineRpcWaiter(requestId, waiter);

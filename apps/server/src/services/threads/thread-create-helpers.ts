@@ -89,6 +89,7 @@ export function createThreadRecord(
   deps: Pick<AppDeps, "db"> & { hub: DbNotifier },
   args: {
     executionKind?: CreateThreadInput["executionKind"];
+    agentTeamGraphDecisionId?: CreateThreadInput["agentTeamGraphDecisionId"];
     environmentId: string | null;
     startupContext?: string;
     beforeCommit?: CreateThreadInput["beforeCommit"];
@@ -103,6 +104,9 @@ export function createThreadRecord(
   try {
     const thread = createThread(deps.db, deps.hub, {
       executionKind: args.executionKind,
+      ...(args.agentTeamGraphDecisionId === undefined
+        ? {}
+        : { agentTeamGraphDecisionId: args.agentTeamGraphDecisionId }),
       projectId: args.request.projectId,
       environmentId: args.environmentId,
       providerId: args.request.providerId,

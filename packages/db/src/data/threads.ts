@@ -1,3 +1,5 @@
+import { AgentTeamStateError } from "./agent-teams.js";
+import { requireAgentTeamControllerDecisionForMaterialization } from "./agent-team-controller-graph.js";
 import { assertThreadIsNotAgentTeamGraphControl } from "./agent-team-graph.js";
 import {
   bindPendingAgentTeamChatOriginEnvironmentsInTransaction,
@@ -327,6 +329,7 @@ function upsertThreadTitleSearchSegments(
 }
 
 export interface CreateThreadInput {
+  agentTeamGraphDecisionId?: string;
   executionKind?: import("@bb/domain").ThreadExecutionKind;
   projectId: string;
   environmentId?: string | null;
@@ -358,20 +361,78 @@ export class InvalidLifecycleOwnerError extends Error {
 export function createThread(
   db: DbConnection,
   notifier: DbNotifier,
-  input: CreateThreadInput,
+  providedInput: CreateThreadInput,
 ) {
+  const graph =
+    providedInput.agentTeamGraphDecisionId === undefined
+      ? null
+      : requireAgentTeamControllerDecisionForMaterialization(db, {
+          decisionId: providedInput.agentTeamGraphDecisionId,
+          now: Date.now(),
+        });
+  if (
+    graph !== null &&
+    (graph.decision.targetKind !== "stage" ||
+      graph.decision.state !== "reserved" ||
+      providedInput.projectId !== graph.request.projectId ||
+      providedInput.providerId !== graph.role.providerId ||
+      providedInput.environmentId !== graph.environmentId ||
+      (providedInput.parentThreadId != null &&
+        providedInput.parentThreadId !== graph.scope.controlThreadId) ||
+      (providedInput.lifecycleOwnerThreadId != null &&
+        providedInput.lifecycleOwnerThreadId !== graph.scope.controlThreadId) ||
+      providedInput.sourceThreadId != null ||
+      providedInput.originKind != null ||
+      (providedInput.status !== undefined &&
+        providedInput.status !== "pending"))
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph target creation differs from its persisted decision",
+    );
+  const input: CreateThreadInput =
+    graph === null
+      ? providedInput
+      : {
+          ...providedInput,
+          parentThreadId: graph.scope.controlThreadId,
+          lifecycleOwnerThreadId: graph.scope.controlThreadId,
+          status: "pending",
+        };
   const visibility = input.visibility ?? "visible";
   const now = Date.now();
-  const id = createThreadId();
+  const id = graph?.decision.targetThreadId ?? createThreadId();
   const originKind = input.originKind ?? null;
   const thread = db.transaction(
     (tx) => {
+      const currentGraph =
+        input.agentTeamGraphDecisionId === undefined
+          ? null
+          : requireAgentTeamControllerDecisionForMaterialization(tx, {
+              decisionId: input.agentTeamGraphDecisionId,
+              now,
+            });
+      if (
+        currentGraph !== null &&
+        (currentGraph.decision.targetThreadId !== id ||
+          currentGraph.decision.state !== "reserved" ||
+          currentGraph.scope.controlThreadId !== input.parentThreadId ||
+          currentGraph.scope.controlThreadId !== input.lifecycleOwnerThreadId ||
+          currentGraph.request.projectId !== input.projectId ||
+          currentGraph.environmentId !== input.environmentId ||
+          currentGraph.role.providerId !== input.providerId)
+      )
+        throw new AgentTeamStateError(
+          "conflict",
+          "Graph target identity changed before creation",
+        );
       for (const ownerId of [
         input.parentThreadId,
         input.sourceThreadId,
         input.lifecycleOwnerThreadId,
       ]) {
-        if (ownerId) assertThreadIsNotAgentTeamGraphControl(tx, ownerId);
+        if (ownerId && currentGraph === null)
+          assertThreadIsNotAgentTeamGraphControl(tx, ownerId);
       }
       if (input.lifecycleOwnerThreadId) {
         const owner = tx
@@ -2062,7 +2123,13 @@ export function updateThread(
 ) {
   return db.transaction(
     (tx) => {
-      assertThreadIsNotAgentTeamGraphControl(tx, id);
+      if (
+        !(
+          "lastReadAt" in input &&
+          Object.keys(input).every((key) => key === "lastReadAt")
+        )
+      )
+        assertThreadIsNotAgentTeamGraphControl(tx, id);
       if (input.parentThreadId)
         assertThreadIsNotAgentTeamGraphControl(tx, input.parentThreadId);
       const now = Date.now();
@@ -2246,6 +2313,28 @@ export function deleteThread(
             and(
               eq(agentTeamGraphScopes.controlThreadId, id),
               sql`${agentTeamGraphScopes.phase} <> 'closed'`,
+            ),
+          )
+          .get() !== undefined
+      )
+        return false;
+      if (
+        tx
+          .select({ id: agentTeamTaskExecutions.id })
+          .from(agentTeamTaskExecutions)
+          .innerJoin(
+            agentTeamTasks,
+            eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+          )
+          .innerJoin(
+            agentTeamGraphScopes,
+            eq(agentTeamGraphScopes.requestId, agentTeamTasks.requestId),
+          )
+          .where(
+            and(
+              eq(agentTeamTaskExecutions.threadId, id),
+              eq(agentTeamGraphScopes.graphVersion, 2),
+              isNull(agentTeamGraphScopes.closedAt),
             ),
           )
           .get() !== undefined

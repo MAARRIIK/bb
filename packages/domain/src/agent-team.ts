@@ -1,5 +1,14 @@
 import { z } from "zod";
 import { agentTeamGraphExecutionSchema } from "./agent-team-graph.js";
+import { agentTeamControllerGraphExecutionSchema } from "./agent-team-controller-graph.js";
+export {
+  agentTeamControllerGraphExecutionSchema,
+  agentTeamControllerDispatchInputSchema,
+  agentTeamControllerFinalizeInputSchema,
+  type AgentTeamControllerGraphExecution,
+  type AgentTeamControllerGraph,
+  type AgentTeamControllerGraphEdge,
+} from "./agent-team-controller-graph.js";
 export {
   agentTeamGraphExecutionSchema,
   type AgentTeamGraphExecution,
@@ -226,48 +235,76 @@ const legacyAgentTeamDefinitionSchema = z
   })
   .readonly();
 
+function refineGraphDefinition(
+  definition: z.infer<typeof legacyAgentTeamDefinitionSchema> & {
+    execution: {
+      graph: {
+        nodes: readonly { roleId: string }[];
+        limits: { maxConcurrentStages: number };
+      };
+    };
+  },
+  context: z.RefinementCtx,
+): void {
+  const issue = (path: (string | number)[], message: string): void => {
+    context.addIssue({ code: "custom", path, message });
+  };
+  if (definition.edges.length > 0)
+    issue(["edges"], "Graph mode requires empty legacy role edges");
+  if (definition.limits.maxDepth < 1 || definition.limits.maxTasks < 2)
+    issue(
+      ["limits"],
+      "Graph execution requires one control task and at least one depth-one stage",
+    );
+  if (
+    definition.execution.graph.limits.maxConcurrentStages >
+    definition.limits.maxConcurrentExecutions
+  )
+    issue(
+      ["execution", "graph", "limits", "maxConcurrentStages"],
+      "Graph stage concurrency cannot widen the team limit",
+    );
+  const roles = new Set(definition.roles.map((role) => role.id));
+  for (const [index, node] of definition.execution.graph.nodes.entries()) {
+    if (!roles.has(node.roleId))
+      issue(
+        ["execution", "graph", "nodes", index, "roleId"],
+        "Graph nodes must reference an accepted team role",
+      );
+  }
+}
+
 const graphAgentTeamDefinitionSchema = legacyAgentTeamDefinitionSchema
   .unwrap()
   .safeExtend({ execution: agentTeamGraphExecutionSchema })
-  .superRefine((definition, context) => {
-    const issue = (path: (string | number)[], message: string): void => {
-      context.addIssue({ code: "custom", path, message });
-    };
-    if (definition.edges.length > 0)
-      issue(["edges"], "Graph mode requires empty legacy role edges");
-    if (definition.limits.maxDepth < 1 || definition.limits.maxTasks < 2)
-      issue(
-        ["limits"],
-        "Graph execution requires one control task and at least one depth-one stage",
-      );
-    if (
-      definition.execution.graph.limits.maxConcurrentStages >
-      definition.limits.maxConcurrentExecutions
-    )
-      issue(
-        ["execution", "graph", "limits", "maxConcurrentStages"],
-        "Graph stage concurrency cannot widen the team limit",
-      );
-    const roles = new Set(definition.roles.map((role) => role.id));
-    for (const [index, node] of definition.execution.graph.nodes.entries()) {
-      if (!roles.has(node.roleId))
-        issue(
-          ["execution", "graph", "nodes", index, "roleId"],
-          "Graph nodes must reference an accepted team role",
-        );
-    }
-  })
+  .superRefine(refineGraphDefinition)
+  .readonly();
+
+const controllerGraphAgentTeamDefinitionSchema = legacyAgentTeamDefinitionSchema
+  .unwrap()
+  .safeExtend({ execution: agentTeamControllerGraphExecutionSchema })
+  .superRefine(refineGraphDefinition)
   .readonly();
 
 export const agentTeamDefinitionSchema = z.union([
   legacyAgentTeamDefinitionSchema,
   graphAgentTeamDefinitionSchema,
+  controllerGraphAgentTeamDefinitionSchema,
 ]);
 
 export type AgentTeamDefinition = z.infer<typeof agentTeamDefinitionSchema>;
-export type AgentTeamGraphDefinition = z.infer<
-  typeof graphAgentTeamDefinitionSchema
+export type AgentTeamControllerGraphDefinition = z.infer<
+  typeof controllerGraphAgentTeamDefinitionSchema
 >;
+export type AgentTeamGraphDefinition =
+  | z.infer<typeof graphAgentTeamDefinitionSchema>
+  | AgentTeamControllerGraphDefinition;
+
+export function isAgentTeamControllerGraphDefinition(
+  definition: AgentTeamDefinition,
+): definition is AgentTeamControllerGraphDefinition {
+  return "execution" in definition && definition.execution.graph.version === 2;
+}
 
 export function isAgentTeamGraphDefinition(
   definition: AgentTeamDefinition,

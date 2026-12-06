@@ -1,7 +1,13 @@
 import { z } from "zod";
-import type { AgentTeamDefinition, DynamicTool } from "@bb/domain";
+import {
+  agentTeamControllerDispatchInputSchema,
+  isAgentTeamControllerGraphDefinition,
+  type AgentTeamDefinition,
+  type DynamicTool,
+} from "@bb/domain";
 
 export const AGENT_TEAM_TOOL_NAMES = {
+  graphDispatch: "graph_dispatch",
   delegate: "managed_delegate",
   yield: "managed_yield",
   verify: "managed_verify",
@@ -50,6 +56,8 @@ export function resolveAgentTeamOperationName(
   name: string,
 ): keyof typeof AGENT_TEAM_TOOL_NAMES | null {
   switch (name) {
+    case AGENT_TEAM_TOOL_NAMES.graphDispatch:
+      return "graphDispatch";
     case AGENT_TEAM_TOOL_NAMES.delegate:
       return "delegate";
     case AGENT_TEAM_TOOL_NAMES.yield:
@@ -64,6 +72,19 @@ export function resolveAgentTeamOperationName(
 }
 
 export const AGENT_TEAM_TOOLS: DynamicTool[] = [
+  {
+    name: AGENT_TEAM_TOOL_NAMES.graphDispatch,
+    description:
+      "Dispatch the accepted controller route to its worker stage. The server derives your exact current input, scope, role, account and frozen placement. A repeat command refers to the same logical stage. This atomically requests a yield to that stage; end this turn so its dormant work can acquire capacity after your actual native turn settles. A successful command is not a provider acknowledgement or a worker result.",
+    inputSchema: z.toJSONSchema(agentTeamControllerDispatchInputSchema),
+    presentation: {
+      label: {
+        pending: "Dispatching graph stage",
+        completed: "Dispatched graph stage",
+      },
+      icon: { glyph: "GitBranch" },
+    },
+  },
   {
     name: AGENT_TEAM_TOOL_NAMES.delegate,
     description:
@@ -124,12 +145,20 @@ export function buildAgentTeamTools(
 ): DynamicTool[] {
   const role = definition.roles.find((entry) => entry.id === roleId);
   if (role === undefined) throw new Error("Accepted team role is unavailable");
+  if (
+    isAgentTeamControllerGraphDefinition(definition) &&
+    roleId === definition.entryRoleId
+  )
+    return AGENT_TEAM_TOOLS.filter(
+      (tool) => tool.name === AGENT_TEAM_TOOL_NAMES.graphDispatch,
+    );
   const allowedRoles = role.delegation.enabled
     ? definition.roles.filter((entry) =>
         role.delegation.allowedRoleIds.includes(entry.id),
       )
     : [];
   return AGENT_TEAM_TOOLS.flatMap((tool) => {
+    if (tool.name === AGENT_TEAM_TOOL_NAMES.graphDispatch) return [];
     if (tool.name !== AGENT_TEAM_TOOL_NAMES.delegate) return [tool];
     if (allowedRoles.length === 0) return [];
     return [

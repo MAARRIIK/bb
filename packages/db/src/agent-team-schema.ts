@@ -79,6 +79,7 @@ export const agentTeamRequests = sqliteTable(
     input: text("input", { mode: "json" }).$type<PromptInput[]>().notNull(),
     sourceInput: text("source_input", { mode: "json" }).$type<PromptInput[]>(),
     executionHash: text("execution_hash"),
+    permissionCeiling: text("permission_ceiling").$type<PermissionMode>(),
     payloadHash: text("payload_hash").notNull(),
     roleAccountBindings: text("role_account_bindings", { mode: "json" }).$type<
       Record<string, ProviderAccountBindingSnapshot>
@@ -94,6 +95,10 @@ export const agentTeamRequests = sqliteTable(
     updatedAt: integer("updated_at").notNull(),
   },
   (t) => [
+    check(
+      "agent_team_requests_permission_ceiling_check",
+      sql`${t.permissionCeiling} IS NULL OR ${t.permissionCeiling} IN ('accept-edits','auto','full')`,
+    ),
     uniqueIndex("agent_team_requests_idempotency_idx").on(
       t.originThreadId,
       t.idempotencyKey,

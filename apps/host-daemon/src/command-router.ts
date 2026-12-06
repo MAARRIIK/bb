@@ -25,6 +25,10 @@ import {
   getErrorCode,
   type CommandDispatchOptions,
 } from "./command-dispatch.js";
+import {
+  isProviderProfileSignInCommandType,
+  sanitizeProviderProfileSignInError,
+} from "./provider-profile-sign-in.js";
 import { isExpectedOnlineRpcFailureError } from "./command-dispatch-support.js";
 import { roundDurationMs } from "@bb/process-utils";
 import type { HostDaemonLogger } from "./logger.js";
@@ -62,6 +66,7 @@ interface ReadWriteLaneIdleArgs {
 type CommandRouterTask = Promise<HostDaemonCommandResultForCommand>;
 
 export interface CommandRouterOptions {
+  providerProfileSignIn?: CommandDispatchOptions["providerProfileSignIn"];
   hostId?: string;
   providerAccountCurrent?: CommandDispatchOptions["providerAccountCurrent"];
   providerAccountProfilesList?: CommandDispatchOptions["providerAccountProfilesList"];
@@ -134,7 +139,10 @@ export class CommandRouter {
         ok: true,
         result,
       });
-    } catch (error) {
+    } catch (caught) {
+      const error = isProviderProfileSignInCommandType(message.command.type)
+        ? sanitizeProviderProfileSignInError(caught)
+        : caught;
       const errorCode = getErrorCode(error);
       if (!isExpectedOnlineRpcFailureError(error)) {
         this.logger.warn(
@@ -337,6 +345,7 @@ export class CommandRouter {
   private createDispatchOptions(): CommandDispatchOptions {
     return {
       hostId: this.options.hostId,
+      providerProfileSignIn: this.options.providerProfileSignIn,
       providerAccountCurrent: this.options.providerAccountCurrent,
       providerAccountProfilesList: this.options.providerAccountProfilesList,
       providerAccountProfilesCreate: this.options.providerAccountProfilesCreate,

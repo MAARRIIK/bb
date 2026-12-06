@@ -3761,6 +3761,7 @@ it("upgrades populated 0178 requests with unknown pins without rewriting hashes,
   expect(db.select().from(agentTeamRequests).all()).toEqual(
     requestsBefore.map((request) => ({
       ...request,
+      permissionCeiling: null,
       originEnvironmentId: null,
       originHostId: null,
       roleAccountBindings: null,

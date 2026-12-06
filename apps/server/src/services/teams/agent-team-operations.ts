@@ -1,3 +1,4 @@
+import { assertThreadIsNotAgentTeamGraphControl } from "./agent-team-thread-ownership.js";
 import { eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -5,19 +6,25 @@ import {
   AgentTeamStateError,
   agentTeamTaskResults,
   getAgentTeamTask,
+  getAgentTeamGraphInputDisposition,
   type DbNotifier,
   getAgentTeamExecutionByTask,
   getThread,
   listAgentTeamCancellationsForInput,
   listAgentTeamResultsForInput,
   recordManagedYieldInTransaction,
+  recordAgentTeamControllerDispatchInTransaction,
   requireCurrentAgentTeamToolCallerInTransaction,
   requireAgentTeamRoleAccountBinding,
   reserveAgentTeamChildTaskInTransaction,
   verifyAgentTeamResultInTransaction,
   type DbTransaction,
 } from "@bb/db";
-import { DEFAULT_SERVICE_TIER, type AgentTeamDefinition } from "@bb/domain";
+import {
+  agentTeamControllerDispatchInputSchema,
+  DEFAULT_SERVICE_TIER,
+  type AgentTeamDefinition,
+} from "@bb/domain";
 import { isCompatibleHostDaemonProtocolVersion } from "@bb/host-daemon-contract";
 import { ApiError } from "../../errors.js";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
@@ -140,6 +147,10 @@ async function delegateOperation(
   const prepared = deps.db.transaction(
     (tx) => {
       const caller = requireCaller(tx, callerArgs);
+      assertThreadIsNotAgentTeamGraphControl(
+        tx,
+        caller.context.execution.threadId,
+      );
       const role = caller.context.request.snapshot.roles.find(
         (entry) => entry.id === input.roleId,
       );
@@ -276,6 +287,7 @@ function yieldOperation(
   input: z.infer<typeof agentTeamYieldInputSchema>,
 ) {
   const caller = requireCaller(tx, callerArgs);
+  assertThreadIsNotAgentTeamGraphControl(tx, caller.context.execution.threadId);
   const yielded = recordManagedYieldInTransaction(tx, {
     inputId: caller.input.id,
     requestId: caller.actualRequestId,
@@ -304,6 +316,23 @@ function verifyOperation(
   input: z.infer<typeof agentTeamVerifyInputSchema>,
 ) {
   const caller = requireCaller(tx, callerArgs);
+  const disposition = getAgentTeamGraphInputDisposition(tx, caller.input.id);
+  if (
+    disposition?.kind === "controller-bootstrap" ||
+    disposition?.kind === "controller-wait"
+  )
+    throw new AgentTeamStateError(
+      "invalid",
+      "A controller planning input cannot verify a stage report",
+    );
+  if (
+    disposition?.kind === "controller-review" ||
+    disposition?.kind === "controller-finalize"
+  )
+    throw new AgentTeamStateError(
+      "invalid",
+      "Controller review requires its atomic graph verification producer",
+    );
   if (
     caller.input.kind !== "child-results" ||
     !caller.input.resultIds.includes(input.resultId)
@@ -385,7 +414,33 @@ function resultsOperation(
   };
 }
 
+function graphDispatchOperation(
+  tx: DbTransaction,
+  callerArgs: CallerArgs,
+  input: z.infer<typeof agentTeamControllerDispatchInputSchema>,
+) {
+  const caller = requireCaller(tx, callerArgs);
+  const dispatched = recordAgentTeamControllerDispatchInTransaction(tx, {
+    inputId: caller.input.id,
+    requestId: caller.actualRequestId,
+    turnId: caller.turnId,
+    source: caller.source,
+    edgeId: input.edgeId,
+    prompt: input.prompt,
+    now: Date.now(),
+  });
+  return {
+    operation: "graph-dispatch" as const,
+    decisionId: dispatched.decision.id,
+    taskId: dispatched.task.id,
+    awaitedTaskIds: [dispatched.task.id],
+    disposition: "yield-requested" as const,
+    replayed: !dispatched.created,
+  };
+}
+
 export type AgentTeamOperationResult =
+  | ReturnType<typeof graphDispatchOperation>
   | Awaited<ReturnType<typeof delegateOperation>>
   | ReturnType<typeof yieldOperation>
   | ReturnType<typeof verifyOperation>
@@ -433,6 +488,13 @@ export async function executeAgentTeamOperation(
 ): Promise<AgentTeamOperationResult> {
   const callId = z.string().min(1).max(1024).parse(args.callId);
   switch (args.operation) {
+    case "graphDispatch": {
+      const input = agentTeamControllerDispatchInputSchema.parse(args.input);
+      return deps.db.transaction(
+        (tx) => graphDispatchOperation(tx, args.callerArgs, input),
+        { behavior: "immediate" },
+      );
+    }
     case "delegate": {
       const input = agentTeamDelegateInputSchema.parse(args.input);
       const result = await delegateOperation(

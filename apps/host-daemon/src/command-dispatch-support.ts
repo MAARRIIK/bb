@@ -52,7 +52,13 @@ export type CommandOf<TType extends DispatchCommand["type"]> = Extract<
   { type: TType }
 >;
 
+import type { ProviderProfileSignIn } from "./provider-profile-sign-in.js";
+
 export interface CommandDispatchOptions {
+  providerProfileSignIn?: Pick<
+    ProviderProfileSignIn,
+    "context" | "start" | "status" | "cancel"
+  >;
   hostId?: string;
   providerAccountCurrent?: (args: {
     providerId: string;

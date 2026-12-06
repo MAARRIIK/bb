@@ -1,3 +1,12 @@
+import {
+  ProviderAccountProfileAuthRunStateError,
+  assertProviderAccountProfileAuthCaptureInTransaction,
+  acknowledgeProviderAccountProfileAuthRevocationInTransaction,
+  completeProviderAccountProfileAuthCaptureInTransaction,
+  fenceProviderAccountProfileAuthRevocationInTransaction,
+  type ProviderAccountProfileAuthCaptureClaim,
+  type ProviderAccountProfileAuthCaptureFence,
+} from "./provider-account-profile-auth-runs.js";
 import { createHash } from "node:crypto";
 import { and, desc, eq, isNull, isNotNull, or } from "drizzle-orm";
 import { nanoid } from "nanoid";
@@ -84,6 +93,39 @@ function registeredBindingId(args: {
 }
 
 type ProfileScope = { hostId: string; providerId: string; profileId: string };
+
+function runAuthStateOperation<T>(operation: () => T): T {
+  try {
+    return operation();
+  } catch (error) {
+    if (!(error instanceof ProviderAccountProfileAuthRunStateError))
+      throw error;
+    throw new ProviderAccountBindingStateError(
+      error.code,
+      "Account profile authentication blocks this operation",
+    );
+  }
+}
+
+export function getProviderAccountProfileBindingHistory(
+  db: DbQueryConnection,
+  args: ProfileScope,
+) {
+  requireProfileScope(args);
+  const binding = getProviderAccountBinding(db, registeredBindingId(args));
+  if (
+    binding !== null &&
+    (binding.hostId !== args.hostId ||
+      binding.providerId !== args.providerId ||
+      binding.identity.profile.kind !== "registered" ||
+      binding.identity.profile.profileId !== args.profileId)
+  )
+    throw new ProviderAccountBindingStateError(
+      "conflict",
+      "Account profile binding history is inconsistent",
+    );
+  return binding;
+}
 
 function requireProfileScope(args: ProfileScope): void {
   if (
@@ -195,6 +237,14 @@ export function requestProviderAccountProfileRevocationInTransaction(
       ),
     )
     .run();
+  runAuthStateOperation(() =>
+    fenceProviderAccountProfileAuthRevocationInTransaction(tx, {
+      hostId: args.hostId,
+      providerId: args.providerId,
+      profileId: args.profileId,
+      now: args.now,
+    }),
+  );
   return { revocation, created: inserted !== undefined };
 }
 
@@ -218,7 +268,12 @@ export function acknowledgeProviderAccountProfileRevocationInTransaction(
       "conflict",
       "Account profile revocation request changed",
     );
-  if (previous.appliedAt !== null) return previous;
+  if (previous.appliedAt !== null) {
+    runAuthStateOperation(() =>
+      acknowledgeProviderAccountProfileAuthRevocationInTransaction(tx, args),
+    );
+    return previous;
+  }
   const applied = tx
     .update(providerAccountProfileRevocations)
     .set({ appliedAt: args.now })
@@ -238,6 +293,9 @@ export function acknowledgeProviderAccountProfileRevocationInTransaction(
       "conflict",
       "Account profile revocation request changed",
     );
+  runAuthStateOperation(() =>
+    acknowledgeProviderAccountProfileAuthRevocationInTransaction(tx, args),
+  );
   return applied;
 }
 
@@ -304,6 +362,8 @@ export function captureProviderAccountBindingInTransaction(
     hostId: string;
     providerId: string;
     identity: ProviderCurrentAccountIdentity;
+    authCaptureClaim?: ProviderAccountProfileAuthCaptureClaim;
+    authCaptureFence?: ProviderAccountProfileAuthCaptureFence;
   },
 ) {
   const identity = identityValue(args.identity);
@@ -322,7 +382,36 @@ export function captureProviderAccountBindingInTransaction(
       .get()
   )
     throw new ProviderAccountBindingStateError("not_found", "Host not found");
-  assertProfileNotRevoked(tx, { ...args, identity });
+  assertProfileNotRevoked(tx, {
+    hostId: args.hostId,
+    providerId: args.providerId,
+    identity,
+  });
+  runAuthStateOperation(() =>
+    assertProviderAccountProfileAuthCaptureInTransaction(tx, {
+      hostId: args.hostId,
+      providerId: args.providerId,
+      identity,
+      ...(args.authCaptureClaim === undefined
+        ? {}
+        : { claim: args.authCaptureClaim }),
+      ...(args.authCaptureFence === undefined
+        ? {}
+        : { fence: args.authCaptureFence }),
+      now: Date.now(),
+    }),
+  );
+  const authCaptureClaim = args.authCaptureClaim;
+  const completeAuthCapture = (bindingId: string) => {
+    if (authCaptureClaim !== undefined)
+      runAuthStateOperation(() =>
+        completeProviderAccountProfileAuthCaptureInTransaction(tx, {
+          claim: authCaptureClaim,
+          bindingId,
+          now: Date.now(),
+        }),
+      );
+  };
   const identityHash = hash(identity);
   const id =
     identity.profile.kind === "registered"
@@ -341,6 +430,7 @@ export function captureProviderAccountBindingInTransaction(
           "conflict",
           "Registered account profile identity cannot be replaced",
         );
+      completeAuthCapture(previous.id);
       return { binding: previous, created: false };
     }
   }
@@ -388,6 +478,7 @@ export function captureProviderAccountBindingInTransaction(
       "conflict",
       "Account identity collision",
     );
+  completeAuthCapture(binding.id);
   return { binding, created: inserted !== undefined };
 }
 export function getProviderAccountBindingSnapshot(

@@ -1,3 +1,7 @@
+import {
+  bindAgentTeamGraphDecisionInTransaction,
+  requireAgentTeamGraphDecisionForMaterializationInTransaction,
+} from "@bb/db";
 import { assertThreadIsNotAgentTeamGraphControl } from "../teams/agent-team-thread-ownership.js";
 import { isDeepStrictEqual } from "node:util";
 import { requestThreadStorageDeletion } from "./thread-lifecycle.js";
@@ -112,12 +116,16 @@ type ThreadCreateDeps = LoggedPendingInteractionWorkSessionDeps;
 interface CreateProvisioningThreadArgs {
   mutationClaim?: ProviderThreadMessageMutationClaim;
   accountBinding: ProviderAccountBindingSnapshot | null;
-  managedTask?: {
-    taskId: string;
-    taskGeneration: number;
-    requestGeneration: number;
-    beforeCommit?: (tx: DbTransaction) => void;
-  };
+  managedTask?:
+    | {
+        graphDecisionId: string;
+      }
+    | {
+        taskId: string;
+        taskGeneration: number;
+        requestGeneration: number;
+        beforeCommit?: (tx: DbTransaction) => void;
+      };
   environmentId: string | null;
   defaultModel: string | null;
   fork: ThreadForkPoint | null;
@@ -519,7 +527,10 @@ function assertProjectWorkspaceCompatibility(
 
 function assertGenericThreadLineage(
   db: DbQueryConnection,
-  request: Pick<ThreadCreateServiceRequestInput, "parentThreadId" | "lifecycleOwnerThreadId" | "sourceThreadId">,
+  request: Pick<
+    ThreadCreateServiceRequestInput,
+    "parentThreadId" | "lifecycleOwnerThreadId" | "sourceThreadId"
+  >,
 ): void {
   if (request.parentThreadId !== undefined)
     assertThreadIsNotAgentTeamGraphControl(db, request.parentThreadId);
@@ -623,6 +634,11 @@ async function createPendingThreadAndAttemptFirstDispatch(
   },
 ) {
   const managedTask = args.managedTask;
+  if (managedTask !== undefined && "graphDecisionId" in managedTask)
+    requireAgentTeamGraphDecisionForMaterializationInTransaction(deps.db, {
+      decisionId: managedTask.graphDecisionId,
+      now: Date.now(),
+    });
   const { permissionMode, serviceTier } = args.request;
   if (
     managedTask !== undefined &&
@@ -680,6 +696,9 @@ async function createPendingThreadAndAttemptFirstDispatch(
   const thread = createThreadRecord(deps, {
     request: args.request,
     environmentId: args.environmentId,
+    ...(managedTask !== undefined && "graphDecisionId" in managedTask
+      ? { agentTeamGraphDecisionId: managedTask.graphDecisionId }
+      : {}),
     ...(managedTask === undefined &&
     args.accountBinding === null &&
     args.mutationClaim === undefined &&
@@ -692,10 +711,13 @@ async function createPendingThreadAndAttemptFirstDispatch(
             if (managedTask === undefined)
               assertGenericThreadLineage(tx, args.request);
             if (args.request.sourceThreadId !== undefined)
-              requireLiveSourceThread({ db: tx }, {
-                projectId: args.request.projectId,
-                sourceThreadId: args.request.sourceThreadId,
-              });
+              requireLiveSourceThread(
+                { db: tx },
+                {
+                  projectId: args.request.projectId,
+                  sourceThreadId: args.request.sourceThreadId,
+                },
+              );
             if (args.mutationClaim !== undefined)
               bindProviderThreadMessageMutationThreadInTransaction(tx, {
                 claim: args.mutationClaim,
@@ -749,7 +771,8 @@ async function createPendingThreadAndAttemptFirstDispatch(
                 "Managed task execution parameters must be explicit",
               );
             }
-            managedTask.beforeCommit?.(tx);
+            if (!("graphDecisionId" in managedTask))
+              managedTask.beforeCommit?.(tx);
             if (
               args.request.parentThreadId !== undefined &&
               args.request.parentThreadId !== null
@@ -761,12 +784,18 @@ async function createPendingThreadAndAttemptFirstDispatch(
                 },
               );
             }
-            const execution = enqueueAgentTeamTaskInTransaction(tx, {
-              taskId: managedTask.taskId,
-              taskGeneration: managedTask.taskGeneration,
-              requestGeneration: managedTask.requestGeneration,
-              threadId,
-            });
+            const execution =
+              "graphDecisionId" in managedTask
+                ? bindAgentTeamGraphDecisionInTransaction(tx, {
+                    decisionId: managedTask.graphDecisionId,
+                    now: Date.now(),
+                  }).execution
+                : enqueueAgentTeamTaskInTransaction(tx, {
+                    taskId: managedTask.taskId,
+                    taskGeneration: managedTask.taskGeneration,
+                    requestGeneration: managedTask.requestGeneration,
+                    threadId,
+                  });
             assertAgentTeamDispatchInTransaction(tx, {
               threadId,
               queuedMessageIds: [execution.queuedMessageId],
@@ -917,6 +946,14 @@ async function createThreadFromRequestImpl(
     deps,
     rawRequestInput.projectId,
   );
+  if (
+    options.managedTask !== undefined &&
+    "graphDecisionId" in options.managedTask
+  )
+    requireAgentTeamGraphDecisionForMaterializationInTransaction(deps.db, {
+      decisionId: options.managedTask.graphDecisionId,
+      now: Date.now(),
+    });
   if (options.managedTask === undefined)
     assertGenericThreadLineage(deps.db, rawRequestInput);
   if (rawRequestInput.origin === "plugin") {

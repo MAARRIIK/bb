@@ -1,3 +1,11 @@
+import {
+  requireAgentTeamControllerRootContext,
+  requireAgentTeamControllerScopeContext,
+  requireAgentTeamControllerDecisionForMaterialization,
+  holdAgentTeamControllerDecisionCapacityInTransaction,
+  listAgentTeamControllerCapacityReservations,
+  fenceAgentTeamControllerScopeCancelledInTransaction,
+} from "./agent-team-controller-graph.js";
 import { alias } from "drizzle-orm/sqlite-core";
 import { isDeepStrictEqual } from "node:util";
 import { createThreadId } from "../ids.js";
@@ -21,6 +29,7 @@ import {
 } from "@bb/domain";
 import type { DbQueryConnection, DbTransaction } from "../connection.js";
 import {
+  agentTeamChatLaunches,
   agentTeamChatIntents,
   threadMessageMutations,
   agentTeamRequests,
@@ -78,6 +87,8 @@ function hash(value: unknown): string {
     throw new AgentTeamStateError("invalid", "Invalid graph hash payload");
   return createHash("sha256").update(serialized).digest("hex");
 }
+export { hash as hashAgentTeamGraphPayload };
+
 function requireRootGraphContext(
   db: DbQueryConnection,
   requestId: string,
@@ -92,6 +103,7 @@ function requireRootGraphContext(
     );
   if (
     !isAgentTeamGraphDefinition(request.snapshot) ||
+    request.snapshot.execution.graph.version !== 1 ||
     task.requestId !== request.id ||
     task.parentTaskId !== null ||
     task.depth !== 0 ||
@@ -113,7 +125,11 @@ function requireRootGraphContext(
   return { request, task, definition, role };
 }
 function roleHash(
-  context: ReturnType<typeof requireRootGraphContext>,
+  context: {
+    definition: AgentTeamGraphDefinition;
+    request: NonNullable<ReturnType<typeof getAgentTeamRequest>>;
+    task: NonNullable<ReturnType<typeof getAgentTeamTask>>;
+  },
   roleId: string,
 ): string {
   const role = context.definition.roles.find(
@@ -146,6 +162,8 @@ function requireScopeContext(db: DbQueryConnection, scopeId: string) {
   const scope = getAgentTeamGraphScope(db, scopeId);
   if (scope === null)
     throw new AgentTeamStateError("not_found", "Graph scope is unavailable");
+  if (scope.graphVersion === 2)
+    return requireAgentTeamControllerScopeContext(db, scope.id);
   const owner = getAgentTeamTask(db, scope.ownerTaskId);
   if (owner === null || owner.requestId !== scope.requestId)
     throw new AgentTeamStateError(
@@ -238,7 +256,7 @@ function requireScopeWork(db: DbQueryConnection, scopeId: string, now: number) {
   return { ...context, control };
 }
 
-export function registerAgentTeamGraphScopeInTransaction(
+function registerGraphScopeForVersionInTransaction(
   tx: DbTransaction,
   args: {
     requestId: string;
@@ -248,11 +266,22 @@ export function registerAgentTeamGraphScopeInTransaction(
     controlThreadId: string;
     now: number;
   },
+  graphVersion: 1 | 2,
 ): { scope: AgentTeamGraphScopeRow; created: boolean } {
   requireTime(args.now);
   requireGeneration(args.requestGeneration);
   requireGeneration(args.ownerGeneration);
-  const context = requireRootGraphContext(tx, args.requestId, args.ownerTaskId);
+  const controllerContext =
+    graphVersion === 2
+      ? requireAgentTeamControllerRootContext(
+          tx,
+          args.requestId,
+          args.ownerTaskId,
+        )
+      : null;
+  const context =
+    controllerContext ??
+    requireRootGraphContext(tx, args.requestId, args.ownerTaskId);
   const existing = tx
     .select()
     .from(agentTeamGraphScopes)
@@ -458,7 +487,11 @@ export function registerAgentTeamGraphScopeInTransaction(
       controlThreadId: control.id,
       originEnvironmentId: request.originEnvironmentId,
       originHostId: request.originHostId,
-      graphVersion: 1,
+      graphVersion,
+      compilerVersion: controllerContext?.compiled.version ?? null,
+      compiledPlanHash:
+        controllerContext === null ? null : hash(controllerContext.compiled),
+      currentControlInputId: null,
       definitionHash: hash(definition),
       graphHash: hash(definition.execution),
       ownerRoleHash: roleHash(context, role.id),
@@ -483,6 +516,43 @@ export function registerAgentTeamGraphScopeInTransaction(
     .where(eq(threads.id, control.id))
     .run();
   return { scope, created: true };
+}
+
+type GraphScopeRegistration = Parameters<
+  typeof registerGraphScopeForVersionInTransaction
+>[1];
+
+export function registerAgentTeamGraphScopeInTransaction(
+  tx: DbTransaction,
+  args: GraphScopeRegistration,
+) {
+  return registerGraphScopeForVersionInTransaction(tx, args, 1);
+}
+
+export function registerAgentTeamControllerGraphScopeInTransaction(
+  tx: DbTransaction,
+  args: GraphScopeRegistration,
+) {
+  return registerGraphScopeForVersionInTransaction(tx, args, 2);
+}
+
+export function getAgentTeamGraphScopeByRequest(
+  db: DbQueryConnection,
+  args: { requestId: string; requestGeneration: number },
+) {
+  return (
+    db
+      .select()
+      .from(agentTeamGraphScopes)
+      .where(
+        and(
+          eq(agentTeamGraphScopes.requestId, args.requestId),
+          eq(agentTeamGraphScopes.requestGeneration, args.requestGeneration),
+          isNull(agentTeamGraphScopes.parentScopeId),
+        ),
+      )
+      .get() ?? null
+  );
 }
 
 export function getManagedAgentTeamThreadOwner(
@@ -543,6 +613,8 @@ export function fenceCancelledAgentTeamGraphScopeInTransaction(
 ): AgentTeamGraphScopeRow {
   requireTime(args.now);
   const { scope, request, task } = requireScopeContext(tx, args.scopeId);
+  if (scope.graphVersion === 2)
+    return fenceAgentTeamControllerScopeCancelledInTransaction(tx, args);
   if (scope.phase === "closed" || scope.phase === "cancel_pending")
     return scope;
   if (
@@ -727,6 +799,15 @@ export function closeCancelledAgentTeamGraphScopeInTransaction(
         return { kind: "waiting" as const, scope };
     }
   }
+  if (scope.graphVersion === 2)
+    tx.update(agentTeamGraphDecisions)
+      .set({
+        state: "cancelled",
+        capacityState: "released",
+        updatedAt: args.now,
+      })
+      .where(eq(agentTeamGraphDecisions.scopeId, scope.id))
+      .run();
   tx.update(agentTeamGraphScopes)
     .set({ phase: "closed", closedAt: args.now, updatedAt: args.now })
     .where(eq(agentTeamGraphScopes.id, scope.id))
@@ -767,6 +848,11 @@ export function reserveAgentTeamGraphBootstrapDecisionInTransaction(
 ) {
   const context = requireScopeWork(tx, args.scopeId, args.now);
   const { scope, request, task, definition } = context;
+  if (scope.graphVersion !== 1 || definition.execution.graph.version !== 1)
+    throw new AgentTeamStateError(
+      "invalid",
+      "Version1 bootstrap cannot execute a controller graph",
+    );
   const previous = tx
     .select()
     .from(agentTeamGraphDecisions)
@@ -931,6 +1017,9 @@ export function requireAgentTeamGraphDecisionForMaterializationInTransaction(
   const decision = getAgentTeamGraphDecision(tx, args.decisionId);
   if (decision === null)
     throw new AgentTeamStateError("not_found", "Graph decision is unavailable");
+  const decisionScope = getAgentTeamGraphScope(tx, decision.scopeId);
+  if (decisionScope?.graphVersion === 2)
+    return requireAgentTeamControllerDecisionForMaterialization(tx, args);
   const context = requireScopeWork(tx, decision.scopeId, args.now);
   const { scope, request, definition } = context;
   const task = getAgentTeamTask(tx, decision.targetTaskId);
@@ -984,18 +1073,46 @@ export function requireAgentTeamGraphDecisionForMaterializationInTransaction(
       "conflict",
       "Graph decision differs from its frozen source or target",
     );
-  requireAgentTeamRoleAccountBinding(tx, { request, roleId: role.id });
+  const accountBinding = requireAgentTeamRoleAccountBinding(tx, {
+    request,
+    roleId: role.id,
+  });
   if (getThread(tx, decision.targetThreadId) !== null)
     throw new AgentTeamStateError(
       "conflict",
       "Graph target materialization requires the next versioned binding unit",
     );
-  return { scope, request, task, decision, definition };
+  const launch = tx
+    .select()
+    .from(agentTeamChatLaunches)
+    .where(eq(agentTeamChatLaunches.requestId, request.id))
+    .get();
+  return {
+    scope,
+    request,
+    task,
+    decision,
+    definition,
+    role,
+    accountBinding,
+    environmentId: scope.originEnvironmentId,
+    hostId: scope.originHostId,
+    serviceTier: launch?.entryServiceTier ?? "default",
+    clientLanguage: launch?.clientLanguage ?? null,
+    instructions: null,
+    queuedMessageId: decision.targetQueuedMessageId,
+  };
 }
 export function holdAgentTeamGraphDecisionCapacityInTransaction(
   tx: DbTransaction,
   args: { decisionId: string; now: number },
 ) {
+  const controllerDecision = getAgentTeamGraphDecision(tx, args.decisionId);
+  if (
+    controllerDecision !== null &&
+    getAgentTeamGraphScope(tx, controllerDecision.scopeId)?.graphVersion === 2
+  )
+    return holdAgentTeamControllerDecisionCapacityInTransaction(tx, args);
   const context = requireAgentTeamGraphDecisionForMaterializationInTransaction(
     tx,
     args,
@@ -1081,7 +1198,7 @@ export function listAgentTeamGraphCapacityReservations(
 ): { id: string; hostId: string }[] {
   const owner = alias(agentTeamTasks, "graph_capacity_owner");
   const target = alias(agentTeamTasks, "graph_capacity_target");
-  return db
+  const legacy = db
     .select({
       id: agentTeamGraphDecisions.targetThreadId,
       hostId: agentTeamGraphScopes.originHostId,
@@ -1099,6 +1216,7 @@ export function listAgentTeamGraphCapacityReservations(
     .innerJoin(target, eq(target.id, agentTeamGraphDecisions.targetTaskId))
     .where(
       and(
+        eq(agentTeamGraphScopes.graphVersion, 1),
         eq(agentTeamGraphDecisions.capacityState, "held"),
         inArray(agentTeamGraphDecisions.state, ["reserved", "bound"]),
         eq(agentTeamGraphDecisions.targetKind, "stage"),
@@ -1150,4 +1268,11 @@ export function listAgentTeamGraphCapacityReservations(
     )
     .orderBy(agentTeamGraphScopes.id, agentTeamGraphDecisions.id)
     .all();
+  return [
+    ...new Map(
+      [...legacy, ...listAgentTeamControllerCapacityReservations(db)].map(
+        (row) => [row.id, row],
+      ),
+    ).values(),
+  ];
 }

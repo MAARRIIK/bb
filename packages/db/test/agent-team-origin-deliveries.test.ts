@@ -942,6 +942,7 @@ describe("durable root result origin delivery", () => {
       before.requests.map((request) => ({
         ...request,
         roleAccountBindings: null,
+        permissionCeiling: null,
       })),
     );
     expect(db.select().from(agentTeamTasks).all()).toEqual(before.tasks);

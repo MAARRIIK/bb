@@ -349,6 +349,40 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
     sha256: "c".repeat(64),
     sizeBytes: 12,
   },
+  "provider.profile.signin.context": {
+    bridgeEpoch: "12345678-1234-4123-8123-123456789abc",
+    profileFingerprint: "a".repeat(64),
+  },
+  "provider.profile.signin.start": {
+    runId: "signin_run",
+    generation: 1,
+    bridgeEpoch: "12345678-1234-4123-8123-123456789abc",
+    profileId: "profile_12345678-1234-4123-8123-123456789abc",
+    deadlineAt: 1234,
+    state: "cancelled",
+    quiescent: true,
+    reason: "cancelled",
+  },
+  "provider.profile.signin.status": {
+    runId: "signin_run",
+    generation: 1,
+    bridgeEpoch: "12345678-1234-4123-8123-123456789abc",
+    profileId: "profile_12345678-1234-4123-8123-123456789abc",
+    deadlineAt: 1234,
+    state: "cancelled",
+    quiescent: true,
+    reason: "cancelled",
+  },
+  "provider.profile.signin.cancel": {
+    runId: "signin_run",
+    generation: 1,
+    bridgeEpoch: "12345678-1234-4123-8123-123456789abc",
+    profileId: "profile_12345678-1234-4123-8123-123456789abc",
+    deadlineAt: 1234,
+    state: "cancelled",
+    quiescent: true,
+    reason: "cancelled",
+  },
   "provider.account.profiles.list": [],
   "provider.account.profiles.create": {
     profileId: "profile_12345678-1234-4123-8123-123456789abc",
@@ -1132,7 +1166,7 @@ describe("host-daemon command schemas", () => {
   });
 
   it("uses the current host-daemon protocol version", () => {
-    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(290);
+    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(291);
     expect(HOST_ARTIFACT_MAX_BYTES).toBe(256 * 1024 * 1024);
   });
 
@@ -1219,7 +1253,8 @@ describe("host-daemon command schemas", () => {
     expect(contract.isCompatibleHostDaemonProtocolVersion(287)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(288)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(289)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(290)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(290)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(291)).toBe(true);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(247)).toBe(false);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(248)).toBe(true);
   });

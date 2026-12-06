@@ -373,6 +373,7 @@ describe("frozen prepared team input", () => {
           before.requests.map((row) => ({
             ...row,
             sourceInput: null,
+            permissionCeiling: null,
             executionHash: null,
           })),
         );

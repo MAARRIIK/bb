@@ -14,6 +14,8 @@ import {
   isAuthBridgeRequestMethod,
   isIssuedAuthRequestId,
   parseAuthObject,
+  parseProviderAuthHost,
+  type ProviderAuthHost,
   readBoundedLines,
   PROVIDER_BRIDGE_RECORD_DIR_ENV,
   type AuthBridgeOperationMethod,
@@ -36,6 +38,7 @@ type AuthPending = {
 };
 type AuthProcess = ManagedProcess & {
   key: string;
+  handle: Readonly<object>;
   pending: Map<number, AuthPending>;
   nextId: number;
   exited: boolean;
@@ -58,34 +61,46 @@ export class ProviderAuthProcessError extends Error {
 
 export function internal_DO_NOT_USE_authProviderProcessKey(
   scope: AuthProcessScope,
+  authHost: ProviderAuthHost | null = null,
 ): string {
   return JSON.stringify([
     "provider-auth",
     scope.providerId,
     bridgeLaunchProcessKey(scope.bridgeLaunch),
+    authHost,
   ]);
 }
 
 export class RuntimeAuthProviderProcessManager {
   private readonly processes = new Map<string, AuthProcess>();
+  private readonly handles = new WeakMap<object, AuthProcess>();
   private readonly starting = new Map<string, Promise<void>>();
   private readonly retiring = new Map<string, Promise<void>>();
   private readonly quiescenceUnknown = new Set<string>();
   private stopped = false;
+  private readonly authHost: ProviderAuthHost | null;
 
   constructor(
     private readonly options: {
       workspacePath: string;
+      authScope?: ProviderAuthHost;
       bridgeBundleDir?: string;
       bridgeNodeExecutablePath?: string;
       bridgeNodeEnv?: Record<string, string>;
       onDiagnostic?: (category: AuthDiagnostic) => void;
     },
-  ) {}
+  ) {
+    this.authHost = parseProviderAuthHost(options.authScope);
+  }
 
   async ensureProvider(scope: AuthProcessScope): Promise<void> {
     if (this.stopped) throw new ProviderAuthProcessError("process_stopped");
-    const key = internal_DO_NOT_USE_authProviderProcessKey(scope);
+    if (this.authHost === null)
+      throw new ProviderAuthProcessError("startup_failed");
+    const key = internal_DO_NOT_USE_authProviderProcessKey(
+      scope,
+      this.authHost,
+    );
     if (this.quiescenceUnknown.has(key))
       throw new ProviderAuthProcessError("quiescence_unknown");
     if (this.retiring.has(key))
@@ -104,19 +119,41 @@ export class RuntimeAuthProviderProcessManager {
     }
   }
 
+  captureProviderHandle(scope: AuthProcessScope): Readonly<object> | null {
+    const key = internal_DO_NOT_USE_authProviderProcessKey(
+      scope,
+      this.authHost,
+    );
+    const process = this.processes.get(key);
+    if (
+      this.stopped ||
+      this.starting.has(key) ||
+      this.retiring.has(key) ||
+      this.quiescenceUnknown.has(key) ||
+      process === undefined ||
+      process.exited ||
+      process.retiring
+    )
+      return null;
+    return process.handle;
+  }
+
   request<T>(
     args: AuthProcessScope & {
       method: AuthBridgeOperationMethod;
       params: object;
       resultSchema: z.ZodType<T>;
       timeoutMs?: number;
+      expectedHandle?: Readonly<object>;
     },
   ): Promise<T> {
     const process = this.processes.get(
-      internal_DO_NOT_USE_authProviderProcessKey(args),
+      internal_DO_NOT_USE_authProviderProcessKey(args, this.authHost),
     );
     if (
       process === undefined ||
+      (args.expectedHandle !== undefined &&
+        this.handles.get(args.expectedHandle) !== process) ||
       process.exited ||
       process.retiring ||
       this.stopped
@@ -131,8 +168,18 @@ export class RuntimeAuthProviderProcessManager {
     );
   }
 
-  async shutdownProvider(scope: AuthProcessScope): Promise<void> {
-    const key = internal_DO_NOT_USE_authProviderProcessKey(scope);
+  async shutdownProvider(
+    scope: AuthProcessScope & { expectedHandle?: Readonly<object> },
+  ): Promise<void> {
+    const key = internal_DO_NOT_USE_authProviderProcessKey(
+      scope,
+      this.authHost,
+    );
+    if (scope.expectedHandle !== undefined) {
+      const expected = this.handles.get(scope.expectedHandle);
+      if (expected === undefined || expected !== this.processes.get(key))
+        throw new ProviderAuthProcessError("not_running");
+    }
     if (this.quiescenceUnknown.has(key))
       throw new ProviderAuthProcessError("quiescence_unknown");
     const retirement = this.retiring.get(key);
@@ -182,7 +229,10 @@ export class RuntimeAuthProviderProcessManager {
   }
 
   private async start(scope: AuthProcessScope): Promise<void> {
-    const key = internal_DO_NOT_USE_authProviderProcessKey(scope);
+    const key = internal_DO_NOT_USE_authProviderProcessKey(
+      scope,
+      this.authHost,
+    );
     const env = {
       ...sanitizeInheritedChildProcessEnv({ env: process.env }),
       ...this.options.bridgeNodeEnv,
@@ -208,6 +258,7 @@ export class RuntimeAuthProviderProcessManager {
           scope.bridgeLaunch.source.artifactPath,
           scope.bridgeLaunch.pluginId,
           scope.bridgeLaunch.dataDir,
+          JSON.stringify(this.authHost),
         ],
         cwd: this.options.workspacePath,
         env,
@@ -218,11 +269,13 @@ export class RuntimeAuthProviderProcessManager {
     const auth: AuthProcess = {
       ...managed,
       key,
+      handle: Object.freeze({}),
       pending: new Map(),
       nextId: 1,
       exited: false,
       retiring: false,
     };
+    this.handles.set(auth.handle, auth);
     this.processes.set(key, auth);
     const finish = (): void => {
       if (auth.exited) return;

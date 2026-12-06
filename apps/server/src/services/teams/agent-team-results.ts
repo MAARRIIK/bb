@@ -1,3 +1,4 @@
+import { requestAgentTeamGraphMaterialization } from "./agent-team-graph-materialize.js";
 import { z } from "zod";
 import {
   AgentTeamStateError,
@@ -6,12 +7,14 @@ import {
   getAgentTeamChatLaunchByRequest,
   deliverAgentTeamResultToOriginInTransaction,
   getAgentTeamResultByInput,
+  getAgentTeamGraphInputDisposition,
   getAgentTeamTurnFinalMessage,
   listAgentTeamInputsNeedingReconciliation,
   listAgentTeamResultsNeedingOriginDelivery,
   listAgentTeamTerminalInputsForThread,
   normalizeAgentTeamResultOutput,
   recordAgentTeamResultInTransaction,
+  reconcileAgentTeamControllerInputInTransaction,
   type DbTransaction,
   type DbNotifier,
 } from "@bb/db";
@@ -95,6 +98,15 @@ function reconcileInput(
   deps?: LoggedPendingInteractionWorkSessionDeps,
 ): string[] {
   const { input, run } = entry;
+  const controller = reconcileAgentTeamControllerInputInTransaction(tx, {
+    inputId: input.id,
+    now: Date.now(),
+  });
+  if (controller.handled) {
+    if (deps !== undefined && controller.decisionIds.length > 0)
+      afterCommit(tx, () => requestAgentTeamGraphMaterialization(deps));
+    return controller.wakeThreadIds;
+  }
   const existingResult = getAgentTeamResultByInput(tx, input.id);
   if (existingResult !== null) {
     if (entry.task.parentTaskId === null) {
@@ -153,6 +165,8 @@ function reconcileInput(
     deliverOriginResult(tx, recorded.result.id, originNotifier);
     closeReportedLaunch(tx, entry.task.requestId, deps);
   }
+  if (getAgentTeamGraphInputDisposition(tx, input.id)?.kind === "stage")
+    return [];
   return reconcileAgentTeamYieldsInTransaction(
     tx,
     recorded.affectedYieldInputIds,

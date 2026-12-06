@@ -246,8 +246,9 @@ describe("accepted team role instructions on runtime commands", () => {
             : Object.values(AGENT_TEAM_TOOL_NAMES)
                 .filter(
                   (name) =>
-                    thread.id !== data.reviewer.id ||
-                    name !== AGENT_TEAM_TOOL_NAMES.delegate,
+                    name !== AGENT_TEAM_TOOL_NAMES.graphDispatch &&
+                    (thread.id !== data.reviewer.id ||
+                      name !== AGENT_TEAM_TOOL_NAMES.delegate),
                 )
                 .sort(),
         );

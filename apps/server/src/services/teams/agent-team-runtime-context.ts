@@ -1,6 +1,7 @@
 import {
   AgentTeamStateError,
   getAgentTeamRuntimeContext,
+  getAgentTeamGraphRuntimeInstructions,
   type DbQueryConnection,
 } from "@bb/db";
 import { buildAgentTeamRoleInstructions } from "@bb/domain";
@@ -25,11 +26,15 @@ export function resolveAgentTeamRoleInstructions(
   if (context === null) return null;
   let instructions;
   try {
-    instructions = buildAgentTeamRoleInstructions({
-      definition: context.request.snapshot,
-      roleId: context.task.roleId,
-      ancestorRoleIds: context.ancestorRoleIds,
-    });
+    instructions =
+      getAgentTeamGraphRuntimeInstructions(db, {
+        executionId: context.execution.id,
+      }) ??
+      buildAgentTeamRoleInstructions({
+        definition: context.request.snapshot,
+        roleId: context.task.roleId,
+        ancestorRoleIds: context.ancestorRoleIds,
+      });
   } catch {
     throw new ApiError(
       409,

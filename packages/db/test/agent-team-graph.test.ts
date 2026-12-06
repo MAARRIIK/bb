@@ -879,119 +879,223 @@ it.each([false, true])(
   },
 );
 
-it("upgrades actual populated 0189 rows to 0190, preserving legacy snapshot bytes and provider reservation on disk/reopen", () => {
-  const f = fixture("manual");
-  const now = Date.now();
-  f.db.transaction((tx) =>
-    reserveProviderThreadMessageMutationInTransaction(tx, {
-      operation: "send",
-      projectId: PERSONAL_PROJECT_ID,
-      originThreadId: f.origin.id,
-      clientMessageId: "historical_native_message",
-      clientMutationId: "historical_native_mutation",
-      requestIdentity: { input: "actual reserved native input" },
-      now,
-      leaseUntil: now + 60000,
-    }),
-  );
-  const tables = [
-    "hosts",
-    "environments",
-    "threads",
-    "provider_account_bindings",
-    "agent_teams",
-    "project_agent_team_bindings",
-    "agent_team_requests",
-    "agent_team_tasks",
-    "thread_message_mutations",
-  ];
-  const before = Object.fromEntries(
-    tables.map((table) => [
-      table,
-      f.db.$client
-        .prepare<[], Record<string, string | number | null>>(
-          `SELECT * FROM "${table}" ORDER BY rowid`,
+it.each([189, 190, 191])(
+  "upgrades populated historical %s rows to 0192 preserving graph1 and manual snapshot/reservation bytes on reopen",
+  (version) => {
+    const f = fixture(version >= 190 ? "graph" : "manual");
+    if (version >= 190) {
+      const { scope } = f.control();
+      f.db.transaction((tx) =>
+        reserveAgentTeamGraphBootstrapDecisionInTransaction(tx, {
+          scopeId: scope.id,
+          now: Date.now(),
+        }),
+      );
+      const manual = agentTeamDefinitionSchema.parse(
+        Object.fromEntries(
+          Object.entries({ ...f.definition, id: "historical-manual" }).filter(
+            ([key]) => key !== "execution",
+          ),
+        ),
+      );
+      saveAgentTeamDefinition(f.db, {
+        definition: manual,
+        expectedRevision: null,
+      });
+      setProjectAgentTeam(f.db, {
+        projectId: PERSONAL_PROJECT_ID,
+        teamId: manual.id,
+        expectedRevision: 1,
+      });
+      f.accept("manual-preserved");
+    }
+    const now = Date.now();
+    f.db.transaction((tx) =>
+      reserveProviderThreadMessageMutationInTransaction(tx, {
+        operation: "send",
+        projectId: PERSONAL_PROJECT_ID,
+        originThreadId: f.origin.id,
+        clientMessageId: "historical_native_message",
+        clientMutationId: "historical_native_mutation",
+        requestIdentity: { input: "actual reserved native input" },
+        now,
+        leaseUntil: now + 60000,
+      }),
+    );
+    const tables = [
+      "hosts",
+      "environments",
+      "threads",
+      "provider_account_bindings",
+      "thread_provider_account_bindings",
+      "agent_teams",
+      "project_agent_team_bindings",
+      "agent_team_requests",
+      "agent_team_tasks",
+      "thread_message_mutations",
+      ...(version >= 190
+        ? ["agent_team_graph_scopes", "agent_team_graph_decisions"]
+        : []),
+    ];
+    const introduced: Record<string, string[]> =
+      version === 191
+        ? {}
+        : {
+            agent_team_requests: ["permission_ceiling"],
+            agent_team_graph_scopes: [
+              "compiler_version",
+              "compiled_plan_hash",
+              "current_control_input_id",
+            ],
+            agent_team_graph_decisions: [
+              "source_input_id",
+              "target_queued_message_id",
+            ],
+          };
+    const before = Object.fromEntries(
+      tables.map((table) => [
+        table,
+        f.db.$client
+          .prepare<[], Record<string, string | number | null>>(
+            `SELECT * FROM "${table}" ORDER BY rowid`,
+          )
+          .all()
+          .map((row) =>
+            Object.fromEntries(
+              Object.entries(row).filter(
+                ([column]) => !introduced[table]?.includes(column),
+              ),
+            ),
+          ),
+      ]),
+    );
+    const directory = mkdtempSync(join(tmpdir(), "m4-upgrade-0191-"));
+    directories.push(directory);
+    const historical = join(directory, "migrations");
+    mkdirSync(join(historical, "meta"), { recursive: true });
+    const current = fileURLToPath(new URL("../drizzle", import.meta.url));
+    const journal = JSON.parse(
+      readFileSync(join(current, "meta/_journal.json"), "utf8"),
+    );
+    journal.entries = journal.entries.filter(
+      (entry: { idx: number }) => entry.idx <= version,
+    );
+    for (const entry of journal.entries)
+      copyFileSync(
+        join(current, entry.tag + ".sql"),
+        join(historical, entry.tag + ".sql"),
+      );
+    writeFileSync(
+      join(historical, "meta/_journal.json"),
+      JSON.stringify(journal),
+    );
+    const database = join(directory, "database.sqlite");
+    const old = createConnection(database);
+    try {
+      old.$client.exec(
+        "CREATE TEMP TABLE bb_migration_local_host (id TEXT PRIMARY KEY); CREATE TEMP TABLE bb_migration_existing_installation (existing INTEGER NOT NULL); INSERT INTO bb_migration_existing_installation VALUES (0); CREATE TEMP TABLE bb_migration_queued_message_groups (id TEXT PRIMARY KEY, group_with_next INTEGER NOT NULL)",
+      );
+      old.$client.pragma("foreign_keys = OFF");
+      drizzleMigrate(old, { migrationsFolder: historical });
+      old.$client.pragma("foreign_keys = ON");
+      for (const table of tables)
+        for (const row of before[table]!) {
+          const columns = Object.keys(row)
+            .map((column) => '"' + column + '"')
+            .join(",");
+          old.$client
+            .prepare(
+              `INSERT INTO "${table}" (${columns}) VALUES (${Object.keys(row)
+                .map(() => "?")
+                .join(",")})`,
+            )
+            .run(...Object.values(row));
+        }
+      expect(old.$client.pragma("foreign_key_check")).toEqual([]);
+      const ceilingColumn = old.$client
+        .prepare(
+          "SELECT name FROM pragma_table_info('agent_team_requests') WHERE name='permission_ceiling'",
         )
-        .all(),
-    ]),
-  );
-  const directory = mkdtempSync(join(tmpdir(), "m4-upgrade-0190-"));
-  directories.push(directory);
-  const historical = join(directory, "migrations");
-  mkdirSync(join(historical, "meta"), { recursive: true });
-  const current = fileURLToPath(new URL("../drizzle", import.meta.url));
-  const journal = JSON.parse(
-    readFileSync(join(current, "meta/_journal.json"), "utf8"),
-  );
-  journal.entries = journal.entries.filter(
-    (entry: { idx: number }) => entry.idx < 190,
-  );
-  for (const entry of journal.entries)
-    copyFileSync(
-      join(current, entry.tag + ".sql"),
-      join(historical, entry.tag + ".sql"),
-    );
-  writeFileSync(
-    join(historical, "meta/_journal.json"),
-    JSON.stringify(journal),
-  );
-  const database = join(directory, "database.sqlite");
-  const old = createConnection(database);
-  try {
-    old.$client.exec(
-      "CREATE TEMP TABLE bb_migration_local_host (id TEXT PRIMARY KEY); CREATE TEMP TABLE bb_migration_existing_installation (existing INTEGER NOT NULL); INSERT INTO bb_migration_existing_installation VALUES (0); CREATE TEMP TABLE bb_migration_queued_message_groups (id TEXT PRIMARY KEY, group_with_next INTEGER NOT NULL)",
-    );
-    old.$client.pragma("foreign_keys = OFF");
-    drizzleMigrate(old, { migrationsFolder: historical });
-    old.$client.pragma("foreign_keys = ON");
-    for (const table of tables)
-      for (const row of before[table]!) {
-        const columns = Object.keys(row)
-          .map((column) => '"' + column + '"')
-          .join(",");
+        .get();
+      if (version === 191)
+        expect(ceilingColumn).toEqual({ name: "permission_ceiling" });
+      else expect(ceilingColumn).toBeUndefined();
+      expect(
         old.$client
           .prepare(
-            `INSERT INTO "${table}" (${columns}) VALUES (${Object.keys(row)
-              .map(() => "?")
-              .join(",")})`,
+            "SELECT name FROM sqlite_master WHERE name='provider_account_profile_auth_runs'",
           )
-          .run(...Object.values(row));
-      }
-    expect(old.$client.pragma("foreign_key_check")).toEqual([]);
+          .get(),
+      ).toBeUndefined();
+      if (version >= 190) {
+        expect(
+          old.$client
+            .prepare("SELECT COUNT(*) AS count FROM agent_team_graph_scopes")
+            .get(),
+        ).toEqual({ count: 1 });
+        expect(
+          old.$client
+            .prepare("SELECT COUNT(*) AS count FROM agent_team_graph_decisions")
+            .get(),
+        ).toEqual({ count: 1 });
+        expect(
+          old.$client
+            .prepare("SELECT COUNT(*) AS count FROM agent_team_requests")
+            .get(),
+        ).toEqual({ count: 2 });
+      } else
+        expect(
+          old.$client
+            .prepare(
+              "SELECT name FROM sqlite_master WHERE name='agent_team_graph_scopes'",
+            )
+            .get(),
+        ).toBeUndefined();
+    } finally {
+      old.$client.close();
+    }
+    const upgraded = createConnection(database);
+    try {
+      migrate(upgraded);
+      expect(upgraded.$client.pragma("foreign_key_check")).toEqual([]);
+    } finally {
+      upgraded.$client.close();
+    }
+    const reopened = createConnection(database);
+    opened.push(reopened);
+    migrate(reopened);
+    for (const table of tables) {
+      const expected = before[table]!.map((row) => ({
+        ...row,
+        ...Object.fromEntries(
+          (introduced[table] ?? []).map((column) => [column, null]),
+        ),
+      }));
+      expect(
+        reopened.$client
+          .prepare(`SELECT * FROM "${table}" ORDER BY rowid`)
+          .all(),
+      ).toEqual(expected);
+    }
+    expect(reopened.select().from(agentTeamGraphScopes).all()).toHaveLength(
+      version >= 190 ? 1 : 0,
+    );
     expect(
-      old.$client
+      reopened.$client
+        .prepare("SELECT COUNT(*) AS count FROM thread_message_mutations")
+        .get(),
+    ).toEqual({ count: 1 });
+    expect(
+      reopened.$client
         .prepare(
-          "SELECT name FROM sqlite_master WHERE name='agent_team_graph_scopes'",
+          "SELECT COUNT(*) AS count FROM provider_account_profile_auth_runs",
         )
         .get(),
-    ).toBeUndefined();
-  } finally {
-    old.$client.close();
-  }
-  const upgraded = createConnection(database);
-  try {
-    migrate(upgraded);
-    expect(upgraded.$client.pragma("foreign_key_check")).toEqual([]);
-  } finally {
-    upgraded.$client.close();
-  }
-  const reopened = createConnection(database);
-  opened.push(reopened);
-  migrate(reopened);
-  for (const table of tables)
-    expect(
-      reopened.$client.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all(),
-    ).toEqual(before[table]);
-  expect(reopened.select().from(agentTeamGraphScopes).all()).toEqual([]);
-  expect(
-    reopened.$client
-      .prepare(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name='agent_team_graph_decisions'",
-      )
-      .get(),
-  ).toBeDefined();
-  expect(reopened.$client.pragma("foreign_key_check")).toEqual([]);
-});
+    ).toEqual({ count: 0 });
+    expect(reopened.$client.pragma("foreign_keys", { simple: true })).toBe(1);
+    expect(reopened.$client.pragma("foreign_key_check")).toEqual([]);
+  },
+);
 
 it("defers generic update/delete invalidations until the outer commit and discards them on rollback", () => {
   const f = fixture();
@@ -1077,4 +1181,95 @@ it("emits no update invalidation for a real deferred foreign-key COMMIT failure"
   expect(observed).toEqual([]);
   expect(getThread(f.db, f.origin.id)).toEqual(original);
   expect(f.db.$client.pragma("foreign_key_check")).toEqual([]);
+});
+
+it("does not reinterpret an accepted controller-v2 graph through the version1 control constructor", () => {
+  const f = fixture();
+  const controller = agentTeamDefinitionSchema.parse({
+    ...f.definition,
+    revision: 2,
+    execution: {
+      mode: "graph-v1",
+      graph: {
+        version: 2,
+        entryNodeId: "controller",
+        nodes: [
+          { id: "controller", roleId: "chief", kind: "controller" },
+          { id: "work", roleId: "stage", kind: "stage" },
+        ],
+        edges: [
+          {
+            id: "dispatch",
+            producer: "controller-dispatch",
+            from: { kind: "controller", nodeId: "controller" },
+            to: { kind: "stage", nodeId: "work" },
+          },
+          {
+            id: "success",
+            producer: "stage-outcome",
+            trigger: "success",
+            from: { kind: "stage", nodeId: "work" },
+            to: { kind: "controller", nodeId: "controller" },
+          },
+          {
+            id: "failure",
+            producer: "stage-outcome",
+            trigger: "failure",
+            from: { kind: "stage", nodeId: "work" },
+            to: { kind: "controller", nodeId: "controller" },
+          },
+        ],
+        fanout: "all-matching-edges",
+        joins: [],
+        limits: {
+          maxConcurrentStages: 1,
+          maxTransitions: 2,
+          maxVisitsPerNode: 2,
+          maxTraversalsPerEdge: 2,
+          maxReworksPerBranch: 0,
+          maxControlTurns: 4,
+          deadlineMs: 60000,
+        },
+        controllerPolicy: {
+          dispatch: "explicit-command",
+          arrival: "reuse-current-review",
+          delegationAuthority: "accepted-request-ceiling",
+          finalization: "same-review-or-explicit-final-input",
+        },
+      },
+    },
+  });
+  saveAgentTeamDefinition(f.db, {
+    definition: controller,
+    expectedRevision: 1,
+  });
+  const accepted = f.accept("controller-v2");
+  expect(accepted.request.snapshot).toMatchObject({
+    execution: { graph: { version: 2 } },
+  });
+  const beforeThreads = f.db.select().from(threads).all();
+  expect(() =>
+    createThread(f.db, noopNotifier, {
+      projectId: PERSONAL_PROJECT_ID,
+      environmentId: "env",
+      providerId: "codex",
+      status: "pending",
+      parentThreadId: f.origin.id,
+      beforeCommit: ({ tx, threadId }) => {
+        registerAgentTeamGraphScopeInTransaction(tx, {
+          requestId: accepted.request.id,
+          requestGeneration: 0,
+          ownerTaskId: accepted.task.id,
+          ownerGeneration: 0,
+          controlThreadId: threadId,
+          now: Date.now(),
+        });
+      },
+    }),
+  ).toThrow("Graph scope requires its accepted root control task");
+  expect(f.db.select().from(threads).all()).toEqual(beforeThreads);
+  expect(f.db.select().from(agentTeamGraphScopes).all()).toEqual([]);
+  expect(f.db.select().from(agentTeamTaskExecutions).all()).toEqual([]);
+  expect(f.db.select().from(queuedThreadMessages).all()).toEqual([]);
+  expect(f.db.select().from(agentTeamTasks).all()).toHaveLength(2);
 });

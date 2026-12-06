@@ -23,6 +23,8 @@ export {
   isAuthBridgeRequestMethod,
   isIssuedAuthRequestId,
   parseAuthObject,
+  parseProviderAuthHost,
+  type ProviderAuthHost,
   type AuthBridgeOperationMethod,
   type AuthBridgeRequestMethod,
 } from "./provider-auth-privacy.js";

@@ -2574,7 +2574,8 @@ export async function advanceEnvironmentProvisioning(
             context.state.provisioningId
           )
             return;
-          updateThread(tx, deps.hub, threadId, { environmentId: target.id });
+          if (getThread(tx, threadId)?.environmentId !== target.id)
+            updateThread(tx, deps.hub, threadId, { environmentId: target.id });
           if (markProviderEnvironmentAttached(tx, threadId, target.id))
             deps.hub.notifyEnvironment(target.id, ["metadata-changed"]);
           context.request.environmentIntent = {

@@ -17,6 +17,7 @@ vi.mock("node:fs", async (importOriginal) => {
     "daemon-bundle.mjs",
     "bb",
     "bb-provider-bridge-worker.mjs",
+    "bb-provider-auth-bridge-worker.mjs",
     "bb-parcel-watcher-child.mjs",
     "bb-plugin-host-worker.mjs",
     "index.js",

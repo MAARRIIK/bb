@@ -22,6 +22,7 @@ import type { WorkSessionDeps } from "../../types.js";
 import {
   HostOnlineRpcCancelledError,
   HostOnlineRpcConnectionLostError,
+  HostOnlineRpcSessionChangedError,
   HostOnlineRpcTimeoutError,
   HostOnlineRpcUnavailableError,
 } from "../../ws/hub.js";
@@ -37,6 +38,7 @@ const HOST_DAEMON_RECONNECT_WAIT_MS = 5_000;
 interface CallHostOnlineRpcArgs<TCommand extends HostDaemonRpcCommand> {
   command: TCommand;
   hostId: string;
+  expectedSessionId?: string;
   onDispatch?: () => void;
   signal?: AbortSignal;
   timeoutMs: number;
@@ -52,6 +54,7 @@ interface CallHostRetryableOnlineRpcArgs<
 > {
   command: TCommand;
   hostId: string;
+  expectedSessionId?: string;
   signal?: AbortSignal;
   timeoutMs: number;
 }
@@ -153,12 +156,41 @@ function isCleanupRpc(
   );
 }
 
+function isPinnedProfileSignInCancellation(
+  deps: WorkSessionDeps,
+  args: CallHostOnlineRpcArgs<HostDaemonRpcCommand>,
+): boolean {
+  if (
+    args.command.type !== "provider.profile.signin.cancel" ||
+    args.expectedSessionId === undefined ||
+    args.command.hostId !== args.hostId ||
+    args.command.hostSessionId !== args.expectedSessionId
+  )
+    return false;
+  const host = getHost(deps.db, args.hostId);
+  const session = getSessionById(deps.db, {
+    sessionId: args.expectedSessionId,
+  });
+  return (
+    host !== null &&
+    host.phase === "removing" &&
+    host.destroyedAt === null &&
+    session !== null &&
+    session.hostId === host.id &&
+    session.status === "active" &&
+    session.closedAt === null &&
+    session.leaseExpiresAt > Date.now() &&
+    deps.hub.getDaemonSessionIdForHost(host.id) === session.id
+  );
+}
+
 function assertHostActiveForRead(
   deps: WorkSessionDeps,
   args: CallHostOnlineRpcArgs<HostDaemonRpcCommand>,
 ): void {
   if (
     isCleanupRpc(deps, args) ||
+    isPinnedProfileSignInCancellation(deps, args) ||
     args.command.type === "thread.stop" ||
     args.command.type === "thread.storage.delete" ||
     args.command.type === "environment.hook.cancel" ||
@@ -269,8 +301,10 @@ async function callHostOnlineRpcWithRetry(
     args.command.type === "plugin.host.call"
       ? { ...args, command: options.retryCommand(args.command) }
       : args;
+  const retryOnTransportFailure =
+    options.retryOnTransportFailure && args.expectedSessionId === undefined;
   const timeoutRetryDeadline =
-    options.retryOnTransportFailure && args.timeoutMs > 1
+    retryOnTransportFailure && args.timeoutMs > 1
       ? Date.now() + args.timeoutMs
       : null;
   const firstAttemptArgs =
@@ -284,7 +318,7 @@ async function callHostOnlineRpcWithRetry(
     deps,
     firstAttemptArgs,
   ).catch(async (error) => {
-    if (!options.retryOnTransportFailure) {
+    if (!retryOnTransportFailure) {
       throwOnlineRpcError(error);
     }
     if (error instanceof HostOnlineRpcUnavailableError) {
@@ -392,6 +426,9 @@ function requestHostOnlineRpcResponse(
   return traceTurnRpc(args.command.type, () =>
     deps.hub.requestHostOnlineRpc({
       hostId: args.hostId,
+      ...(args.expectedSessionId === undefined
+        ? {}
+        : { expectedSessionId: args.expectedSessionId }),
       ...(args.onDispatch === undefined ? {} : { onDispatch: args.onDispatch }),
       message: {
         type: "host-rpc.request",
@@ -413,6 +450,15 @@ export function hostCommandTimeoutError(): ApiError {
 }
 
 function throwOnlineRpcError(error: unknown): never {
+  if (error instanceof HostOnlineRpcSessionChangedError) {
+    throw new ApiError(
+      409,
+      "host_session_changed",
+      "Host daemon session changed",
+      false,
+    );
+  }
+
   if (error instanceof HostOnlineRpcTimeoutError) {
     throw hostCommandTimeoutError();
   }

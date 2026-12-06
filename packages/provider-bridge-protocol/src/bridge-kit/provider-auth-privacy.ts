@@ -62,13 +62,48 @@ const directions = new Set([
   "provider→bridge",
 ]);
 
-export function lockProviderAuthMetadataOnly(): void {
-  if (Reflect.get(globalThis, AUTH_METADATA_MODE) === true) return;
+function lockWorkerPurpose(auth: boolean): void {
+  const existing = Object.getOwnPropertyDescriptor(
+    globalThis,
+    AUTH_METADATA_MODE,
+  );
+  if (existing !== undefined && existing.value !== auth)
+    throw new Error("Provider worker purpose mismatch");
   Object.defineProperty(globalThis, AUTH_METADATA_MODE, {
-    value: true,
+    value: auth,
     writable: false,
     configurable: false,
   });
+}
+
+export function lockProviderAuthMetadataOnly(): void {
+  lockWorkerPurpose(true);
+}
+export function lockProviderExecutionWorker(): void {
+  lockWorkerPurpose(false);
+}
+
+export type ProviderAuthHost = Readonly<{
+  hostId: string;
+  hostSessionId: string;
+}>;
+
+export function parseProviderAuthHost(value: unknown): ProviderAuthHost | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    return null;
+  if (Object.keys(value).sort().join(",") !== "hostId,hostSessionId")
+    return null;
+  const hostId: unknown = Reflect.get(value, "hostId");
+  const hostSessionId: unknown = Reflect.get(value, "hostSessionId");
+  const identifier = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$/u;
+  if (
+    typeof hostId !== "string" ||
+    !identifier.test(hostId) ||
+    typeof hostSessionId !== "string" ||
+    !identifier.test(hostSessionId)
+  )
+    return null;
+  return Object.freeze({ hostId, hostSessionId });
 }
 
 export function isProviderAuthMetadataOnly(): boolean {

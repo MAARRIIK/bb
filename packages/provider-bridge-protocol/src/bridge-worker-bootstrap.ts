@@ -18,10 +18,14 @@ import {
   isAuthBridgeRequestMethod,
   isIssuedAuthRequestId,
   lockProviderAuthMetadataOnly,
+  lockProviderExecutionWorker,
+  parseProviderAuthHost,
+  type ProviderAuthHost,
   parseAuthObject,
 } from "./bridge-kit/provider-auth-privacy.js";
 
 export async function runProviderBridgeWorker(): Promise<void> {
+  lockProviderExecutionWorker();
   await runWorker(false);
 }
 
@@ -138,7 +142,8 @@ function installAuthTransport(): {
 }
 
 async function runWorker(auth: boolean): Promise<void> {
-  const [bridgeModulePath, pluginId, dataDir] = process.argv.slice(2);
+  const argv = process.argv.slice(2);
+  const [bridgeModulePath, pluginId, dataDir, authScope] = argv;
 
   function fail(message: string): never {
     process.stderr.write(`${auth ? "Provider auth worker failed" : message}\n`);
@@ -156,6 +161,20 @@ async function runWorker(auth: boolean): Promise<void> {
     fail(
       "provider bridge bootstrap usage: <bridgeModulePath> <pluginId> <pluginDataDir> (absolute paths)",
     );
+  }
+
+  let authHost: ProviderAuthHost | null = null;
+  if (auth) {
+    if (argv.length !== 4 || authScope === undefined)
+      fail("Provider auth context missing");
+    let value: unknown;
+    try {
+      value = JSON.parse(authScope);
+    } catch {
+      fail("Provider auth context invalid");
+    }
+    authHost = parseProviderAuthHost(value);
+    if (authHost === null) fail("Provider auth context invalid");
   }
 
   const authTransport = auth ? installAuthTransport() : null;
@@ -221,7 +240,13 @@ async function runWorker(auth: boolean): Promise<void> {
   }
 
   try {
-    const started = entry.start?.({ pluginId, dataDir, tempDir });
+    const context = {
+      pluginId,
+      dataDir,
+      tempDir,
+      ...(authHost === null ? {} : { internal_DO_NOT_USE_authHost: authHost }),
+    };
+    const started = entry.start?.(auth ? Object.freeze(context) : context);
     if (auth)
       void Promise.resolve(started).catch(() => fail("auth startup failed"));
   } catch (error) {

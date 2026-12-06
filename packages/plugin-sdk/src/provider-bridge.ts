@@ -211,6 +211,7 @@ export {
   experimental_isProviderBridgeRecording,
   experimental_recordProviderChildIo,
   internal_DO_NOT_USE_recordProviderAuthMetadata,
+  internal_DO_NOT_USE_isProviderAuthWorker,
   extractResultText,
   fileReadPresentation as experimental_fileReadPresentation,
   formatCommand as experimental_formatCommand,
@@ -478,3 +479,8 @@ export type {
   ProviderAccountProfileId as ExperimentalProviderAccountProfileId,
   ProviderAccountProfileSelector as ExperimentalProviderAccountProfileSelector,
 } from "@bb/domain";
+
+export {
+  providerProfileSignInAdmissionSchema as internal_DO_NOT_USE_providerProfileSignInAdmissionSchema,
+  providerProfileSignInViewSchema as internal_DO_NOT_USE_providerProfileSignInViewSchema,
+} from "@bb/provider-bridge-protocol";

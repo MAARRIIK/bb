@@ -8,7 +8,10 @@ import {
   type ThreadChangeKind,
 } from "@bb/domain";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NotificationHub } from "../../src/ws/hub.js";
+import {
+  HostOnlineRpcSessionChangedError,
+  NotificationHub,
+} from "../../src/ws/hub.js";
 import { createMockHubSocket } from "../helpers/mock-hub-socket.js";
 import { TRANSPORT_TEST_BRIDGE_LAUNCH } from "../helpers/provider-registry.js";
 
@@ -335,58 +338,172 @@ describe("NotificationHub", () => {
     }
   });
 
-  it("sends host RPC requests to the active daemon and resolves responses", async () => {
-    const hub = new NotificationHub();
-    const socket = createMockHubSocket();
-    hub.registerDaemon("session-1", "host-1", socket);
+  it.each([undefined, "session-1"])(
+    "sends host RPC requests with optional session fence %s and resolves only exact-session responses",
+    async (expectedSessionId) => {
+      const hub = new NotificationHub();
+      const socket = createMockHubSocket();
+      hub.registerDaemon("session-1", "host-1", socket);
 
-    const wait = hub.requestHostOnlineRpc({
-      hostId: "host-1",
-      timeoutMs: 1_000,
-      message: {
-        type: "host-rpc.request",
-        requestId: "rpc-1",
-        command: {
-          type: "provider.list_models",
-          contributedEnv: [],
-          providerId: "codex",
-          bridgeLaunch: TRANSPORT_TEST_BRIDGE_LAUNCH,
+      const wait = hub.requestHostOnlineRpc({
+        hostId: "host-1",
+        ...(expectedSessionId === undefined ? {} : { expectedSessionId }),
+        timeoutMs: 1_000,
+        message: {
+          type: "host-rpc.request",
+          requestId: "rpc-1",
+          command: {
+            type: "provider.list_models",
+            contributedEnv: [],
+            providerId: "codex",
+            bridgeLaunch: TRANSPORT_TEST_BRIDGE_LAUNCH,
+          },
         },
-      },
-    });
+      });
 
-    expect(socket.messages.map((message) => JSON.parse(message))).toEqual([
-      {
-        type: "host-rpc.request",
-        requestId: "rpc-1",
-        command: {
-          type: "provider.list_models",
-          contributedEnv: [],
-          providerId: "codex",
-          bridgeLaunch: TRANSPORT_TEST_BRIDGE_LAUNCH,
+      expect(socket.messages.map((message) => JSON.parse(message))).toEqual([
+        {
+          type: "host-rpc.request",
+          requestId: "rpc-1",
+          command: {
+            type: "provider.list_models",
+            contributedEnv: [],
+            providerId: "codex",
+            bridgeLaunch: TRANSPORT_TEST_BRIDGE_LAUNCH,
+          },
         },
-      },
-    ]);
-    const disposition = hub.recordHostOnlineRpcResponse({
-      message: {
+      ]);
+      expect(
+        hub.recordHostOnlineRpcResponse({
+          sessionId: "other-session",
+          message: {
+            type: "host-rpc.response",
+            requestId: "rpc-1",
+            commandType: "provider.list_models",
+            ok: true,
+            result: { models: [], selectedOnlyModels: [] },
+          },
+        }),
+      ).toEqual({
+        handled: false,
+        reason: "session_mismatch",
+        expectedSessionId: "session-1",
+      });
+      const disposition = hub.recordHostOnlineRpcResponse({
+        message: {
+          type: "host-rpc.response",
+          requestId: "rpc-1",
+          commandType: "provider.list_models",
+          ok: true,
+          result: { models: [], selectedOnlyModels: [] },
+        },
+        sessionId: "session-1",
+      });
+      expect(disposition).toEqual({ handled: true });
+
+      await expect(wait).resolves.toEqual({
         type: "host-rpc.response",
         requestId: "rpc-1",
         commandType: "provider.list_models",
         ok: true,
         result: { models: [], selectedOnlyModels: [] },
-      },
-      sessionId: "session-1",
-    });
-    expect(disposition).toEqual({ handled: true });
+      });
+    },
+  );
 
-    await expect(wait).resolves.toEqual({
-      type: "host-rpc.response",
-      requestId: "rpc-1",
-      commandType: "provider.list_models",
-      ok: true,
-      result: { models: [], selectedOnlyModels: [] },
-    });
+  it("rejects a replaced expected daemon before dispatch, sends, or creating a response waiter", async () => {
+    vi.useFakeTimers();
+    const hub = new NotificationHub();
+    const oldSocket = createMockHubSocket();
+    const replacement = createMockHubSocket();
+    hub.registerDaemon("old-session", "host-1", oldSocket);
+    hub.registerDaemon("new-session", "host-1", replacement);
+    const onDispatch = vi.fn();
+    await expect(
+      hub.requestHostOnlineRpc({
+        hostId: "host-1",
+        expectedSessionId: "old-session",
+        onDispatch,
+        timeoutMs: 10,
+        message: {
+          type: "host-rpc.request",
+          requestId: "pinned-rejected",
+          command: {
+            type: "provider.list_models",
+            providerId: "codex",
+            contributedEnv: [],
+            bridgeLaunch: TRANSPORT_TEST_BRIDGE_LAUNCH,
+          },
+        },
+      }),
+    ).rejects.toBeInstanceOf(HostOnlineRpcSessionChangedError);
+    expect(onDispatch).not.toHaveBeenCalled();
+    expect(
+      hub.recordHostOnlineRpcResponse({
+        sessionId: "new-session",
+        message: {
+          type: "host-rpc.response",
+          requestId: "pinned-rejected",
+          commandType: "provider.list_models",
+          ok: true,
+          result: { models: [], selectedOnlyModels: [] },
+        },
+      }),
+    ).toEqual({ handled: false, reason: "stale" });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(oldSocket.messages).toEqual([]);
+    expect(replacement.messages).toEqual([]);
   });
+
+  it.each(["old-session", "new-session"])(
+    "does not send to a captured daemon socket if dispatch synchronously replaces it with %s",
+    async (replacementSessionId) => {
+      const hub = new NotificationHub();
+      const oldSocket = createMockHubSocket();
+      const replacement = createMockHubSocket();
+      hub.registerDaemon("old-session", "host-1", oldSocket);
+      const onDispatch = vi.fn(() =>
+        hub.registerDaemon(replacementSessionId, "host-1", replacement),
+      );
+      await expect(
+        hub.requestHostOnlineRpc({
+          hostId: "host-1",
+          expectedSessionId: "old-session",
+          onDispatch,
+          timeoutMs: 1000,
+          message: {
+            type: "host-rpc.request",
+            requestId: "pinned-interrupted",
+            command: {
+              type: "provider.list_models",
+              providerId: "codex",
+              contributedEnv: [],
+              bridgeLaunch: TRANSPORT_TEST_BRIDGE_LAUNCH,
+            },
+          },
+        }),
+      ).rejects.toThrow(
+        replacementSessionId === "old-session"
+          ? "Host daemon session changed"
+          : "Host daemon is not connected",
+      );
+      expect(onDispatch).toHaveBeenCalledTimes(1);
+      expect(oldSocket.messages).toEqual([]);
+      expect(replacement.messages).toEqual([]);
+      expect(
+        hub.recordHostOnlineRpcResponse({
+          sessionId: "old-session",
+          message: {
+            type: "host-rpc.response",
+            requestId: "pinned-interrupted",
+            commandType: "provider.list_models",
+            ok: true,
+            result: { models: [], selectedOnlyModels: [] },
+          },
+        }),
+      ).toEqual({ handled: false, reason: "stale" });
+    },
+  );
 
   it("cancels the daemon request when the caller aborts", async () => {
     const hub = new NotificationHub();

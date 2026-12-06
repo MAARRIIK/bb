@@ -37,6 +37,18 @@ export const bundleTargets = [
     outfile: resolve(packageRoot, "dist", "bb-provider-bridge-worker.mjs"),
   },
   {
+    banner: NODE_ESM_REQUIRE_BANNER,
+    entryPoint: resolve(
+      workspaceRoot,
+      "packages",
+      "provider-bridge-protocol",
+      "src",
+      "auth-bridge-worker-entry.ts",
+    ),
+    label: "provider auth bridge worker",
+    outfile: resolve(packageRoot, "dist", "bb-provider-auth-bridge-worker.mjs"),
+  },
+  {
     // Forked child that runs a plugin's `bb.host` entry (plugin-host-manager.ts).
     // Emitted next to the daemon bundle so defaultWorkerEntryPath resolves it as
     // a sibling in the packaged app.

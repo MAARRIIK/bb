@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { inspect } from "node:util";
 import { Buffer } from "node:buffer";
 import type { HostDaemonSessionOpenResponse } from "@bb/host-daemon-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1406,4 +1408,318 @@ describe("ServerConnection", () => {
       await connection.shutdown();
     }
   });
+});
+
+function privateSignInResponse(
+  userCode: string,
+): import("@bb/host-daemon-contract").HostDaemonDaemonWsMessage {
+  return {
+    type: "host-rpc.response",
+    requestId: "signin-private",
+    commandType: "provider.profile.signin.start",
+    ok: true,
+    result: {
+      runId: "run-private",
+      generation: 1,
+      profileId: "profile_12345678-1234-4123-8123-123456789abc",
+      bridgeEpoch: "11111111-1111-4111-8111-111111111111",
+      deadlineAt: 1,
+      state: "waiting",
+      quiescent: false,
+      prompt: {
+        kind: "device-code",
+        userCode,
+        verificationUrl: "https://auth.openai.com/codex/device",
+      },
+    },
+  };
+}
+
+it("scrubs auth-response send, socket and close errors including name, stack, cause and extra fields", async () => {
+  const { connection, logger, webSocket } = createConnectionFixture({
+    autoReconnect: false,
+  });
+  const canary = randomUUID();
+  const error = Object.assign(new Error(canary), {
+    name: canary,
+    stack: canary,
+    cause: { value: canary },
+    extra: canary,
+  });
+  try {
+    await connection.start();
+    const socket = webSocket.sockets[0];
+    if (!socket) throw new Error("Expected socket");
+    vi.mocked(socket.send).mockImplementationOnce(() => {
+      throw error;
+    });
+    expect(connection.sendMessage(privateSignInResponse(canary))).toBe(false);
+    socket.onerror?.(error);
+    socket.onclose?.({ code: 1001, reason: canary });
+    expect(logger.warn).toHaveBeenCalled();
+    expect(
+      inspect(
+        [
+          logger.warn.mock.calls,
+          logger.info.mock.calls,
+          logger.error.mock.calls,
+        ],
+        { depth: null },
+      ),
+    ).not.toContain(canary);
+    expect(connection.sessionId).toBeNull();
+  } finally {
+    await connection.shutdown();
+  }
+});
+
+it("discards unacknowledged auth responses instead of replaying them after reconnect", async () => {
+  const { connection, openSession, setSession, webSocket } =
+    createConnectionFixture({ sessionIds: ["first", "second"] });
+  const canary = randomUUID();
+  try {
+    await connection.start();
+    const socket = webSocket.sockets[0];
+    if (!socket) throw new Error("Expected socket");
+    expect(connection.sendMessage(privateSignInResponse(canary))).toBe(true);
+    expect(JSON.stringify(webSocket.sentMessages(socket))).toContain(canary);
+    vi.mocked(socket.send).mockClear();
+    socket.reconnect();
+    await vi.waitFor(() => expect(connection.sessionId).toBe("second"));
+    expect(openSession).toHaveBeenCalledTimes(2);
+    expect(setSession).toHaveBeenCalledWith(null);
+    expect(webSocket.urls.some((url) => url.includes("resumeFrom"))).toBe(
+      false,
+    );
+    expect(JSON.stringify(webSocket.sentMessages(socket))).not.toContain(
+      canary,
+    );
+  } finally {
+    await connection.shutdown();
+  }
+});
+
+it("retains ordinary replay after auth acknowledgement while dropping disconnected auth responses", async () => {
+  const { connection, openSession, webSocket } = createConnectionFixture({
+    sessionIds: ["first", "second"],
+  });
+  const canary = randomUUID();
+  try {
+    await connection.start();
+    const socket = webSocket.sockets[0];
+    if (!socket) throw new Error("Expected socket");
+    connection.sendMessage(privateSignInResponse(canary));
+    await webSocket.acknowledgeSent(socket);
+    const ordinary = {
+      type: "terminal.exited" as const,
+      terminalId: "ordinary",
+      exitCode: 0,
+      closeReason: "process-exit" as const,
+    };
+    connection.sendMessage(ordinary);
+    vi.mocked(socket.send).mockClear();
+    socket.reconnect();
+    expect(connection.sendMessage(privateSignInResponse(canary))).toBe(false);
+    await vi.waitFor(() =>
+      expect(webSocket.urls.at(-1)).toContain("resumeFrom"),
+    );
+    expect(openSession).toHaveBeenCalledTimes(1);
+    expect(webSocket.sentMessages(socket)).toEqual([ordinary]);
+    expect(JSON.stringify(webSocket.sentMessages(socket))).not.toContain(
+      canary,
+    );
+  } finally {
+    await connection.shutdown();
+  }
+});
+
+it("sanitizes invalid typed auth response schema errors before generic transport logging", async () => {
+  const { connection, logger, webSocket } = createConnectionFixture();
+  const canary = randomUUID();
+  try {
+    await connection.start();
+    const socket = webSocket.sockets[0];
+    if (!socket) throw new Error("Expected socket");
+    vi.mocked(socket.send).mockClear();
+    const malformed = JSON.parse(
+      JSON.stringify({
+        ...privateSignInResponse(canary),
+        result: { prompt: { userCode: canary }, nativeLoginId: canary },
+      }),
+    );
+    expect(connection.sendMessage(malformed)).toBe(false);
+    expect(socket.send).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalled();
+    expect(inspect(logger.warn.mock.calls, { depth: null })).not.toContain(
+      canary,
+    );
+  } finally {
+    await connection.shutdown();
+  }
+});
+
+it("keeps later ordinary-frame send failures metadata-only for a socket that carried auth", async () => {
+  const { connection, logger, webSocket } = createConnectionFixture({
+    autoReconnect: false,
+  });
+  const canary = randomUUID();
+  try {
+    await connection.start();
+    const socket = webSocket.sockets[0];
+    if (!socket) throw new Error("Expected socket");
+    expect(connection.sendMessage(privateSignInResponse(canary))).toBe(true);
+    await webSocket.acknowledgeSent(socket);
+    const error = Object.assign(new Error(canary), {
+      name: canary,
+      stack: canary,
+      cause: { value: canary },
+      extra: canary,
+    });
+    vi.mocked(socket.send).mockImplementationOnce(() => {
+      throw error;
+    });
+    connection.sendMessage({
+      type: "terminal.exited",
+      terminalId: "ordinary-after-auth",
+      exitCode: 0,
+      closeReason: "process-exit",
+    });
+    expect(logger.warn).toHaveBeenCalled();
+    expect(inspect(logger.warn.mock.calls, { depth: null })).not.toContain(
+      canary,
+    );
+  } finally {
+    await connection.shutdown();
+  }
+});
+
+it.each([
+  "provider.profile.signin.context",
+  "provider.profile.signin.start",
+  "provider.profile.signin.status",
+  "provider.profile.signin.cancel",
+])(
+  "does not log malformed %s command property names before its first response",
+  async (commandType) => {
+    const { connection, logger, webSocket } = createConnectionFixture();
+    const canary = randomUUID();
+    try {
+      await connection.start();
+      const socket = webSocket.sockets[0];
+      if (!socket) throw new Error("Expected socket");
+      webSocket.deliver(socket, {
+        type: "host-rpc.request",
+        requestId: "invalid-auth",
+        command: { type: commandType, [canary]: { nested: canary } },
+      });
+      expect(logger.warn).toHaveBeenCalled();
+      expect(inspect(logger.warn.mock.calls, { depth: null })).not.toContain(
+        canary,
+      );
+      expect(webSocket.sentMessages(socket)).toContainEqual({
+        type: "host-rpc.response",
+        requestId: "invalid-auth",
+        commandType,
+        ok: false,
+        errorCode: "invalid_command",
+        errorMessage: "Invalid host RPC command",
+      });
+    } finally {
+      await connection.shutdown();
+    }
+  },
+);
+
+it("does not log malformed incoming frame previews after a socket carried auth", async () => {
+  const { connection, logger, webSocket } = createConnectionFixture();
+  const canary = randomUUID();
+  try {
+    await connection.start();
+    const socket = webSocket.sockets[0];
+    if (!socket) throw new Error("Expected socket");
+    connection.sendMessage(privateSignInResponse(canary));
+    socket.onmessage?.({ data: "malformed-" + canary });
+    expect(logger.error).toHaveBeenCalled();
+    expect(inspect(logger.error.mock.calls, { depth: null })).not.toContain(
+      canary,
+    );
+    await vi.waitFor(() => expect(connection.sessionId).toBeNull());
+  } finally {
+    await connection.shutdown();
+  }
+});
+
+it.each([true, false])(
+  "keeps delayed old-socket callbacks private and unable to retire the new session with taintedB=%s",
+  async (taintedB) => {
+    const { connection, logger, webSocket, openSession } =
+      createConnectionFixture({ sessionIds: ["first", "second"] });
+    const canary = randomUUID();
+    try {
+      await connection.start();
+      const first = webSocket.sockets[0];
+      if (!first) throw new Error("Expected socket");
+      connection.sendMessage(privateSignInResponse(canary));
+      const lateError = first.onerror,
+        lateClose = first.onclose,
+        lateMessage = first.onmessage;
+      await connection.shutdown();
+      await connection.start();
+      const second = webSocket.sockets[1];
+      if (!second) throw new Error("Expected replacement socket");
+      if (taintedB) connection.sendMessage(privateSignInResponse(randomUUID()));
+      const error = Object.assign(new Error(canary), {
+        name: canary,
+        stack: canary,
+        cause: { value: canary },
+        extra: canary,
+      });
+      lateError?.(error);
+      lateClose?.({ code: 1001, reason: canary });
+      lateMessage?.({ data: "malformed-" + canary });
+      expect(connection.sessionId).toBe("second");
+      expect(openSession).toHaveBeenCalledTimes(2);
+      expect(
+        inspect(
+          [
+            logger.warn.mock.calls,
+            logger.error.mock.calls,
+            logger.info.mock.calls,
+          ],
+          { depth: null },
+        ),
+      ).not.toContain(canary);
+      if (!taintedB) {
+        const ordinaryMarker = randomUUID();
+        second.onerror?.(new Error(ordinaryMarker));
+        expect(inspect(logger.warn.mock.calls, { depth: null })).toContain(
+          ordinaryMarker,
+        );
+      }
+    } finally {
+      await connection.shutdown();
+    }
+  },
+);
+
+it("keeps malformed ordinary command diagnostics private after the socket carries auth", async () => {
+  const { connection, logger, webSocket } = createConnectionFixture();
+  const canary = randomUUID();
+  try {
+    await connection.start();
+    const socket = webSocket.sockets[0];
+    if (!socket) throw new Error("Expected socket");
+    connection.sendMessage(privateSignInResponse(canary));
+    webSocket.deliver(socket, {
+      type: "host-rpc.request",
+      requestId: canary,
+      command: { type: "host.read_file", [canary]: true },
+    });
+    expect(logger.warn).toHaveBeenCalled();
+    expect(inspect(logger.warn.mock.calls, { depth: null })).not.toContain(
+      canary,
+    );
+  } finally {
+    await connection.shutdown();
+  }
 });

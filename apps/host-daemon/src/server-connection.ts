@@ -37,6 +37,7 @@ import {
   SessionSendQueue,
   sessionSendStreamKey,
 } from "./session-send-queue.js";
+import { isProviderProfileSignInCommandType } from "./provider-profile-sign-in.js";
 import { StreamSendWindow } from "./stream-send-window.js";
 
 export type { CreateReconnectingWebSocket } from "./server-connection-support.js";
@@ -91,6 +92,7 @@ interface RecoverableMessage {
 }
 
 interface PendingSocketPayload {
+  authResponse: boolean;
   attachment: Uint8Array | null;
   bytes: number;
   json: string;
@@ -137,6 +139,8 @@ export class ServerConnection {
   private session: HostDaemonSessionOpenResponse | null = null;
   private sequencer: HostDaemonWsSequencer | null = null;
   private sessionSocketOpened = false;
+  private authResponseSentSeq = 0;
+  private readonly authSockets = new WeakSet<ReconnectingWebSocketLike>();
   private socketReady = false;
   private dialingResume = false;
   private resumeDeadline: ReturnType<typeof setTimeout> | null = null;
@@ -195,6 +199,25 @@ export class ServerConnection {
   }
 
   sendMessage(message: HostDaemonDaemonWsMessage): boolean {
+    const authResponse =
+      message.type === "host-rpc.response" &&
+      isProviderProfileSignInCommandType(message.commandType);
+    if (!authResponse) return this.sendMessageBody(message, false);
+    try {
+      return this.sendMessageBody(message, true);
+    } catch {
+      this.options.logger.warn(
+        { category: "provider_signin_response_invalid" },
+        "Profile sign-in transport failed",
+      );
+      return false;
+    }
+  }
+
+  private sendMessageBody(
+    message: HostDaemonDaemonWsMessage,
+    authResponse: boolean,
+  ): boolean {
     const parsed = hostDaemonDaemonWsMessageSchema.parse(message);
     const recoverableKey = recoverableMessageKey(parsed);
     const recoverable =
@@ -208,6 +231,7 @@ export class ServerConnection {
 
     const encoded = encodeHostDaemonDaemonWsMessage(parsed);
     const payload: PendingSocketPayload = {
+      authResponse,
       attachment: encoded.attachment,
       bytes: encoded.json.length + (encoded.attachment?.byteLength ?? 0),
       json: encoded.json,
@@ -215,6 +239,11 @@ export class ServerConnection {
     };
     const stream = sessionSendStreamKey(parsed);
     const websocket = this.connectedWebSocket();
+    if (authResponse) {
+      if (websocket === null) return false;
+      this.authSockets.add(websocket);
+      return this.writeSocketPayload(websocket, payload);
+    }
     if (websocket === null) {
       return this.enqueueSocketPayload(stream, payload);
     }
@@ -288,6 +317,10 @@ export class ServerConnection {
         seq: sequencer.sentSeq,
       });
     }
+    if (payload.authResponse) {
+      this.authResponseSentSeq = sequencer.sentSeq;
+      return this.sendFrame(websocket, frame, true);
+    }
     this.sendFrame(websocket, frame);
     return true;
   }
@@ -295,13 +328,16 @@ export class ServerConnection {
   private sendFrame(
     websocket: ReconnectingWebSocketLike,
     frame: HostDaemonWsFrame,
+    authResponse = false,
   ): boolean {
     try {
       websocket.send(frame);
       return true;
     } catch (error) {
       this.options.logger.warn(
-        { ...runtimeErrorLogFields(error) },
+        authResponse || this.authSockets.has(websocket)
+          ? { category: "provider_signin_send_failed" }
+          : { ...runtimeErrorLogFields(error) },
         "Failed to send websocket message",
       );
       this.socketReady = false;
@@ -608,23 +644,35 @@ export class ServerConnection {
       };
 
       websocket.onmessage = (event) => {
+        if (this.websocket !== websocket) return;
         this.handleWebSocketMessage(event.data);
       };
 
       websocket.onclose = (event) => {
+        if (this.websocket !== websocket) return;
         this.clearHeartbeat();
         this.socketReady = false;
         if (!hasOpened) {
           this.abandonSession();
           this.options.logger.warn(
-            { code: event.code, reason: event.reason },
+            {
+              code: event.code,
+              reason: this.authSockets.has(websocket)
+                ? "provider-signin-transport"
+                : event.reason,
+            },
             "Waiting for server connection...",
           );
           return;
         }
         if (event.code === HOST_DAEMON_WS_RESUME_REJECTED_CLOSE_CODE) {
           this.options.logger.info(
-            { code: event.code, reason: event.reason },
+            {
+              code: event.code,
+              reason: this.authSockets.has(websocket)
+                ? "provider-signin-transport"
+                : event.reason,
+            },
             "Server could not resume the daemon session; opening a new one",
           );
           this.abandonSession();
@@ -637,7 +685,12 @@ export class ServerConnection {
         if (resumable === null) {
           this.abandonSession();
           this.options.logger.info(
-            { code: event.code, reason: event.reason },
+            {
+              code: event.code,
+              reason: this.authSockets.has(websocket)
+                ? "provider-signin-transport"
+                : event.reason,
+            },
             "Disconnected from server",
           );
           return;
@@ -648,7 +701,9 @@ export class ServerConnection {
         this.options.logger.info(
           {
             code: event.code,
-            reason: event.reason,
+            reason: this.authSockets.has(websocket)
+              ? "provider-signin-transport"
+              : event.reason,
             reconnectGraceMs: resumable.session.reconnectGraceMs,
             sessionId: resumable.session.sessionId,
           },
@@ -658,8 +713,14 @@ export class ServerConnection {
       };
 
       websocket.onerror = (error) => {
+        if (this.websocket !== websocket) return;
         if (hasOpened) {
-          this.options.logger.warn({ err: error }, "WebSocket error");
+          this.options.logger.warn(
+            this.authSockets.has(websocket)
+              ? { category: "provider_signin_socket_failed" }
+              : { err: error },
+            "WebSocket error",
+          );
           return;
         }
         if (this.fatalConnectError) {
@@ -685,7 +746,8 @@ export class ServerConnection {
       sequencer === null ||
       session.reconnectGraceMs === 0 ||
       !this.sessionSocketOpened ||
-      !sequencer.replayable
+      !sequencer.replayable ||
+      this.authResponseSentSeq > sequencer.acknowledgedSeq
     ) {
       return null;
     }
@@ -740,6 +802,7 @@ export class ServerConnection {
   private abandonSession(): void {
     this.clearResumeDeadline();
     this.sendQueue.clear();
+    this.authResponseSentSeq = 0;
     this.streamWindow.reset();
     this.sentRecoverableMessages.clear();
     this.sequencer = null;
@@ -818,8 +881,15 @@ export class ServerConnection {
         this.options.logger.warn(
           {
             commandType: invalidRpcRequest.data.command.type,
-            err: message.error,
-            requestId: invalidRpcRequest.data.requestId,
+            ...(isProviderProfileSignInCommandType(
+              invalidRpcRequest.data.command.type,
+            ) ||
+            (this.websocket !== null && this.authSockets.has(this.websocket))
+              ? { category: "provider_signin_invalid_command" }
+              : {
+                  err: message.error,
+                  requestId: invalidRpcRequest.data.requestId,
+                }),
           },
           "Rejected invalid host RPC command",
         );
@@ -904,12 +974,19 @@ export class ServerConnection {
 
     if (message.data.type === "host-rpc.request") {
       const rpcRequest = message.data;
+      if (
+        isProviderProfileSignInCommandType(rpcRequest.command.type) &&
+        this.websocket !== null
+      )
+        this.authSockets.add(this.websocket);
       void Promise.resolve(this.options.onHostRpcRequest?.(rpcRequest)).catch(
         (error) => {
           this.options.logger.warn(
             {
               commandType: rpcRequest.command.type,
-              ...runtimeErrorLogFields(error),
+              ...(isProviderProfileSignInCommandType(rpcRequest.command.type)
+                ? { category: "provider_signin_handler_failed" }
+                : runtimeErrorLogFields(error)),
             },
             "Online host RPC handler failed",
           );
@@ -991,18 +1068,24 @@ export class ServerConnection {
   }
 
   private handleInvalidServerMessage(args: InvalidServerMessageArgs): void {
+    const authSocket =
+      this.websocket !== null && this.authSockets.has(this.websocket);
     this.options.logger.error(
-      {
-        err: args.error,
-        ...summarizeServerMessagePayload(args.data),
-      },
+      authSocket
+        ? { category: "provider_signin_invalid_frame" }
+        : {
+            err: args.error,
+            ...summarizeServerMessagePayload(args.data),
+          },
       "Invalid server websocket message; closing connection",
     );
 
     void Promise.resolve(this.sessionCloseHandler?.("daemon-disconnect")).catch(
       (error) => {
         this.options.logger.error(
-          { err: error },
+          authSocket
+            ? { category: "provider_signin_shutdown_failed" }
+            : { err: error },
           "Failed to handle invalid server message shutdown",
         );
       },
@@ -1013,8 +1096,15 @@ export class ServerConnection {
   }
 
   private shutdownAfterServerMessage(logMessage: string): void {
+    const authSocket =
+      this.websocket !== null && this.authSockets.has(this.websocket);
     void this.shutdown().catch((error) => {
-      this.options.logger.error({ err: error }, logMessage);
+      this.options.logger.error(
+        authSocket
+          ? { category: "provider_signin_shutdown_failed" }
+          : { err: error },
+        logMessage,
+      );
     });
   }
 

@@ -52,6 +52,10 @@ import { HOST_ARTIFACT_MAX_BYTES } from "./protocol.js";
 import {
   commandListResultSchema as providerCommandListResultSchema,
   providerHealthResultSchema,
+  providerProfileSignInAdmissionSchema,
+  providerProfileSignInContextParamsSchema,
+  providerProfileSignInContextResultSchema,
+  providerProfileSignInViewSchema,
   providerAccountProfilesListResultSchema,
   providerAccountProfilesCreateResultSchema,
   providerAccountProfilesRevokeResultSchema,
@@ -1017,6 +1021,29 @@ const providerAccountCurrentCommandSchema = z
     accountProfile: providerAccountProfileSelectorSchema.optional(),
   })
   .strict();
+
+const providerProfileSignInContextCommandSchema =
+  providerProfileSignInContextParamsSchema.extend({
+    type: z.literal("provider.profile.signin.context"),
+    hostId: providerProfileSignInAdmissionSchema.shape.hostId,
+    hostSessionId: providerProfileSignInAdmissionSchema.shape.hostSessionId,
+    bridgeLaunch: hostDaemonBridgeLaunchSchema,
+  });
+const providerProfileSignInStartCommandSchema =
+  providerProfileSignInAdmissionSchema.extend({
+    type: z.literal("provider.profile.signin.start"),
+    bridgeLaunch: hostDaemonBridgeLaunchSchema,
+  });
+const providerProfileSignInStatusCommandSchema =
+  providerProfileSignInAdmissionSchema.extend({
+    type: z.literal("provider.profile.signin.status"),
+    bridgeLaunch: hostDaemonBridgeLaunchSchema,
+  });
+const providerProfileSignInCancelCommandSchema =
+  providerProfileSignInAdmissionSchema.extend({
+    type: z.literal("provider.profile.signin.cancel"),
+    bridgeLaunch: hostDaemonBridgeLaunchSchema,
+  });
 
 const providerAccountProfilesListCommandSchema = z.strictObject({
   type: z.literal("provider.account.profiles.list"),
@@ -2000,6 +2027,42 @@ export const hostDaemonCommandRegistry = {
     type: "host.write_file",
     schema: hostWriteFileCommandSchema,
     resultSchema: fileWriteResultSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.profile.signin.context": defineHostDaemonCommandDescriptor({
+    type: "provider.profile.signin.context",
+    schema: providerProfileSignInContextCommandSchema,
+    resultSchema: providerProfileSignInContextResultSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.profile.signin.start": defineHostDaemonCommandDescriptor({
+    type: "provider.profile.signin.start",
+    schema: providerProfileSignInStartCommandSchema,
+    resultSchema: providerProfileSignInViewSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.profile.signin.status": defineHostDaemonCommandDescriptor({
+    type: "provider.profile.signin.status",
+    schema: providerProfileSignInStatusCommandSchema,
+    resultSchema: providerProfileSignInViewSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.profile.signin.cancel": defineHostDaemonCommandDescriptor({
+    type: "provider.profile.signin.cancel",
+    schema: providerProfileSignInCancelCommandSchema,
+    resultSchema: providerProfileSignInViewSchema,
     transport: "onlineRpc",
     retryable: false,
     flushEventsBeforeResult: false,

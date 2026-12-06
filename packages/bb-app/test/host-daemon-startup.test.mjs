@@ -27,6 +27,7 @@ beforeAll(async () => {
     "bb",
     "bb-chunks/fixture.js",
     "bb-provider-bridge-worker.mjs",
+    "bb-provider-auth-bridge-worker.mjs",
     "bb-parcel-watcher-child.mjs",
     "bb-plugin-host-worker.mjs",
   ]) {

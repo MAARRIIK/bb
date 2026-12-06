@@ -496,6 +496,10 @@ describe("provider account bindings", () => {
       throw new Error("Profile revocation migration missing");
     db.transaction(
       (tx) => {
+        expect(
+          tx.get(sql`SELECT 1 FROM provider_account_profile_auth_runs LIMIT 1`),
+        ).toBeUndefined();
+        tx.run(sql`DROP TABLE provider_account_profile_auth_runs`);
         dropAgentTeamGraphSchemaInTransaction(tx);
         tx.run(sql`DROP TABLE provider_account_profile_revocations`);
         tx.run(

@@ -2134,6 +2134,9 @@ describe("bb-app launcher", () => {
     expect(metadata.files).toContain(
       "host-daemon/dist/bb-plugin-host-worker.mjs",
     );
+    expect(metadata.files).toContain(
+      "host-daemon/dist/bb-provider-auth-bridge-worker.mjs",
+    );
     expect(metadata.files).toContain("host-daemon/dist/bb");
     expect(metadata.files).toContain("host-daemon/dist/bb.cmd");
     expect(metadata.files).toContain("host-daemon/dist/bb-chunks");
@@ -2153,6 +2156,7 @@ describe("bb-app launcher", () => {
         context.daemonEntry,
         join(context.daemonBundleDir, "bb"),
         join(context.daemonBundleDir, "bb-provider-bridge-worker.mjs"),
+        join(context.daemonBundleDir, "bb-provider-auth-bridge-worker.mjs"),
         join(context.daemonBundleDir, "bb-parcel-watcher-child.mjs"),
         join(context.daemonBundleDir, "bb-plugin-host-worker.mjs"),
         join(context.appDistDir, "index.html"),
@@ -2170,6 +2174,18 @@ describe("bb-app launcher", () => {
 
       writeFileSync(join(chunkDir, "chunk-AAAAAAAA.js"), "");
       expect(() => assertBbAppArtifacts(context)).not.toThrow();
+      const authWorker = join(
+        context.daemonBundleDir,
+        "bb-provider-auth-bridge-worker.mjs",
+      );
+      rmSync(authWorker);
+      expect(() => assertBbHostArtifacts(context)).toThrow(
+        /^Missing provider auth bridge worker/u,
+      );
+      expect(() => assertBbAppArtifacts(context)).toThrow(
+        /^Missing provider auth bridge worker/u,
+      );
+      writeFileSync(authWorker, "");
 
       rmSync(context.serverEntry);
       rmSync(join(context.appDistDir, "index.html"));

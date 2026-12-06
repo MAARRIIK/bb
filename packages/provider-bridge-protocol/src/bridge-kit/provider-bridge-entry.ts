@@ -4,6 +4,10 @@ export interface ProviderBridgeContext {
   pluginId: string;
   dataDir: string;
   tempDir: string;
+  readonly internal_DO_NOT_USE_authHost?: Readonly<{
+    hostId: string;
+    hostSessionId: string;
+  }>;
 }
 
 export interface ProviderBridgeDefinition {

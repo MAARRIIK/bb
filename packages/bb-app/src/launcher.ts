@@ -2169,6 +2169,11 @@ function requiredHostArtifactPaths(context: BbAppStartContext): ArtifactPath[] {
     },
     {
       kind: "file",
+      label: "provider auth bridge worker",
+      path: join(context.daemonBundleDir, "bb-provider-auth-bridge-worker.mjs"),
+    },
+    {
+      kind: "file",
       label: "parcel watcher child",
       path: join(context.daemonBundleDir, "bb-parcel-watcher-child.mjs"),
     },

@@ -39,6 +39,14 @@ export const agentTeamGraphScopes = sqliteTable(
     originEnvironmentId: text("origin_environment_id").notNull(),
     originHostId: text("origin_host_id").notNull(),
     graphVersion: integer("graph_version").notNull(),
+    compilerVersion: text("compiler_version", {
+      enum: ["controller-sequential-v1"],
+    }),
+    compiledPlanHash: text("compiled_plan_hash"),
+    currentControlInputId: text("current_control_input_id").references(
+      () => agentTeamManagedInputs.id,
+      { onDelete: "no action" },
+    ),
     definitionHash: text("definition_hash").notNull(),
     graphHash: text("graph_hash").notNull(),
     ownerRoleHash: text("owner_role_hash").notNull(),
@@ -70,10 +78,19 @@ export const agentTeamGraphScopes = sqliteTable(
     uniqueIndex("agent_team_graph_scopes_root_idx")
       .on(t.requestId, t.requestGeneration)
       .where(sql`${t.parentScopeId} IS NULL`),
+    index("agent_team_graph_scopes_settlement_idx").on(
+      t.phase,
+      t.updatedAt,
+      t.id,
+    ),
     index("agent_team_graph_scopes_request_idx").on(t.requestId, t.phase, t.id),
     check(
       "agent_team_graph_scopes_generation_check",
-      sql`${t.requestGeneration} >= 0 AND ${t.ownerGeneration} >= 0 AND ${t.graphVersion} = 1 AND ${t.waitEpoch} >= 0 AND ${t.cancelEpoch} >= 0 AND ${t.transitionCount} >= 0 AND ${t.controlTurnCount} >= 0`,
+      sql`${t.requestGeneration} >= 0 AND ${t.ownerGeneration} >= 0 AND ${t.graphVersion} IN (1,2) AND ${t.waitEpoch} >= 0 AND ${t.cancelEpoch} >= 0 AND ${t.transitionCount} >= 0 AND ${t.controlTurnCount} >= 0`,
+    ),
+    check(
+      "agent_team_graph_scopes_compiler_check",
+      sql`(${t.graphVersion} = 1 AND ${t.compilerVersion} IS NULL AND ${t.compiledPlanHash} IS NULL AND ${t.currentControlInputId} IS NULL) OR (${t.graphVersion} = 2 AND ${t.compilerVersion} IS NOT NULL AND ${t.compiledPlanHash} IS NOT NULL AND ${t.compilerVersion} = 'controller-sequential-v1' AND length(${t.compiledPlanHash}) = 64 AND ${t.compiledPlanHash} NOT GLOB '*[^0-9a-f]*')`,
     ),
     check(
       "agent_team_graph_scopes_hash_check",
@@ -99,11 +116,18 @@ export const agentTeamGraphDecisions = sqliteTable(
       .references(() => agentTeamGraphScopes.id, { onDelete: "cascade" }),
     decisionKey: text("decision_key").notNull(),
     kind: text("kind", {
-      enum: ["bootstrap", "result-edge", "review", "finalize", "retry"],
+      enum: [
+        "bootstrap",
+        "controller-dispatch",
+        "result-edge",
+        "review",
+        "finalize",
+        "retry",
+      ],
     }).notNull(),
     targetKind: text("target_kind", { enum: ["stage", "control"] }).notNull(),
     state: text("state", {
-      enum: ["pending", "reserved", "bound", "cancelled"],
+      enum: ["pending", "reserved", "bound", "cancel_pending", "cancelled"],
     }).notNull(),
     capacityState: text("capacity_state", {
       enum: ["dormant", "held", "released"],
@@ -113,6 +137,10 @@ export const agentTeamGraphDecisions = sqliteTable(
     waitEpoch: integer("wait_epoch").notNull(),
     cancelEpoch: integer("cancel_epoch").notNull(),
     graphHash: text("graph_hash").notNull(),
+    sourceInputId: text("source_input_id").references(
+      () => agentTeamManagedInputs.id,
+      { onDelete: "cascade" },
+    ),
     sourceResultId: text("source_result_id").references(
       () => agentTeamTaskResults.id,
       { onDelete: "cascade" },
@@ -131,6 +159,7 @@ export const agentTeamGraphDecisions = sqliteTable(
       .references(() => agentTeamTasks.id, { onDelete: "cascade" }),
     targetTaskGeneration: integer("target_task_generation").notNull(),
     targetThreadId: text("target_thread_id").notNull(),
+    targetQueuedMessageId: text("target_queued_message_id"),
     targetInputId: text("target_input_id").references(
       () => agentTeamManagedInputs.id,
       { onDelete: "cascade" },
@@ -141,6 +170,21 @@ export const agentTeamGraphDecisions = sqliteTable(
     updatedAt: integer("updated_at").notNull(),
   },
   (t) => [
+    uniqueIndex("agent_team_graph_decisions_dispatch_idx")
+      .on(t.scopeId, t.sourceInputId, t.edgeId)
+      .where(sql`${t.kind} = 'controller-dispatch'`),
+    uniqueIndex("agent_team_graph_decisions_target_queue_idx")
+      .on(t.targetQueuedMessageId)
+      .where(sql`${t.targetQueuedMessageId} IS NOT NULL`),
+    index("agent_team_graph_decisions_target_input_idx")
+      .on(t.targetInputId, t.id)
+      .where(sql`${t.targetInputId} IS NOT NULL`),
+    index("agent_team_graph_decisions_ready_idx").on(
+      t.state,
+      t.capacityState,
+      t.createdAt,
+      t.id,
+    ),
     uniqueIndex("agent_team_graph_decisions_bootstrap_idx")
       .on(t.scopeId)
       .where(sql`${t.kind} = 'bootstrap'`),
@@ -171,11 +215,11 @@ export const agentTeamGraphDecisions = sqliteTable(
     ),
     check(
       "agent_team_graph_decisions_kind_check",
-      sql`${t.kind} IN ('bootstrap','result-edge','review','finalize','retry') AND ${t.targetKind} IN ('stage','control') AND ((${t.kind} = 'bootstrap' AND ${t.targetKind} = 'stage' AND ${t.targetNodeId} IS NOT NULL AND ${t.sourceResultId} IS NULL AND ${t.edgeId} IS NULL) OR (${t.kind} = 'result-edge' AND ${t.targetKind} = 'stage' AND ${t.targetNodeId} IS NOT NULL AND ${t.sourceResultId} IS NOT NULL AND ${t.verifierInputId} IS NOT NULL AND ${t.edgeId} IS NOT NULL) OR (${t.kind} IN ('review','finalize') AND ${t.targetKind} = 'control' AND ${t.targetNodeId} IS NULL AND ${t.edgeId} IS NULL) OR ${t.kind} = 'retry')`,
+      sql`${t.kind} IN ('bootstrap','controller-dispatch','result-edge','review','finalize','retry') AND ${t.targetKind} IN ('stage','control') AND ((${t.kind} = 'bootstrap' AND ${t.targetKind} IN ('stage','control') AND ${t.targetNodeId} IS NOT NULL AND ${t.sourceResultId} IS NULL AND ${t.edgeId} IS NULL) OR (${t.kind} = 'controller-dispatch' AND ${t.targetKind} = 'stage' AND ${t.targetNodeId} IS NOT NULL AND ${t.sourceInputId} IS NOT NULL AND ${t.sourceResultId} IS NULL AND ${t.verifierInputId} IS NULL AND ${t.edgeId} IS NOT NULL) OR (${t.kind} = 'result-edge' AND ${t.targetKind} = 'stage' AND ${t.targetNodeId} IS NOT NULL AND ${t.sourceResultId} IS NOT NULL AND ${t.verifierInputId} IS NOT NULL AND ${t.edgeId} IS NOT NULL) OR (${t.kind} IN ('review','finalize') AND ${t.targetKind} = 'control' AND ${t.targetNodeId} IS NULL AND ${t.edgeId} IS NULL) OR ${t.kind} = 'retry')`,
     ),
     check(
       "agent_team_graph_decisions_state_check",
-      sql`${t.state} IN ('pending','reserved','bound','cancelled') AND ${t.capacityState} IN ('dormant','held','released') AND (${t.state} <> 'cancelled' OR ${t.capacityState} = 'released') AND (${t.capacityState} <> 'held' OR ${t.state} IN ('reserved','bound'))`,
+      sql`${t.state} IN ('pending','reserved','bound','cancel_pending','cancelled') AND ${t.capacityState} IN ('dormant','held','released') AND (${t.state} <> 'cancelled' OR ${t.capacityState} = 'released') AND (${t.capacityState} <> 'held' OR ${t.state} IN ('reserved','bound','cancel_pending'))`,
     ),
     check(
       "agent_team_graph_decisions_generation_check",

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -87,6 +88,7 @@ async function fixture(
   const scope = { providerId: "codex", bridgeLaunch };
   const manager = new RuntimeAuthProviderProcessManager({
     workspacePath: root,
+    authScope: { hostId: randomUUID(), hostSessionId: randomUUID() },
     bridgeNodeExecutablePath: process.execPath,
     onDiagnostic,
   });
@@ -175,4 +177,57 @@ it("establishes retirement before invoking a reentrant exit diagnostic callback"
   expect(await reentry).toMatchObject({ code: "process_stopped" });
   expect(control.calls).toBe(1);
   release();
+});
+
+it("does not mint a process handle during retirement or after unknown child-group quiescence", async () => {
+  const f = await fixture();
+  expect(f.manager.captureProviderHandle(f.scope)).not.toBeNull();
+  control.hold = true;
+  control.uncertain = true;
+  const stopped = f.manager.shutdownProvider(f.scope);
+  expect(f.manager.captureProviderHandle(f.scope)).toBeNull();
+  await expect.poll(() => control.waiting).toBe(1);
+  release();
+  await expect(stopped).rejects.toMatchObject({ code: "quiescence_unknown" });
+  expect(f.manager.captureProviderHandle(f.scope)).toBeNull();
+  await expect(f.manager.ensureProvider(f.scope)).rejects.toMatchObject({
+    code: "quiescence_unknown",
+  });
+  expect(f.manager.captureProviderHandle(f.scope)).toBeNull();
+});
+
+it("rejects an exited worker lease after a same-key replacement and accepts only its fresh lease", async () => {
+  const f = await fixture(true);
+  const original = f.manager.captureProviderHandle(f.scope);
+  if (original === null) throw new Error("Expected worker lease");
+  const first = await f.context();
+  await expect.poll(() => f.manager.captureProviderHandle(f.scope)).toBeNull();
+  await expect
+    .poll(async () => {
+      try {
+        await f.manager.ensureProvider(f.scope);
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .toBe(true);
+  const fresh = f.manager.captureProviderHandle(f.scope);
+  if (fresh === null) throw new Error("Expected replacement lease");
+  expect(fresh).not.toBe(original);
+  const request = (expectedHandle: Readonly<object>) =>
+    f.manager.request({
+      ...f.scope,
+      expectedHandle,
+      method: "provider/account/profiles/sign-in/status",
+      params: {},
+      resultSchema: z.object({ pid: z.number() }),
+    });
+  await expect(request(original)).rejects.toMatchObject({
+    code: "not_running",
+  });
+  await expect(
+    f.manager.shutdownProvider({ ...f.scope, expectedHandle: original }),
+  ).rejects.toMatchObject({ code: "not_running" });
+  expect((await request(fresh)).pid).not.toBe(first.pid);
 });

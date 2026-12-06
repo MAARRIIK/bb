@@ -1,0 +1,243 @@
+import {
+  assertAgentTeamDelegation,
+  isAgentTeamControllerGraphDefinition,
+  type AgentTeamDefinition,
+  type AgentTeamRole,
+} from "./agent-team.js";
+import {
+  permissionModeRank,
+  permissionModeSchema,
+  type PermissionMode,
+} from "./shared-types.js";
+
+type CompileCode =
+  | "unsupported_definition"
+  | "unsupported_topology"
+  | "manual_producer_conflict"
+  | "permission_ceiling"
+  | "budget";
+export class AgentTeamControllerCompileError extends Error {
+  constructor(readonly code: CompileCode) {
+    super("Agent team controller vertical: " + code);
+    this.name = "AgentTeamControllerCompileError";
+  }
+}
+function fail(code: CompileCode): never {
+  throw new AgentTeamControllerCompileError(code);
+}
+function role(definition: AgentTeamDefinition, id: string): AgentTeamRole {
+  const found = definition.roles.find((candidate) => candidate.id === id);
+  return found ?? fail("unsupported_topology");
+}
+
+export function compileAgentTeamControllerVertical(args: {
+  definition: AgentTeamDefinition;
+  requestPermissionCeiling: PermissionMode;
+}) {
+  const definition = args.definition;
+  const ceiling = permissionModeSchema.safeParse(args.requestPermissionCeiling);
+  if (!ceiling.success) fail("permission_ceiling");
+  if (!isAgentTeamControllerGraphDefinition(definition))
+    fail("unsupported_definition");
+  const graph = definition.execution.graph;
+  const controllers = graph.nodes.filter((node) => node.kind === "controller");
+  const controller = controllers[0];
+  if (
+    controllers.length !== 1 ||
+    controller === undefined ||
+    controller.id !== graph.entryNodeId ||
+    controller.roleId !== definition.entryRoleId
+  )
+    fail("unsupported_topology");
+  const chief = role(definition, controller.roleId);
+  if (chief.delegation.enabled) fail("manual_producer_conflict");
+  if (graph.joins.length > 0) fail("unsupported_topology");
+  if (
+    permissionModeRank(chief.permissionMode) > permissionModeRank(ceiling.data)
+  )
+    fail("permission_ceiling");
+  const dispatches = graph.edges.filter(
+    (edge) => edge.producer === "controller-dispatch",
+  );
+  if (dispatches.length !== 1) fail("unsupported_topology");
+  const dispatch = dispatches[0]!;
+  if (dispatch.from.nodeId !== controller.id) fail("unsupported_topology");
+  const primary = graph.nodes.find((node) => node.id === dispatch.to.nodeId);
+  if (primary?.kind !== "stage" || primary.roleId === chief.id)
+    fail("unsupported_topology");
+  const outcomes = graph.edges.filter(
+    (edge) => edge.producer === "stage-outcome",
+  );
+  if (outcomes.some((edge) => edge.trigger === "rework"))
+    fail("unsupported_topology");
+  const outcome = (nodeId: string, trigger: "success" | "failure") => {
+    const matching = outcomes.filter(
+      (edge) => edge.from.nodeId === nodeId && edge.trigger === trigger,
+    );
+    if (matching.length !== 1) fail("unsupported_topology");
+    return matching[0]!;
+  };
+  const primarySuccess = outcome(primary.id, "success");
+  const primaryFailure = outcome(primary.id, "failure");
+  if (
+    primarySuccess.to.kind !== "controller" ||
+    primarySuccess.to.nodeId !== controller.id
+  )
+    fail("unsupported_topology");
+  const recovery =
+    primaryFailure.to.kind === "stage"
+      ? graph.nodes.find((node) => node.id === primaryFailure.to.nodeId)
+      : null;
+  if (recovery === undefined || recovery?.id === primary.id)
+    fail("unsupported_topology");
+  const selected = recovery === null ? [primary] : [primary, recovery];
+  if (
+    graph.nodes.length !== selected.length + 1 ||
+    graph.edges.length !== (recovery === null ? 3 : 5)
+  )
+    fail("unsupported_topology");
+  const selectedRoles = new Set([chief.id]);
+  for (const stage of selected) {
+    if (stage.kind !== "stage" || selectedRoles.has(stage.roleId))
+      fail("unsupported_topology");
+    selectedRoles.add(stage.roleId);
+    const target = role(definition, stage.roleId);
+    if (target.kind !== "worker") fail("unsupported_topology");
+    if (
+      permissionModeRank(target.permissionMode) >
+      permissionModeRank(ceiling.data)
+    )
+      fail("permission_ceiling");
+  }
+  const stages = selected.map((stage) => {
+    const success = outcome(stage.id, "success");
+    const failure = outcome(stage.id, "failure");
+    if (stage.id !== primary.id) {
+      for (const edge of [success, failure])
+        if (edge.to.kind !== "controller" || edge.to.nodeId !== controller.id)
+          fail("unsupported_topology");
+    } else if (
+      recovery === null &&
+      (failure.to.kind !== "controller" || failure.to.nodeId !== controller.id)
+    ) {
+      fail("unsupported_topology");
+    }
+    return Object.freeze({
+      nodeId: stage.id,
+      roleId: stage.roleId,
+      permissionMode: role(definition, stage.roleId).permissionMode,
+      successEdgeId: success.id,
+      failureEdgeId: failure.id,
+    });
+  });
+  const pendingRoles = selected.map((stage) => stage.roleId);
+  const visited = new Set<string>();
+  while (pendingRoles.length > 0) {
+    const id = pendingRoles.pop()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    for (const target of role(definition, id).delegation.allowedRoleIds) {
+      if (selectedRoles.has(target)) fail("manual_producer_conflict");
+      pendingRoles.push(target);
+    }
+  }
+  const fallbackControlTurns = recovery === null ? 3 : 4;
+  if (
+    definition.limits.maxTasks < selected.length + 1 ||
+    graph.limits.maxTransitions < (recovery === null ? 2 : 3) ||
+    graph.limits.maxControlTurns < fallbackControlTurns
+  )
+    fail("budget");
+  return Object.freeze({
+    version: "controller-sequential-v1" as const,
+    graphVersion: 2 as const,
+    controller: Object.freeze({
+      nodeId: controller.id,
+      roleId: chief.id,
+      permissionMode: chief.permissionMode,
+    }),
+    requestPermissionCeiling: ceiling.data,
+    dispatch: Object.freeze({
+      edgeId: dispatch.id,
+      targetNodeId: primary.id,
+      targetRoleId: primary.roleId,
+      producer: "controller-dispatch" as const,
+      activation: "bootstrap" as const,
+    }),
+    stages: Object.freeze(stages),
+    returns: Object.freeze(
+      outcomes
+        .filter((edge) => edge.to.kind === "controller")
+        .map((edge) =>
+          Object.freeze({
+            edgeId: edge.id,
+            sourceNodeId: edge.from.nodeId,
+            effect: "reuse-current-review" as const,
+          }),
+        ),
+    ),
+    recovery:
+      recovery === null
+        ? null
+        : Object.freeze({
+            edgeId: primaryFailure.id,
+            targetNodeId: recovery.id,
+            targetRoleId: recovery.roleId,
+          }),
+    finalization: Object.freeze({
+      preferred: "same-current-review" as const,
+      fallback: "explicit-final-input" as const,
+      authority: "exact-input-epoch-membership-quiescence" as const,
+      reservedControlTurns: fallbackControlTurns,
+    }),
+  });
+}
+export type AgentTeamCompiledControllerVertical = ReturnType<
+  typeof compileAgentTeamControllerVertical
+>;
+
+export function buildAgentTeamControllerStageInstructions(args: {
+  definition: AgentTeamDefinition;
+  requestPermissionCeiling: PermissionMode;
+  stageNodeId: string;
+  descendantRoleIds: readonly string[];
+}): { systemPrompt: string; rules: string; utf16Length: number } {
+  const compiled = compileAgentTeamControllerVertical(args);
+  const stage = compiled.stages.find(
+    (candidate) => candidate.nodeId === args.stageNodeId,
+  );
+  if (stage === undefined) fail("unsupported_topology");
+  if (args.descendantRoleIds.length + 1 > args.definition.limits.maxDepth)
+    fail("budget");
+  const path = [compiled.controller.roleId, stage.roleId];
+  let parent = stage.roleId;
+  let ceiling = stage.permissionMode;
+  for (const [index, child] of args.descendantRoleIds.entries()) {
+    assertAgentTeamDelegation({
+      definition: args.definition,
+      parentRoleId: parent,
+      childRoleId: child,
+      depth: index + 2,
+      permissionCeiling: ceiling,
+    });
+    path.push(child);
+    parent = child;
+    ceiling = role(args.definition, child).permissionMode;
+  }
+  const target = role(args.definition, parent);
+  const rules = [
+    args.definition.instructions.rules,
+    ...path.map((id) => role(args.definition, id).instructions.rules),
+  ]
+    .filter((part) => part.length > 0)
+    .join("\n\n");
+  const utf16Length = [target.instructions.systemPrompt, rules]
+    .filter((part) => part.length > 0)
+    .join("\n\n").length;
+  if (utf16Length > 32_768) fail("budget");
+  return Object.freeze({
+    systemPrompt: target.instructions.systemPrompt,
+    rules,
+    utf16Length,
+  });
+}

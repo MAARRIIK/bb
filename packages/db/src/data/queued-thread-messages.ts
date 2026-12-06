@@ -1,3 +1,4 @@
+import { assertAgentTeamGraphQueuedInputInTransaction } from "./agent-team-controller-graph.js";
 import { assertThreadIsNotAgentTeamGraphControl } from "./agent-team-graph.js";
 import { nextPersistedRetryAt } from "../persisted-retry.js";
 import { acquireProjectAttachmentOwnership } from "./project-attachments.js";
@@ -90,6 +91,7 @@ import {
 } from "./queued-task-runs.js";
 
 export interface CreateQueuedThreadMessageInput {
+  agentTeamGraphDecisionId?: string;
   id?: string;
   target?: { kind: "team"; intentId: string; routeHash: string };
   threadId: string;
@@ -1011,7 +1013,12 @@ export function createQueuedThreadMessageInTransaction(
   tx: DbTransaction,
   input: CreateQueuedThreadMessageInput,
 ) {
-  assertThreadIsNotAgentTeamGraphControl(tx, input.threadId);
+  if (input.agentTeamGraphDecisionId !== undefined)
+    assertAgentTeamGraphQueuedInputInTransaction(tx, {
+      decisionId: input.agentTeamGraphDecisionId,
+      input,
+    });
+  else assertThreadIsNotAgentTeamGraphControl(tx, input.threadId);
   const now = Date.now();
   const id = input.id ?? createQueuedThreadMessageId();
   if (input.target === undefined) {

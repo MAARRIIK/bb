@@ -1695,3 +1695,4 @@ export const projectAttachmentBackfills = sqliteTable(
 );
 
 export * from "./agent-team-graph-schema.js";
+export * from "./provider-account-profile-auth-schema.js";

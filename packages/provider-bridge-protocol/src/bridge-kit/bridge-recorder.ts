@@ -407,3 +407,7 @@ export function internal_DO_NOT_USE_recordProviderAuthMetadata(
 ): void {
   getBridgeRecorder()?.recordAuthMetadata(event);
 }
+
+export function internal_DO_NOT_USE_isProviderAuthWorker(): boolean {
+  return isProviderAuthMetadataOnly();
+}

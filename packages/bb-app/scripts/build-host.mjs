@@ -32,6 +32,7 @@ const hostDaemonFiles = [
   "bb-parcel-watcher-child.mjs",
   "bb-plugin-host-worker.mjs",
   "bb-provider-bridge-worker.mjs",
+  "bb-provider-auth-bridge-worker.mjs",
   "daemon-bundle.mjs",
 ];
 
