@@ -1,6 +1,8 @@
 import { type BbPluginApi } from "@get-bb/plugin-sdk";
 import type { AccountSummary } from "./contracts.js";
 import type { AccountPoolHub } from "./hub.js";
+import { projectQuotaObservation } from "./quota-observation.js";
+import { usageObservationMethod } from "./quota-observation-contract.js";
 import {
   usageSourceRpcContract,
   usageListMethod,
@@ -57,6 +59,15 @@ export function registerUsageSource(bb: BbPluginApi, hub: AccountPoolHub) {
   bb.rpc.register(
     usageSourceRpcContract,
     {
+      async [usageObservationMethod]({ resourceId }) {
+        const account = (await hub.cachedQuotaAccounts()).find(
+          (candidate) =>
+            candidate.kind === "oauth" && candidate.id === resourceId,
+        );
+        if (account === undefined)
+          throw new Error("Usage resource no longer exists.");
+        return projectQuotaObservation(account);
+      },
       async [usageListMethod]() {
         const accounts = await subscriptionAccounts(hub);
         return {

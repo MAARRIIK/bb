@@ -326,6 +326,10 @@ describe("codex header quotas", () => {
       {
         slot: "primary",
         windowMinutes: 10_080,
+        durationSeconds: 604_800,
+        rawUsedPercent: 100,
+        rawUsedPercentObservedAt: 2_000,
+        rawUsedPercentSource: "header",
         utilization: 1,
         resetAt: null,
         status: "rejected",
@@ -440,6 +444,10 @@ describe("codex header quotas", () => {
       {
         slot: "primary",
         windowMinutes: 300,
+        durationSeconds: 18_000,
+        rawUsedPercent: 25,
+        rawUsedPercentObservedAt: 5_000,
+        rawUsedPercentSource: "header",
         utilization: 0.25,
         resetAt: 65_000,
         status: null,
@@ -449,6 +457,10 @@ describe("codex header quotas", () => {
       {
         slot: "secondary",
         windowMinutes: 10_080,
+        durationSeconds: 604_800,
+        rawUsedPercent: 40,
+        rawUsedPercentObservedAt: 5_000,
+        rawUsedPercentSource: "header",
         utilization: 0.4,
         resetAt: 4_102_452_000_000,
         status: null,

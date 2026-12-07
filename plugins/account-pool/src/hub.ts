@@ -9,6 +9,7 @@ import type {
   AccountPoolConfig,
   AccountQuota,
   AccountSecret,
+  AccountSummary,
   ModelFamily,
   PoolProvider,
   PoolStatus,
@@ -413,6 +414,26 @@ export class AccountPoolHub {
     }
   }
 
+  private quotaSummary(account: Account, now: number): AccountSummary {
+    const quota = this.options.quotas.get(account.id);
+    const { accountId: _accountId, ...quotaFields } = quota;
+    return {
+      ...account,
+      lastUsedHostName: null,
+      ...quotaFields,
+      inFlight: this.inFlightByAccount.get(account.id) ?? 0,
+      status: accountStatus(account, quota, now),
+    };
+  }
+
+  async cachedQuotaAccounts(): Promise<AccountSummary[]> {
+    const now = this.options.now();
+    const accounts = (await this.options.accounts.list()).sort(
+      (left, right) => left.priority - right.priority,
+    );
+    return accounts.map((account) => this.quotaSummary(account, now));
+  }
+
   async status(): Promise<Omit<PoolStatus, "routing" | "parent">> {
     const now = this.options.now();
     const accounts = (await this.options.accounts.list()).sort(
@@ -424,17 +445,7 @@ export class AccountPoolHub {
       inFlight: this.inFlightCount(),
       accepting: this.accepting,
       hosts: await this.options.hubTokens.list(),
-      accounts: accounts.map((account) => {
-        const quota = this.options.quotas.get(account.id);
-        const { accountId: _accountId, ...quotaFields } = quota;
-        return {
-          ...account,
-          lastUsedHostName: null,
-          ...quotaFields,
-          inFlight: this.inFlightByAccount.get(account.id) ?? 0,
-          status: accountStatus(account, quota, now),
-        };
-      }),
+      accounts: accounts.map((account) => this.quotaSummary(account, now)),
     };
   }
 

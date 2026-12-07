@@ -124,6 +124,16 @@ export const limitWindowSchema = z
   .object({
     slot: limitWindowSlotSchema,
     windowMinutes: z.number().int().positive().nullable(),
+    durationSeconds: z.number().int().positive().nullable().optional(),
+    rawUsedPercent: z.number().nonnegative().nullable().optional(),
+    rawUsedPercentObservedAt: z
+      .number()
+      .int()
+      .nonnegative()
+      .safe()
+      .nullable()
+      .optional(),
+    rawUsedPercentSource: z.enum(["header", "usage"]).nullable().optional(),
     ...familyQuotaSchema.shape,
   })
   .strict();

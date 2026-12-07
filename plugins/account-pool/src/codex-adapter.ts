@@ -88,36 +88,87 @@ function windowFromHeaders(
   const minutes = numberHeader(headers, `${prefix}-window-minutes`);
   const overLimit =
     headers.get(`${prefix}-over-limit`)?.toLowerCase() === "true";
-  if (usedPercent === null && reset === null && !overLimit) return previous;
+  const metadataOnly = usedPercent === null && reset === null && !overLimit;
+  const reportedSeconds = minutes === null ? null : minutes * 60;
+  const validDuration =
+    reportedSeconds !== null &&
+    Number.isSafeInteger(reportedSeconds) &&
+    reportedSeconds > 0;
+  if (metadataOnly && !validDuration) return previous;
   const utilization =
     usedPercent === null
       ? (previous?.utilization ?? null)
       : Math.max(0, Math.min(1, usedPercent / 100));
   const windowMinutes =
     minutes !== null && minutes > 0
-      ? Math.round(minutes)
+      ? Math.round(minutes) > 0
+        ? Math.round(minutes)
+        : null
       : (previous?.windowMinutes ?? null);
-  const nextReset =
-    reset ??
-    (previous?.resetAt !== null &&
-    previous?.resetAt !== undefined &&
-    previous.resetAt > now
-      ? previous.resetAt
-      : null);
+  const durationSeconds = validDuration
+    ? reportedSeconds
+    : minutes === null
+      ? (previous?.durationSeconds ?? null)
+      : null;
+  const samePeriod =
+    previous !== null &&
+    (previous.resetAt === null || previous.resetAt > now) &&
+    (reset === null || reset === previous.resetAt);
+  const priorAmountKnown =
+    samePeriod &&
+    previous.rawUsedPercent !== null &&
+    previous.rawUsedPercent !== undefined &&
+    previous.rawUsedPercentObservedAt !== null &&
+    previous.rawUsedPercentObservedAt !== undefined &&
+    previous.rawUsedPercentSource !== null &&
+    previous.rawUsedPercentSource !== undefined;
+  const freshAmountKnown = usedPercent !== null && usedPercent >= 0;
+  const rawUsedPercent = freshAmountKnown
+    ? usedPercent
+    : usedPercent === null && priorAmountKnown
+      ? previous.rawUsedPercent
+      : null;
+  const rawUsedPercentObservedAt = freshAmountKnown
+    ? now
+    : usedPercent === null && priorAmountKnown
+      ? previous.rawUsedPercentObservedAt
+      : null;
+  const rawUsedPercentSource = freshAmountKnown
+    ? "header"
+    : usedPercent === null && priorAmountKnown
+      ? previous.rawUsedPercentSource
+      : null;
+  const nextReset = metadataOnly
+    ? (previous?.resetAt ?? null)
+    : (reset ??
+      (previous?.resetAt !== null &&
+      previous?.resetAt !== undefined &&
+      previous.resetAt > now
+        ? previous.resetAt
+        : null));
   if (
     windowMinutes === null &&
     nextReset === null &&
     !overLimit &&
-    (utilization === null || utilization === 0)
+    (utilization === null || utilization === 0) &&
+    !validDuration &&
+    (!freshAmountKnown ||
+      numberHeader(headers, `${prefix}-reset-at`) === 0 ||
+      numberHeader(headers, `${prefix}-reset-after-seconds`) === 0)
   )
     return null;
   return {
     slot,
     windowMinutes,
+    durationSeconds,
+    rawUsedPercent,
+    rawUsedPercentObservedAt,
+    rawUsedPercentSource,
     utilization,
     resetAt: nextReset,
-    status:
-      overLimit || (utilization !== null && utilization >= 1)
+    status: metadataOnly
+      ? (previous?.status ?? null)
+      : overLimit || (utilization !== null && utilization >= 1)
         ? "rejected"
         : null,
     observedAt: now,
@@ -214,6 +265,24 @@ function codexQuotaFromHeaders(
     reason === null
   )
     return previous;
+  const metadataOnly =
+    !creditsObserved &&
+    reason === null &&
+    ["primary", "secondary"].every((slot) => {
+      const prefix = `x-codex-${slot}`;
+      return (
+        numberHeader(headers, `${prefix}-used-percent`) === null &&
+        resetAt(headers, prefix, now) === null &&
+        headers.get(`${prefix}-over-limit`)?.toLowerCase() !== "true"
+      );
+    });
+  if (metadataOnly)
+    return {
+      ...previous,
+      accountId,
+      limitWindows: orderedWindows([primary, secondary]),
+      observedAt: now,
+    };
   return {
     ...withoutClaudeSlots(previous),
     accountId,
@@ -285,6 +354,16 @@ function windowFromUsage(
   return {
     slot,
     windowMinutes: windowMinutesFromSeconds(value.limit_window_seconds),
+    durationSeconds:
+      value.limit_window_seconds !== null &&
+      value.limit_window_seconds !== undefined &&
+      Number.isSafeInteger(value.limit_window_seconds) &&
+      value.limit_window_seconds > 0
+        ? value.limit_window_seconds
+        : null,
+    rawUsedPercent: value.used_percent >= 0 ? value.used_percent : null,
+    rawUsedPercentObservedAt: value.used_percent >= 0 ? now : null,
+    rawUsedPercentSource: value.used_percent >= 0 ? "usage" : null,
     utilization,
     resetAt: reset,
     status: utilization >= 1 ? "rejected" : "allowed",

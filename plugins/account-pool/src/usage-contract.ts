@@ -1,5 +1,10 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import {
+  usageObservationInputSchema,
+  usageObservationMethod,
+  usageObservationSchema,
+} from "./quota-observation-contract.js";
 
 export const usagePlanSchema = z.object({
   id: z.string().min(1),
@@ -116,6 +121,12 @@ export type UsageResource = z.infer<typeof usageResourceSchema> &
 export const usageListMethod = "provider-usage.v1.listResources";
 export const usageFetchMethod = "provider-usage.v1.getResource";
 export const usageSourceRpcContract = defineRpcContract({
+  [usageObservationMethod]: {
+    input: usageObservationInputSchema,
+    output: usageObservationSchema,
+    experimental_description:
+      "Reads one listed account's retained local quota observation without collection, credential access, provider calls, or refresh. Per-window and amount provenance remain independent. Missing resources fail; collection errors are sanitized alongside retained data.",
+  },
   [usageListMethod]: {
     input: usageListInputSchema,
     output: usageResourceListSchema,
