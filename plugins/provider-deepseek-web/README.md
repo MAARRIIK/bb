@@ -27,6 +27,8 @@ After manually taking browser control, use **Reconnect browser**, rather than re
 
 Open these controls from the thread's right-panel **+** menu: choose **DeepSeek Web**. In the Russian interface, **Reconnect browser** is labelled **Подключить снова**. Keep the existing website tab and use this button after manual sign-in or a stopped browser session.
 
+Desktop automation sessions have a bounded control lease. A completed answer does not renew that lease indefinitely. If a later exchange reports `Session stopped or expired`, reconnect explicitly before starting a new request. An exchange reported as uncertain must not be automatically resent after reconnecting: inspect its existing conversation first. Reconnecting automation does not establish a separate website account or quota.
+
 The bridge can resume after its own release or restart using the same provider ID, but only from an existing server binding to the same dedicated tab and chat. After a successful website reply, the binding persists the conversation URL; the browser driver refuses to fill a different chat. If the desktop restarts and its generation changes, explicitly release the stale binding and connect again. Never silently create a replacement chat. This bridge recovery does not restore a binding explicitly removed with **Release browser connection**.
 
 Login prompts, CAPTCHA, verification challenges, uncertain replies, and an unrecognized page layout stop the turn with a reason. Complete any required interaction yourself. Refresh the status and send a new request when ready; BB does not bypass verification or automatically resubmit an uncertain request.

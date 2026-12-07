@@ -2455,6 +2455,15 @@
     "observed": "One new literal-text-roundtrip-4 returned the requested Russian text; thread idle, reported workspace-actions=false and pendingValue=null. The earlier closed-session bootstrap failed without retrying its request. No uncertain request was replayed.",
     "limits": "Only DeepSeek text-mode smoke, not full MW/M2b/M7/M8. Shared desktop cookie jar and old SDK181 routing retained; full account isolation and other WEB providers remain open. Mandatory BB project/user instructions remain in the prompt. No actual reset or autoreset."
   },
+  "deepSeekSessionRecoveryProof": {
+    "status": "explicit reconnect restored the helper; two new consecutive website text replies passed",
+    "evidence": "team-implementation/deepseek-session-recovery-r3/report.json",
+    "requestSequences": [67, 77],
+    "completedSequences": [76, 86],
+    "workspaceActions": false,
+    "uncertainRequestReplayed": false,
+    "limits": "No reconnect between the two new checks. Earlier session-expired failure occurred approximately 31 minutes after a successful reply, consistent with the bounded 30-minute desktop control lease; exact old-session expiry was not captured. The recovered tab differs from the older recorded tab, so preservation of that old conversation is unverified. No lease extension or automatic resend; full MW and account isolation remain open."
+  },
   "usageRefreshIdentitySourceProof": {
     "status": "bounded source fix and quota UI conformance; M6 still in progress",
     "patchSha256": "c67099bf282ddac1b90f26427e8ab8e5a72a48139106613986572ed87ac8d02f",
