@@ -484,7 +484,7 @@
         "commit": "c004ea80",
         "verifiedScope": "Sequential same-chief review of D/F, atomic verified outcome and F/final reservation, exact native source/claims, full stored failure context and explicit final through existing M3 once. DB1186/focused56 overlap; server connected5, final coordinator rerun5, types/lint and independent review passed. Earlier delegation/Stop checkpoints remain3c4e3c13/a40fc143. Separate controlled-native same-conversation context refresh/request-identity checked in 63f14d90 + fix 11c8349b: 437 passed, 1 Linux skip, 0 failed; original orphan WIP remains RED and excluded. Bounded rejected-stage rework separately verified in 38d39278/806f14f2/d5835635: same-chief bounded rework; full source20k/original spec9k read in checks (not product limits). Success D2→explicit final→M3 result once. Exhaustion Stop ACK precedes physical failed team queue and creates no root/origin receipt; next ordinary origin request is admitted once. Success dependencies unchanged. DB36 focused/full DB1230; SERVER12 (legacy7+G1 five), Guide76, type/lint/build passed. Independent review had no findings across six exact hashes.",
         "evidence": "team-implementation/m4-same-chief-data-final/manifest.json; team-implementation/m4-same-chief-server-final-manifest.json; team-implementation/m4-same-chief-final-independent-review.json; team-implementation/m4-same-chief-coordinator-final.json",
-        "remaining": "A0/A2 remain TMP-only (44 + 241 checks) with bounded independent review GO; generated schema195/196/197 dependencies are now integrated by the coherent M2b source checkpoint, but A0/A2 DAL remains TMP-only. G3 domain/compiler-static-metadata proof is bounded; next integrate G3 DATA/server paths. General fanout/join/nested regions/workspace policy, actual native overlap, public graph, and full M4 remain open. M2b V2 remains pending; public graph stays OFF.",
+        "remaining": "G3 A0-A2 and prefix same-D continuation A3/A5 DATA are now source-integrated. Broader A3 protected member token/retry/rework/final, A4 stage-cap versus chief under real global/host policy, connected SERVER ready admission lock/native/restart/Stop, general fanout/join/nested/workspace policy and public graph remain open. Schema195/196/197 dependencies are integrated. Full M4/all41 are not complete; public graph stays OFF.",
         "additionalSourceCheckpoints": [
           {
             "commits": [
@@ -537,6 +537,13 @@
             "verifiedScope": "G3 domain/compiler-static-metadata source proof: DOMAIN594/594 and types/lint2 passed; independent R2 review /tmp/m4-g3-domain-independent-review-r2.json (0aeb…) had no findings. Old three compiler implementations preserved byte-for-byte; private controller fanout-v1 caps at 1/2.",
             "evidence": "team-implementation/m4-g3-domain-evidence/; team-implementation/m4-g3-domain-source-final-tests.json; team-implementation/m4-g3-domain-source-final-tests.log; team-implementation/m4-g3-domain-source-final-types-lint.log",
             "limits": "Compiler/static metadata only. No public graph, actual native overlap, or DAL integration proof. M4/all41 remain open; public graph OFF. Next: G3 DATA/server connected integration; M2b V2 remains pending."
+          },
+          {
+            "verifiedScope": "G3 A0-A2 plus prefix same-D continuation A3/A5 DATA source proof: actual full DB1389 passed, DB/server typecheck and type-aware lint4 passed. Legacy sequential bootstrap fixture now checks same-chief ready turn.submit, raw result remains unverified, held review capacity and terminal release; corrected bootstrap6 passed plus unchanged other controller suites43 from prior run. Isolated78 and old241 passed earlier, overlapping actual DB coverage and not additive.",
+            "sourceManifest": "team-implementation/m4-g3-a3-a5-source-evidence/final-source-manifest.json",
+            "sourceManifestSha256": "d8d353cb0e0523ee42cb60024f7b7c3d76bc9d1437195ac9a4370a450195008e",
+            "evidence": "team-implementation/m4-g3-a3-a5-source-evidence/; independent DATA review7d988998… bounded GO; bootstrap stale assertion reproduced on prior adfd baseline before fixture correction",
+            "limits": "DATA and controlled synthetic legacy sequential HTTP proof only. No G3 real-plugin/global/host/native-overlap acceptance. Broader member-token/rework/final, A4, SERVER/Stop/restart remain open. Public graph and public sign-in OFF; no real auth/reset/autoreset/install."
           }
         ]
       }
@@ -662,6 +669,19 @@
             "limits": "Source proof; full M6 reset/autoreset service, browser/installed proof and localization remain open. No live quota/auth/reset calls."
           }
         ]
+      },
+      "realResetVerification": {
+        "availability": "User reports no real reset grants currently available, 2026-12-07; not a measured per-provider quota value",
+        "agentMayRedeem": false,
+        "agentMayEnableAutoreset": false,
+        "realRedemption": "untested; do not mark passed",
+        "requiredSyntheticCoverage": [
+          "supported but zero available grants: no redemption and no debit",
+          "unknown or unsupported capabilities remain distinct from zero",
+          "confirmation, exact account/scope and idempotent operation fencing",
+          "autoreset scheduling tested without enabling it for real accounts"
+        ],
+        "otherMilestones": "continue; absence of reset grants does not block unrelated implementation"
       }
     },
     {

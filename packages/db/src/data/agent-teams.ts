@@ -6,6 +6,7 @@ import {
   getAgentTeamGraphInputDisposition,
   getAgentTeamControllerStageConcurrencyLimit,
   settleAgentTeamControllerStageTransportInTransaction,
+  bindAgentTeamControllerStageContinuationInTransaction,
   requireAgentTeamControllerStageTaskContext,
   requireAgentTeamControllerManagedInputChain,
   assertAgentTeamControllerYieldChildrenQuiescent,
@@ -42,6 +43,7 @@ import {
   buildAgentTeamControllerStageInstructions,
   buildAgentTeamControllerReworkStageInstructions,
   buildAgentTeamControllerCyclesStageInstructions,
+  buildAgentTeamControllerFanoutStageInstructions,
   permissionModeRank,
   promptInputSchema,
   providerAccountBindingSnapshotSchema,
@@ -946,11 +948,13 @@ export function reserveAgentTeamChildTaskInTransaction(
         ancestorRoleIds: [...ancestorRoleIds, parent.roleId],
       });
     else
-      (graph.compiled.version === "controller-sequential-cycles-v1"
-        ? buildAgentTeamControllerCyclesStageInstructions
-        : graph.compiled.version === "controller-sequential-rework-v1"
-          ? buildAgentTeamControllerReworkStageInstructions
-          : buildAgentTeamControllerStageInstructions)({
+      (graph.compiled.version === "controller-fanout-v1"
+        ? buildAgentTeamControllerFanoutStageInstructions
+        : graph.compiled.version === "controller-sequential-cycles-v1"
+          ? buildAgentTeamControllerCyclesStageInstructions
+          : graph.compiled.version === "controller-sequential-rework-v1"
+            ? buildAgentTeamControllerReworkStageInstructions
+            : buildAgentTeamControllerStageInstructions)({
         definition: graph.definition,
         requestPermissionCeiling: graph.compiled.requestPermissionCeiling,
         stageNodeId: graph.decision.targetNodeId!,
@@ -2796,6 +2800,8 @@ export function enqueueAgentTeamContinuationInTransaction(
     .set({ status: "queued", updatedAt: Date.now() })
     .where(eq(agentTeamTasks.id, task.id))
     .run();
+  if (graph?.compiled.version === "controller-fanout-v1")
+    bindAgentTeamControllerStageContinuationInTransaction(tx, input.id);
   return { input, execution, created: true };
 }
 

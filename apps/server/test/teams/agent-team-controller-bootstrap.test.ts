@@ -268,6 +268,8 @@ function rpcFor(
             providerThreadId: "native-" + command.threadId,
           },
         };
+      if (command.type === "turn.submit")
+        return { ok: true, result: { trace: { spans: [] } } };
       if (command.type === "thread.stop")
         return { ok: true, result: { providerCheckpointId: null } };
       throw new Error("Unexpected fake controller RPC " + command.type);
@@ -307,6 +309,7 @@ async function admit(
   rpc: ReturnType<typeof rpcFor>,
   threadId: string,
   turnId: string,
+  expectedDispatches = 1,
 ) {
   try {
     await expect
@@ -314,10 +317,11 @@ async function admit(
         () =>
           rpc.requests.filter(
             ({ command }) =>
-              command.type === "thread.start" && command.threadId === threadId,
+              (command.type === "thread.start" || command.type === "turn.submit") &&
+              command.threadId === threadId,
           ).length,
       )
-      .toBe(1);
+      .toBe(expectedDispatches);
   } catch (error) {
     throw new Error(
       JSON.stringify(
@@ -466,7 +470,7 @@ function enforceCapacityOne(harness: TestAppHarness) {
 }
 
 describe("internal one-chief bootstrap and graph dispatch foundation", () => {
-  it("runs one real chief input, atomically yields to one D and materializes it only after native settlement at global capacity1", async () => {
+  it("runs one real chief planning input, yields to D then resumes the same chief review at global capacity1", async () => {
     await withTestHarness(async (harness) => {
       const data = fixture(harness);
       const rpc = rpcFor(harness, data);
@@ -652,6 +656,39 @@ describe("internal one-chief bootstrap and graph dispatch foundation", () => {
           output: "Raw D report remains unverified",
           verdict: "unverified",
         });
+        if (rawResult === undefined) throw new Error("Expected D raw report");
+        const reviewDecisions = harness.db
+          .select()
+          .from(agentTeamGraphDecisions)
+          .all()
+          .filter((decision) => decision.kind === "review");
+        expect(reviewDecisions).toMatchObject([
+          {
+            state: "bound",
+            capacityState: "held",
+            targetKind: "control",
+            targetThreadId: chief.threadId,
+            sourceResultId: rawResult.id,
+          },
+        ]);
+        expect(reviewDecisions).toHaveLength(1);
+        await admit(harness, data, rpc, chief.threadId, "chief-review", 2);
+        expect(requests(harness, chief.threadId)).toHaveLength(2);
+        expect(
+          listRunningThreadsWithIntendedHosts(harness.deps).map((row) => row.id),
+        ).toEqual([chief.threadId]);
+        noRootResult(harness, data);
+        await finish(
+          harness,
+          data,
+          chief.threadId,
+          "chief-review",
+          "Unverified review output cannot finalize the root report",
+        );
+        await agentTeamResultRecoverySweep(harness.deps).run(
+          harness.deps,
+          Date.now(),
+        );
         expect(
           harness.db
             .select()
@@ -667,6 +704,14 @@ describe("internal one-chief bootstrap and graph dispatch foundation", () => {
         expect(harness.db.select().from(agentTeamTaskResults).all()).toEqual([
           rawResult,
         ]);
+        expect(
+          harness.db
+            .select()
+            .from(agentTeamGraphDecisions)
+            .all()
+            .filter((decision) => decision.kind === "review")
+            .map((decision) => decision.id),
+        ).toEqual(reviewDecisions.map((decision) => decision.id));
         const ordinaryProject = seedProjectWithSource(harness.deps, {
           hostId: data.host.id,
           path: "/tmp/controller-unrelated-project",
@@ -709,7 +754,7 @@ describe("internal one-chief bootstrap and graph dispatch foundation", () => {
             requestGeneration: data.accepted.request.generation,
           }),
         ).toMatchObject({ phase: "blocked" });
-        expect(requests(harness, chief.threadId)).toHaveLength(1);
+        expect(requests(harness, chief.threadId)).toHaveLength(2);
         expect(
           harness.db.select().from(agentTeamTaskExecutions).all(),
         ).toHaveLength(2);

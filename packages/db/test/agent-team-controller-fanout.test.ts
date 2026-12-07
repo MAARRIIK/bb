@@ -21,6 +21,10 @@ import {
 import {
   acceptAgentTeamRequestInTransaction,
   agentTeamGraphDecisions,
+  agentTeamGraphScopes,
+  agentTeamManagedInputs,
+  agentTeamTasks,
+  agentTeamTaskResults,
   assertAgentTeamDispatchInTransaction,
   bindAgentTeamGraphDecisionInTransaction,
   bindQueuedTaskRunsToTurnInTransaction,
@@ -30,6 +34,7 @@ import {
   environments,
   events,
   getQueuedThreadMessage,
+  hashAgentTeamGraphPayload,
   projectAgentTeamBindings,
   hosts,
   noopNotifier,
@@ -70,7 +75,9 @@ function fixture(
     maxVisitsPerNode?: number;
     maxTraversalsPerEdge?: number;
     maxControlTurns?: number;
-    compiler?: "legacy" | "rework" | "cycles";
+    maxConcurrentStages?: 1 | 2;
+    compiler?: "legacy" | "rework" | "cycles" | "fanout";
+    reworkNodes?: string[];
     sameTarget?: boolean;
     children?: boolean;
   } = {},
@@ -147,13 +154,16 @@ function fixture(
       role("chief", "orchestrator", "accept-edits"),
       role("developer", "worker", "full"),
       ...(options.recovery ? [role("fixer", "worker", "full")] : []),
+      ...(options.compiler === "fanout"
+        ? [role("auditor", "worker", "full")]
+        : []),
       ...(options.children
         ? [role("specialist", "worker", "accept-edits")]
         : []),
     ],
     instructions: { rules: "team rules", revision: 0 },
     limits: {
-      maxConcurrentExecutions: 1,
+      maxConcurrentExecutions: options.maxConcurrentStages ?? 1,
       maxTasks: options.maxTasks ?? 4,
       maxDepth: options.children ? 2 : 1,
     },
@@ -168,6 +178,9 @@ function fixture(
           { id: "work", roleId: "developer", kind: "stage" },
           ...(options.recovery
             ? [{ id: "fix", roleId: "fixer", kind: "stage" }]
+            : []),
+          ...(options.compiler === "fanout"
+            ? [{ id: "audit", roleId: "auditor", kind: "stage" }]
             : []),
         ],
         edges: [
@@ -184,16 +197,35 @@ function fixture(
             from: { kind: "stage", nodeId: "work" },
             to: { kind: "controller", nodeId: "controller" },
           },
-          {
-            id: "failure",
-            producer: "stage-outcome",
-            trigger: "failure",
-            from: { kind: "stage", nodeId: "work" },
-            to:
-              options.recovery && !options.sameTarget
-                ? { kind: "stage", nodeId: "fix" }
-                : { kind: "controller", nodeId: "controller" },
-          },
+          ...(options.compiler === "fanout"
+            ? [
+                {
+                  id: "fork-z",
+                  producer: "stage-outcome",
+                  trigger: "failure",
+                  from: { kind: "stage", nodeId: "work" },
+                  to: { kind: "stage", nodeId: "fix" },
+                },
+                {
+                  id: "fork-a",
+                  producer: "stage-outcome",
+                  trigger: "failure",
+                  from: { kind: "stage", nodeId: "work" },
+                  to: { kind: "stage", nodeId: "audit" },
+                },
+              ]
+            : [
+                {
+                  id: "failure",
+                  producer: "stage-outcome",
+                  trigger: "failure",
+                  from: { kind: "stage", nodeId: "work" },
+                  to:
+                    options.recovery && !options.sameTarget
+                      ? { kind: "stage", nodeId: "fix" }
+                      : { kind: "controller", nodeId: "controller" },
+                },
+              ]),
           ...(options.recovery
             ? [
                 {
@@ -203,7 +235,8 @@ function fixture(
                   from: { kind: "stage", nodeId: "fix" },
                   to:
                     options.compiler === "legacy" ||
-                    options.compiler === "rework"
+                    options.compiler === "rework" ||
+                    options.compiler === "fanout"
                       ? { kind: "controller", nodeId: "controller" }
                       : { kind: "stage", nodeId: "work" },
                 },
@@ -216,8 +249,20 @@ function fixture(
                 },
               ]
             : []),
+          ...(options.compiler === "fanout"
+            ? ["success", "failure"].map((trigger) => ({
+                id: "audit-" + trigger,
+                producer: "stage-outcome",
+                trigger,
+                from: { kind: "stage", nodeId: "audit" },
+                to: { kind: "controller", nodeId: "controller" },
+              }))
+            : []),
           ...(options.rework !== undefined && options.compiler !== "legacy"
-            ? ["work", ...(options.recovery ? ["fix"] : [])].map((nodeId) => ({
+            ? (options.compiler === "fanout"
+                ? (options.reworkNodes ?? [])
+                : ["work", ...(options.recovery ? ["fix"] : [])]
+              ).map((nodeId) => ({
                 id: nodeId + "-rework",
                 producer: "stage-outcome",
                 trigger: "rework",
@@ -229,7 +274,7 @@ function fixture(
         fanout: "all-matching-edges",
         joins: [],
         limits: {
-          maxConcurrentStages: 1,
+          maxConcurrentStages: options.maxConcurrentStages ?? 1,
           maxTransitions:
             options.maxTransitions ??
             (options.rework !== undefined ? 64 : options.recovery ? 4 : 2),
@@ -307,12 +352,15 @@ function fixture(
   );
   function register(tx: DbTransaction, controlThreadId: string) {
     const registerScope =
-      options.compiler === "legacy"
-        ? registerAgentTeamControllerGraphScopeInTransaction
-        : options.compiler === "rework"
-          ? dbData.registerAgentTeamControllerReworkGraphScopeInTransaction
-          : (dbData.registerAgentTeamControllerCyclesGraphScopeInTransaction ??
-            registerAgentTeamControllerGraphScopeInTransaction);
+      options.compiler === "fanout"
+        ? (dbData.registerAgentTeamControllerFanoutGraphScopeInTransaction ??
+          dbData.registerAgentTeamControllerCyclesGraphScopeInTransaction)
+        : options.compiler === "legacy"
+          ? registerAgentTeamControllerGraphScopeInTransaction
+          : options.compiler === "rework"
+            ? dbData.registerAgentTeamControllerReworkGraphScopeInTransaction
+            : (dbData.registerAgentTeamControllerCyclesGraphScopeInTransaction ??
+              registerAgentTeamControllerGraphScopeInTransaction);
     return registerScope(tx, {
       requestId: accepted.request.id,
       requestGeneration: 0,
@@ -505,7 +553,7 @@ function bindDeveloper(f: ReturnType<typeof fixture>, decisionId: string) {
   return { thread, inputId, queuedMessageId };
 }
 
-function stageReview(
+function prepareStageReview(
   f: ReturnType<typeof fixture>,
   scopeId: string,
   decisionId: string,
@@ -550,8 +598,41 @@ function stageReview(
       now: Date.now(),
     }),
   );
-  const reviewRun = admit(f.db, review.input.queuedMessageId, sequence + 1);
-  return { stage, raw, producer, review, reviewRun };
+  return { stage, raw, producer, review };
+}
+
+function stageReview(
+  f: ReturnType<typeof fixture>,
+  scopeId: string,
+  decisionId: string,
+  sequence: number,
+  terminalState: "succeeded" | "failed" = "succeeded",
+  output = "Tests failed despite a completed native turn",
+  beforeReviewAdmission?: (args: {
+    db: DbConnection;
+    inputId: string;
+    scopeId: string;
+  }) => void,
+) {
+  const prepared = prepareStageReview(
+    f,
+    scopeId,
+    decisionId,
+    sequence,
+    terminalState,
+    output,
+  );
+  beforeReviewAdmission?.({
+    db: f.db,
+    inputId: prepared.review.input.id,
+    scopeId,
+  });
+  const reviewRun = admit(
+    f.db,
+    prepared.review.input.queuedMessageId,
+    sequence + 1,
+  );
+  return { ...prepared, reviewRun };
 }
 function verifyChoice(
   f: ReturnType<typeof fixture>,
@@ -598,6 +679,7 @@ function verificationArgs(w: ReturnType<typeof stageReview>) {
 function readyReview(
   options: Parameters<typeof fixture>[0] = {},
   sequence = 21200,
+  beforeReviewAdmission?: Parameters<typeof stageReview>[6],
 ) {
   const f = fixture(options);
   const first = dispatchReady(f, sequence);
@@ -606,6 +688,9 @@ function readyReview(
     first.chief.scopeId,
     first.reserved.decision.id,
     sequence + 2,
+    undefined,
+    undefined,
+    beforeReviewAdmission,
   );
   return { f, first, w };
 }
@@ -1216,4 +1301,2090 @@ it("M4 fanout migration upgrades populated 195 without changing old three compil
     expect(
       reopened.$client.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all(),
     ).toEqual(before[table]);
+});
+
+function fanoutReview(
+  options: Parameters<typeof fixture>[0] = {},
+  sequence = 51000,
+) {
+  return readyReview(
+    {
+      compiler: "fanout",
+      rework: 1,
+      maxTasks: 4,
+      maxTransitions: 3,
+      maxControlTurns: 5,
+      ...options,
+    },
+    sequence,
+  );
+}
+function allocationSnapshot(db: DbConnection) {
+  return Object.fromEntries(
+    [
+      "agent_team_graph_decisions",
+      "agent_team_graph_scopes",
+      "agent_team_tasks",
+      "agent_team_task_results",
+      "agent_team_managed_inputs",
+      "agent_team_task_executions",
+      "queued_thread_messages",
+      "queued_task_runs",
+      "threads",
+    ].map((table) => [
+      table,
+      db.$client
+        .prepare<[], RawRow>(
+          `SELECT * FROM ${table} ORDER BY ${table === "queued_task_runs" ? "queued_message_id" : "id"}`,
+        )
+        .all(),
+    ]),
+  );
+}
+function expectOnlyVerifiedSourceTaskChange(
+  t: ReturnType<typeof fanoutReview>,
+  before: ReturnType<typeof allocationSnapshot>,
+  after: ReturnType<typeof allocationSnapshot>,
+  status: "completed" | "failed",
+) {
+  expect(after.agent_team_tasks).toEqual(
+    before.agent_team_tasks?.map((row) =>
+      row.id === t.w.raw.taskId
+        ? { ...row, status, updated_at: expect.any(Number) }
+        : row,
+    ),
+  );
+}
+function committedFanout(t: ReturnType<typeof fanoutReview>) {
+  const row = t.f.db.$client
+    .prepare<[string], { review_fanout_disposition: string | null }>(
+      "SELECT review_fanout_disposition FROM agent_team_graph_decisions WHERE id=?",
+    )
+    .get(t.w.producer.id);
+  return row?.review_fanout_disposition === null || row === undefined
+    ? null
+    : JSON.parse(row.review_fanout_disposition);
+}
+function selectedSuccessors(t: ReturnType<typeof fanoutReview>) {
+  return t.f.db
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(eq(agentTeamGraphDecisions.sourceResultId, t.w.raw.id))
+    .all()
+    .filter(
+      (decision) =>
+        decision.kind === "result-edge" && decision.targetKind === "stage",
+    );
+}
+function verifyFanout(
+  t: ReturnType<typeof fanoutReview>,
+  outcome: "success" | "failure" = "failure",
+) {
+  return t.f.db.transaction((tx) =>
+    dbData.verifyAgentTeamControllerResultInTransaction(tx, {
+      ...verificationArgs(t.w),
+      outcome,
+    }),
+  );
+}
+describe("G3 T1 atomic accepted fork", () => {
+  it("native succeeded plus explicit business failure reserves the complete canonical two-member set before receipt assertions", () => {
+    const t = fanoutReview();
+    const beforeTasks = t.f.db.select().from(agentTeamTasks).all();
+    const beforeInputs = t.f.db.$client
+      .prepare("SELECT id FROM agent_team_managed_inputs ORDER BY id")
+      .all();
+    const beforeQueues = t.f.db.$client
+      .prepare("SELECT id FROM queued_thread_messages ORDER BY id")
+      .all();
+    verifyFanout(t);
+    const successors = selectedSuccessors(t).sort((a, b) => {
+      if (a.edgeId === null || b.edgeId === null)
+        throw new Error("Actual selected stage has no edge");
+      return a.edgeId.localeCompare(b.edgeId);
+    });
+    expect(
+      successors.map((decision) => [decision.edgeId, decision.targetNodeId]),
+    ).toEqual([
+      ["fork-a", "audit"],
+      ["fork-z", "fix"],
+    ]);
+    expect(t.f.db.select().from(agentTeamTasks).all()).toHaveLength(
+      beforeTasks.length + 2,
+    );
+    expect(
+      t.f.db.$client
+        .prepare("SELECT id FROM agent_team_managed_inputs ORDER BY id")
+        .all(),
+    ).toEqual(beforeInputs);
+    expect(
+      t.f.db.$client
+        .prepare("SELECT id FROM queued_thread_messages ORDER BY id")
+        .all(),
+    ).toEqual(beforeQueues);
+    for (const successor of successors)
+      expect(successor).toMatchObject({
+        state: "reserved",
+        capacityState: "dormant",
+        targetInputId: null,
+        branchRootDecisionId: successor.id,
+      });
+    const receipt = committedFanout(t);
+    expect(receipt).toMatchObject({
+      kind: "fork-reserved",
+      verdict: "accepted",
+      trigger: "failure",
+      sourceStageDecisionId: t.first.reserved.decision.id,
+      sourceResultId: t.w.raw.id,
+      verifierInputId: t.w.review.input.id,
+      inheritedPrefixReworks: 0,
+      charges: { transitions: 2, tasks: 2, controlHolds: 3 },
+    });
+    expect(
+      receipt.members.map(
+        (member: {
+          edgeId: string;
+          ordinal: number;
+          targetDecisionId: string;
+        }) => [member.edgeId, member.ordinal, member.targetDecisionId],
+      ),
+    ).toEqual(
+      successors.map((decision, index) => [
+        decision.edgeId,
+        index,
+        decision.id,
+      ]),
+    );
+    const scope = t.f.db
+      .select()
+      .from(agentTeamGraphScopes)
+      .where(eq(agentTeamGraphScopes.id, t.first.chief.scopeId))
+      .get()!;
+    expect(scope).toMatchObject({ transitionCount: 3, controlTurnCount: 2 });
+    expect(scope.fanoutState?.tokens.map((token) => token.state)).toEqual([
+      "reserved",
+      "reserved",
+      "reserved",
+    ]);
+    expect(
+      scope.fanoutState?.tokens.filter((token) => token.spec.kind === "review"),
+    ).toHaveLength(2);
+    expect(
+      scope.fanoutState?.tokens.filter((token) => token.spec.kind === "final"),
+    ).toHaveLength(1);
+  });
+  it("exact chosen outcome replays without new allocations and opposite outcome conflicts atomically", () => {
+    const t = fanoutReview();
+    verifyFanout(t);
+    const before = allocationSnapshot(t.f.db);
+    const receipt = committedFanout(t);
+    verifyFanout(t);
+    expect(allocationSnapshot(t.f.db)).toEqual(before);
+    expect(committedFanout(t)).toEqual(receipt);
+    expect(() => verifyFanout(t, "success")).toThrow();
+    expect(allocationSnapshot(t.f.db)).toEqual(before);
+  });
+  it("file-backed reopen preserves chosen fork receipt evidence member IDs and zero-spend replay", () => {
+    const directory = mkdtempSync(join(tmpdir(), "g3-fork-reopen-"));
+    directories.push(directory);
+    const path = join(directory, "database.sqlite");
+    const db = createConnection(path);
+    dbData.migrate(db);
+    open.push(db);
+    const t = fanoutReview({ db });
+    verifyFanout(t);
+    const before = allocationSnapshot(db);
+    const receipt = committedFanout(t);
+    const args = { ...verificationArgs(t.w), outcome: "failure" as const };
+    open.splice(open.indexOf(db), 1);
+    db.$client.close();
+    const reopened = createConnection(path);
+    open.push(reopened);
+    dbData.migrate(reopened);
+    reopened.transaction((tx) =>
+      dbData.verifyAgentTeamControllerResultInTransaction(tx, args),
+    );
+    expect(allocationSnapshot(reopened)).toEqual(before);
+    const current = reopened.$client
+      .prepare<[string], { review_fanout_disposition: string }>(
+        "SELECT review_fanout_disposition FROM agent_team_graph_decisions WHERE id=?",
+      )
+      .get(t.w.producer.id)!;
+    expect(JSON.parse(current.review_fanout_disposition)).toEqual(receipt);
+    expect(() =>
+      reopened.transaction((tx) =>
+        dbData.verifyAgentTeamControllerResultInTransaction(tx, {
+          ...args,
+          outcome: "success",
+        }),
+      ),
+    ).toThrow();
+    expect(allocationSnapshot(reopened)).toEqual(before);
+  });
+  it("member B real SQLite insertion fault rolls back verdict evidence membership targetA and holds", () => {
+    const t = fanoutReview();
+    const before = allocationSnapshot(t.f.db);
+    t.f.db.$client.exec(
+      "CREATE TEMP TRIGGER abort_fanout_second_member BEFORE INSERT ON agent_team_tasks WHEN NEW.role_id='fixer' BEGIN SELECT RAISE(ABORT,'actual second selected member fault'); END",
+    );
+    expect(() => verifyFanout(t)).toThrow(
+      "actual second selected member fault",
+    );
+    expect(allocationSnapshot(t.f.db)).toEqual(before);
+  });
+  it.each([
+    { maxTasks: 3, reasons: ["tasks"] },
+    { maxTransitions: 2, reasons: ["transitions"] },
+    { maxControlTurns: 4, reasons: ["control-turns"] },
+  ])(
+    "whole-set headroom exhausted $reasons persists accepted evidence but creates no subset",
+    (options) => {
+      const { reasons, ...limits } = options;
+      const t = fanoutReview(limits);
+      const before = allocationSnapshot(t.f.db);
+      verifyFanout(t);
+      expect(selectedSuccessors(t)).toEqual([]);
+      const receipt = committedFanout(t);
+      expect(receipt).toMatchObject({
+        kind: "exhausted",
+        verdict: "accepted",
+        trigger: "failure",
+        exhaustion: { kind: "budgets", reasons },
+        charges: {
+          tasks: 0,
+          transitions: 0,
+          controlHolds: 0,
+          edgeTraversals: [],
+          nodeVisits: [],
+        },
+      });
+      const after = allocationSnapshot(t.f.db);
+      for (const table of [
+        "agent_team_managed_inputs",
+        "agent_team_task_executions",
+        "queued_thread_messages",
+        "queued_task_runs",
+        "threads",
+      ])
+        expect(after[table]).toEqual(before[table]);
+      expectOnlyVerifiedSourceTaskChange(t, before, after, "completed");
+      expect(
+        t.f.db
+          .select()
+          .from(agentTeamTasks)
+          .where(eq(agentTeamTasks.id, t.w.raw.taskId))
+          .get()?.status,
+      ).toBe("completed");
+      expect(
+        t.f.db
+          .select()
+          .from(agentTeamTaskResults)
+          .where(eq(agentTeamTaskResults.id, t.w.raw.id))
+          .get(),
+      ).toMatchObject({
+        verdict: "accepted",
+        evidence: {
+          summary: "Checked actual business evidence",
+          references: ["artifact:tests"],
+        },
+      });
+      const scope = t.f.db
+        .select()
+        .from(agentTeamGraphScopes)
+        .where(eq(agentTeamGraphScopes.id, t.first.chief.scopeId))
+        .get()!;
+      expect(scope).toMatchObject({ transitionCount: 1, controlTurnCount: 2 });
+      expect(scope.fanoutState?.tokens).toEqual([]);
+      const committed = allocationSnapshot(t.f.db);
+      verifyFanout(t);
+      expect(allocationSnapshot(t.f.db)).toEqual(committed);
+    },
+  );
+  it("accepted nonfork return reserves only protected prefix final hold and waits producing chief native settlement", () => {
+    const t = fanoutReview({
+      maxTasks: 2,
+      maxTransitions: 2,
+      maxControlTurns: 3,
+    });
+    const before = allocationSnapshot(t.f.db);
+    verifyFanout(t, "success");
+    expect(selectedSuccessors(t)).toEqual([]);
+    expect(committedFanout(t)).toMatchObject({
+      kind: "controller-return",
+      verdict: "accepted",
+      trigger: "success",
+      edgeId: "success",
+      charges: { tasks: 0, transitions: 1, controlHolds: 1 },
+    });
+    const after = allocationSnapshot(t.f.db);
+    for (const table of [
+      "agent_team_managed_inputs",
+      "agent_team_task_executions",
+      "queued_thread_messages",
+      "queued_task_runs",
+      "threads",
+    ])
+      expect(after[table]).toEqual(before[table]);
+    expectOnlyVerifiedSourceTaskChange(t, before, after, "completed");
+    expect(
+      t.f.db
+        .select()
+        .from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.scopeId, t.first.chief.scopeId))
+        .all()
+        .filter((decision) => decision.kind === "finalize"),
+    ).toEqual([]);
+    const scope = t.f.db
+      .select()
+      .from(agentTeamGraphScopes)
+      .where(eq(agentTeamGraphScopes.id, t.first.chief.scopeId))
+      .get()!;
+    expect(scope).toMatchObject({ transitionCount: 2, controlTurnCount: 2 });
+    expect(
+      scope.fanoutState?.tokens.map((token) => [token.spec.kind, token.state]),
+    ).toEqual([["final", "reserved"]]);
+  });
+  it("missing optional self-rework emits signed rework_disabled with no implicit route despite unused global capacity", () => {
+    const t = fanoutReview({ rework: 7 });
+    const before = allocationSnapshot(t.f.db);
+    t.f.db.transaction((tx) =>
+      dbData.verifyAgentTeamControllerResultInTransaction(tx, {
+        ...verificationArgs(t.w),
+        verdict: "rejected",
+      }),
+    );
+    expect(selectedSuccessors(t)).toEqual([]);
+    expect(committedFanout(t)).toMatchObject({
+      kind: "exhausted",
+      verdict: "rejected",
+      route: null,
+      exhaustion: { kind: "rework_disabled" },
+      charges: { tasks: 0, transitions: 0, controlHolds: 0 },
+    });
+    const after = allocationSnapshot(t.f.db);
+    for (const table of [
+      "agent_team_managed_inputs",
+      "agent_team_task_executions",
+      "queued_thread_messages",
+      "queued_task_runs",
+      "threads",
+    ])
+      expect(after[table]).toEqual(before[table]);
+    expectOnlyVerifiedSourceTaskChange(t, before, after, "failed");
+    const scope = t.f.db
+      .select()
+      .from(agentTeamGraphScopes)
+      .where(eq(agentTeamGraphScopes.id, t.first.chief.scopeId))
+      .get()!;
+    expect(scope).toMatchObject({ transitionCount: 1, controlTurnCount: 2 });
+    expect(scope.fanoutState?.tokens).toEqual([]);
+  });
+});
+
+function rewriteForkReceipt(
+  t: ReturnType<typeof fanoutReview>,
+  mutate: (receipt: ReturnType<typeof committedFanout>) => void,
+) {
+  const receipt = committedFanout(t);
+  expect(receipt).toMatchObject({ kind: "fork-reserved" });
+  mutate(receipt);
+  t.f.db.$client
+    .prepare(
+      "UPDATE agent_team_graph_decisions SET review_fanout_disposition=? WHERE id=?",
+    )
+    .run(JSON.stringify(receipt), t.w.producer.id);
+}
+function forkAuthorityHash(receipt: ReturnType<typeof committedFanout>) {
+  const tokenSpecs = receipt.tokenSpecs.map(
+    (token: { sourceReceiptHash: string }) => {
+      const { sourceReceiptHash, ...projection } = token;
+      expect(sourceReceiptHash).toMatch(/^[a-f0-9]{64}$/);
+      return projection;
+    },
+  );
+  return hashAgentTeamGraphPayload({
+    domain: "agent-team-fanout-review-authority",
+    version: 1,
+    receipt: { ...receipt, tokenSpecs },
+  });
+}
+describe("G3 T2 strict fork boundary and completed receipt hashes", () => {
+  it("signs only exact token self-reference projections and independently binds full completed receipt in successor rows", () => {
+    const t = fanoutReview();
+    verifyFanout(t);
+    const successors = selectedSuccessors(t);
+    expect(successors).toHaveLength(2);
+    const receipt = committedFanout(t);
+    const authority = forkAuthorityHash(receipt);
+    expect(
+      receipt.tokenSpecs.map(
+        (token: { sourceReceiptHash: string }) => token.sourceReceiptHash,
+      ),
+    ).toEqual([authority, authority, authority]);
+    const complete = hashAgentTeamGraphPayload({
+      domain: "agent-team-fanout-review-stored-payload",
+      version: 1,
+      receipt,
+    });
+    expect(successors.map((decision) => decision.sourceHash)).toEqual([
+      complete,
+      complete,
+    ]);
+    expect(complete).not.toBe(authority);
+    expect(forkAuthorityHash(JSON.parse(JSON.stringify(receipt)))).toBe(
+      authority,
+    );
+    const before = allocationSnapshot(t.f.db);
+    verifyFanout(t);
+    expect(allocationSnapshot(t.f.db)).toEqual(before);
+  });
+  it.each([
+    "self-reference",
+    "member-order",
+    "token-owner",
+    "token-kind-extra",
+    "native-source",
+    "missing-required-key",
+  ])(
+    "actual committed receipt %s corruption fails replay before new effects",
+    (kind) => {
+      const t = fanoutReview();
+      verifyFanout(t);
+      expect(selectedSuccessors(t)).toHaveLength(2);
+      rewriteForkReceipt(t, (receipt) => {
+        if (kind === "self-reference")
+          receipt.tokenSpecs[0].sourceReceiptHash = "f".repeat(64);
+        if (kind === "member-order") receipt.members.reverse();
+        if (kind === "token-owner")
+          receipt.tokenSpecs[0].owner = {
+            kind: "fork",
+            forkReviewDecisionId: t.first.reserved.decision.id,
+          };
+        if (kind === "token-kind-extra")
+          receipt.tokenSpecs[0].ignoredSecretCapability = true;
+        if (kind === "native-source")
+          receipt.sourceInputId = t.w.review.input.id;
+        if (kind === "missing-required-key")
+          delete receipt.tokenSpecs[0].capacity;
+      });
+      const corrupted = allocationSnapshot(t.f.db);
+      expect(() => verifyFanout(t)).toThrow();
+      expect(allocationSnapshot(t.f.db)).toEqual(corrupted);
+    },
+  );
+  it("malformed or cross-member ledger tokens never become free capacity on exact replay", () => {
+    const t = fanoutReview();
+    verifyFanout(t);
+    const successors = selectedSuccessors(t);
+    expect(successors).toHaveLength(2);
+    const row = t.f.db.$client
+      .prepare<[string], { fanout_state: string }>(
+        "SELECT fanout_state FROM agent_team_graph_scopes WHERE id=?",
+      )
+      .get(t.first.chief.scopeId)!;
+    const state = JSON.parse(row.fanout_state);
+    const review = state.tokens.find(
+      (token: { spec: { kind: string } }) => token.spec.kind === "review",
+    );
+    expect(review).toBeDefined();
+    review.spec.branchRootDecisionId = successors.find(
+      (decision) => decision.id !== review.spec.branchRootDecisionId,
+    )!.id;
+    t.f.db.$client
+      .prepare("UPDATE agent_team_graph_scopes SET fanout_state=? WHERE id=?")
+      .run(JSON.stringify(state), t.first.chief.scopeId);
+    const corrupted = allocationSnapshot(t.f.db);
+    expect(() => verifyFanout(t)).toThrow();
+    expect(allocationSnapshot(t.f.db)).toEqual(corrupted);
+  });
+  it("source decision completed-payload hash tampering conflicts despite unchanged projected receipt authority", () => {
+    const t = fanoutReview();
+    verifyFanout(t);
+    const successors = selectedSuccessors(t);
+    expect(successors).toHaveLength(2);
+    const receipt = committedFanout(t);
+    const authority = forkAuthorityHash(receipt);
+    t.f.db.$client
+      .prepare("UPDATE agent_team_graph_decisions SET source_hash=? WHERE id=?")
+      .run(authority, successors[0]!.id);
+    const corrupted = allocationSnapshot(t.f.db);
+    expect(() => verifyFanout(t)).toThrow();
+    expect(allocationSnapshot(t.f.db)).toEqual(corrupted);
+  });
+});
+
+function fanoutScope(db: DbConnection, scopeId: string) {
+  return db
+    .select()
+    .from(agentTeamGraphScopes)
+    .where(eq(agentTeamGraphScopes.id, scopeId))
+    .get()!;
+}
+describe("G3 T3 initial request-issued control budget", () => {
+  it("real bootstrap bind stays dormant and uncharged; actual queuedRun request-issued charges once", () => {
+    const f = fixture({ compiler: "fanout", rework: 1 });
+    const chief = f.bootstrap();
+    expect(fanoutScope(f.db, chief.scopeId).controlTurnCount).toBe(0);
+    expect(
+      f.db
+        .select()
+        .from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.id, chief.bound.decision.id))
+        .get()?.capacityState,
+    ).toBe("dormant");
+    const rebound = f.db.transaction((tx) =>
+      bindAgentTeamGraphDecisionInTransaction(tx, {
+        decisionId: chief.bound.decision.id,
+        now: Date.now(),
+      }),
+    );
+    expect(rebound.input.id).toBe(chief.bound.input.id);
+    expect(fanoutScope(f.db, chief.scopeId).controlTurnCount).toBe(0);
+    const run = admit(f.db, chief.bound.input.queuedMessageId, 54000);
+    const scope = fanoutScope(f.db, chief.scopeId);
+    expect(scope.controlTurnCount).toBe(1);
+    expect(scope.fanoutState?.tokens).toEqual([]);
+    const decision = f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, chief.bound.decision.id))
+      .get()!;
+    expect(decision.capacityState).toBe("held");
+    expect(decision.admissionLease?.admission).toMatchObject({
+      kind: "control",
+      controlDecisionId: decision.id,
+      inputId: chief.bound.input.id,
+      queuedMessageId: chief.bound.input.queuedMessageId,
+      executionId: chief.bound.input.executionId,
+      originalRequestId: run.requestId,
+      requestId: run.requestId,
+      providerId: run.source.providerId,
+      providerSessionId: run.source.providerSessionId,
+    });
+    const before = allocationSnapshot(f.db);
+    expect(() =>
+      f.db.transaction((tx) =>
+        recordQueuedTaskRunsAdmittedInTransaction(tx, {
+          threadId: run.queue.threadId,
+          queuedMessages: [run.queue],
+          requestId: run.requestId,
+          source: run.source,
+        }),
+      ),
+    ).toThrow();
+    expect(allocationSnapshot(f.db)).toEqual(before);
+  });
+  it("initial D review bind preserves one bootstrap charge and exact native admission adds only one review charge", () => {
+    let boundInputId = "";
+    const t = readyReview(
+      {
+        compiler: "fanout",
+        rework: 1,
+        maxTasks: 4,
+        maxTransitions: 3,
+        maxControlTurns: 5,
+      },
+      54100,
+      ({ db, inputId, scopeId }) => {
+        boundInputId = inputId;
+        expect(fanoutScope(db, scopeId).controlTurnCount).toBe(1);
+        const decision = db
+          .select()
+          .from(agentTeamGraphDecisions)
+          .where(eq(agentTeamGraphDecisions.targetInputId, inputId))
+          .get()!;
+        expect(decision.capacityState).toBe("dormant");
+        expect(decision.admissionLease?.admission).toBeNull();
+      },
+    );
+    expect(boundInputId).toBe(t.w.review.input.id);
+    expect(fanoutScope(t.f.db, t.first.chief.scopeId).controlTurnCount).toBe(2);
+    verifyFanout(t);
+    const receipt = committedFanout(t);
+    expect(receipt).toMatchObject({ kind: "fork-reserved" });
+    expect(fanoutScope(t.f.db, t.first.chief.scopeId).controlTurnCount).toBe(2);
+    expect(
+      fanoutScope(t.f.db, t.first.chief.scopeId).fanoutState?.tokens.map(
+        (token) => token.state,
+      ),
+    ).toEqual(["reserved", "reserved", "reserved"]);
+  });
+  it("queuedRun changed-row cardinality failure rolls back before any control admission or lease consumption", () => {
+    const f = fixture({ compiler: "fanout", rework: 1 });
+    const chief = f.bootstrap();
+    const queue = getQueuedThreadMessage(
+      f.db,
+      chief.bound.input.queuedMessageId,
+    )!;
+    const before = allocationSnapshot(f.db);
+    const requestId = encodeClientTurnRequestIdNumber({ value: 54200 });
+    if (queue.providerId === null)
+      throw new Error("Actual bootstrap queue has no provider");
+    const source = {
+      providerId: queue.providerId,
+      providerSessionId: queue.providerSessionId,
+    };
+    expect(() =>
+      f.db.transaction((tx) =>
+        recordQueuedTaskRunsAdmittedInTransaction(tx, {
+          threadId: queue.threadId,
+          queuedMessages: [queue, queue],
+          requestId,
+          source,
+        }),
+      ),
+    ).toThrow("already admitted or cancelled");
+    expect(allocationSnapshot(f.db)).toEqual(before);
+    expect(fanoutScope(f.db, chief.scopeId).controlTurnCount).toBe(0);
+  });
+});
+
+describe("G3 T2 exact stored target proof", () => {
+  it("rejects actual target input-body mutation while cached payloadHash and real task prompt stay unchanged", () => {
+    const t = fanoutReview();
+    verifyFanout(t);
+    const targets = selectedSuccessors(t);
+    expect(targets).toHaveLength(2);
+    const target = targets[0]!;
+    const taskBefore = t.f.db
+      .select()
+      .from(agentTeamTasks)
+      .where(eq(agentTeamTasks.id, target.targetTaskId))
+      .get()!;
+    const input = [
+      {
+        type: "text" as const,
+        text: "Changed stored target body with original cached hash",
+        mentions: [],
+      },
+    ];
+    t.f.db
+      .update(agentTeamGraphDecisions)
+      .set({ input })
+      .where(eq(agentTeamGraphDecisions.id, target.id))
+      .run();
+    const stored = t.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, target.id))
+      .get()!;
+    expect(stored.payloadHash).toBe(target.payloadHash);
+    expect(stored.input).not.toEqual(target.input);
+    expect(
+      t.f.db
+        .select()
+        .from(agentTeamTasks)
+        .where(eq(agentTeamTasks.id, target.targetTaskId))
+        .get(),
+    ).toEqual(taskBefore);
+    const corrupted = allocationSnapshot(t.f.db);
+    expect(() => verifyFanout(t)).toThrow();
+    expect(allocationSnapshot(t.f.db)).toEqual(corrupted);
+  });
+  it.each([
+    "request_generation",
+    "owner_generation",
+    "cancel_epoch",
+    "graph_hash",
+    "kind",
+  ])(
+    "rejects target immutable %s corruption against exact scope/source tuple",
+    (column) => {
+      const t = fanoutReview();
+      verifyFanout(t);
+      const targets = selectedSuccessors(t);
+      expect(targets).toHaveLength(2);
+      const target = targets[0]!;
+      const value =
+        column === "graph_hash"
+          ? "f".repeat(64)
+          : column === "kind"
+            ? "controller-dispatch"
+            : 1;
+      const mutation = () =>
+        t.f.db.$client
+          .prepare(
+            `UPDATE agent_team_graph_decisions SET ${column}=? WHERE id=?`,
+          )
+          .run(value, target.id);
+      if (column === "kind") {
+        const before = allocationSnapshot(t.f.db);
+        expect(mutation).toThrow("agent_team_graph_decisions_kind_check");
+        expect(allocationSnapshot(t.f.db)).toEqual(before);
+        return;
+      }
+      mutation();
+      const corrupted = allocationSnapshot(t.f.db);
+      expect(() => verifyFanout(t)).toThrow();
+      expect(allocationSnapshot(t.f.db)).toEqual(corrupted);
+    },
+  );
+  it("keeps the existing target task-generation mismatch guard as a passing control", () => {
+    const t = fanoutReview();
+    verifyFanout(t);
+    const targets = selectedSuccessors(t);
+    expect(targets).toHaveLength(2);
+    t.f.db.$client
+      .prepare(
+        "UPDATE agent_team_graph_decisions SET target_task_generation=1 WHERE id=?",
+      )
+      .run(targets[0]!.id);
+    const corrupted = allocationSnapshot(t.f.db);
+    expect(() => verifyFanout(t)).toThrow();
+    expect(allocationSnapshot(t.f.db)).toEqual(corrupted);
+  });
+});
+
+function actualPendingFanoutReview(sequence: number) {
+  const f = fixture({
+    compiler: "fanout",
+    rework: 1,
+    maxTasks: 4,
+    maxTransitions: 3,
+    maxControlTurns: 5,
+  });
+  const first = dispatchReady(f, sequence);
+  const pending = prepareStageReview(
+    f,
+    first.chief.scopeId,
+    first.reserved.decision.id,
+    sequence + 2,
+  );
+  const queue = getQueuedThreadMessage(
+    f.db,
+    pending.review.input.queuedMessageId,
+  );
+  if (queue === null || queue.providerId === null)
+    throw new Error("Actual queued chief review missing");
+  const source = {
+    providerId: queue.providerId,
+    providerSessionId: queue.providerSessionId,
+  };
+  const requestId = encodeClientTurnRequestIdNumber({ value: sequence + 4 });
+  return { f, first, pending, queue, source, requestId };
+}
+function issuePendingThroughCommonQueue(
+  t: ReturnType<typeof actualPendingFanoutReview>,
+) {
+  return t.f.db.transaction((tx) => {
+    tx.delete(queuedThreadMessages)
+      .where(eq(queuedThreadMessages.id, t.queue.id))
+      .run();
+    return recordQueuedTaskRunsAdmittedInTransaction(tx, {
+      threadId: t.queue.threadId,
+      queuedMessages: [t.queue],
+      requestId: t.requestId,
+      source: t.source,
+    });
+  });
+}
+describe("G3 mandatory issued-hook association", () => {
+  it("common queued-run API issues one exact valid review and counts one actual control without provider SDK proof", () => {
+    const t = actualPendingFanoutReview(56000);
+    expect(fanoutScope(t.f.db, t.first.chief.scopeId).controlTurnCount).toBe(1);
+    expect(issuePendingThroughCommonQueue(t)).toEqual([t.queue.id]);
+    expect(fanoutScope(t.f.db, t.first.chief.scopeId).controlTurnCount).toBe(2);
+    expect(getQueuedThreadMessage(t.f.db, t.queue.id)).toBeNull();
+    const row = t.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, t.pending.producer.id))
+      .get()!;
+    expect(row.admissionLease?.admission).toMatchObject({
+      kind: "control",
+      inputId: t.pending.review.input.id,
+      originalRequestId: t.requestId,
+      requestId: t.requestId,
+    });
+  });
+  it.each(["mismatched-real-input", "missing-decision"])(
+    "required newliteral managed input %s cannot silently skip accounting after common queue CAS",
+    (mode) => {
+      const t = actualPendingFanoutReview(56100);
+      if (mode === "mismatched-real-input")
+        t.f.db
+          .update(agentTeamGraphDecisions)
+          .set({ targetInputId: t.first.chief.bound.input.id })
+          .where(eq(agentTeamGraphDecisions.id, t.pending.producer.id))
+          .run();
+      else
+        t.f.db
+          .delete(agentTeamGraphDecisions)
+          .where(eq(agentTeamGraphDecisions.id, t.pending.producer.id))
+          .run();
+      const corrupted = allocationSnapshot(t.f.db);
+      expect(() => issuePendingThroughCommonQueue(t)).toThrow();
+      expect(allocationSnapshot(t.f.db)).toEqual(corrupted);
+      expect(getQueuedThreadMessage(t.f.db, t.queue.id)).not.toBeNull();
+    },
+  );
+  it("retains existing strict missing-lease rejection as a passing rollback control", () => {
+    const t = actualPendingFanoutReview(56200);
+    t.f.db
+      .update(agentTeamGraphDecisions)
+      .set({ admissionLease: null })
+      .where(eq(agentTeamGraphDecisions.id, t.pending.producer.id))
+      .run();
+    const corrupted = allocationSnapshot(t.f.db);
+    expect(() => issuePendingThroughCommonQueue(t)).toThrow();
+    expect(allocationSnapshot(t.f.db)).toEqual(corrupted);
+    expect(getQueuedThreadMessage(t.f.db, t.queue.id)).not.toBeNull();
+  });
+});
+
+describe("G3 mandatory issued-hook input tuple", () => {
+  it.each(["request-generation", "execution-link"])(
+    "required current input %s inconsistency must not erase accounting classification",
+    (mode) => {
+      const t = actualPendingFanoutReview(56400);
+      const canonical = allocationSnapshot(t.f.db);
+      if (mode === "request-generation")
+        t.f.db
+          .update(agentTeamManagedInputs)
+          .set({ requestGeneration: 1 })
+          .where(eq(agentTeamManagedInputs.id, t.pending.review.input.id))
+          .run();
+      else {
+        const actualStageInput = dbData.getAgentTeamManagedInput(
+          t.f.db,
+          t.pending.stage.inputId,
+        );
+        if (actualStageInput === null)
+          throw new Error("Actual admitted stage input missing");
+        expect(actualStageInput.executionId).not.toBe(
+          t.pending.review.input.executionId,
+        );
+        t.f.db
+          .update(agentTeamManagedInputs)
+          .set({ executionId: actualStageInput.executionId })
+          .where(eq(agentTeamManagedInputs.id, t.pending.review.input.id))
+          .run();
+      }
+      const corrupted = allocationSnapshot(t.f.db);
+      for (const table of [
+        "queued_thread_messages",
+        "queued_task_runs",
+        "threads",
+      ])
+        expect(corrupted[table]).toEqual(canonical[table]);
+      expect(() => issuePendingThroughCommonQueue(t)).toThrow();
+      expect(allocationSnapshot(t.f.db)).toEqual(corrupted);
+      expect(getQueuedThreadMessage(t.f.db, t.queue.id)).not.toBeNull();
+    },
+  );
+});
+
+describe("G3 A0 stored compiler and manual descendant admission", () => {
+  it("captures only the explicit fanout compiler pin and preserves the public graph fence", () => {
+    const f = fixture({ compiler: "fanout", children: true, maxTasks: 5 });
+    const args = {
+      identity: { operation: "send", clientMutationId: "fanout-capture" },
+      projectId: PERSONAL_PROJECT_ID,
+      originThreadId: f.origin.id,
+      clientMessageId: "fanout-capture-message",
+      source: {
+        input: f.original,
+        deliveryMode: "queue",
+        sendAt: null,
+        dependsOnQueuedMessageIds: [],
+        clientLanguage: "ru",
+        permissionCeiling: "full",
+        serviceTier: "default",
+        requestedEnvironmentIntent: null,
+      },
+      route: {
+        snapshot: f.definition,
+        roleAccountBindings: dbData.resolveAgentTeamRoleAccountBindings(f.db, {
+          definition: f.definition,
+          hostId: "controller-host",
+        }),
+        originHostId: "controller-host",
+        originEnvironmentIntent: {
+          type: "reuse",
+          environmentId: "controller-env",
+        },
+      },
+      now: Date.now(),
+    };
+    const before = allocationSnapshot(f.db);
+    expect(() =>
+      f.db.transaction((tx) =>
+        Reflect.apply(
+          dbData.captureAgentTeamChatIntentInTransaction,
+          undefined,
+          [tx, args],
+        ),
+      ),
+    ).toThrow();
+    expect(allocationSnapshot(f.db)).toEqual(before);
+    const captured = f.db.transaction((tx) =>
+      Reflect.apply(
+        dbData.captureAgentTeamControllerGraphChatIntentInTransaction,
+        undefined,
+        [tx, { ...args, compilerVersion: "controller-fanout-v1" }],
+      ),
+    );
+    expect(captured.kind).toBe("created");
+    expect(
+      dbData.getAgentTeamControllerGraphChatRoutePin(
+        captured.intent,
+        captured.intent.routeHash,
+      ),
+    ).toMatchObject({ compilerVersion: "controller-fanout-v1" });
+    expect(captured.intent.snapshot).toEqual(f.definition);
+    const persisted = allocationSnapshot(f.db);
+    expect(() =>
+      f.db.transaction((tx) =>
+        Reflect.apply(
+          dbData.captureAgentTeamControllerGraphChatIntentInTransaction,
+          undefined,
+          [tx, { ...args, compilerVersion: "controller-sequential-cycles-v1" }],
+        ),
+      ),
+    ).toThrow();
+    expect(allocationSnapshot(f.db)).toEqual(persisted);
+  });
+
+  it("admits a real offgraph S after yielded D quiescence without graph token or control charges", () => {
+    const f = fixture({ compiler: "fanout", children: true, maxTasks: 5 });
+    const first = dispatchReady(f, 57000);
+    const developer = bindDeveloper(f, first.reserved.decision.id);
+    const run = admit(f.db, developer.queuedMessageId, 57001);
+    const before = allocationSnapshot(f.db);
+    const child = f.db.transaction((tx) =>
+      dbData.reserveAgentTeamChildTaskInTransaction(tx, {
+        parentTaskId: first.reserved.task.id,
+        parentGeneration: 0,
+        requestGeneration: 0,
+        delegationKey: "fanout-real-S",
+        roleId: "specialist",
+        prompt: "Inspect the initial D implementation only",
+      }),
+    );
+    expect(child).toMatchObject({
+      parentTaskId: first.reserved.task.id,
+      roleId: "specialist",
+      depth: 2,
+      permissionCeiling: "accept-edits",
+    });
+    expect(f.db.select().from(agentTeamTasks).all()).toHaveLength(
+      before.agent_team_tasks!.length + 1,
+    );
+    let bound:
+      | ReturnType<typeof dbData.enqueueAgentTeamTaskInTransaction>
+      | undefined;
+    const specialist = createThread(f.db, noopNotifier, {
+      projectId: PERSONAL_PROJECT_ID,
+      environmentId: f.accepted.request.originEnvironmentId,
+      providerId: "codex",
+      parentThreadId: developer.thread.id,
+      status: "pending",
+      beforeCommit: ({ tx, threadId }) => {
+        bound = dbData.enqueueAgentTeamTaskInTransaction(tx, {
+          taskId: child.id,
+          taskGeneration: 0,
+          requestGeneration: 0,
+          threadId,
+        });
+      },
+    });
+    if (bound === undefined)
+      throw new Error("Actual specialist binding missing");
+    expect(
+      dbData.getAgentTeamGraphRuntimeInstructions(f.db, {
+        executionId: bound.id,
+      }),
+    ).toMatchObject({
+      systemPrompt: "specialist prompt",
+      rules: "team rules\n\nchief rules\n\ndeveloper rules\n\nspecialist rules",
+    });
+    f.db.transaction((tx) =>
+      dbData.recordManagedYieldInTransaction(tx, {
+        inputId: developer.inputId,
+        requestId: run.requestId,
+        turnId: run.turnId,
+        source: run.source,
+        awaitedTaskIds: [child.id],
+      }),
+    );
+    finish(f.db, run);
+    f.db.transaction((tx) =>
+      reconcileAgentTeamControllerInputInTransaction(tx, {
+        inputId: developer.inputId,
+        now: Date.now(),
+      }),
+    );
+    const beforeAdmission = allocationSnapshot(f.db);
+    const specialistRun = admit(f.db, bound.queuedMessageId, 57002);
+    expect(specialistRun.queue.threadId).toBe(specialist.id);
+    const admitted = allocationSnapshot(f.db);
+    expect(admitted.agent_team_graph_scopes).toEqual(
+      beforeAdmission.agent_team_graph_scopes,
+    );
+    expect(admitted.agent_team_graph_decisions).toEqual(
+      beforeAdmission.agent_team_graph_decisions,
+    );
+    expect(f.db.select().from(agentTeamTasks).all()).toHaveLength(
+      before.agent_team_tasks!.length + 1,
+    );
+    finalMessage(
+      f.db,
+      specialistRun,
+      57002,
+      "Full specialist source for its actual D parent",
+    );
+    finish(f.db, specialistRun);
+    const raw = f.db.transaction((tx) =>
+      dbData.recordAgentTeamResultInTransaction(tx, {
+        queuedMessageId: specialistRun.queue.id,
+        requestId: specialistRun.requestId,
+        turnId: specialistRun.turnId,
+        source: specialistRun.source,
+        terminalState: "succeeded",
+        output: "Full specialist source for its actual D parent",
+        outputEventSequence: 57002,
+        outputTruncated: false,
+      }),
+    ).result;
+    expect(raw).toMatchObject({
+      taskId: child.id,
+      output: "Full specialist source for its actual D parent",
+      verdict: "unverified",
+    });
+  });
+});
+
+describe("G3 A1 exact producing chief dormant barrier", () => {
+  it("keeps both members dormant while the producing chief runs then materializes both only after its successful quiescence", () => {
+    const t = fanoutReview({}, 57100);
+    verifyFanout(t);
+    const members = selectedSuccessors(t).sort((a, b) =>
+      a.id.localeCompare(b.id),
+    );
+    expect(members).toHaveLength(2);
+    const before = allocationSnapshot(t.f.db);
+    for (const member of members)
+      expect(() => bindDeveloper(t.f, member.id)).toThrow();
+    expect(allocationSnapshot(t.f.db)).toEqual(before);
+    finish(t.f.db, t.w.reviewRun);
+    t.f.db.transaction((tx) =>
+      reconcileAgentTeamControllerInputInTransaction(tx, {
+        inputId: t.w.review.input.id,
+        now: Date.now(),
+      }),
+    );
+    const first = bindDeveloper(t.f, members[0]!.id);
+    const second = bindDeveloper(t.f, members[1]!.id);
+    expect(first.thread.id).not.toBe(second.thread.id);
+    for (const stage of [first, second]) {
+      expect(
+        getQueuedThreadMessage(t.f.db, stage.queuedMessageId),
+      ).not.toBeNull();
+      expect(
+        t.f.db
+          .select()
+          .from(agentTeamManagedInputs)
+          .where(eq(agentTeamManagedInputs.id, stage.inputId))
+          .get(),
+      ).toMatchObject({ kind: "initial" });
+    }
+    expect(t.f.db.select().from(agentTeamTasks).all()).toHaveLength(
+      before.agent_team_tasks!.length,
+    );
+    expect(committedFanout(t)).toMatchObject({ kind: "fork-reserved" });
+  });
+  it.each(["failed", "cancelled"] as const)(
+    "never activates a member after producing chief %s",
+    (state) => {
+      const t = fanoutReview({}, 57200);
+      verifyFanout(t);
+      const members = selectedSuccessors(t);
+      expect(members).toHaveLength(2);
+      finish(t.f.db, t.w.reviewRun, state);
+      t.f.db.transaction((tx) =>
+        reconcileAgentTeamControllerInputInTransaction(tx, {
+          inputId: t.w.review.input.id,
+          now: Date.now(),
+        }),
+      );
+      const before = allocationSnapshot(t.f.db);
+      for (const member of members)
+        expect(() => bindDeveloper(t.f, member.id)).toThrow();
+      expect(allocationSnapshot(t.f.db)).toEqual(before);
+      expect(
+        t.f.db
+          .select()
+          .from(agentTeamGraphDecisions)
+          .where(eq(agentTeamGraphDecisions.scopeId, t.first.chief.scopeId))
+          .all()
+          .filter((d) => members.some((m) => m.id === d.id))
+          .every((d) => d.targetInputId === null),
+      ).toBe(true);
+    },
+  );
+});
+
+function settledFork(sequence: number, cap: 1 | 2 = 1) {
+  const t = fanoutReview({ maxConcurrentStages: cap }, sequence);
+  verifyFanout(t);
+  finish(t.f.db, t.w.reviewRun);
+  t.f.db.transaction((tx) =>
+    reconcileAgentTeamControllerInputInTransaction(tx, {
+      inputId: t.w.review.input.id,
+      now: Date.now(),
+    }),
+  );
+  const members = selectedSuccessors(t).sort((a, b) => {
+    if (a.edgeId === null || b.edgeId === null)
+      throw new Error("Actual fork member edge missing");
+    return a.edgeId.localeCompare(b.edgeId);
+  });
+  expect(members).toHaveLength(2);
+  return { ...t, members };
+}
+function completedMemberRaw(
+  t: ReturnType<typeof settledFork>,
+  bound: ReturnType<typeof bindDeveloper>,
+  sequence: number,
+) {
+  const run = admit(t.f.db, bound.queuedMessageId, sequence);
+  const output = "Actual branch report " + sequence;
+  finalMessage(t.f.db, run, sequence, output);
+  finish(t.f.db, run);
+  const raw = t.f.db.transaction((tx) =>
+    dbData.recordAgentTeamResultInTransaction(tx, {
+      queuedMessageId: bound.queuedMessageId,
+      requestId: run.requestId,
+      turnId: run.turnId,
+      source: run.source,
+      terminalState: "succeeded",
+      output,
+      outputEventSequence: sequence,
+      outputTruncated: false,
+    }),
+  ).result;
+  if (raw === null) throw new Error("Actual member raw missing");
+  return { raw, run, bound };
+}
+function reserveMemberPending(
+  t: ReturnType<typeof settledFork>,
+  completed: ReturnType<typeof completedMemberRaw>,
+) {
+  return t.f.db.transaction((tx) =>
+    dbData.reserveAgentTeamControllerReviewInTransaction(tx, {
+      resultId: completed.raw.id,
+      now: Date.now(),
+    }),
+  );
+}
+function activateOnePending(t: ReturnType<typeof settledFork>) {
+  return t.f.db.transaction((tx) =>
+    reconcileAgentTeamControllerInputInTransaction(tx, {
+      inputId: t.w.review.input.id,
+      now: Date.now(),
+    }),
+  );
+}
+describe("G3 A2 independent pending member review", () => {
+  it("keeps a completed A pending without chief mutation then admits one owned review while B uses its captured branch", () => {
+    const t = settledFork(58100);
+    const a = bindDeveloper(t.f, t.members[0]!.id);
+    const completed = completedMemberRaw(t, a, 58110);
+    const before = fanoutScope(t.f.db, t.first.chief.scopeId);
+    const pending = reserveMemberPending(t, completed);
+    const waiting = fanoutScope(t.f.db, before.id);
+    expect(waiting.waitEpoch).toBe(before.waitEpoch);
+    expect(waiting).toMatchObject({
+      currentControlInputId: before.currentControlInputId,
+      waitEpoch: before.waitEpoch,
+      controlTurnCount: before.controlTurnCount,
+      transitionCount: before.transitionCount,
+    });
+    expect(pending.decision).toMatchObject({
+      sourceResultId: completed.raw.id,
+      sourceInputId: completed.raw.inputId,
+      branchRootDecisionId: t.members[0]!.branchRootDecisionId,
+      targetInputId: null,
+      capacityState: "dormant",
+    });
+    expect(pending.decision.readyOrdinal).toBeGreaterThan(0);
+    const reservedSnapshot = allocationSnapshot(t.f.db);
+    expect(reserveMemberPending(t, completed).decision.id).toBe(
+      pending.decision.id,
+    );
+    expect(allocationSnapshot(t.f.db)).toEqual(reservedSnapshot);
+    const activated = activateOnePending(t);
+    expect(activated.decisionIds).toEqual([pending.decision.id]);
+    expect(fanoutScope(t.f.db, before.id)).toMatchObject({
+      waitEpoch: before.waitEpoch + 1,
+      currentControlInputId: before.currentControlInputId,
+      controlTurnCount: before.controlTurnCount,
+    });
+    const review = t.f.db.transaction((tx) =>
+      dbData.bindAgentTeamControllerControlInputInTransaction(tx, {
+        decisionId: pending.decision.id,
+        now: Date.now(),
+      }),
+    );
+    expect(review.execution.id).toBe(t.w.review.execution.id);
+    expect(fanoutScope(t.f.db, before.id).controlTurnCount).toBe(
+      before.controlTurnCount,
+    );
+    const chiefRun = admit(t.f.db, review.input.queuedMessageId, 58111);
+    const issued = fanoutScope(t.f.db, before.id);
+    expect(issued.controlTurnCount).toBe(before.controlTurnCount + 1);
+    const tokens = issued.fanoutState?.tokens;
+    if (tokens === undefined)
+      throw new Error("Actual issued token ledger missing");
+    expect(tokens).toHaveLength(3);
+    expect(
+      tokens.find(
+        (token) =>
+          token.spec.kind === "review" &&
+          token.spec.stageDecisionId === t.members[0]!.id,
+      ),
+    ).toMatchObject({
+      state: "consumed",
+      spec: {
+        kind: "review",
+        stageDecisionId: t.members[0]!.id,
+        branchRootDecisionId: t.members[0]!.branchRootDecisionId,
+      },
+      admission: {
+        kind: "control",
+        controlDecisionId: pending.decision.id,
+        inputId: review.input.id,
+        queuedMessageId: review.input.queuedMessageId,
+        originalRequestId: chiefRun.requestId,
+      },
+    });
+    expect(
+      tokens.find(
+        (token) =>
+          token.spec.kind === "review" &&
+          token.spec.stageDecisionId === t.members[1]!.id,
+      ),
+    ).toMatchObject({
+      state: "reserved",
+      binding: null,
+      spec: {
+        kind: "review",
+        stageDecisionId: t.members[1]!.id,
+        branchRootDecisionId: t.members[1]!.branchRootDecisionId,
+      },
+    });
+    expect(tokens.find((token) => token.spec.kind === "final")).toMatchObject({
+      state: "reserved",
+      binding: null,
+    });
+    const beforeSpecs = before.fanoutState?.tokens
+      .map((token) => token.spec)
+      .sort((a, b) => a.tokenKey.localeCompare(b.tokenKey));
+    expect(
+      tokens
+        .map((token) => token.spec)
+        .sort((a, b) => a.tokenKey.localeCompare(b.tokenKey)),
+    ).toEqual(beforeSpecs);
+    const afterIssued = allocationSnapshot(t.f.db);
+    expect(() =>
+      t.f.db.transaction((tx) =>
+        recordQueuedTaskRunsAdmittedInTransaction(tx, {
+          threadId: chiefRun.queue.threadId,
+          queuedMessages: [chiefRun.queue],
+          requestId: chiefRun.requestId,
+          source: chiefRun.source,
+        }),
+      ),
+    ).toThrow();
+    expect(allocationSnapshot(t.f.db)).toEqual(afterIssued);
+    const b = bindDeveloper(t.f, t.members[1]!.id);
+    const bCompleted = completedMemberRaw(t, b, 58112);
+    const bPending = reserveMemberPending(t, bCompleted);
+    expect(bPending.decision.branchRootDecisionId).toBe(
+      t.members[1]!.branchRootDecisionId,
+    );
+    expect(bPending.decision.targetInputId).toBeNull();
+    expect(fanoutScope(t.f.db, before.id)).toMatchObject({
+      currentControlInputId: review.input.id,
+      waitEpoch: before.waitEpoch + 1,
+      controlTurnCount: before.controlTurnCount + 1,
+      transitionCount: before.transitionCount,
+    });
+    expect(activateOnePending(t).decisionIds).not.toContain(
+      bPending.decision.id,
+    );
+    expect(t.f.db.select().from(agentTeamTasks).all()).toHaveLength(
+      afterIssued.agent_team_tasks!.length,
+    );
+  });
+  it("preserves both reverse-order cap2 raw facts and deterministically activates only the first ready member", () => {
+    const t = settledFork(58200, 2);
+    const a = bindDeveloper(t.f, t.members[0]!.id);
+    const b = bindDeveloper(t.f, t.members[1]!.id);
+    const before = fanoutScope(t.f.db, t.first.chief.scopeId);
+    const bDone = completedMemberRaw(t, b, 58210);
+    const bPending = reserveMemberPending(t, bDone);
+    const aDone = completedMemberRaw(t, a, 58211);
+    const aPending = reserveMemberPending(t, aDone);
+    expect(bPending.decision.readyOrdinal).toBeLessThan(
+      aPending.decision.readyOrdinal!,
+    );
+    expect(fanoutScope(t.f.db, before.id)).toMatchObject({
+      waitEpoch: before.waitEpoch,
+      currentControlInputId: before.currentControlInputId,
+      controlTurnCount: before.controlTurnCount,
+    });
+    const snapshot = allocationSnapshot(t.f.db);
+    expect(reserveMemberPending(t, aDone).decision.id).toBe(
+      aPending.decision.id,
+    );
+    expect(reserveMemberPending(t, bDone).decision.id).toBe(
+      bPending.decision.id,
+    );
+    expect(allocationSnapshot(t.f.db)).toEqual(snapshot);
+    expect(activateOnePending(t).decisionIds).toEqual([bPending.decision.id]);
+    const review = t.f.db.transaction((tx) =>
+      dbData.bindAgentTeamControllerControlInputInTransaction(tx, {
+        decisionId: bPending.decision.id,
+        now: Date.now(),
+      }),
+    );
+    admit(t.f.db, review.input.queuedMessageId, 58212);
+    const current = allocationSnapshot(t.f.db);
+    expect(() =>
+      t.f.db.transaction((tx) =>
+        dbData.bindAgentTeamControllerControlInputInTransaction(tx, {
+          decisionId: aPending.decision.id,
+          now: Date.now(),
+        }),
+      ),
+    ).toThrow();
+    expect(allocationSnapshot(t.f.db)).toEqual(current);
+    expect(fanoutScope(t.f.db, before.id).currentControlInputId).toBe(
+      review.input.id,
+    );
+    expect(fanoutScope(t.f.db, before.id).controlTurnCount).toBe(
+      before.controlTurnCount + 1,
+    );
+  });
+  it.each(["source-input", "request-generation", "current-visit"] as const)(
+    "rejects exact member %s corruption before pending or chief effects",
+    (mutation) => {
+      const t = settledFork(58300);
+      const a = bindDeveloper(t.f, t.members[0]!.id);
+      const completed = completedMemberRaw(t, a, 58310);
+      if (mutation === "source-input") {
+        const b = bindDeveloper(t.f, t.members[1]!.id);
+        t.f.db.$client
+          .prepare("UPDATE agent_team_task_results SET input_id=? WHERE id=?")
+          .run(b.inputId, completed.raw.id);
+      } else if (mutation === "request-generation")
+        t.f.db.$client
+          .prepare(
+            "UPDATE agent_team_task_results SET request_generation=request_generation+1 WHERE id=?",
+          )
+          .run(completed.raw.id);
+      else {
+        const root = t.f.db
+          .select()
+          .from(agentTeamGraphDecisions)
+          .where(eq(agentTeamGraphDecisions.id, t.members[0]!.id))
+          .get();
+        if (root?.branchState === null || root?.branchState === undefined)
+          throw new Error("Actual branch state missing");
+        t.f.db
+          .update(agentTeamGraphDecisions)
+          .set({
+            branchState: {
+              ...root.branchState,
+              currentVisitDecisionId: t.members[1]!.id,
+            },
+          })
+          .where(eq(agentTeamGraphDecisions.id, root.id))
+          .run();
+      }
+      const corrupted = allocationSnapshot(t.f.db);
+      expect(() => reserveMemberPending(t, completed)).toThrow();
+      expect(allocationSnapshot(t.f.db)).toEqual(corrupted);
+    },
+  );
+});
+
+function sourceFork(sequence: number) {
+  const specification =
+    "Full canonical specification\n" +
+    "Спецификация🙂\n".repeat(900) +
+    "CANONICAL_END";
+  const output =
+    "Stored prefix evidence\n" + "Полный отчёт🙂\n".repeat(1500) + "OUTPUT_END";
+  const f = fixture({
+    compiler: "fanout",
+    rework: 1,
+    maxTasks: 4,
+    maxTransitions: 3,
+    maxControlTurns: 5,
+    maxConcurrentStages: 2,
+  });
+  const first = dispatchReady(f, sequence, specification);
+  const w = stageReview(
+    f,
+    first.chief.scopeId,
+    first.reserved.decision.id,
+    sequence + 2,
+    "succeeded",
+    output,
+  );
+  const t = { f, first, w };
+  verifyFanout(t);
+  finish(f.db, w.reviewRun);
+  f.db.transaction((tx) =>
+    reconcileAgentTeamControllerInputInTransaction(tx, {
+      inputId: w.review.input.id,
+      now: Date.now(),
+    }),
+  );
+  const members = selectedSuccessors(t).sort((a, b) =>
+    a.edgeId!.localeCompare(b.edgeId!),
+  );
+  expect(members).toHaveLength(2);
+  return { ...t, members, specification, output };
+}
+
+describe("G3 A5 full scoped stage source", () => {
+  it("returns the entire canonical prefix only for its actual admitted leaf", () => {
+    const f = fixture({ compiler: "fanout" });
+    const specification =
+      "Exact root\n" + "Business context🙂\n".repeat(700) + "ROOT_END";
+    const first = dispatchReady(f, 59000, specification);
+    const stage = bindDeveloper(f, first.reserved.decision.id);
+    expect(() =>
+      dbData.getAgentTeamControllerStageSourceContext(f.db, stage.inputId),
+    ).toThrow();
+    const run = admit(f.db, stage.queuedMessageId, 59001);
+    const before = allocationSnapshot(f.db);
+    expect(
+      dbData.getAgentTeamControllerStageSourceContext(f.db, stage.inputId),
+    ).toMatchObject({
+      canonicalSpecification: {
+        stageDecisionId: first.reserved.decision.id,
+        taskId: first.reserved.task.id,
+        prompt: specification,
+      },
+      ordinaryActivation: {
+        kind: "canonical",
+        stageDecisionId: first.reserved.decision.id,
+        taskId: first.reserved.task.id,
+      },
+      currentStage: {
+        stageDecisionId: first.reserved.decision.id,
+        nodeId: "work",
+        roleId: "developer",
+        instructionsRevision: 0,
+      },
+      incoming: null,
+      ancestry: [],
+    });
+    expect(
+      dbData.listAgentTeamControllerStageSourceResults(f.db, {
+        inputId: stage.inputId,
+        limit: 1,
+      }),
+    ).toEqual([]);
+    expect(allocationSnapshot(f.db)).toEqual(before);
+    finish(f.db, run);
+    expect(() =>
+      dbData.getAgentTeamControllerStageSourceContext(f.db, stage.inputId),
+    ).toThrow();
+    expect(() =>
+      dbData.listAgentTeamControllerStageSourceResults(f.db, {
+        inputId: stage.inputId,
+        limit: 1,
+      }),
+    ).toThrow();
+  });
+
+  it("returns full original specification, full own activation and exact stored incoming evidence for each member", () => {
+    const t = sourceFork(59100);
+    for (const [ordinal, member] of t.members.entries()) {
+      const stage = bindDeveloper(t.f, member.id);
+      admit(t.f.db, stage.queuedMessageId, 59110 + ordinal);
+      const before = allocationSnapshot(t.f.db);
+      const context = dbData.getAgentTeamControllerStageSourceContext(
+        t.f.db,
+        stage.inputId,
+      );
+      const task = t.f.db
+        .select()
+        .from(agentTeamTasks)
+        .where(eq(agentTeamTasks.id, member.targetTaskId))
+        .get();
+      expect(context).toMatchObject({
+        canonicalSpecification: {
+          stageDecisionId: t.first.reserved.decision.id,
+          taskId: t.first.reserved.task.id,
+          prompt: t.specification,
+        },
+        ordinaryActivation: {
+          kind: "activation",
+          stageDecisionId: member.id,
+          taskId: member.targetTaskId,
+          prompt: task?.prompt,
+        },
+        currentStage: {
+          stageDecisionId: member.id,
+          nodeId: member.targetNodeId,
+          roleId: member.targetRoleId,
+          roleHash: member.targetRoleHash,
+        },
+        incoming: {
+          reviewDecisionId: t.w.producer.id,
+          sourceStageDecisionId: t.first.reserved.decision.id,
+          sourceResultId: t.w.raw.id,
+          sourceInputId: t.w.raw.inputId,
+          verifierInputId: t.w.review.input.id,
+          edgeId: member.edgeId,
+          verdict: "accepted",
+          businessOutcome: "failure",
+          verificationSourceHash: committedFanout(t).verificationSourceHash,
+        },
+        ancestry: [
+          {
+            stageDecisionId: t.first.reserved.decision.id,
+            reviewDecisionId: t.w.producer.id,
+            resultId: t.w.raw.id,
+            verificationSourceHash: committedFanout(t).verificationSourceHash,
+          },
+        ],
+      });
+      expect(context?.canonicalSpecification.prompt).toContain("CANONICAL_END");
+      const page = dbData.listAgentTeamControllerStageSourceResults(t.f.db, {
+        inputId: stage.inputId,
+        limit: 1,
+      });
+      expect(page).toHaveLength(1);
+      expect(page[0]).toMatchObject({
+        id: t.w.raw.id,
+        output: t.output,
+        outputTruncated: false,
+        evidence: verificationArgs(t.w).evidence,
+      });
+      expect(page[0]?.output).toContain("OUTPUT_END");
+      expect(
+        dbData.listAgentTeamControllerStageSourceResults(t.f.db, {
+          inputId: stage.inputId,
+          afterResultId: t.w.raw.id,
+          limit: 1,
+        }),
+      ).toEqual([]);
+      expect(allocationSnapshot(t.f.db)).toEqual(before);
+    }
+  });
+
+  it("keeps B source exact after A raw advanced the chief and rejects sibling or foreign cursors", () => {
+    const t = settledFork(59200, 2);
+    const a = bindDeveloper(t.f, t.members[0]!.id);
+    const completed = completedMemberRaw(t, a, 59210);
+    const pending = reserveMemberPending(t, completed);
+    const beforeChief = fanoutScope(t.f.db, t.first.chief.scopeId);
+    expect(activateOnePending(t).decisionIds).toEqual([pending.decision.id]);
+    const review = t.f.db.transaction((tx) =>
+      dbData.bindAgentTeamControllerControlInputInTransaction(tx, {
+        decisionId: pending.decision.id,
+        now: Date.now(),
+      }),
+    );
+    admit(t.f.db, review.input.queuedMessageId, 59211);
+    expect(fanoutScope(t.f.db, beforeChief.id).waitEpoch).toBe(
+      beforeChief.waitEpoch + 1,
+    );
+    const b = bindDeveloper(t.f, t.members[1]!.id);
+    admit(t.f.db, b.queuedMessageId, 59212);
+    const before = allocationSnapshot(t.f.db);
+    expect(
+      dbData.getAgentTeamControllerStageSourceContext(t.f.db, b.inputId)
+        ?.incoming?.sourceResultId,
+    ).toBe(t.w.raw.id);
+    expect(
+      dbData
+        .listAgentTeamControllerStageSourceResults(t.f.db, {
+          inputId: b.inputId,
+          limit: 100,
+        })
+        .map((row) => row.id),
+    ).toEqual([t.w.raw.id]);
+    for (const afterResultId of [completed.raw.id, "foreign-result", ""]) {
+      expect(() =>
+        dbData.listAgentTeamControllerStageSourceResults(t.f.db, {
+          inputId: b.inputId,
+          afterResultId,
+          limit: 1,
+        }),
+      ).toThrow();
+    }
+    for (const limit of [0, 101, 1.5, NaN]) {
+      expect(() =>
+        dbData.listAgentTeamControllerStageSourceResults(t.f.db, {
+          inputId: b.inputId,
+          limit,
+        }),
+      ).toThrow();
+    }
+    expect(
+      dbData.getAgentTeamControllerStageSourceContext(t.f.db, review.input.id),
+    ).toBeNull();
+    expect(
+      dbData.listAgentTeamControllerStageSourceResults(t.f.db, {
+        inputId: review.input.id,
+        limit: 100,
+      }),
+    ).toEqual([]);
+    expect(() =>
+      dbData.getAgentTeamControllerStageSourceContext(t.f.db, a.inputId),
+    ).toThrow();
+    expect(allocationSnapshot(t.f.db)).toEqual(before);
+  });
+
+  it.each([
+    "canonical-body",
+    "canonical-task",
+    "fork-receipt",
+    "branch-visit",
+    "branch-epoch",
+    "scope-cancel",
+    "owner-generation",
+    "request-generation",
+    "input-generation",
+    "native-session",
+    "execution-stop",
+    "scope-stop",
+    "environment-retired",
+  ])("fails closed without effects after %s mutation", (mutation) => {
+    const t = settledFork(59300, 2);
+    const member = t.members[0]!;
+    const stage = bindDeveloper(t.f, member.id);
+    admit(t.f.db, stage.queuedMessageId, 59310);
+    expect(
+      dbData.getAgentTeamControllerStageSourceContext(t.f.db, stage.inputId)
+        ?.canonicalSpecification.taskId,
+    ).toBe(t.first.reserved.task.id);
+    const sql = t.f.db.$client;
+    if (mutation === "canonical-body")
+      sql
+        .prepare("UPDATE agent_team_graph_decisions SET input=? WHERE id=?")
+        .run(
+          JSON.stringify([
+            { type: "text", text: "changed canonical", mentions: [] },
+          ]),
+          t.first.reserved.decision.id,
+        );
+    if (mutation === "canonical-task")
+      sql
+        .prepare(
+          "UPDATE agent_team_tasks SET prompt='changed canonical' WHERE id=?",
+        )
+        .run(t.first.reserved.task.id);
+    if (mutation === "fork-receipt")
+      sql
+        .prepare(
+          "UPDATE agent_team_task_results SET output='changed verified output' WHERE id=?",
+        )
+        .run(t.w.raw.id);
+    if (mutation === "branch-visit")
+      sql
+        .prepare(
+          "UPDATE agent_team_graph_decisions SET branch_state=json_set(branch_state,'$.currentVisitDecisionId',?) WHERE id=?",
+        )
+        .run(t.members[1]!.id, member.id);
+    if (mutation === "branch-epoch")
+      sql
+        .prepare(
+          "UPDATE agent_team_graph_decisions SET branch_state=json_set(branch_state,'$.branchCancelEpoch',1) WHERE id=?",
+        )
+        .run(member.id);
+    if (mutation === "scope-cancel")
+      sql
+        .prepare(
+          "UPDATE agent_team_graph_scopes SET cancel_epoch=cancel_epoch+1 WHERE id=?",
+        )
+        .run(t.first.chief.scopeId);
+    if (mutation === "owner-generation")
+      sql
+        .prepare(
+          "UPDATE agent_team_tasks SET generation=generation+1 WHERE id=?",
+        )
+        .run(t.f.accepted.task.id);
+    if (mutation === "request-generation")
+      sql
+        .prepare(
+          "UPDATE agent_team_requests SET generation=generation+1 WHERE id=?",
+        )
+        .run(t.f.accepted.request.id);
+    if (mutation === "input-generation")
+      sql
+        .prepare(
+          "UPDATE agent_team_managed_inputs SET request_generation=request_generation+1 WHERE id=?",
+        )
+        .run(stage.inputId);
+    if (mutation === "native-session")
+      sql
+        .prepare(
+          "UPDATE queued_task_runs SET provider_session_id='foreign-session' WHERE queued_message_id=?",
+        )
+        .run(stage.queuedMessageId);
+    if (mutation === "execution-stop")
+      sql
+        .prepare(
+          "UPDATE agent_team_task_executions SET stop_requested_at=1,stop_provider_id='codex' WHERE thread_id=?",
+        )
+        .run(stage.thread.id);
+    if (mutation === "scope-stop")
+      sql
+        .prepare(
+          "UPDATE agent_team_graph_scopes SET phase='cancel_pending' WHERE id=?",
+        )
+        .run(t.first.chief.scopeId);
+    if (mutation === "environment-retired")
+      sql
+        .prepare("UPDATE environments SET retire_at=1 WHERE id=?")
+        .run(t.f.accepted.request.originEnvironmentId);
+    const before = allocationSnapshot(t.f.db);
+    expect(() =>
+      dbData.getAgentTeamControllerStageSourceContext(t.f.db, stage.inputId),
+    ).toThrow();
+    expect(() =>
+      dbData.listAgentTeamControllerStageSourceResults(t.f.db, {
+        inputId: stage.inputId,
+        limit: 100,
+      }),
+    ).toThrow();
+    expect(allocationSnapshot(t.f.db)).toEqual(before);
+  });
+});
+
+function prefixChildReport(sequence: number) {
+  const f = fixture({ compiler: "fanout", children: true, maxTasks: 5 });
+  const specification =
+    "Actual same-D specification\n" +
+    "Full context🙂\n".repeat(900) +
+    "D_SPEC_END";
+  const first = dispatchReady(f, sequence, specification);
+  const developer = bindDeveloper(f, first.reserved.decision.id);
+  const run = admit(f.db, developer.queuedMessageId, sequence + 1);
+  const child = f.db.transaction((tx) =>
+    dbData.reserveAgentTeamChildTaskInTransaction(tx, {
+      parentTaskId: first.reserved.task.id,
+      parentGeneration: 0,
+      requestGeneration: 0,
+      delegationKey: "actual-A3-S",
+      roleId: "specialist",
+      prompt: "Check the canonical D input",
+    }),
+  );
+  let execution:
+    | ReturnType<typeof dbData.enqueueAgentTeamTaskInTransaction>
+    | undefined;
+  createThread(f.db, noopNotifier, {
+    projectId: PERSONAL_PROJECT_ID,
+    environmentId: f.accepted.request.originEnvironmentId,
+    providerId: "codex",
+    parentThreadId: developer.thread.id,
+    status: "pending",
+    beforeCommit: ({ tx, threadId }) => {
+      execution = dbData.enqueueAgentTeamTaskInTransaction(tx, {
+        taskId: child.id,
+        taskGeneration: 0,
+        requestGeneration: 0,
+        threadId,
+      });
+    },
+  });
+  if (execution === undefined)
+    throw new Error("Actual A3 child execution missing");
+  f.db.transaction((tx) =>
+    dbData.recordManagedYieldInTransaction(tx, {
+      inputId: developer.inputId,
+      requestId: run.requestId,
+      turnId: run.turnId,
+      source: run.source,
+      awaitedTaskIds: [child.id],
+    }),
+  );
+  finish(f.db, run);
+  f.db.transaction((tx) =>
+    reconcileAgentTeamControllerInputInTransaction(tx, {
+      inputId: developer.inputId,
+      now: Date.now(),
+    }),
+  );
+  const childRun = admit(f.db, execution.queuedMessageId, sequence + 2);
+  const output =
+    "Complete actual specialist report\n" +
+    "Source🙂\n".repeat(3000) +
+    "S_REPORT_END";
+  finalMessage(f.db, childRun, sequence + 2, output);
+  finish(f.db, childRun);
+  const raw = f.db.transaction((tx) =>
+    dbData.recordAgentTeamResultInTransaction(tx, {
+      queuedMessageId: childRun.queue.id,
+      requestId: childRun.requestId,
+      turnId: childRun.turnId,
+      source: childRun.source,
+      terminalState: "succeeded",
+      output,
+      outputEventSequence: sequence + 2,
+      outputTruncated: false,
+    }),
+  ).result;
+  if (raw === null) throw new Error("Actual A3 child raw missing");
+  return {
+    f,
+    first,
+    developer,
+    run,
+    child,
+    childRun,
+    raw,
+    output,
+    specification,
+  };
+}
+function enqueuePrefixContinuation(t: ReturnType<typeof prefixChildReport>) {
+  const continuation = t.f.db.transaction((tx) =>
+    dbData.enqueueAgentTeamContinuationInTransaction(tx, {
+      yieldInputId: t.developer.inputId,
+    }),
+  );
+  if (continuation === null)
+    throw new Error("Actual same-D continuation missing");
+  return continuation;
+}
+describe("G3 A3 A5 actual managed continuation", () => {
+  it("rearms once and admits real D after S without changing control counts or immutable stage anchors", () => {
+    const t = prefixChildReport(59400);
+    const before = fanoutScope(t.f.db, t.first.chief.scopeId);
+    const continuation = enqueuePrefixContinuation(t);
+    const rearmed = t.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, t.first.reserved.decision.id))
+      .get();
+    expect(rearmed).toMatchObject({
+      targetInputId: t.developer.inputId,
+      targetQueuedMessageId: t.developer.queuedMessageId,
+      capacityState: "dormant",
+      admissionLease: {
+        binding: {
+          inputId: continuation.input.id,
+          queuedMessageId: continuation.input.queuedMessageId,
+          executionId: continuation.execution.id,
+        },
+        admission: null,
+      },
+    });
+    expect(continuation.execution.threadId).toBe(t.developer.thread.id);
+    expect(continuation.input.resultIds).toEqual([t.raw.id]);
+    const snapshot = allocationSnapshot(t.f.db);
+    expect(enqueuePrefixContinuation(t)).toMatchObject({
+      input: { id: continuation.input.id },
+      created: false,
+    });
+    expect(allocationSnapshot(t.f.db)).toEqual(snapshot);
+    expect(() =>
+      dbData.getAgentTeamControllerStageSourceContext(
+        t.f.db,
+        continuation.input.id,
+      ),
+    ).toThrow();
+    const currentRun = admit(t.f.db, continuation.input.queuedMessageId, 59403);
+    const current = fanoutScope(t.f.db, before.id);
+    expect(current).toMatchObject({
+      controlTurnCount: before.controlTurnCount,
+      transitionCount: before.transitionCount,
+      waitEpoch: before.waitEpoch,
+      currentControlInputId: before.currentControlInputId,
+    });
+    expect(current.fanoutState?.tokens).toEqual(before.fanoutState?.tokens);
+    const afterIssued = allocationSnapshot(t.f.db);
+    expect(enqueuePrefixContinuation(t)).toMatchObject({
+      input: { id: continuation.input.id },
+      created: false,
+    });
+    expect(allocationSnapshot(t.f.db)).toEqual(afterIssued);
+    expect(
+      dbData.getAgentTeamControllerStageSourceContext(
+        t.f.db,
+        continuation.input.id,
+      ),
+    ).toMatchObject({
+      canonicalSpecification: {
+        prompt: t.specification,
+        taskId: t.first.reserved.task.id,
+      },
+      currentStage: { stageDecisionId: t.first.reserved.decision.id },
+      incoming: null,
+      ancestry: [],
+    });
+    expect(
+      dbData.listAgentTeamResultsForInput(t.f.db, {
+        inputId: continuation.input.id,
+        limit: 1,
+      }),
+    ).toMatchObject([{ id: t.raw.id, output: t.output }]);
+    expect(
+      dbData.listAgentTeamControllerStageSourceResults(t.f.db, {
+        inputId: continuation.input.id,
+        afterResultId: t.raw.id,
+        limit: 1,
+      }),
+    ).toEqual([]);
+    expect(() =>
+      dbData.getAgentTeamControllerStageSourceContext(
+        t.f.db,
+        t.developer.inputId,
+      ),
+    ).toThrow();
+    expect(() =>
+      dbData.listAgentTeamControllerStageSourceResults(t.f.db, {
+        inputId: continuation.input.id,
+        afterResultId: "foreign-result",
+        limit: 1,
+      }),
+    ).toThrow();
+    expect(() =>
+      t.f.db.transaction((tx) =>
+        recordQueuedTaskRunsAdmittedInTransaction(tx, {
+          threadId: currentRun.queue.threadId,
+          queuedMessages: [currentRun.queue],
+          requestId: currentRun.requestId,
+          source: currentRun.source,
+        }),
+      ),
+    ).toThrow();
+    expect(allocationSnapshot(t.f.db)).toEqual(afterIssued);
+    finalMessage(
+      t.f.db,
+      currentRun,
+      59403,
+      "Actual current D continuation completed",
+    );
+    finish(t.f.db, currentRun);
+    const completed = t.f.db.transaction((tx) =>
+      dbData.recordAgentTeamResultInTransaction(tx, {
+        queuedMessageId: currentRun.queue.id,
+        requestId: currentRun.requestId,
+        turnId: currentRun.turnId,
+        source: currentRun.source,
+        terminalState: "succeeded",
+        output: "Actual current D continuation completed",
+        outputEventSequence: 59403,
+        outputTruncated: false,
+      }),
+    ).result;
+    expect(completed).toMatchObject({
+      inputId: continuation.input.id,
+      taskId: t.first.reserved.task.id,
+    });
+    expect(
+      t.f.db
+        .select()
+        .from(agentTeamTaskResults)
+        .all()
+        .filter((row) => row.inputId === t.developer.inputId),
+    ).toEqual([]);
+  });
+
+  it.each([
+    "stale-native",
+    "scope-stop",
+    "execution-stop",
+    "request-generation",
+    "foreign-yield-membership",
+  ])("does not rearm on %s", (mutation) => {
+    const t = prefixChildReport(59500);
+    const sql = t.f.db.$client;
+    if (mutation === "stale-native")
+      sql
+        .prepare(
+          "UPDATE queued_task_runs SET request_id=? WHERE queued_message_id=?",
+        )
+        .run(
+          encodeClientTurnRequestIdNumber({ value: 59999 }),
+          t.developer.queuedMessageId,
+        );
+    if (mutation === "scope-stop")
+      sql
+        .prepare(
+          "UPDATE agent_team_graph_scopes SET phase='cancel_pending' WHERE id=?",
+        )
+        .run(t.first.chief.scopeId);
+    if (mutation === "execution-stop")
+      sql
+        .prepare(
+          "UPDATE agent_team_task_executions SET stop_requested_at=1,stop_provider_id='codex' WHERE thread_id=?",
+        )
+        .run(t.developer.thread.id);
+    if (mutation === "request-generation")
+      sql
+        .prepare(
+          "UPDATE agent_team_requests SET generation=generation+1 WHERE id=?",
+        )
+        .run(t.f.accepted.request.id);
+    if (mutation === "foreign-yield-membership")
+      sql
+        .prepare(
+          "UPDATE agent_team_managed_inputs SET awaited_task_ids=? WHERE id=?",
+        )
+        .run(JSON.stringify([t.f.accepted.task.id]), t.developer.inputId);
+    const before = allocationSnapshot(t.f.db);
+    let continuation: ReturnType<
+      typeof dbData.enqueueAgentTeamContinuationInTransaction
+    > = null;
+    try {
+      continuation = t.f.db.transaction((tx) =>
+        dbData.enqueueAgentTeamContinuationInTransaction(tx, {
+          yieldInputId: t.developer.inputId,
+        }),
+      );
+    } catch {}
+    expect(continuation).toBeNull();
+    expect(allocationSnapshot(t.f.db)).toEqual(before);
+  });
+
+  it.each([
+    "foreign-result-membership",
+    "stale-branch",
+    "scope-stop",
+    "native-source",
+  ])("rolls actual queued admission back on %s", (mutation) => {
+    const t = prefixChildReport(59600);
+    const continuation = enqueuePrefixContinuation(t);
+    const sql = t.f.db.$client;
+    if (mutation === "foreign-result-membership")
+      sql
+        .prepare("UPDATE agent_team_managed_inputs SET result_ids=? WHERE id=?")
+        .run(JSON.stringify(["foreign-result"]), continuation.input.id);
+    if (mutation === "stale-branch")
+      sql
+        .prepare(
+          "UPDATE agent_team_graph_decisions SET branch_state=json_set(branch_state,'$.currentVisitDecisionId',?) WHERE id=?",
+        )
+        .run(t.first.chief.bound.decision.id, t.first.reserved.decision.id);
+    if (mutation === "scope-stop")
+      sql
+        .prepare(
+          "UPDATE agent_team_graph_scopes SET phase='cancel_pending' WHERE id=?",
+        )
+        .run(t.first.chief.scopeId);
+    if (mutation === "native-source")
+      sql
+        .prepare(
+          "UPDATE queued_task_runs SET provider_session_id='stale-source' WHERE queued_message_id=?",
+        )
+        .run(t.developer.queuedMessageId);
+    const before = allocationSnapshot(t.f.db);
+    expect(() =>
+      admit(t.f.db, continuation.input.queuedMessageId, 59603),
+    ).toThrow();
+    expect(allocationSnapshot(t.f.db)).toEqual(before);
+  });
 });

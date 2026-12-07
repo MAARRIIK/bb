@@ -497,6 +497,19 @@ function registerGraphScopeForVersionInTransaction(
       compilerVersion: controllerContext?.compiled.version ?? null,
       compiledPlanHash:
         controllerContext === null ? null : hash(controllerContext.compiled),
+      fanoutState:
+        compilerVersion === "controller-fanout-v1"
+          ? {
+              version: 1,
+              revision: 0,
+              nextReadyOrdinal: 1,
+              forkReviewDecisionId: null,
+              fairness: { lastAdmitted: null, controlPreferenceUsed: false },
+              aggregateFailure: null,
+              closeWorkIntent: null,
+              tokens: [],
+            }
+          : null,
       currentControlInputId: null,
       definitionHash: hash(definition),
       graphHash: hash(definition.execution),
@@ -563,6 +576,20 @@ export function registerAgentTeamControllerCyclesGraphScopeInTransaction(
     args,
     2,
     "controller-sequential-cycles-v1",
+  );
+}
+
+export function registerAgentTeamControllerFanoutGraphScopeInTransaction(
+  tx: DbTransaction,
+  args: Parameters<
+    typeof registerAgentTeamControllerCyclesGraphScopeInTransaction
+  >[1],
+) {
+  return registerGraphScopeForVersionInTransaction(
+    tx,
+    args,
+    2,
+    "controller-fanout-v1",
   );
 }
 

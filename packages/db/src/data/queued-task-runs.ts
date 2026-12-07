@@ -19,6 +19,7 @@ import {
 } from "../schema.js";
 import type { QueuedThreadMessageRow } from "./queued-thread-messages.js";
 import { queryInSqliteVariableBatches } from "./sqlite-variable-batches.js";
+import { recordAgentTeamControllerInputAdmittedInTransaction } from "./agent-team-controller-graph.js";
 
 export type QueuedTaskRunRow = typeof queuedTaskRuns.$inferSelect;
 
@@ -236,6 +237,13 @@ export function recordQueuedTaskRunsAdmittedInTransaction(
     .all();
   if (changed.length !== ordinary.length)
     throw new Error("A queued task was already admitted or cancelled");
+  recordAgentTeamControllerInputAdmittedInTransaction(tx, {
+    changedQueuedMessageIds: changed.map((row) => row.id),
+    requestId: args.requestId,
+    source: args.source,
+    threadId: args.threadId,
+    now: Date.now(),
+  });
   return changed.map((row) => row.id);
 }
 
