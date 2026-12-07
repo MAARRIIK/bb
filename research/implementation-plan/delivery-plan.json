@@ -64,7 +64,7 @@
       "sourceCheckpoint": {
         "commit": "bed6f686dc4fa3ea726323eba980068634d177d6",
         "verifiedScope": "Private native sign-in plus owner-scoped public server/SDK/CLI snapshots, no-store and guarded revoke/capture. Server79/final ownerHTTP9/CLI5/SDK6/contract1; package types/lint and server/SDK/CLI builds passed; independent review closed plugin-revoke P1. Public start OFF.",
-        "remaining": "Native orphan retirement/restart adoption, three actual accounts, UI and full conformance; public start remains OFF until security/recovery acceptance.",
+        "remaining": "R9 bounded kernel source check 78 plus review GO is not full M2b: manager/physical proof remains pending. Native orphan retirement/restart adoption, three actual accounts, UI and full conformance remain open; public start remains OFF until security/recovery acceptance.",
         "additionalSourceCheckpoints": [
           {
             "commit": "b5eace2a",
@@ -449,31 +449,22 @@
         "commit": "c004ea80",
         "verifiedScope": "Sequential same-chief review of D/F, atomic verified outcome and F/final reservation, exact native source/claims, full stored failure context and explicit final through existing M3 once. DB1186/focused56 overlap; server connected5, final coordinator rerun5, types/lint and independent review passed. Earlier delegation/Stop checkpoints remain3c4e3c13/a40fc143. Separate controlled-native same-conversation context refresh/request-identity checked in 63f14d90 + fix 11c8349b: 437 passed, 1 Linux skip, 0 failed; original orphan WIP remains RED and excluded. Bounded rejected-stage rework separately verified in 38d39278/806f14f2/d5835635: same-chief bounded rework; full source20k/original spec9k read in checks (not product limits). Success D2→explicit final→M3 result once. Exhaustion Stop ACK precedes physical failed team queue and creates no root/origin receipt; next ordinary origin request is admitted once. Success dependencies unchanged. DB36 focused/full DB1230; SERVER12 (legacy7+G1 five), Guide76, type/lint/build passed. Independent review had no findings across six exact hashes.",
         "evidence": "team-implementation/m4-same-chief-data-final/manifest.json; team-implementation/m4-same-chief-server-final-manifest.json; team-implementation/m4-same-chief-final-independent-review.json; team-implementation/m4-same-chief-coordinator-final.json",
-        "remaining": "G3 domain/compiler-static-metadata proof is bounded; next integrate G3 DATA/server paths. General fanout/join/nested regions/workspace policy, actual native overlap, public graph, and full M4 remain open. M2b V2 remains pending; public graph stays OFF.",
+        "remaining": "A0/A2 remain TMP-only (44 + 241 checks) with bounded independent review GO; generated schema dependencies remain unpromoted. G3 domain/compiler-static-metadata proof is bounded; next integrate G3 DATA/server paths. General fanout/join/nested regions/workspace policy, actual native overlap, public graph, and full M4 remain open. M2b V2 remains pending; public graph stays OFF.",
         "additionalSourceCheckpoints": [
           {
-            "commits": [
-              "63f14d90",
-              "11c8349b"
-            ],
+            "commits": ["63f14d90", "11c8349b"],
             "verifiedScope": "Controlled-native same-conversation context refresh and request identity; broad explicit source checks 437 passed, 1 Linux skip, 0 failed. Original orphan WIP remains RED and excluded.",
             "evidence": "team-implementation/m4-native-context-evidence/",
             "limits": "Source proof only; public graph remains OFF and full M4 remains open."
           },
           {
-            "commits": [
-              "8310258a"
-            ],
+            "commits": ["8310258a"],
             "verifiedScope": "Internal graph-chat seam source proof: durable compiler pin across capture/replay/admit/start/running; 93 tests plus 5 post-DATA-V6 checks and global DB types/lint passed. Public manual wrappers still reject graph.",
             "evidence": "team-implementation/m4-graph-chat-seam-evidence/; /tmp/m4-graph-chat-seam/final-report.json",
             "limits": "G1 now has a separate bounded proof (38d39278/806f14f2/d5835635); public graph remains OFF; no actual native SDK/live/install proof or full M4 acceptance."
           },
           {
-            "commits": [
-              "38d39278",
-              "806f14f2",
-              "d5835635"
-            ],
+            "commits": ["38d39278", "806f14f2", "d5835635"],
             "verifiedScope": "Bounded rejected-stage rework for the same chief after reading full source20k and original spec9k in checks (not product limits). Success D2→explicit final→M3 result once; exhaustion Stop ACK precedes physical failed team queue and creates no root/origin result receipt; next ordinary origin request is admitted once. Success dependencies unchanged. DB36 focused/full DB1230; SERVER connected12 includes legacy7 plus G1 five; Guide76, types/lint/build passed. Independent review ad420478… found no issues across exact six source hashes.",
             "evidence": "team-implementation/m4-rework-producer-evidence/; team-implementation/m4-rework-delegation-evidence/; team-implementation/m4-g1-server-evidence/",
             "limits": "Bounded source proof only. Public graph remains OFF; no actual native SDK/live/install proof; full M4 remains open."
@@ -557,13 +548,16 @@
         "remaining": "Graph editor, complete graph UI, remaining work panels, desktop/iOS visual checks, full M5 and all41 product acceptance.",
         "additionalSourceCheckpoints": [
           {
-            "commits": [
-              "4743709e",
-              "a52ba1eb"
-            ],
+            "commits": ["4743709e", "a52ba1eb"],
             "verifiedScope": "Manual-v0 role editing and worker CRUD: immutable unique chief and workers with explicit account/model assignment; caps/delegation cannot auto-widen; graph structure locked. UI61, typecheck, full app lint and build passed.",
             "evidence": "team-implementation/m5-role-routing-evidence/; team-implementation/m5-role-policy-evidence/",
             "limits": "Source proof only; public graph remains OFF; full M5 and all41 product criteria remain open."
+          },
+          {
+            "commit": "e4690ed4",
+            "verifiedScope": "Restored plugin runtime in Ladle and isolated the PromptBox live skills command story. Focused geometry report covers 18 viewport variants with controls contained, non-overlapping and tappable; isolated-space/Escape report confirms focus restoration and closed menu.",
+            "evidence": "team-implementation/m5-slash-browser-composer-geometry-r3.json; team-implementation/m5-slash-browser-isolated-space-escape-r2.json",
+            "limits": "Bounded Ladle/story proof only. Does not complete app-wide responsive/accessibility acceptance or M5; desktop/iOS checks and remaining panels stay open."
           }
         ]
       }
@@ -580,13 +574,19 @@
       "sourceCheckpoint": {
         "commit": "767007d55845db843484bee494e88993c228861c",
         "verifiedScope": "Duration/kind usage transport and version/account-gated Codex banked-reset adapter with fake-only tests; other-provider capability research.",
-        "remaining": "Exact account-quota observation/cache reader source proof added in 9399895f; M6 UI/consumer resourceRefs account filtering plan/test freeze remains in progress. Common durable manual/auto operation/ledger, scheduler and UI/SDK/CLI remain open. Agents must not redeem real grants or enable user autoreset, including QA/M8.",
+        "remaining": "Quota observation consumer and rendering source checkpoint 9e4c59f7 is checked (446 Account Pool + 72 Provider Usage; types/lints6 tasks). Exact selected-account resourceRefs refresh UI wiring is in progress. Common durable manual/auto operation/ledger, scheduler and UI/SDK/CLI remain open. Agents must not redeem real grants or enable user autoreset, including QA/M8.",
         "additionalSourceCheckpoints": [
           {
             "commit": "9399895f",
             "verifiedScope": "Exact quota observations and cached account reader. Full account-pool suite 440/440, parity 1/1, six types/lint tasks passed.",
             "evidence": "team-implementation/m6-source-account-pool-tests.json; team-implementation/m6-source-parity-tests.json; team-implementation/m6-source-types-lint.log",
             "limits": "Backend read/source proof only. M6 UI/consumer resourceRefs exact account filtering plan/test freeze remains open; no manual reset UI/SDK/CLI or auto-reset acceptance. No real reset/autoreset was performed or enabled."
+          },
+          {
+            "commit": "9e4c59f7",
+            "verifiedScope": "Exact window/provenance rendering, unknown versus zero, approximate labels, safe timestamps and accessible quota descriptions; cold consumer publication/context guards and exact resourceRefs validation/response ownership. Full source AccountPool446 and ProviderUsage72 passed, typecheck/lint/typedlint6 tasks passed with4 existing regular lint warnings.",
+            "evidence": "team-implementation/m6-observation-ui-source-evidence/source-verification.json; team-implementation/m6-integrated-account-pool-tests.json; team-implementation/m6-integrated-provider-usage-tests.json; team-implementation/m6-integrated-types-lint.log",
+            "limits": "Source proof only; selected-account refresh UI wiring, durable reset/autoreset service, browser/installed proof and full M6 remain open. No real resets/autoreset used."
           }
         ]
       }
@@ -597,14 +597,22 @@
       "dependsOn": ["M1", "M2a"],
       "parallelWith": ["M3", "M4", "M5", "M6"],
       "gate": "Prepared branch diff integrated; provider contracts, fake browser failures and manual-login UI tested; no password automation",
-      "status": "planned",
+      "status": "in_progress",
       "features": ["F21", "F40"],
       "taskKey": "AIDE-17",
       "sourceCheckpoint": {
         "commit": "d32360de",
         "verifiedScope": "MW1 final14 exact source files archived in team-implementation/mw1-final-source-evidence/final-manifest.json and team-implementation/mw1-final-source-evidence/independent-review.json (manifest ac74…, patch f558…, review 89d47a18…) found no blocking findings. Repo checks app56/56, contract17/17, types3 tasks, lint1958 files 0 errors/0 warnings, build exit0 compiler enabled (cache EPERM and chunk warnings only). Native IPC24 reused exact-identical files plus isolated test from /tmp/mw1-atomic-exec-r1; Electron mocked. UI exposes manual entries for Claude Web/Kimi Web/Qwen Web/DeepSeek Web.",
         "evidence": "team-implementation/mw1-source-tests.json; team-implementation/mw1-source-contract-tests.json; team-implementation/mw1-source-types.log; team-implementation/mw1-source-lint.log; team-implementation/mw1-source-build.log",
-        "limits": "MW1 is a manual-entry UI slice only: no routable provider catalog, private profile, proven account/session isolation, installed native/browser proof, or completed login. MW remains planned/incomplete; M5 remains in_progress. Next MW2/UI needs routing contracts/catalog, private profile and account/host/session isolation plus manual login/cancel/status/logout. M2b V2/session contract remains pending where required. No password automation."
+        "limits": "MW1 is a manual-entry UI slice; MW2A is a bounded DeepSeek manual route with session-generation and failure-cleanup source proof. Neither proves routable four-provider catalog, private profile, account/session isolation, installed native/browser proof or actual login. MW remains planned/incomplete. M2b V2/session contract remains pending where required. No live auth or password automation.",
+        "additionalSourceCheckpoints": [
+          {
+            "commit": "8248ed3d",
+            "verifiedScope": "MW2A bounded manual DeepSeek route/source checks: DeepSeek148/148, Browser Automation116/116, generation contract1/1; scoped types/lints passed. Independent review 19fe… GO for the exact admitted-session cleanup correction, with no findings.",
+            "evidence": "team-implementation/mw2a-final-source-evidence/{manifest.json,source-verification.json,independent-review.json}; team-implementation/mw2a-source-deepseek-tests.json; team-implementation/mw2a-source-browser-tests.json; team-implementation/mw2a-source-contract-tests.json; team-implementation/mw2a-source-types-lint.log",
+            "limits": "Source tests/review only; actualLogin=false, installation=false, resetUsed=false. Shared desktop cookie jar, no account isolation. MW2B four-provider catalog/adapters remain open."
+          }
+        ]
       }
     },
     {
@@ -629,9 +637,7 @@
     {
       "id": "M8",
       "title": "Update the existing local IDE and verify all implemented functions before DMG/DEB/EXE readiness",
-      "dependsOn": [
-        "M7"
-      ],
+      "dependsOn": ["M7"],
       "status": "planned",
       "taskKey": "AIDE-20",
       "features": [
@@ -1355,7 +1361,7 @@
       "milestones": ["MW", "M5", "M7"],
       "existingService": "MW1 final14 manual website onboarding UI source slice integrated from the prepared WEB work; this is not provider routing or completed login.",
       "implementationWork": "Интеграция уже разрешённой prepared WEB branch с отдельной вкладкой и manual flow; account/host/session guards; password autofill остаётся отключённым.",
-      "remainingGap": "MW1 exposes only manual website entries for Claude/Kimi/Qwen/DeepSeek. Add routable provider catalog/contracts, private profiles, account/host/session isolation, native installed/browser proof, actual manual login/cancel/status/logout and regression coverage. automaticPassword=false; no password automation.",
+      "remainingGap": "MW1 provides manual entries for Claude/Kimi/Qwen/DeepSeek; MW2A (`8248ed3d`) adds bounded DeepSeek manual routing bound to the selected desktop session/generation with cancel/abort and admitted-session cleanup (148+116+1 focused checks, scoped types/lints, independent cleanup review GO). This remains source-only: actualLogin=false, no installed browser proof or account isolation. MW2B four-provider routable catalog/manual adapters, private profiles, account/host/session isolation and login/status/logout acceptance remain open. automaticPassword=false; no password automation.",
       "acceptanceTests": [
         "После интеграции WEB connection manual login/cancel/status/logout работают через reviewed contract.",
         "Никакого автоматического ввода/хранения паролей; automaticPassword остаётся false.",
@@ -1671,9 +1677,9 @@
       "id": "F31",
       "feature": "Расход, лимиты, refresh",
       "milestones": ["M2a", "M2b", "M6"],
-      "existingService": "provider-usage discovery/normalization/RPC; source plugins implement real reads; sdk system.usageLimits — прежняя aggregated surface.",
+      "existingService": "provider-usage discovery/normalization/RPC; source plugins implement real reads. Source checkpoint9e4c59f7 adds shared quota observations, precise duration/provenance rendering, unknown versus zero, defensive timestamps, accessible summaries and guarded exact resourceRefs consumer. Source446+72 tests and types/lints6 tasks passed.",
       "implementationWork": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. На экранах «Модели и аккаунты» и «Расход и лимиты» показывать одинаковые независимые окна account «За 5 часов» и «За неделю» из общего наблюдения, с отдельными remaining/resetsAt/source/observedAt. Provider сообщает windowDuration/resource/scope/account; не угадывать по provider name/тарифу. Unknown/unsupported/stale/error явны; shared quota не дублировать и не суммировать.",
-      "remainingGap": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. На экранах «Модели и аккаунты» и «Расход и лимиты» показывать одинаковые независимые окна account «За 5 часов» и «За неделю» из общего наблюдения, с отдельными remaining/resetsAt/source/observedAt. Provider сообщает windowDuration/resource/scope/account; не угадывать по provider name/тарифу. Unknown/unsupported/stale/error явны; shared quota не дублировать и не суммировать.",
+      "remainingGap": "Wire explicit selected-account resourceRefs refresh actions without collecting sibling profiles, preserve sibling UI cache and reject late identity changes. Finish Russian labels, browser/installed proof and full table/scope-sharing acceptance. Usage refresh is distinct from reset; shared quota must not be summed or double counted. Existing sdk system.usageLimits remains a separate legacy aggregated surface.",
       "acceptanceTests": [
         "Недоступный source сохраняет last observation/freshness и error отдельно.",
         "Refresh одной строки не читает другие аккаунты.",
@@ -1857,9 +1863,9 @@
       "id": "F36",
       "feature": "Поиск и command palette",
       "milestones": ["M5"],
-      "existingService": "Core thread search index/routes/SDK; prompt history; app command palette preferences.",
+      "existingService": "Core thread search index/routes/SDK; prompt history; app command palette preferences. Commit `e4690ed4` restores plugin runtime in Ladle and isolates PromptBox live skill command story; this is a bounded story proof, not full search integration.",
       "implementationWork": "Typed bounded aggregation существующих project/thread/file/command sources; project/host scope, paging, abort/stale guards, единые open/command API.",
-      "remainingGap": "Новый global search соединяет typed sources и bounded paging; UI поиск по seed text не доказательство full text/host search. Сохранить project scope и командный registry.",
+      "remainingGap": "Ladle isolated live skills command story is verified at `e4690ed4`; 18 viewport variants remained contained/non-overlapping/tappable. Новый global search всё ещё соединяет typed sources и bounded paging; UI story не доказывает full text/host search. Сохранить project scope и командный registry.",
       "acceptanceTests": [
         "Query scope не раскрывает чужой проект/архив вне фильтра.",
         "Stale async response не заменяет более новый search.",
@@ -1884,6 +1890,14 @@
         },
         {
           "path": "bb-ide-design/apps/app/src/lib/command-palette/palette-preferences.ts",
+          "line": 1
+        },
+        {
+          "path": "bb-ide-design/apps/app/src/components/promptbox/PromptBoxInternal.stories.tsx",
+          "line": 1090
+        },
+        {
+          "path": "bb-ide-design/apps/app/.ladle/vite.config.ts",
           "line": 1
         }
       ],
@@ -1933,9 +1947,9 @@
       "id": "F38",
       "feature": "Accessibility, responsive layout, motion",
       "milestones": ["M5", "M7"],
-      "existingService": "Prototype controls and MOTION contract; production responsive overlay tests/persistent drawer policy уже есть.",
+      "existingService": "Prototype controls and MOTION contract; production responsive overlay tests/persistent drawer policy уже есть. Bounded Ladle geometry/focus proof at `e4690ed4` covers the isolated live-skills composer story only.",
       "implementationWork": "Перенести внешний вид на sanctioned theme/typography и общий persistent responsive drawer. New graph drag нуждается в keyboard alternatives; browser metrics старого макета не доказательство production a11y.",
-      "remainingGap": "Перенести внешний вид на sanctioned theme/typography и общий persistent responsive drawer. New graph drag нуждается в keyboard alternatives; browser metrics старого макета не доказательство production a11y.",
+      "remainingGap": "`e4690ed4` verifies 18 isolated composer viewport variants (contained, non-overlapping, tappable) and Escape closes the menu with focus restored. This is not app-wide or iOS accessibility proof. Перенести внешний вид на sanctioned theme/typography и общий persistent responsive drawer. New graph drag нуждается в keyboard alternatives; browser metrics старого макета не доказательство production a11y.",
       "acceptanceTests": [
         "Keyboard-only happy/error flows без focus loss/trap.",
         "Screen reader labels/status/validation live regions проверены.",
@@ -1961,6 +1975,14 @@
         {
           "path": "bb-ide-design/AGENTS.md",
           "line": 47
+        },
+        {
+          "path": "bb-ide-design/apps/app/src/components/promptbox/PromptBoxInternal.stories.tsx",
+          "line": 1090
+        },
+        {
+          "path": "bb-ide-design/apps/app/.ladle/vite.config.ts",
+          "line": 1
         }
       ],
       "implementationStatus": "planned"
