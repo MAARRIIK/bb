@@ -245,16 +245,29 @@ process.send?.({cleaned:true},()=>process.exit(0));}catch{process.send?.({cleane
   return { root, starts, run, pulses };
 }
 
-it("denies replacement admission after actual daemon death until its surviving writer has trusted retirement proof", async () => {
-  const f = await fixture(false);
-  const original = await f.run("original-session");
-  expect(original.result.admitted).toBe(true);
-  const before = await f.pulses();
-  const exited = new Promise((resolve) => original.child.once("exit", resolve));
-  original.child.kill("SIGKILL");
-  await exited;
-  await expect.poll(f.pulses).toBeGreaterThan(before);
-  const replacement = await f.run("replacement-session");
-  expect(replacement.result.admitted).toBe(false);
-  expect((await readFile(f.starts, "utf8")).trim().split("\n")).toHaveLength(1);
-}, 45_000);
+it.each([
+  {
+    name: "surviving writer",
+    leaderExits: false,
+  },
+  {
+    name: "surviving grandchild writer after direct leader exit",
+    leaderExits: true,
+  },
+])(
+  "denies replacement admission after actual daemon death until its $name has trusted retirement proof",
+  async ({ leaderExits }) => {
+    const f = await fixture(leaderExits);
+    const original = await f.run("original-session");
+    expect(original.result.admitted).toBe(true);
+    const before = await f.pulses();
+    const exited = new Promise((resolve) => original.child.once("exit", resolve));
+    original.child.kill("SIGKILL");
+    await exited;
+    await expect.poll(f.pulses).toBeGreaterThan(before);
+    const replacement = await f.run("replacement-session");
+    expect(replacement.result.admitted).toBe(false);
+    expect((await readFile(f.starts, "utf8")).trim().split("\n")).toHaveLength(1);
+  },
+  45_000,
+);

@@ -2401,6 +2401,21 @@
     },
     "remaining": "SERVER S1 remains isolated; S2 evaluationLock/ready commit plus deferred Stop/source fences, global/host cap1/2 matrix, protected branch rework/final, Stop/restart/public graph and full M4 remain open. No live install or real reset/autoreset."
   },
+  "lateFanoutReviewActivationSourceProof": {
+    "date": "2026-12-07",
+    "baseCommit": "a87b4ec0079c002ebd775d388b2b1cae5175ef92",
+    "scope": "Ordinary late fork-member raw reservation reuses exact current-chief reconciliation to bind its existing reserved review token; stage reconcile emits only the exactly selected decision.",
+    "evidence": "team-implementation/m4-late-review-activation-evidence/source-manifest.json",
+    "checks": {
+      "semanticRedFailures": 5,
+      "redControlsPassed": 17,
+      "fanoutFileGreen": 118,
+      "fullDBGreen": 1431,
+      "dbAndRuntimeTypecheckTypedLint": 4,
+      "managerOrphanKeeperCases": 2
+    },
+    "remaining": "Connected ready/cold passes the previous activation timeout but the full scenario still fails at subsequent member managed_verify, explicitly disabled by the atomic reservation unit. Durable Stop capacity recovery, remaining SERVER/concurrency/rework/final/restart and full M4/M2b remain open. No real resets/autoreset or installed IDE update."
+  },
   "runtimeReliabilitySourceProof": {
     "commit": "681557d71924f28dada90b53912eeb70846bbcc2",
     "issue": "Native /root activity parent-stamped an autonomous goal turn, causing false provider_turn_start_deadline.",

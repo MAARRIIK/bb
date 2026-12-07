@@ -2744,7 +2744,17 @@ export function reconcileAgentTeamControllerInputInTransaction(
           handled: true,
           decisionIds:
             review.decision.state === "reserved" &&
-            review.decision.branchProvenance?.kind !== "fork-member"
+            (review.decision.branchProvenance?.kind !== "fork-member" ||
+              parseAgentTeamFanoutScopeState(
+                review.scope.fanoutState,
+                "controller-fanout-v1",
+              ).tokens.some(
+                (token) =>
+                  token.spec.kind === "review" &&
+                  token.state === "reserved" &&
+                  token.binding?.kind === "decision" &&
+                  token.binding.controlDecisionId === review.decision.id,
+              ))
               ? [review.decision.id]
               : [],
           wakeThreadIds: [],
@@ -4021,8 +4031,33 @@ export function reserveAgentTeamControllerReviewInTransaction(
   if (
     compiled.version === "controller-fanout-v1" &&
     stageDecision.kind === "result-edge"
-  )
-    return reservePendingControllerReviewInTransaction(tx, context, args.now);
+  ) {
+    const pending = reservePendingControllerReviewInTransaction(
+      tx,
+      context,
+      args.now,
+    );
+    const state = parseAgentTeamFanoutScopeState(
+      pending.scope.fanoutState,
+      "controller-fanout-v1",
+    );
+    if (
+      pending.scope.currentControlInputId !== null &&
+      !state.tokens.some(
+        (token) =>
+          token.state === "reserved" && token.binding?.kind === "decision",
+      )
+    )
+      reconcileAgentTeamControllerInputInTransaction(tx, {
+        inputId: pending.scope.currentControlInputId,
+        now: args.now,
+      });
+    return {
+      ...pending,
+      scope: requireAgentTeamControllerScopeContext(tx, scope.id).scope,
+      decision: getDecision(tx, pending.decision.id),
+    };
+  }
   const key = reviewKey(result.id, scope.cancelEpoch);
   const previous = tx
     .select()

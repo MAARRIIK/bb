@@ -67,6 +67,7 @@ afterEach(() => {
 function fixture(
   options: {
     prepared?: boolean;
+    publishedFanout?: boolean;
     ceiling?: PermissionMode;
     db?: DbConnection;
     key?: string;
@@ -147,7 +148,7 @@ function fixture(
       maxConcurrentChildren: options.children && id === "developer" ? 1 : 0,
     },
   });
-  const definition = agentTeamDefinitionSchema.parse({
+  let definition = agentTeamDefinitionSchema.parse({
     id: "controller-team" + key,
     name: "Controller",
     projectId: PERSONAL_PROJECT_ID,
@@ -301,6 +302,81 @@ function fixture(
       },
     },
   });
+  if (options.publishedFanout) {
+    const publishedRole = (
+      id: string,
+      kind: "orchestrator" | "worker",
+      children: string[] = [],
+    ) => ({
+      ...role(id, kind, "accept-edits"),
+      model: "gpt-5",
+      reasoningLevel: "medium",
+      instructions: { systemPrompt: "PROMPT_" + id, rules: "RULE_" + id, revision: 0 },
+      delegation: {
+        enabled: children.length > 0, allowedRoleIds: children,
+        maxChildren: children.length, maxConcurrentChildren: children.length,
+      },
+    });
+    definition = agentTeamDefinitionSchema.parse({
+      ...definition,
+      limits: {
+        maxConcurrentExecutions: Math.max(2, options.maxConcurrentStages ?? 1),
+        maxTasks: 12,
+        maxDepth: 3,
+      },
+      roles: [
+        publishedRole("chief", "orchestrator"),
+        publishedRole("developer", "worker", ["tester"]),
+        publishedRole("tester", "worker"),
+        publishedRole("auditor", "worker"),
+        publishedRole("builder", "worker"),
+      ],
+      execution: {
+        mode: "graph-v1",
+        graph: {
+          version: 2,
+          entryNodeId: "C",
+          nodes: [
+            { id: "C", roleId: "chief", kind: "controller" },
+            { id: "D", roleId: "developer", kind: "stage" },
+            { id: "A", roleId: "auditor", kind: "stage" },
+            { id: "B", roleId: "builder", kind: "stage" },
+          ],
+          edges: [
+            { id: "dispatch-D", producer: "controller-dispatch",
+              from: { kind: "controller", nodeId: "C" },
+              to: { kind: "stage", nodeId: "D" } },
+            ...["A", "B"].map((nodeId) => ({
+              id: "fork-" + nodeId, producer: "stage-outcome", trigger: "success",
+              from: { kind: "stage", nodeId: "D" },
+              to: { kind: "stage", nodeId },
+            })),
+            { id: "D-failure", producer: "stage-outcome", trigger: "failure",
+              from: { kind: "stage", nodeId: "D" },
+              to: { kind: "controller", nodeId: "C" } },
+            ...["A", "B"].flatMap((nodeId) =>
+              ["success", "failure"].map((trigger) => ({
+                id: nodeId + "-" + trigger, producer: "stage-outcome", trigger,
+                from: { kind: "stage", nodeId },
+                to: { kind: "controller", nodeId: "C" },
+              })),
+            ),
+          ],
+          fanout: "all-matching-edges", joins: [],
+          limits: {
+            maxConcurrentStages: options.maxConcurrentStages ?? 1,
+            maxTransitions: 32, maxVisitsPerNode: 8, maxTraversalsPerEdge: 8,
+            maxReworksPerBranch: 0, maxControlTurns: 16, deadlineMs: 60000,
+          },
+          controllerPolicy: {
+            dispatch: "explicit-command", arrival: "reuse-current-review",
+            delegationAuthority: "accepted-request-ceiling",
+            finalization: "same-review-or-explicit-final-input",
+          },
+        },
+      },
+    });
+  }
   const selectedDefinition = options.manual
     ? agentTeamDefinitionSchema.parse(
         Object.fromEntries(
@@ -521,7 +597,9 @@ function dispatchReady(
       requestId: running.requestId,
       turnId: running.turnId,
       source: running.source,
-      edgeId: "dispatch",
+      edgeId: "execution" in f.definition &&
+        f.definition.execution?.mode === "graph-v1" &&
+        f.definition.execution.graph.entryNodeId === "C" ? "dispatch-D" : "dispatch",
       prompt,
       now: Date.now(),
     }),
@@ -2596,17 +2674,17 @@ describe("G3 A3 exact member token authority", () => {
 });
 
 describe("G3 A2 independent pending member review", () => {
-  it("keeps a completed A pending without chief mutation then admits one owned review while B uses its captured branch", () => {
+  it("selects a completed A through common reservation then admits one owned review while B uses its captured branch", () => {
     const t = settledFork(58100);
     const a = bindDeveloper(t.f, t.members[0]!.id);
     const completed = completedMemberRaw(t, a, 58110);
     const before = fanoutScope(t.f.db, t.first.chief.scopeId);
     const pending = reserveMemberPending(t, completed);
     const waiting = fanoutScope(t.f.db, before.id);
-    expect(waiting.waitEpoch).toBe(before.waitEpoch);
+    expect(waiting.waitEpoch).toBe(before.waitEpoch + 1);
     expect(waiting).toMatchObject({
       currentControlInputId: before.currentControlInputId,
-      waitEpoch: before.waitEpoch,
+      waitEpoch: before.waitEpoch + 1,
       controlTurnCount: before.controlTurnCount,
       transitionCount: before.transitionCount,
     });
@@ -2740,7 +2818,7 @@ describe("G3 A2 independent pending member review", () => {
       aPending.decision.readyOrdinal!,
     );
     expect(fanoutScope(t.f.db, before.id)).toMatchObject({
-      waitEpoch: before.waitEpoch,
+      waitEpoch: before.waitEpoch + 1,
       currentControlInputId: before.currentControlInputId,
       controlTurnCount: before.controlTurnCount,
     });
@@ -2994,8 +3072,8 @@ describe("G3 A5 full scoped stage source", () => {
     const t = settledFork(59200, 2);
     const a = bindDeveloper(t.f, t.members[0]!.id);
     const completed = completedMemberRaw(t, a, 59210);
-    const pending = reserveMemberPending(t, completed);
     const beforeChief = fanoutScope(t.f.db, t.first.chief.scopeId);
+    const pending = reserveMemberPending(t, completed);
     expect(activateOnePending(t).decisionIds).toEqual([pending.decision.id]);
     const review = t.f.db.transaction((tx) =>
       dbData.bindAgentTeamControllerControlInputInTransaction(tx, {
@@ -3726,6 +3804,348 @@ describe("G3 cold member request-issued CORE transaction", () => {
       expect(coldAdmissionSnapshot(t.f.db)).toEqual(before);
       expect(dbData.getThread(t.f.db, bound.thread.id)?.status).toBe("pending");
       expect(getQueuedThreadMessage(t.f.db, bound.queuedMessageId)).not.toBeNull();
+    },
+  );
+});
+
+function publishedSettledFork(sequence: number, cap: 1 | 2 = 1) {
+  const t = fanoutReview({ publishedFanout: true, maxConcurrentStages: cap }, sequence);
+  expect(t.f.definition.limits.maxTasks).toBe(12);
+  expect("execution" in t.f.definition ? t.f.definition.execution?.mode : undefined).toBe("graph-v1");
+  verifyFanout(t, "success");
+  finish(t.f.db, t.w.reviewRun);
+  t.f.db.transaction((tx) =>
+    reconcileAgentTeamControllerInputInTransaction(tx, {
+      inputId: t.w.review.input.id,
+      now: Date.now(),
+    }),
+  );
+  const members = selectedSuccessors(t).sort((a, b) =>
+    (a.targetNodeId ?? "").localeCompare(b.targetNodeId ?? ""),
+  );
+  expect(members.map((member) => [member.edgeId, member.targetNodeId])).toEqual([
+    ["fork-A", "A"], ["fork-B", "B"],
+  ]);
+  expect(t.f.db.select().from(agentTeamGraphDecisions)
+    .where(eq(agentTeamGraphDecisions.id, t.w.producer.id)).get()).toMatchObject({
+    state: "bound", capacityState: "released", targetInputId: t.w.review.input.id,
+  });
+  expect(t.f.db.select().from(dbData.queuedTaskRuns)
+    .where(eq(dbData.queuedTaskRuns.queuedMessageId, t.w.review.input.queuedMessageId)).get())
+    .toMatchObject({ state: "succeeded", requestId: t.w.reviewRun.requestId });
+  return { ...t, members };
+}
+function publishedReviewToken(t: ReturnType<typeof publishedSettledFork>, memberId: string) {
+  const scope = fanoutScope(t.f.db, t.first.chief.scopeId);
+  const token = scope.fanoutState?.tokens.find((item) =>
+    item.spec.kind === "review" && item.spec.stageDecisionId === memberId,
+  );
+  if (token === undefined) throw new Error("Actual published member review token missing");
+  return token;
+}
+
+describe("M4 late review activation through common DB flow", () => {
+  it.each(["recovery-reserve", "member-reconcile"] as const)(
+    "selects the exact existing token after C settled through %s and issues it once",
+    (path) => {
+      const t = publishedSettledFork(61000);
+      const scopeId = t.first.chief.scopeId;
+      const settled = fanoutScope(t.f.db, scopeId);
+      const receipt = committedFanout(t);
+      expect(receipt).toMatchObject({ kind: "fork-reserved", trigger: "success" });
+      const receiptHash = forkAuthorityHash(receipt);
+      const beforeTokens = settled.fanoutState?.tokens;
+      const a = bindDeveloper(t.f, t.members[0]!.id);
+      const completed = completedMemberRaw(t, a, 61010);
+      const tasksBefore = t.f.db.select().from(agentTeamTasks).all();
+      expect(completed.raw.verdict).toBe("unverified");
+      expect(fanoutScope(t.f.db, scopeId).currentControlInputId).toBe(t.w.review.input.id);
+      const terminal = t.f.db.transaction((tx) =>
+        path === "member-reconcile"
+          ? reconcileAgentTeamControllerInputInTransaction(tx, { inputId: a.inputId, now: Date.now() })
+          : dbData.reserveAgentTeamControllerReviewInTransaction(tx, { resultId: completed.raw.id, now: Date.now() }),
+      );
+      const pending = reserveMemberPending(t, completed);
+      if ("decisionIds" in terminal) expect(terminal.decisionIds).toEqual([pending.decision.id]);
+      else expect(terminal.decision.id).toBe(pending.decision.id);
+      const selected = fanoutScope(t.f.db, scopeId);
+      expect(selected).toMatchObject({
+        waitEpoch: settled.waitEpoch + 1,
+        currentControlInputId: t.w.review.input.id,
+        controlTurnCount: settled.controlTurnCount,
+        transitionCount: settled.transitionCount,
+      });
+      expect(pending.scope.waitEpoch).toBe(selected.waitEpoch);
+      expect(pending.decision).toMatchObject({
+        state: "reserved", capacityState: "dormant", sourceResultId: completed.raw.id,
+        sourceInputId: a.inputId, targetInputId: null, waitEpoch: selected.waitEpoch,
+        branchRootDecisionId: t.members[0]!.id,
+      });
+      expect(publishedReviewToken(t, t.members[0]!.id)).toMatchObject({
+        state: "reserved", binding: { kind: "decision", controlDecisionId: pending.decision.id },
+      });
+      const protectedTokens = beforeTokens?.filter((item) =>
+        item.spec.kind !== "review" || item.spec.stageDecisionId !== t.members[0]!.id,
+      );
+      expect(selected.fanoutState?.tokens.filter((item) =>
+        item.spec.kind !== "review" || item.spec.stageDecisionId !== t.members[0]!.id,
+      )).toEqual(protectedTokens);
+      expect(selected.fanoutState?.tokens.map((item) => item.spec)).toEqual(beforeTokens?.map((item) => item.spec));
+      expect(t.f.db.select().from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.id, t.members[1]!.id)).get()).toMatchObject({
+        state: "reserved", capacityState: "dormant", targetInputId: null,
+      });
+      expect(t.f.db.select().from(agentTeamTasks).all()).toEqual(tasksBefore);
+      const selectedSnapshot = allocationSnapshot(t.f.db);
+      expect(reserveMemberPending(t, completed).decision.id).toBe(pending.decision.id);
+      expect(allocationSnapshot(t.f.db)).toEqual(selectedSnapshot);
+      t.f.db.transaction((tx) => dbData.requireAgentTeamControllerDecisionForMaterialization(tx, {
+        decisionId: pending.decision.id, now: Date.now(),
+      }));
+      const review = t.f.db.transaction((tx) => dbData.bindAgentTeamControllerControlInputInTransaction(tx, {
+        decisionId: pending.decision.id, now: Date.now(),
+      }));
+      expect(review.input.resultIds).toEqual([completed.raw.id]);
+      expect(review.execution.id).toBe(t.w.review.execution.id);
+      expect(fanoutScope(t.f.db, scopeId).controlTurnCount).toBe(settled.controlTurnCount);
+      const issued = admit(t.f.db, review.input.queuedMessageId, 61011);
+      expect(publishedReviewToken(t, t.members[0]!.id)).toMatchObject({
+        state: "consumed", admission: {
+          kind: "control", controlDecisionId: pending.decision.id,
+          inputId: review.input.id, queuedMessageId: review.input.queuedMessageId,
+          originalRequestId: issued.requestId,
+        },
+      });
+      expect(fanoutScope(t.f.db, scopeId).controlTurnCount).toBe(settled.controlTurnCount + 1);
+      expect(fanoutScope(t.f.db, scopeId).fanoutState?.tokens.filter((item) =>
+        item.spec.kind !== "review" || item.spec.stageDecisionId !== t.members[0]!.id,
+      )).toEqual(protectedTokens);
+      const issuedSnapshot = allocationSnapshot(t.f.db);
+      expect(() => t.f.db.transaction((tx) => recordQueuedTaskRunsAdmittedInTransaction(tx, {
+        threadId: issued.queue.threadId, queuedMessages: [issued.queue],
+        requestId: issued.requestId, source: issued.source,
+      }))).toThrow();
+      expect(allocationSnapshot(t.f.db)).toEqual(issuedSnapshot);
+      expect(forkAuthorityHash(committedFanout(t))).toBe(receiptHash);
+    },
+  );
+
+  it("keeps reverse-order cap2 arrivals serial and the second raw dormant while the selected chief is active", () => {
+    const t = publishedSettledFork(61100, 2);
+    const before = fanoutScope(t.f.db, t.first.chief.scopeId);
+    const a = bindDeveloper(t.f, t.members[0]!.id);
+    const b = bindDeveloper(t.f, t.members[1]!.id);
+    const bDone = completedMemberRaw(t, b, 61110);
+    const first = reserveMemberPending(t, bDone);
+    const aDone = completedMemberRaw(t, a, 61111);
+    const second = reserveMemberPending(t, aDone);
+    expect(first.decision.readyOrdinal).toBeLessThan(second.decision.readyOrdinal!);
+    expect(publishedReviewToken(t, t.members[1]!.id)).toMatchObject({
+      state: "reserved", binding: { kind: "decision", controlDecisionId: first.decision.id },
+    });
+    expect(publishedReviewToken(t, t.members[0]!.id)).toMatchObject({ state: "reserved", binding: null });
+    const snapshot = allocationSnapshot(t.f.db);
+    expect(reserveMemberPending(t, aDone).decision.id).toBe(second.decision.id);
+    expect(reserveMemberPending(t, bDone).decision.id).toBe(first.decision.id);
+    expect(allocationSnapshot(t.f.db)).toEqual(snapshot);
+    expect(() => t.f.db.transaction((tx) => dbData.requireAgentTeamControllerDecisionForMaterialization(tx, {
+      decisionId: second.decision.id, now: Date.now(),
+    }))).toThrow();
+    const review = t.f.db.transaction((tx) => dbData.bindAgentTeamControllerControlInputInTransaction(tx, {
+      decisionId: first.decision.id, now: Date.now(),
+    }));
+    admit(t.f.db, review.input.queuedMessageId, 61112);
+    const active = allocationSnapshot(t.f.db);
+    const result = t.f.db.transaction((tx) => reconcileAgentTeamControllerInputInTransaction(tx, {
+      inputId: a.inputId, now: Date.now(),
+    }));
+    expect(result.decisionIds).toEqual([]);
+    expect(allocationSnapshot(t.f.db)).toEqual(active);
+    expect(publishedReviewToken(t, t.members[0]!.id)).toMatchObject({ state: "reserved", binding: null });
+    expect(fanoutScope(t.f.db, before.id)).toMatchObject({
+      currentControlInputId: review.input.id, waitEpoch: before.waitEpoch + 1,
+      controlTurnCount: before.controlTurnCount + 1,
+    });
+  });
+
+  it.each(["nonterminal", "terminal-unquiescent"] as const)(
+    "persists a new B raw fact without selection while the lawful later current chief is %s",
+    (nativeState) => {
+      const t = publishedSettledFork(61200, 2);
+      const a = bindDeveloper(t.f, t.members[0]!.id);
+      const b = bindDeveloper(t.f, t.members[1]!.id);
+      const aDone = completedMemberRaw(t, a, 61210);
+      const aPending = t.f.db.transaction((tx) => dbData.reserveAgentTeamControllerReviewInTransaction(tx, {
+        resultId: aDone.raw.id, now: Date.now(),
+      }));
+      const review = t.f.db.transaction((tx) => dbData.bindAgentTeamControllerControlInputInTransaction(tx, {
+        decisionId: aPending.decision.id, now: Date.now(),
+      }));
+      const currentRun = admit(t.f.db, review.input.queuedMessageId, 61211);
+      if (nativeState === "terminal-unquiescent") {
+        finish(t.f.db, currentRun);
+        t.f.db.update(threads).set({ status: "active" })
+          .where(eq(threads.id, currentRun.queue.threadId)).run();
+      }
+      const bDone = completedMemberRaw(t, b, 61212);
+      const before = fanoutScope(t.f.db, t.first.chief.scopeId);
+      const beforeRows = allocationSnapshot(t.f.db);
+      const producerBefore = t.f.db.select().from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.id, t.w.producer.id)).get();
+      const producingRunBefore = t.f.db.select().from(dbData.queuedTaskRuns)
+        .where(eq(dbData.queuedTaskRuns.queuedMessageId, t.w.review.input.queuedMessageId)).get();
+      const currentBefore = t.f.db.select().from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.id, aPending.decision.id)).get();
+      const currentRunBefore = t.f.db.select().from(dbData.queuedTaskRuns)
+        .where(eq(dbData.queuedTaskRuns.queuedMessageId, currentRun.queue.id)).get();
+      expect(producerBefore).toMatchObject({ capacityState: "released" });
+      expect(producingRunBefore).toMatchObject({ state: "succeeded" });
+      expect(currentBefore).toMatchObject({ capacityState: "held", targetInputId: review.input.id });
+      expect(currentRunBefore).toMatchObject({
+        state: nativeState === "nonterminal" ? "running" : "succeeded",
+        requestId: currentRun.requestId, turnId: currentRun.turnId,
+      });
+      expect(before.currentControlInputId).toBe(review.input.id);
+      expect(before.currentControlInputId).not.toBe(t.w.review.input.id);
+      expect(publishedReviewToken(t, t.members[1]!.id)).toMatchObject({ state: "reserved", binding: null });
+      const bPending = t.f.db.transaction((tx) => dbData.reserveAgentTeamControllerReviewInTransaction(tx, {
+        resultId: bDone.raw.id, now: Date.now(),
+      }));
+      expect(bPending.created).toBe(true);
+      expect(bPending.decision).toMatchObject({
+        state: "reserved", targetInputId: null, targetQueuedMessageId: expect.any(String),
+        capacityState: "dormant", admissionLease: null,
+        sourceInputId: b.inputId, sourceResultId: bDone.raw.id,
+        branchRootDecisionId: t.members[1]!.id, waitEpoch: before.waitEpoch,
+        readyOrdinal: before.fanoutState?.nextReadyOrdinal,
+      });
+      const after = fanoutScope(t.f.db, before.id);
+      expect(after).toEqual({
+        ...before,
+        fanoutState: {
+          ...before.fanoutState,
+          revision: before.fanoutState!.revision + 1,
+          nextReadyOrdinal: before.fanoutState!.nextReadyOrdinal + 1,
+        },
+        updatedAt: expect.any(Number),
+      });
+      expect(after.fanoutState?.tokens).toEqual(before.fanoutState?.tokens);
+      expect(after.fanoutState?.tokens.some((token) =>
+        token.state === "reserved" && token.binding?.kind === "decision",
+      )).toBe(false);
+      expect(t.f.db.select().from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.id, t.w.producer.id)).get()).toEqual(producerBefore);
+      expect(t.f.db.select().from(dbData.queuedTaskRuns)
+        .where(eq(dbData.queuedTaskRuns.queuedMessageId, t.w.review.input.queuedMessageId)).get()).toEqual(producingRunBefore);
+      expect(t.f.db.select().from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.id, aPending.decision.id)).get()).toEqual(currentBefore);
+      expect(t.f.db.select().from(dbData.queuedTaskRuns)
+        .where(eq(dbData.queuedTaskRuns.queuedMessageId, currentRun.queue.id)).get()).toEqual(currentRunBefore);
+      const afterRows = allocationSnapshot(t.f.db);
+      for (const table of [
+        "agent_team_tasks", "agent_team_task_results", "agent_team_managed_inputs",
+        "agent_team_task_executions", "queued_thread_messages", "queued_task_runs", "threads",
+      ]) expect(afterRows[table]).toEqual(beforeRows[table]);
+      expect(afterRows.agent_team_graph_decisions).toHaveLength(beforeRows.agent_team_graph_decisions!.length + 1);
+      expect(afterRows.agent_team_graph_decisions?.filter((row) => row.id !== bPending.decision.id)).toEqual(
+        beforeRows.agent_team_graph_decisions!.map((row) =>
+          row.id === t.members[1]!.id
+            ? { ...row, capacity_state: "released", updated_at: expect.any(Number) }
+            : row,
+        ),
+      );
+      const snapshot = allocationSnapshot(t.f.db);
+      expect(t.f.db.transaction((tx) => dbData.reserveAgentTeamControllerReviewInTransaction(tx, {
+        resultId: bDone.raw.id, now: Date.now(),
+      })).created).toBe(false);
+      expect(t.f.db.transaction((tx) => reconcileAgentTeamControllerInputInTransaction(tx, {
+        inputId: b.inputId, now: Date.now(),
+      }))).toMatchObject({ handled: true, decisionIds: [], wakeThreadIds: [] });
+      expect(() => t.f.db.transaction((tx) => dbData.requireAgentTeamControllerDecisionForMaterialization(tx, {
+        decisionId: bPending.decision.id, now: Date.now(),
+      }))).toThrow(dbData.AgentTeamStateError);
+      expect(allocationSnapshot(t.f.db)).toEqual(snapshot);
+    },
+  );
+
+  it.each(["original-producer-nonterminal", "original-producer-unquiescent", "scope-cancel", "request-cancel", "task-cancel", "request-generation", "owner-generation", "member-generation", "member-stop", "scope-epoch", "foreign-raw-input", "member-current-visit", "receipt", "account"] as const)(
+    "retains the exact late-activation fence for %s without effects",
+    (mutation) => {
+      const t = publishedSettledFork(61300);
+      const a = bindDeveloper(t.f, t.members[0]!.id);
+      const completed = completedMemberRaw(t, a, 61310);
+      const sql = t.f.db.$client;
+      if (mutation === "original-producer-nonterminal") sql.prepare("UPDATE queued_task_runs SET state='running' WHERE queued_message_id=?").run(t.w.review.input.queuedMessageId);
+      if (mutation === "original-producer-unquiescent") t.f.db.update(threads).set({ status: "active" }).where(eq(threads.id, t.first.chief.control.id)).run();
+      if (mutation === "scope-cancel") sql.prepare("UPDATE agent_team_graph_scopes SET phase='cancel_pending' WHERE id=?").run(t.first.chief.scopeId);
+      if (mutation === "request-cancel") sql.prepare("UPDATE agent_team_requests SET status='cancelled' WHERE id=?").run(t.f.accepted.request.id);
+      if (mutation === "task-cancel") sql.prepare("UPDATE agent_team_tasks SET status='cancelled' WHERE id=?").run(t.f.accepted.task.id);
+      if (mutation === "request-generation") sql.prepare("UPDATE agent_team_requests SET generation=generation+1 WHERE id=?").run(t.f.accepted.request.id);
+      if (mutation === "owner-generation") sql.prepare("UPDATE agent_team_tasks SET generation=generation+1 WHERE id=?").run(t.f.accepted.task.id);
+      if (mutation === "member-generation") sql.prepare("UPDATE agent_team_tasks SET generation=generation+1 WHERE id=?").run(completed.raw.taskId);
+      if (mutation === "member-stop") sql.prepare("UPDATE agent_team_task_executions SET stop_requested_at=1,stop_provider_id='codex' WHERE thread_id=?").run(a.thread.id);
+      if (mutation === "scope-epoch") sql.prepare("UPDATE agent_team_graph_scopes SET cancel_epoch=cancel_epoch+1 WHERE id=?").run(t.first.chief.scopeId);
+      if (mutation === "foreign-raw-input") {
+        expect(t.w.review.input.id).not.toBe(completed.raw.inputId);
+        expect(dbData.getAgentTeamResultByInput(t.f.db, t.w.review.input.id)).toBeNull();
+        expect(sql.prepare("UPDATE agent_team_task_results SET input_id=? WHERE id=?")
+          .run(t.w.review.input.id, completed.raw.id).changes).toBe(1);
+      }
+      if (mutation === "member-current-visit") {
+        const member = t.members[0]!;
+        if (member.branchState === null) throw new Error("Actual member branch state missing");
+        t.f.db.update(agentTeamGraphDecisions).set({ branchState: {
+          ...member.branchState, currentVisitDecisionId: t.members[1]!.id,
+        } }).where(eq(agentTeamGraphDecisions.id, member.id)).run();
+      }
+      if (mutation === "receipt") rewriteForkReceipt(t, (receipt) => { receipt.members[0].targetDecisionId = t.w.producer.id; });
+      if (mutation === "account") t.f.db.update(dbData.providerAccountBindings).set({ revokedAt: Date.now() }).where(eq(dbData.providerAccountBindings.id, t.f.binding.id)).run();
+      const before = allocationSnapshot(t.f.db);
+      let failure: unknown = null;
+      try {
+        t.f.db.transaction((tx) => dbData.reserveAgentTeamControllerReviewInTransaction(tx, {
+          resultId: completed.raw.id, now: Date.now(),
+        }));
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toBeInstanceOf(dbData.AgentTeamStateError);
+      if (failure instanceof dbData.AgentTeamStateError) {
+        if (mutation === "original-producer-nonterminal") {
+          expect(failure.code).toBe("stopped");
+          expect(failure.message).toBe("Fork source has not retained its exact successful producing chief settlement");
+        }
+        if (mutation === "original-producer-unquiescent") {
+          expect(failure.code).toBe("stopped");
+          expect(failure.message).toBe("Producing chief native transport is not yet quiescent");
+        }
+      }
+      expect(allocationSnapshot(t.f.db)).toEqual(before);
+      expect(publishedReviewToken(t, t.members[0]!.id)).toMatchObject({ state: "reserved", binding: null });
+    },
+  );
+
+  it.each(["raw-output", "source-hash", "foreign-source-result"] as const)(
+    "rejects changed immutable %s on late raw replay without another token or control charge",
+    (mutation) => {
+      const t = publishedSettledFork(61400);
+      const a = bindDeveloper(t.f, t.members[0]!.id);
+      const completed = completedMemberRaw(t, a, 61410);
+      const pending = reserveMemberPending(t, completed);
+      const sql = t.f.db.$client;
+      if (mutation === "raw-output") sql.prepare("UPDATE agent_team_task_results SET output='changed report' WHERE id=?").run(completed.raw.id);
+      if (mutation === "source-hash") {
+        const changedHash = pending.decision.sourceHash === "f".repeat(64) ? "e".repeat(64) : "f".repeat(64);
+        expect(changedHash).not.toBe(pending.decision.sourceHash);
+        expect(sql.prepare("UPDATE agent_team_graph_decisions SET source_hash=? WHERE id=?")
+          .run(changedHash, pending.decision.id).changes).toBe(1);
+      }
+      if (mutation === "foreign-source-result") sql.prepare("UPDATE agent_team_graph_decisions SET source_result_id=? WHERE id=?").run(t.w.raw.id, pending.decision.id);
+      const before = allocationSnapshot(t.f.db);
+      expect(() => t.f.db.transaction((tx) => dbData.reserveAgentTeamControllerReviewInTransaction(tx, {
+        resultId: completed.raw.id, now: Date.now(),
+      }))).toThrow(dbData.AgentTeamStateError);
+      expect(allocationSnapshot(t.f.db)).toEqual(before);
     },
   );
 });
