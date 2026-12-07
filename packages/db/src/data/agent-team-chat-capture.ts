@@ -46,13 +46,13 @@ import {
   getThreadMessageMutationReplay,
   hashAgentTeamChatInput,
   hashAgentTeamChatRoute,
+  hashAgentTeamControllerGraphChatRoute,
+  getAgentTeamControllerGraphChatRoutePin,
+  type AgentTeamControllerGraphChatCompilerVersion,
   type AgentTeamChatIntentRow,
   type ThreadMessageMutationRow,
 } from "./agent-team-chat-intents.js";
-import {
-  AgentTeamStateError,
-  getAgentTeam,
-} from "./agent-teams.js";
+import { AgentTeamStateError, getAgentTeam } from "./agent-teams.js";
 import { getProjectAttachmentBackfill } from "./project-attachment-backfill.js";
 import { getProjectAttachment } from "./project-attachments.js";
 import {
@@ -122,9 +122,15 @@ function requireIdentifier(value: string): void {
 
 function parseSource(source: CaptureSource): CaptureSource {
   const input = agentTeamChatInputSchema.safeParse(source.input);
-  const deliveryMode = queuedMessageDeliveryModeSchema.safeParse(source.deliveryMode);
-  const permissionCeiling = permissionModeSchema.safeParse(source.permissionCeiling);
-  const clientLanguage = resolvedInterfaceLanguageSchema.nullable().safeParse(source.clientLanguage);
+  const deliveryMode = queuedMessageDeliveryModeSchema.safeParse(
+    source.deliveryMode,
+  );
+  const permissionCeiling = permissionModeSchema.safeParse(
+    source.permissionCeiling,
+  );
+  const clientLanguage = resolvedInterfaceLanguageSchema
+    .nullable()
+    .safeParse(source.clientLanguage);
   if (
     !input.success ||
     !deliveryMode.success ||
@@ -138,13 +144,18 @@ function parseSource(source: CaptureSource): CaptureSource {
     (!Number.isSafeInteger(source.sendAt) || source.sendAt < 0)
   )
     invalid("Invalid team chat capture schedule");
-  const dependencies = queuedMessageDependencyIdsSchema.safeParse(source.dependsOnQueuedMessageIds);
+  const dependencies = queuedMessageDependencyIdsSchema.safeParse(
+    source.dependsOnQueuedMessageIds,
+  );
   if (!dependencies.success) invalid("Invalid team chat capture dependencies");
   for (const id of dependencies.data) requireIdentifier(id);
   let requestedEnvironmentIntent: ThreadProvisionEnvironmentIntent | null = null;
   if (source.requestedEnvironmentIntent !== null) {
-    const environment = threadProvisionEnvironmentIntentSchema.safeParse(source.requestedEnvironmentIntent);
-    if (!environment.success) invalid("Invalid team chat requested environment");
+    const environment = threadProvisionEnvironmentIntentSchema.safeParse(
+      source.requestedEnvironmentIntent,
+    );
+    if (!environment.success)
+      invalid("Invalid team chat requested environment");
     requestedEnvironmentIntent = environment.data;
   }
   return {
@@ -225,10 +236,23 @@ function findCaptureReplay(
     mutationHash: identity.mutationHash,
   });
   if (replay === null) return null;
-  if (replay.mutation.targetKind === "provider" && replay.mutation.reservationState !== null && replay.mutation.reservationState !== "committed") throw new AgentTeamStateError("stopped", "Provider mutation reservation is still pending or uncertain");
+  if (
+    replay.mutation.targetKind === "provider" &&
+    replay.mutation.reservationState !== null &&
+    replay.mutation.reservationState !== "committed"
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Provider mutation reservation is still pending or uncertain",
+    );
   const intent = replay.intent;
   if (intent === null)
-    return { kind: "replayed", mutation: replay.mutation, intent: null, queuedMessage: null };
+    return {
+      kind: "replayed",
+      mutation: replay.mutation,
+      intent: null,
+      queuedMessage: null,
+    };
   const queued = getQueuedThreadMessage(db, intent.queuedMessageId);
   const queuedMessage = queued?.targetKind === "team" && queued.teamIntentId === intent.id
     ? queued
@@ -246,7 +270,14 @@ export function getAgentTeamChatCaptureReplay(
   db: DbQueryConnection,
   command: CaptureCommand,
 ): CaptureReplay | null {
-  return findCaptureReplay(db, command, captureIdentity(command));
+  const replay = findCaptureReplay(db, command, captureIdentity(command));
+  if (
+    replay?.intent !== null &&
+    replay?.intent !== undefined &&
+    isAgentTeamGraphDefinition(replay.intent.snapshot)
+  )
+    invalid("Graph capture requires its persisted graph admission");
+  return replay;
 }
 
 function requireLiveProject(db: DbQueryConnection, projectId: string): void {
@@ -255,7 +286,10 @@ function requireLiveProject(db: DbQueryConnection, projectId: string): void {
     .where(and(eq(projects.id, projectId), isNull(projects.deletedAt)))
     .get();
   if (project === undefined)
-    throw new AgentTeamStateError("not_found", "Team chat source project is unavailable");
+    throw new AgentTeamStateError(
+      "not_found",
+      "Team chat source project is unavailable",
+    );
 }
 
 function sourceAttachmentRefs(
@@ -292,8 +326,14 @@ function sourceAttachmentRefs(
       (attachment !== undefined && (attachment.deletionClaimedAt !== null || attachment.readyAt === null)) ||
       (attachment === undefined && getProjectAttachmentBackfill(tx, sourceProjectId)?.phase === "done")
     )
-      throw new AgentTeamStateError("invalid", "A team chat source attachment is unavailable");
-    refs.set(sourceProjectId + "\0" + storedPath, { sourceProjectId, storedPath });
+      throw new AgentTeamStateError(
+        "invalid",
+        "A team chat source attachment is unavailable",
+      );
+    refs.set(sourceProjectId + "\0" + storedPath, {
+      sourceProjectId,
+      storedPath,
+    });
   }
   return [...refs.values()];
 }
@@ -303,13 +343,17 @@ function frozenRoute(
   command: Pick<CaptureCommand, "projectId">,
   source: CaptureSource,
   supplied: CaptureRoute,
+  compilerVersion: AgentTeamControllerGraphChatCompilerVersion | null,
 ) {
   const snapshot = agentTeamDefinitionSchema.safeParse(supplied.snapshot);
-  const environment = threadProvisionEnvironmentIntentSchema.safeParse(supplied.originEnvironmentIntent);
+  const environment = threadProvisionEnvironmentIntentSchema.safeParse(
+    supplied.originEnvironmentIntent,
+  );
   requireIdentifier(supplied.originHostId);
   if (!snapshot.success || !environment.success)
     invalid("Invalid team chat capture route");
-  if (isAgentTeamGraphDefinition(snapshot.data)) invalid("Graph capture requires its persisted graph admission");
+  if (compilerVersion === null && isAgentTeamGraphDefinition(snapshot.data))
+    invalid("Graph capture requires its persisted graph admission");
   if (snapshot.data.projectId !== command.projectId)
     invalid("The selected team belongs to another project");
   const entries: [string, ProviderAccountBindingSnapshot][] = [];
@@ -331,23 +375,49 @@ function frozenRoute(
     originEnvironmentIntent: environment.data,
     permissionCeiling: source.permissionCeiling,
   };
-  const routeHash = hashAgentTeamChatRoute(route);
-  const binding = tx.select().from(projectAgentTeamBindings)
-    .where(eq(projectAgentTeamBindings.projectId, command.projectId)).get();
-  const team = binding?.teamId == null ? null : getAgentTeam(tx, binding.teamId);
-  if (team === null || team.archivedAt !== null || !isDeepStrictEqual(team.definition, route.snapshot))
-    throw new AgentTeamStateError("conflict", "The attached team changed before capture");
+  const routeHash =
+    compilerVersion === null
+      ? hashAgentTeamChatRoute(route)
+      : hashAgentTeamControllerGraphChatRoute(route, compilerVersion).routeHash;
+  const binding = tx
+    .select()
+    .from(projectAgentTeamBindings)
+    .where(eq(projectAgentTeamBindings.projectId, command.projectId))
+    .get();
+  const team =
+    binding?.teamId == null ? null : getAgentTeam(tx, binding.teamId);
+  if (
+    team === null ||
+    team.archivedAt !== null ||
+    !isDeepStrictEqual(team.definition, route.snapshot)
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "The attached team changed before capture",
+    );
   for (const value of Object.values(roleAccountBindings)) {
     try {
       assertProviderAccountBindingCurrent(tx, value);
     } catch (error) {
       if (error instanceof ProviderAccountBindingStateError)
-        throw new AgentTeamStateError(error.code, "A selected team role account is unavailable");
+        throw new AgentTeamStateError(
+          error.code,
+          "A selected team role account is unavailable",
+        );
       throw error;
     }
   }
-  if (source.requestedEnvironmentIntent !== null && !isDeepStrictEqual(source.requestedEnvironmentIntent, route.originEnvironmentIntent))
-    throw new AgentTeamStateError("conflict", "The requested environment differs from the frozen route");
+  if (
+    source.requestedEnvironmentIntent !== null &&
+    !isDeepStrictEqual(
+      source.requestedEnvironmentIntent,
+      route.originEnvironmentIntent,
+    )
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "The requested environment differs from the frozen route",
+    );
   return { route, routeHash };
 }
 
@@ -356,23 +426,61 @@ function requirePlacement(
   originEnvironmentId: string | null,
   route: Parameters<typeof hashAgentTeamChatRoute>[0],
 ): void {
-  const host = tx.select().from(hosts).where(eq(hosts.id, route.originHostId)).get();
-  if (host === undefined || host.destroyedAt !== null || host.phase === "destroyed" || host.phase === "removing")
-    throw new AgentTeamStateError("conflict", "The selected team chat host is unavailable");
+  const host = tx
+    .select()
+    .from(hosts)
+    .where(eq(hosts.id, route.originHostId))
+    .get();
+  if (
+    host === undefined ||
+    host.destroyedAt !== null ||
+    host.phase === "destroyed" ||
+    host.phase === "removing"
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "The selected team chat host is unavailable",
+    );
   const intent = route.originEnvironmentIntent;
-  if (originEnvironmentId !== null && (intent.type !== "reuse" || intent.environmentId !== originEnvironmentId))
-    throw new AgentTeamStateError("conflict", "The team chat origin placement changed");
+  if (
+    originEnvironmentId !== null &&
+    (intent.type !== "reuse" || intent.environmentId !== originEnvironmentId)
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "The team chat origin placement changed",
+    );
   if (intent.type === "reuse") {
-    const environment = tx.select().from(environments)
-      .where(eq(environments.id, intent.environmentId)).get();
-    if (environment === undefined || environment.projectId !== route.projectId || environment.hostId !== route.originHostId || environment.status === "destroyed" || environment.retireAt !== null || environment.teardownStatus === "running" || environment.teardownStatus === "removed")
-      throw new AgentTeamStateError("conflict", "The selected team chat environment is unavailable");
-  } else if (intent.machine.type !== "existing" || intent.machine.hostId !== route.originHostId) {
-    throw new AgentTeamStateError("conflict", "Team chat capture requires an existing reserved host");
+    const environment = tx
+      .select()
+      .from(environments)
+      .where(eq(environments.id, intent.environmentId))
+      .get();
+    if (
+      environment === undefined ||
+      environment.projectId !== route.projectId ||
+      environment.hostId !== route.originHostId ||
+      environment.status === "destroyed" ||
+      environment.retireAt !== null ||
+      environment.teardownStatus === "running" ||
+      environment.teardownStatus === "removed"
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "The selected team chat environment is unavailable",
+      );
+  } else if (
+    intent.machine.type !== "existing" ||
+    intent.machine.hostId !== route.originHostId
+  ) {
+    throw new AgentTeamStateError(
+      "conflict",
+      "Team chat capture requires an existing reserved host",
+    );
   }
 }
 
-export function insertCapturedAgentTeamChatIntentInTransaction(
+function insertCapturedAgentTeamChatIntentCore(
   tx: DbTransaction,
   args: Omit<CaptureCommand, "identity" | "requestIdentity"> & {
     route: CaptureRoute;
@@ -380,6 +488,7 @@ export function insertCapturedAgentTeamChatIntentInTransaction(
     replacesIntentId: string | null;
     now: number;
   },
+  compilerVersion: AgentTeamControllerGraphChatCompilerVersion | null,
 ) {
   const source = parseSource(args.source);
   requireIdentifier(args.originThreadId);
@@ -440,7 +549,13 @@ export function insertCapturedAgentTeamChatIntentInTransaction(
       "conflict",
       "The team chat message identity has already been used",
     );
-  const { route, routeHash } = frozenRoute(tx, args, source, args.route);
+  const { route, routeHash } = frozenRoute(
+    tx,
+    args,
+    source,
+    args.route,
+    compilerVersion,
+  );
   requirePlacement(tx, origin.environmentId, route);
   const refs = sourceAttachmentRefs(
     tx,
@@ -513,19 +628,58 @@ export function insertCapturedAgentTeamChatIntentInTransaction(
   return { intent, queuedMessage };
 }
 
-export function captureAgentTeamChatIntentInTransaction(
+export function insertCapturedAgentTeamChatIntentInTransaction(
+  tx: DbTransaction,
+  args: Parameters<typeof insertCapturedAgentTeamChatIntentCore>[1],
+) {
+  return insertCapturedAgentTeamChatIntentCore(tx, args, null);
+}
+
+function captureAgentTeamChatIntentCore(
   tx: DbTransaction,
   args: CaptureCommand & { route: CaptureRoute; now: number },
+  compilerVersion: AgentTeamControllerGraphChatCompilerVersion | null,
 ): CaptureResult {
   const identity = captureIdentity(args);
   const replay = findCaptureReplay(tx, args, identity);
-  if (replay !== null) return replay;
-  const { intent, queuedMessage } =
-    insertCapturedAgentTeamChatIntentInTransaction(tx, {
+  if (replay !== null) {
+    if (
+      replay.intent !== null &&
+      isAgentTeamGraphDefinition(replay.intent.snapshot)
+    ) {
+      if (compilerVersion === null)
+        invalid("Graph capture requires its persisted graph admission");
+      const pin = getAgentTeamControllerGraphChatRoutePin(
+        replay.intent,
+        replay.intent.routeHash,
+      );
+      if (
+        hashAgentTeamChatInput(args.source.input) !==
+          replay.intent.sourceHash ||
+        pin.compilerVersion !== compilerVersion ||
+        hashAgentTeamControllerGraphChatRoute(
+          {
+            ...replay.intent,
+            ...args.route,
+            permissionCeiling: parseSource(args.source).permissionCeiling,
+          },
+          compilerVersion,
+        ).routeHash !== replay.intent.routeHash
+      )
+        invalid("The frozen controller graph chat compiler pin differs");
+    } else if (compilerVersion !== null)
+      invalid("Controller graph chat cannot replay a manual capture");
+    return replay;
+  }
+  const { intent, queuedMessage } = insertCapturedAgentTeamChatIntentCore(
+    tx,
+    {
       ...args,
       queuedMessageId: createQueuedThreadMessageId(),
       replacesIntentId: null,
-    });
+    },
+    compilerVersion,
+  );
   const mutation = tx
     .insert(threadMessageMutations)
     .values({
@@ -545,4 +699,22 @@ export function captureAgentTeamChatIntentInTransaction(
     .returning()
     .get();
   return { kind: "created", mutation, intent, queuedMessage };
+}
+
+export function captureAgentTeamChatIntentInTransaction(
+  tx: DbTransaction,
+  args: CaptureCommand & { route: CaptureRoute; now: number },
+): CaptureResult {
+  return captureAgentTeamChatIntentCore(tx, args, null);
+}
+
+export function captureAgentTeamControllerGraphChatIntentInTransaction(
+  tx: DbTransaction,
+  args: CaptureCommand & {
+    route: CaptureRoute;
+    now: number;
+    compilerVersion: AgentTeamControllerGraphChatCompilerVersion;
+  },
+): CaptureResult {
+  return captureAgentTeamChatIntentCore(tx, args, args.compilerVersion);
 }

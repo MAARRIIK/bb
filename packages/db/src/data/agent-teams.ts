@@ -12,7 +12,11 @@ import {
 } from "./agent-team-controller-graph.js";
 import { fenceCancelledAgentTeamGraphScopeInTransaction } from "./agent-team-graph.js";
 import { assertThreadIsNotAgentTeamGraphControl } from "./agent-team-graph.js";
-import { getAgentTeamChatIntent } from "./agent-team-chat-intents.js";
+import {
+  getAgentTeamChatIntent,
+  getAgentTeamControllerGraphChatRoutePin,
+  type AgentTeamControllerGraphChatCompilerVersion,
+} from "./agent-team-chat-intents.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { nanoid } from "nanoid";
@@ -642,7 +646,7 @@ export function assertAgentTeamRequestAcceptsWork(
     );
 }
 
-export function materializeFrozenAgentTeamChatRequestInTransaction(
+function materializeFrozenAgentTeamChatRequestCore(
   tx: DbTransaction,
   args: {
     launchId: string;
@@ -650,6 +654,7 @@ export function materializeFrozenAgentTeamChatRequestInTransaction(
     originEnvironmentId: string;
     now: number;
   },
+  compilerVersion: AgentTeamControllerGraphChatCompilerVersion | null,
 ) {
   if (
     args.intentIds.length === 0 ||
@@ -677,7 +682,19 @@ export function materializeFrozenAgentTeamChatRequestInTransaction(
       "conflict",
       "Frozen team intents are unavailable",
     );
-  assertManualAgentTeamExecution(lead.snapshot);
+  if (compilerVersion === null) assertManualAgentTeamExecution(lead.snapshot);
+  else
+    for (const intent of intents) {
+      if (
+        intent === null ||
+        getAgentTeamControllerGraphChatRoutePin(intent, intent.routeHash)
+          .compilerVersion !== compilerVersion
+      )
+        throw new AgentTeamStateError(
+          "invalid",
+          "The frozen controller graph chat compiler pin differs",
+        );
+    }
   const source: PromptInput[][] = [];
   const execution: PromptInput[][] = [];
   for (const intent of intents) {
@@ -769,6 +786,26 @@ export function materializeFrozenAgentTeamChatRequestInTransaction(
     payloadHash,
     now: args.now,
   });
+}
+
+export function materializeFrozenAgentTeamChatRequestInTransaction(
+  tx: DbTransaction,
+  args: Parameters<typeof materializeFrozenAgentTeamChatRequestCore>[1],
+) {
+  return materializeFrozenAgentTeamChatRequestCore(tx, args, null);
+}
+
+export function materializeFrozenAgentTeamControllerGraphChatRequestInTransaction(
+  tx: DbTransaction,
+  args: Parameters<typeof materializeFrozenAgentTeamChatRequestCore>[1] & {
+    compilerVersion: AgentTeamControllerGraphChatCompilerVersion;
+  },
+) {
+  return materializeFrozenAgentTeamChatRequestCore(
+    tx,
+    args,
+    args.compilerVersion,
+  );
 }
 
 function requireLiveAgentTeamTask(

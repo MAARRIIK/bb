@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { and, asc, eq, isNull, lte } from "drizzle-orm";
 import {
+  AgentTeamControllerCompileError,
+  compileAgentTeamControllerVertical,
+  compileAgentTeamControllerReworkVertical,
+  isAgentTeamGraphDefinition,
   agentTeamChatIdentifierSchema,
   agentTeamChatInputBudgetError,
   agentTeamChatInputSchema,
@@ -25,6 +29,7 @@ import {
   type AgentTeamChatPreparationErrorCode,
 } from "../agent-team-chat-schema.js";
 import { projects, queuedThreadMessages, threads } from "../schema.js";
+import { hashAgentTeamGraphPayload } from "./agent-team-graph.js";
 import { AgentTeamStateError } from "./agent-teams.js";
 
 export const AGENT_TEAM_CHAT_MAX_PREPARATION_LEASE_MS = 5 * 60 * 1000;
@@ -269,6 +274,75 @@ export function hashAgentTeamChatRoute(route: FrozenRoute): string {
   );
 }
 
+export type AgentTeamControllerGraphChatCompilerVersion =
+  | "controller-sequential-v1"
+  | "controller-sequential-rework-v1";
+
+export function hashAgentTeamControllerGraphChatRoute(
+  route: FrozenRoute,
+  compilerVersion: AgentTeamControllerGraphChatCompilerVersion,
+) {
+  const parsed = parseFrozenRoute(route);
+  if (!isAgentTeamGraphDefinition(parsed.snapshot))
+    invalid("Controller graph chat requires a graph snapshot");
+  if (parsed.snapshot.roles.some((role) => role.accountBindingId === null))
+    invalid("Controller graph chat requires explicit role accounts");
+  let compiled;
+  try {
+    const args = {
+      definition: parsed.snapshot,
+      requestPermissionCeiling: parsed.permissionCeiling,
+    };
+    if (compilerVersion === "controller-sequential-v1")
+      compiled = compileAgentTeamControllerVertical(args);
+    else if (compilerVersion === "controller-sequential-rework-v1")
+      compiled = compileAgentTeamControllerReworkVertical(args);
+    else invalid("Unsupported controller graph chat compiler");
+  } catch (error) {
+    if (error instanceof AgentTeamControllerCompileError)
+      invalid(error.message);
+    throw error;
+  }
+  const compiledPlanHash = hashAgentTeamGraphPayload(compiled);
+  return {
+    compilerVersion,
+    compiledPlanHash,
+    routeHash: hash(
+      JSON.stringify([
+        "agent-team-controller-graph-chat-route-v1",
+        hashAgentTeamChatRoute(parsed),
+        compilerVersion,
+        compiledPlanHash,
+      ]),
+    ),
+  };
+}
+
+export function getAgentTeamControllerGraphChatRoutePin(
+  route: FrozenRoute,
+  routeHash: string,
+) {
+  requireHash(routeHash);
+  const matches = [];
+  for (const version of [
+    "controller-sequential-v1",
+    "controller-sequential-rework-v1",
+  ] as const) {
+    let candidate;
+    try {
+      candidate = hashAgentTeamControllerGraphChatRoute(route, version);
+    } catch (error) {
+      if (error instanceof AgentTeamStateError && error.code === "invalid")
+        continue;
+      throw error;
+    }
+    if (candidate.routeHash === routeHash) matches.push(candidate);
+  }
+  if (matches.length !== 1)
+    invalid("The frozen controller graph chat compiler pin is inconsistent");
+  return matches[0]!;
+}
+
 export function getAgentTeamChatIntent(
   db: DbQueryConnection,
   id: string,
@@ -294,7 +368,9 @@ export function getAgentTeamChatIntent(
   if (!source.success || hash(JSON.stringify(source.data)) !== row.sourceHash)
     invalid("The frozen team chat source input is inconsistent");
   const route = parseFrozenRoute(row);
-  if (hashAgentTeamChatRoute(route) !== row.routeHash)
+  if (isAgentTeamGraphDefinition(route.snapshot))
+    getAgentTeamControllerGraphChatRoutePin(route, row.routeHash);
+  else if (hashAgentTeamChatRoute(route) !== row.routeHash)
     invalid("The frozen team chat route hash is inconsistent");
   let executionInput: PromptInput[] | null = null;
   if (row.executionInput !== null) {

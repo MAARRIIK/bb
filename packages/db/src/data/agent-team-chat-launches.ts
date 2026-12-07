@@ -1,4 +1,8 @@
-import { listAgentTeamGraphCapacityReservations } from "./agent-team-graph.js";
+import {
+  getAgentTeamGraphScopeByRequest,
+  hashAgentTeamGraphPayload,
+  listAgentTeamGraphCapacityReservations,
+} from "./agent-team-graph.js";
 import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
 import {
@@ -42,7 +46,9 @@ import {
   AgentTeamStateError,
   getAgentTeamRequest,
   getAgentTeamTask,
+  requireAgentTeamRoleAccountBinding,
   materializeFrozenAgentTeamChatRequestInTransaction,
+  materializeFrozenAgentTeamControllerGraphChatRequestInTransaction,
   cancelAgentTeamTaskTreeInTransaction,
   executionWasNeverAdmitted,
   listReadyCancellationsForTasks,
@@ -50,6 +56,8 @@ import {
 import {
   getAgentTeamChatIntent,
   hashAgentTeamChatInput,
+  getAgentTeamControllerGraphChatRoutePin,
+  type AgentTeamControllerGraphChatCompilerVersion,
 } from "./agent-team-chat-intents.js";
 import {
   refreshQueuedTaskDependencyWaitsInTransaction,
@@ -157,9 +165,143 @@ export function listAgentTeamChatLaunchesNeedingSettlement(
   return launchList(db, args, "settling");
 }
 
-export function requireAgentTeamChatLaunchForStartInTransaction(
+function requireLaunchCompilerPin(
+  tx: DbQueryConnection,
+  launch: AgentTeamChatLaunchRow,
+  compilerVersion: AgentTeamControllerGraphChatCompilerVersion | null,
+) {
+  const request = getAgentTeamRequest(tx, launch.requestId);
+  if (request === null)
+    throw new AgentTeamStateError(
+      "not_found",
+      "Team chat request is unavailable",
+    );
+  if (compilerVersion === null) {
+    if (isAgentTeamGraphDefinition(request.snapshot))
+      throw new AgentTeamStateError(
+        "invalid",
+        "Graph execution cannot use the manual root launcher",
+      );
+    return null;
+  }
+  if (!isAgentTeamGraphDefinition(request.snapshot))
+    throw new AgentTeamStateError("invalid", "Controller graph chat requires a graph request");
+  const members = tx
+    .select()
+    .from(agentTeamChatLaunchMembers)
+    .where(eq(agentTeamChatLaunchMembers.launchId, launch.id))
+    .orderBy(asc(agentTeamChatLaunchMembers.ordinal))
+    .all();
+  if (members.length === 0)
+    throw new AgentTeamStateError(
+      "invalid",
+      "Graph chat launch has no captured members",
+    );
+  const intents = [];
+  let pin: ReturnType<typeof getAgentTeamControllerGraphChatRoutePin> | null =
+    null;
+  for (const member of members) {
+    const intent = getAgentTeamChatIntent(tx, member.intentId);
+    if (
+      intent === null ||
+      intent.routeHash !== launch.routeHash ||
+      intent.originThreadId !== launch.originThreadId ||
+      intent.projectId !== launch.projectId ||
+      intent.queuedMessageId !== member.queuedMessageId
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Graph chat launch differs from its captured members",
+      );
+    intents.push(intent);
+    pin = getAgentTeamControllerGraphChatRoutePin(intent, intent.routeHash);
+    if (pin.compilerVersion !== compilerVersion)
+      throw new AgentTeamStateError(
+        "invalid",
+        "The frozen controller graph chat compiler pin differs",
+      );
+  }
+  if (
+    request.sourceInput === null ||
+    request.executionHash === null ||
+    request.permissionCeiling === null ||
+    intents.some((intent) => intent.executionInput === null) ||
+    hashAgentTeamChatInput(
+      flattenPromptInputGroups(intents.map((intent) => intent.sourceInput)),
+    ) !== hashAgentTeamChatInput(request.sourceInput) ||
+    hashAgentTeamChatInput(
+      flattenPromptInputGroups(intents.map((intent) => intent.executionInput!)),
+    ) !== request.executionHash ||
+    hashAgentTeamChatInput(request.input) !== request.executionHash
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph chat request differs from its frozen source",
+    );
+  const lead = intents[0]!;
+  const requestPin = getAgentTeamControllerGraphChatRoutePin(
+    {
+      ...lead,
+      snapshot: request.snapshot,
+      roleAccountBindings: request.roleAccountBindings ?? {},
+      permissionCeiling: request.permissionCeiling,
+    },
+    launch.routeHash,
+  );
+  if (
+    request.originThreadId !== launch.originThreadId ||
+    request.originHostId !== launch.originHostId ||
+    request.originEnvironmentId !== launch.originEnvironmentId ||
+    requestPin.compilerVersion !== compilerVersion
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph chat request differs from its captured route",
+    );
+  for (const role of request.snapshot.roles)
+    requireAgentTeamRoleAccountBinding(tx, { request, roleId: role.id });
+  const task = getAgentTeamTask(tx, launch.rootTaskId);
+  const role = request.snapshot.roles.find((role) => role.id === task?.roleId);
+  if (task === null || role === undefined)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph chat root role is unavailable",
+    );
+  const scope = getAgentTeamGraphScopeByRequest(tx, {
+    requestId: request.id,
+    requestGeneration: launch.admissionRequestGeneration,
+  });
+  if (
+    scope !== null &&
+    (scope.graphVersion !== 2 ||
+      ["cancel_pending", "closed"].includes(scope.phase) ||
+      scope.compilerVersion !== compilerVersion ||
+      scope.compiledPlanHash !== pin!.compiledPlanHash ||
+      scope.definitionHash !== hashAgentTeamGraphPayload(request.snapshot) ||
+      scope.graphHash !==
+        hashAgentTeamGraphPayload(request.snapshot.execution) ||
+      scope.ownerRoleHash !==
+        hashAgentTeamGraphPayload({
+          role,
+          account: request.roleAccountBindings?.[role.id] ?? null,
+          permissionCeiling: task.permissionCeiling,
+        }) ||
+      scope.ownerTaskId !== launch.rootTaskId ||
+      scope.ownerGeneration !== launch.rootTaskGeneration ||
+      scope.originHostId !== launch.originHostId ||
+      scope.originEnvironmentId !== launch.originEnvironmentId)
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph chat scope differs from its captured compiler pin",
+    );
+  return { pin: pin!, scope };
+}
+
+function requireAgentTeamChatLaunchForStartCore(
   tx: DbQueryConnection,
   launchId: string,
+  compilerVersion: AgentTeamControllerGraphChatCompilerVersion | null,
 ) {
   const launch = getAgentTeamChatLaunch(tx, launchId);
   if (launch === null)
@@ -189,11 +331,7 @@ export function requireAgentTeamChatLaunchForStartInTransaction(
     ["completed", "failed", "cancelled"].includes(task.status)
   )
     throw new AgentTeamStateError("stopped", "Team chat launch is fenced");
-  if (isAgentTeamGraphDefinition(request.snapshot))
-    throw new AgentTeamStateError(
-      "invalid",
-      "Graph execution cannot use the manual root launcher",
-    );
+  requireLaunchCompilerPin(tx, launch, compilerVersion);
   if (
     origin === undefined ||
     origin.deletedAt !== null ||
@@ -210,13 +348,30 @@ export function requireAgentTeamChatLaunchForStartInTransaction(
     );
   return { launch, request, task };
 }
-export function recordAgentTeamChatLaunchRunningInTransaction(
+export function requireAgentTeamChatLaunchForStartInTransaction(
+  tx: DbQueryConnection,
+  launchId: string,
+) {
+  return requireAgentTeamChatLaunchForStartCore(tx, launchId, null);
+}
+
+export function requireAgentTeamControllerGraphChatLaunchForStartInTransaction(
+  tx: DbQueryConnection,
+  launchId: string,
+  compilerVersion: AgentTeamControllerGraphChatCompilerVersion,
+) {
+  return requireAgentTeamChatLaunchForStartCore(tx, launchId, compilerVersion);
+}
+
+function recordAgentTeamChatLaunchRunningCore(
   tx: DbTransaction,
   args: { launchId: string; executionId: string; now: number },
+  compilerVersion: AgentTeamControllerGraphChatCompilerVersion | null,
 ) {
-  const context = requireAgentTeamChatLaunchForStartInTransaction(
+  const context = requireAgentTeamChatLaunchForStartCore(
     tx,
     args.launchId,
+    compilerVersion,
   );
   const execution = tx
     .select()
@@ -236,11 +391,51 @@ export function recordAgentTeamChatLaunchRunningInTransaction(
       "conflict",
       "Team chat execution does not match launch",
     );
+  if (compilerVersion !== null) {
+    const pinned = requireLaunchCompilerPin(
+      tx,
+      context.launch,
+      compilerVersion,
+    );
+    if (
+      pinned?.scope === null ||
+      pinned === null ||
+      pinned.scope.controlThreadId !== execution.threadId
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Graph chat execution is not its original controller",
+      );
+    requireAgentTeamRoleAccountBinding(tx, {
+      request: context.request,
+      roleId: context.task.roleId,
+      threadId: execution.threadId,
+    });
+  }
   tx.update(agentTeamChatLaunches)
     .set({ phase: "running", rootExecutionId: execution.id })
     .where(eq(agentTeamChatLaunches.id, args.launchId))
     .run();
   return getAgentTeamChatLaunch(tx, args.launchId)!;
+}
+
+export function recordAgentTeamChatLaunchRunningInTransaction(
+  tx: DbTransaction,
+  args: { launchId: string; executionId: string; now: number },
+) {
+  return recordAgentTeamChatLaunchRunningCore(tx, args, null);
+}
+
+export function recordAgentTeamControllerGraphChatLaunchRunningInTransaction(
+  tx: DbTransaction,
+  args: {
+    launchId: string;
+    executionId: string;
+    now: number;
+    compilerVersion: AgentTeamControllerGraphChatCompilerVersion;
+  },
+) {
+  return recordAgentTeamChatLaunchRunningCore(tx, args, args.compilerVersion);
 }
 
 function automaticTeamGroupEligible(
@@ -288,7 +483,7 @@ function automaticTeamGroupEligible(
   });
 }
 
-export function admitPreparedAgentTeamChatGroupInTransaction(
+function admitPreparedAgentTeamChatGroupCore(
   tx: DbTransaction,
   args: {
     originThreadId: string;
@@ -297,12 +492,37 @@ export function admitPreparedAgentTeamChatGroupInTransaction(
     daemonSessionId: string;
     now: number;
   },
+  compilerVersion: AgentTeamControllerGraphChatCompilerVersion | null,
 ) {
   if (
     args.claimed.length === 0 ||
     new Set(args.claimed.map((row) => row.id)).size !== args.claimed.length
   )
     return { kind: "invalid", code: "queue-changed" } as const;
+  for (const claimed of args.claimed) {
+    const row = tx
+      .select()
+      .from(queuedThreadMessages)
+      .where(eq(queuedThreadMessages.id, claimed.id))
+      .get();
+    if (row?.teamIntentId == null) continue;
+    const intent = getAgentTeamChatIntent(tx, row.teamIntentId);
+    if (intent === null) continue;
+    if (compilerVersion === null) {
+      if (isAgentTeamGraphDefinition(intent.snapshot))
+        throw new AgentTeamStateError(
+          "invalid",
+          "Graph execution cannot use the manual root launcher",
+        );
+    } else if (
+      getAgentTeamControllerGraphChatRoutePin(intent, intent.routeHash)
+        .compilerVersion !== compilerVersion
+    )
+      throw new AgentTeamStateError(
+        "invalid",
+        "The frozen controller graph chat compiler pin differs",
+      );
+  }
   const members = tx
     .select()
     .from(agentTeamChatLaunchMembers)
@@ -335,6 +555,7 @@ export function admitPreparedAgentTeamChatGroupInTransaction(
     const launch = getAgentTeamChatLaunch(tx, launchId);
     if (launch === null || launch.originThreadId !== args.originThreadId)
       throw new AgentTeamStateError("not_found", "Team launch is unavailable");
+    requireLaunchCompilerPin(tx, launch, compilerVersion);
     const request = getAgentTeamRequest(tx, launch.requestId);
     const task = getAgentTeamTask(tx, launch.rootTaskId);
     if (request === null || task === null)
@@ -508,15 +729,19 @@ export function admitPreparedAgentTeamChatGroupInTransaction(
     return { kind: "waiting", reason: "host" } as const;
   const launchId = "team_launch_" + nanoid();
   const intentIds = intents.map((intent) => intent!.id);
-  const { request, task } = materializeFrozenAgentTeamChatRequestInTransaction(
-    tx,
-    {
-      launchId,
-      intentIds,
-      originEnvironmentId: origin.environmentId,
-      now: args.now,
-    },
-  );
+  const materializeArgs = {
+    launchId,
+    intentIds,
+    originEnvironmentId: origin.environmentId,
+    now: args.now,
+  };
+  const { request, task } =
+    compilerVersion === null
+      ? materializeFrozenAgentTeamChatRequestInTransaction(tx, materializeArgs)
+      : materializeFrozenAgentTeamControllerGraphChatRequestInTransaction(tx, {
+          ...materializeArgs,
+          compilerVersion,
+        });
   const initialStatus: LaunchStatusPayload = {
     requestId: request.id,
     generation: request.generation,
@@ -618,6 +843,22 @@ export function admitPreparedAgentTeamChatGroupInTransaction(
     )
     .run();
   return { kind: "admitted", launch, request, task, intentIds } as const;
+}
+
+export function admitPreparedAgentTeamChatGroupInTransaction(
+  tx: DbTransaction,
+  args: Parameters<typeof admitPreparedAgentTeamChatGroupCore>[1],
+) {
+  return admitPreparedAgentTeamChatGroupCore(tx, args, null);
+}
+
+export function admitPreparedAgentTeamControllerGraphChatGroupInTransaction(
+  tx: DbTransaction,
+  args: Parameters<typeof admitPreparedAgentTeamChatGroupCore>[1] & {
+    compilerVersion: AgentTeamControllerGraphChatCompilerVersion;
+  },
+) {
+  return admitPreparedAgentTeamChatGroupCore(tx, args, args.compilerVersion);
 }
 
 export function closeAgentTeamChatLaunchInTransaction(
