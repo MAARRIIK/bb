@@ -1,4 +1,5 @@
 import { Button } from "@bb/shared-ui/button";
+import { ProjectTeamCreator } from "./ProjectTeamCreator";
 import { ProjectTeamEditor } from "./ProjectTeamEditor";
 import { useInterfaceTranslation } from "@/lib/interface-language";
 import { useState } from "react";
@@ -23,6 +24,8 @@ export function ProjectTeamSettings({ projectId }: { projectId: string }) {
   >(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editorSession, setEditorSession] = useState(0);
+  const [creatorOpen, setCreatorOpen] = useState(false);
+  const [creatorSession, setCreatorSession] = useState(0);
   const configuration = query.data;
   const options: PickerOption<string>[] = [
     { value: "", label: t("No team") },
@@ -81,6 +84,27 @@ export function ProjectTeamSettings({ projectId }: { projectId: string }) {
           onChange={(teamId) => void changeTeam(teamId)}
         />
       </SettingsRow>
+      <SettingsRow>
+        <span className="min-w-0 flex-1 text-sm">{t("New team")}</span>
+        <Button
+          variant="outline"
+          disabled={configuration === undefined || configure.isPending}
+          onClick={() => {
+            setCreatorSession((value) => value + 1);
+            setCreatorOpen(true);
+          }}
+        >
+          {t("Create team")}
+        </Button>
+      </SettingsRow>
+      {creatorSession > 0 ? (
+        <ProjectTeamCreator
+          projectId={projectId}
+          open={creatorOpen}
+          session={creatorSession}
+          onClose={() => setCreatorOpen(false)}
+        />
+      ) : null}
       {query.isError || error !== null ? (
         <p role="alert" className="text-sm text-destructive">
           {error === null ? t("Could not load project teams.") : t(error)}
@@ -111,7 +135,9 @@ export function ProjectTeamSettings({ projectId }: { projectId: string }) {
       )}
       {configuration !== undefined && configuration.teams.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          {t("Create a team with bb project team save to attach it here.")}
+          {t(
+            "Create a team to attach it here. You can also use bb project team save.",
+          )}
         </p>
       ) : null}
     </SettingsSection>
