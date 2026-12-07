@@ -40,7 +40,7 @@ export const agentTeamGraphScopes = sqliteTable(
     originHostId: text("origin_host_id").notNull(),
     graphVersion: integer("graph_version").notNull(),
     compilerVersion: text("compiler_version", {
-      enum: ["controller-sequential-v1"],
+      enum: ["controller-sequential-v1", "controller-sequential-rework-v1"],
     }),
     compiledPlanHash: text("compiled_plan_hash"),
     currentControlInputId: text("current_control_input_id").references(
@@ -90,7 +90,7 @@ export const agentTeamGraphScopes = sqliteTable(
     ),
     check(
       "agent_team_graph_scopes_compiler_check",
-      sql`(${t.graphVersion} = 1 AND ${t.compilerVersion} IS NULL AND ${t.compiledPlanHash} IS NULL AND ${t.currentControlInputId} IS NULL) OR (${t.graphVersion} = 2 AND ${t.compilerVersion} IS NOT NULL AND ${t.compiledPlanHash} IS NOT NULL AND ${t.compilerVersion} = 'controller-sequential-v1' AND length(${t.compiledPlanHash}) = 64 AND ${t.compiledPlanHash} NOT GLOB '*[^0-9a-f]*')`,
+      sql`(${t.graphVersion} = 1 AND ${t.compilerVersion} IS NULL AND ${t.compiledPlanHash} IS NULL AND ${t.currentControlInputId} IS NULL) OR (${t.graphVersion} = 2 AND ${t.compilerVersion} IS NOT NULL AND ${t.compiledPlanHash} IS NOT NULL AND ${t.compilerVersion} IN ('controller-sequential-v1','controller-sequential-rework-v1') AND length(${t.compiledPlanHash}) = 64 AND ${t.compiledPlanHash} NOT GLOB '*[^0-9a-f]*')`,
     ),
     check(
       "agent_team_graph_scopes_hash_check",
@@ -107,6 +107,29 @@ export const agentTeamGraphScopes = sqliteTable(
   ],
 );
 
+type AgentTeamGraphReviewReworkDisposition = {
+  version: 1;
+  sourceStageDecisionId: string;
+  branchRootDecisionId: string;
+  edgeId: string;
+  nextReworkOrdinal: number;
+  verificationSourceHash: string;
+  decidedAt: number;
+} & (
+  | { kind: "reserved"; stageDecisionId: string }
+  | {
+      kind: "budget-exhausted";
+      exceeded: (
+        | "reworks-per-branch"
+        | "transitions"
+        | "traversals-per-edge"
+        | "visits-per-node"
+        | "tasks"
+        | "control-turns"
+      )[];
+    }
+);
+
 export const agentTeamGraphDecisions = sqliteTable(
   "agent_team_graph_decisions",
   {
@@ -115,6 +138,9 @@ export const agentTeamGraphDecisions = sqliteTable(
       .notNull()
       .references(() => agentTeamGraphScopes.id, { onDelete: "cascade" }),
     decisionKey: text("decision_key").notNull(),
+    reviewReworkDisposition: text("review_rework_disposition", {
+      mode: "json",
+    }).$type<AgentTeamGraphReviewReworkDisposition>(),
     kind: text("kind", {
       enum: [
         "bootstrap",
@@ -220,6 +246,10 @@ export const agentTeamGraphDecisions = sqliteTable(
     check(
       "agent_team_graph_decisions_state_check",
       sql`${t.state} IN ('pending','reserved','bound','cancel_pending','cancelled') AND ${t.capacityState} IN ('dormant','held','released') AND (${t.state} <> 'cancelled' OR ${t.capacityState} = 'released') AND (${t.capacityState} <> 'held' OR ${t.state} IN ('reserved','bound','cancel_pending'))`,
+    ),
+    check(
+      "agent_team_graph_decisions_review_rework_check",
+      sql`${t.reviewReworkDisposition} IS NULL OR CASE WHEN json_valid(${t.reviewReworkDisposition}) THEN ${t.kind} = 'review' AND json_type(${t.reviewReworkDisposition}) IS 'object' AND json_type(${t.reviewReworkDisposition}, '$.version') IS 'integer' AND json_extract(${t.reviewReworkDisposition}, '$.version') = 1 AND json_type(${t.reviewReworkDisposition}, '$.sourceStageDecisionId') IS 'text' AND length(json_extract(${t.reviewReworkDisposition}, '$.sourceStageDecisionId')) > 0 AND json_type(${t.reviewReworkDisposition}, '$.branchRootDecisionId') IS 'text' AND length(json_extract(${t.reviewReworkDisposition}, '$.branchRootDecisionId')) > 0 AND json_type(${t.reviewReworkDisposition}, '$.edgeId') IS 'text' AND length(json_extract(${t.reviewReworkDisposition}, '$.edgeId')) > 0 AND json_type(${t.reviewReworkDisposition}, '$.nextReworkOrdinal') IS 'integer' AND json_extract(${t.reviewReworkDisposition}, '$.nextReworkOrdinal') BETWEEN 1 AND 9007199254740991 AND json_type(${t.reviewReworkDisposition}, '$.verificationSourceHash') IS 'text' AND length(json_extract(${t.reviewReworkDisposition}, '$.verificationSourceHash')) = 64 AND json_extract(${t.reviewReworkDisposition}, '$.verificationSourceHash') NOT GLOB '*[^0-9a-f]*' AND json_type(${t.reviewReworkDisposition}, '$.decidedAt') IS 'integer' AND json_extract(${t.reviewReworkDisposition}, '$.decidedAt') BETWEEN 0 AND 9007199254740991 AND ((json_extract(${t.reviewReworkDisposition}, '$.kind') IS 'reserved' AND json_type(${t.reviewReworkDisposition}, '$.stageDecisionId') IS 'text' AND length(json_extract(${t.reviewReworkDisposition}, '$.stageDecisionId')) > 0 AND json_remove(${t.reviewReworkDisposition}, '$.version', '$.kind', '$.sourceStageDecisionId', '$.branchRootDecisionId', '$.edgeId', '$.nextReworkOrdinal', '$.verificationSourceHash', '$.decidedAt', '$.stageDecisionId') = '{}') OR (json_extract(${t.reviewReworkDisposition}, '$.kind') IS 'budget-exhausted' AND json_type(${t.reviewReworkDisposition}, '$.exceeded') IS 'array' AND json_array_length(${t.reviewReworkDisposition}, '$.exceeded') > 0 AND json_remove(${t.reviewReworkDisposition}, '$.version', '$.kind', '$.sourceStageDecisionId', '$.branchRootDecisionId', '$.edgeId', '$.nextReworkOrdinal', '$.verificationSourceHash', '$.decidedAt', '$.exceeded') = '{}')) ELSE 0 END`,
     ),
     check(
       "agent_team_graph_decisions_generation_check",

@@ -1,3 +1,17 @@
+import {
+  copyFileSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { migrate as drizzleMigrate } from "drizzle-orm/better-sqlite3/migrator";
+import { requireAgentTeamControllerScopeContext } from "../src/data/agent-team-controller-graph.js";
+
 import { afterEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import {
@@ -1817,4 +1831,347 @@ it("rolls oversized complete F context back before verdict, task, wait epoch or 
       .where(eq(agentTeamGraphScopes.id, w.chief.scopeId))
       .get(),
   ).toEqual(before);
+});
+
+type RawRow = Record<string, string | number | null>;
+const migrationDirectories: string[] = [];
+afterEach(() => {
+  for (const dir of migrationDirectories.splice(0))
+    rmSync(dir, { recursive: true, force: true });
+});
+
+function upgradeFixture(recovery: boolean) {
+  const w = recovery
+    ? admittedReview({ recovery: true, state: "failed" })
+    : readyFinalInput();
+  if (recovery)
+    w.f.db.transaction((tx) =>
+      dbData.verifyAgentTeamResultInTransaction(tx, w.verify),
+    );
+  const compiledBefore = JSON.stringify(
+    requireAgentTeamControllerScopeContext(w.f.db, w.chief.scopeId).compiled,
+  );
+  fixture({ db: w.f.db, key: "-manual-upgrade", manual: true });
+  const graph1 = agentTeamDefinitionSchema.parse({
+    ...w.f.definition,
+    id: "graph1-upgrade",
+    roles: w.f.definition.roles.map((role) => ({
+      ...role,
+      permissionMode: "full",
+    })),
+    execution: {
+      mode: "graph-v1",
+      graph: {
+        version: 1,
+        entryNodeId: "graph1-stage",
+        nodes: [{ id: "graph1-stage", roleId: "developer" }],
+        edges: [],
+        joins: [],
+        fanout: "all-matching-edges",
+        limits: {
+          maxConcurrentStages: 1,
+          maxTransitions: 2,
+          maxVisitsPerNode: 2,
+          maxTraversalsPerEdge: 2,
+          maxReworksPerBranch: 0,
+          maxControlTurns: 4,
+          deadlineMs: 60000,
+        },
+      },
+    },
+  });
+  saveAgentTeamDefinition(w.f.db, {
+    definition: graph1,
+    expectedRevision: null,
+  });
+  const selected = w.f.db
+    .select()
+    .from(projectAgentTeamBindings)
+    .where(eq(projectAgentTeamBindings.projectId, PERSONAL_PROJECT_ID))
+    .get()!;
+  setProjectAgentTeam(w.f.db, {
+    projectId: PERSONAL_PROJECT_ID,
+    teamId: graph1.id,
+    expectedRevision: selected.revision,
+  });
+  const graph1Origin = createThread(w.f.db, noopNotifier, {
+    projectId: PERSONAL_PROJECT_ID,
+    environmentId: "controller-env",
+    providerId: "codex",
+    status: "idle",
+  });
+  const graph1Accepted = w.f.db.transaction((tx) =>
+    acceptAgentTeamRequestInTransaction(tx, {
+      projectId: PERSONAL_PROJECT_ID,
+      originThreadId: graph1Origin.id,
+      originRequestId: "graph1-upgrade",
+      idempotencyKey: "graph1-upgrade",
+      input: [
+        { type: "text", text: "Preserved graph1 accepted input", mentions: [] },
+      ],
+      permissionCeiling: "full",
+    }),
+  );
+  createThread(w.f.db, noopNotifier, {
+    projectId: PERSONAL_PROJECT_ID,
+    environmentId: "controller-env",
+    providerId: "codex",
+    status: "pending",
+    parentThreadId: graph1Origin.id,
+    beforeCommit: ({ tx, threadId }) => {
+      const registered = dbData.registerAgentTeamGraphScopeInTransaction(tx, {
+        requestId: graph1Accepted.request.id,
+        requestGeneration: 0,
+        ownerTaskId: graph1Accepted.task.id,
+        ownerGeneration: 0,
+        controlThreadId: threadId,
+        now: Date.now(),
+      });
+      dbData.reserveAgentTeamGraphBootstrapDecisionInTransaction(tx, {
+        scopeId: registered.scope.id,
+        now: Date.now(),
+      });
+    },
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), "m4-rework-0193-"));
+  migrationDirectories.push(dir);
+  const current = fileURLToPath(new URL("../drizzle", import.meta.url));
+  const historical = join(dir, "migrations");
+  mkdirSync(join(historical, "meta"), { recursive: true });
+  const journal = JSON.parse(
+    readFileSync(join(current, "meta/_journal.json"), "utf8"),
+  );
+  journal.entries = journal.entries.filter(
+    (entry: { idx: number }) => entry.idx <= 192,
+  );
+  for (const entry of journal.entries)
+    copyFileSync(
+      join(current, entry.tag + ".sql"),
+      join(historical, entry.tag + ".sql"),
+    );
+  writeFileSync(
+    join(historical, "meta/_journal.json"),
+    JSON.stringify(journal),
+  );
+  const tables = w.f.db.$client
+    .prepare<[], { name: string }>(
+      "SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT LIKE 'sqlite_%' AND name <> '__drizzle_migrations' ORDER BY name",
+    )
+    .all()
+    .map((row) => row.name);
+  const rows = Object.fromEntries(
+    tables.map((table) => [
+      table,
+      w.f.db.$client
+        .prepare<[], RawRow>(`SELECT * FROM "${table}" `)
+        .all()
+        .map((row) =>
+          Object.fromEntries(
+            Object.entries(row).filter(
+              ([key]) => key !== "review_rework_disposition",
+            ),
+          ),
+        ),
+    ]),
+  );
+  const indexes = w.f.db.$client
+    .prepare(
+      "SELECT name,sql FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
+    .all();
+  const path = join(dir, "database.sqlite");
+  const old = createConnection(path);
+  old.$client.exec(
+    "CREATE TEMP TABLE bb_migration_local_host (id TEXT PRIMARY KEY); CREATE TEMP TABLE bb_migration_existing_installation (existing INTEGER NOT NULL); INSERT INTO bb_migration_existing_installation VALUES (0); CREATE TEMP TABLE bb_migration_queued_message_groups (id TEXT PRIMARY KEY, group_with_next INTEGER NOT NULL)",
+  );
+  old.$client.pragma("foreign_keys = OFF");
+  drizzleMigrate(old, { migrationsFolder: historical });
+  for (const table of tables) old.$client.exec(`DELETE FROM "${table}"`);
+  for (const table of tables)
+    for (const row of rows[table]!) {
+      const names = Object.keys(row)
+        .map((name) => '"' + name + '"')
+        .join(",");
+      old.$client
+        .prepare(
+          `INSERT INTO "${table}" (${names}) VALUES (${Object.keys(row)
+            .map(() => "?")
+            .join(",")})`,
+        )
+        .run(...Object.values(row));
+    }
+  old.$client.pragma("foreign_keys = ON");
+  expect(old.$client.pragma("foreign_key_check")).toEqual([]);
+  expect(
+    old.$client
+      .prepare(
+        "SELECT name FROM pragma_table_info('agent_team_graph_decisions') WHERE name='review_rework_disposition'",
+      )
+      .get(),
+  ).toBeUndefined();
+  old.$client.close();
+  return { w, path, rows, tables, indexes, compiledBefore };
+}
+
+it.each([false, true])(
+  "M4 rework migration preserves every populated legacy SQL byte on reopen (recovery=%s)",
+  (recovery) => {
+    const f = upgradeFixture(recovery);
+    const upgraded = createConnection(f.path);
+    try {
+      dbData.migrate(upgraded);
+    } finally {
+      upgraded.$client.close();
+    }
+    const reopened = createConnection(f.path);
+    open.push(reopened);
+    dbData.migrate(reopened);
+    expect(
+      reopened.$client
+        .prepare(
+          "SELECT name FROM pragma_table_info('agent_team_graph_decisions') WHERE name='review_rework_disposition'",
+        )
+        .get(),
+    ).toEqual({ name: "review_rework_disposition" });
+    for (const table of f.tables)
+      expect(
+        reopened.$client.prepare(`SELECT * FROM "${table}" `).all(),
+      ).toEqual(
+        f.rows[table]!.map((row) =>
+          table === "agent_team_graph_decisions"
+            ? { ...row, review_rework_disposition: null }
+            : row,
+        ),
+      );
+    expect(
+      reopened.$client
+        .prepare(
+          "SELECT name,sql FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .all(),
+    ).toEqual(f.indexes);
+    expect(reopened.$client.pragma("foreign_key_check")).toEqual([]);
+    expect(reopened.$client.pragma("foreign_keys", { simple: true })).toBe(1);
+    const context = requireAgentTeamControllerScopeContext(
+      reopened,
+      f.w.chief.scopeId,
+    );
+    expect(context.scope.compilerVersion).toBe("controller-sequential-v1");
+    expect(JSON.stringify(context.compiled)).toBe(f.compiledBefore);
+    expect(() =>
+      reopened.transaction((tx) =>
+        dbData.verifyAgentTeamResultInTransaction(tx, f.w.verify),
+      ),
+    ).not.toThrow();
+    for (const table of f.tables)
+      expect(
+        reopened.$client.prepare(`SELECT * FROM "${table}" `).all(),
+      ).toEqual(
+        f.rows[table]!.map((row) =>
+          table === "agent_team_graph_decisions"
+            ? { ...row, review_rework_disposition: null }
+            : row,
+        ),
+      );
+  },
+);
+
+it("M4 rework migration admits only supported compiler literals without weakening target/index contracts", () => {
+  const w = admittedReview();
+  expect(() =>
+    w.f.db.$client
+      .prepare(
+        "UPDATE agent_team_graph_scopes SET compiler_version='controller-sequential-rework-v1' WHERE id=?",
+      )
+      .run(w.chief.scopeId),
+  ).not.toThrow();
+  expect(() =>
+    w.f.db.$client
+      .prepare(
+        "UPDATE agent_team_graph_scopes SET compiler_version='arbitrary' WHERE id=?",
+      )
+      .run(w.chief.scopeId),
+  ).toThrow();
+  expect(() =>
+    w.f.db.$client
+      .prepare(
+        "UPDATE agent_team_graph_decisions SET target_task_id=NULL WHERE id=?",
+      )
+      .run(w.reviewDecision.id),
+  ).toThrow();
+  expect(() =>
+    w.f.db.$client
+      .prepare(
+        "UPDATE agent_team_graph_decisions SET target_thread_id=NULL WHERE id=?",
+      )
+      .run(w.reviewDecision.id),
+  ).toThrow();
+});
+
+it("M4 rework migration stores exhausted disposition on real review with no fake target and rejects malformed receipts", () => {
+  const w = admittedReview();
+  const statement = w.f.db.$client.prepare(
+    "UPDATE agent_team_graph_decisions SET review_rework_disposition=? WHERE id=?",
+  );
+  const receipt = {
+    version: 1,
+    kind: "budget-exhausted",
+    sourceStageDecisionId: w.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.targetTaskId, w.result.taskId))
+      .get()!.id,
+    branchRootDecisionId: w.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.targetTaskId, w.result.taskId))
+      .get()!.id,
+    edgeId: "D-rework",
+    nextReworkOrdinal: 1,
+    verificationSourceHash: "a".repeat(64),
+    decidedAt: Date.now(),
+    exceeded: ["reworks-per-branch"],
+  };
+  const before = w.f.db.select().from(agentTeamGraphDecisions).all();
+  expect(() =>
+    statement.run(JSON.stringify(receipt), w.reviewDecision.id),
+  ).not.toThrow();
+  expect(w.f.db.select().from(agentTeamGraphDecisions).all()).toHaveLength(
+    before.length,
+  );
+  expect(
+    w.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, w.reviewDecision.id))
+      .get(),
+  ).toMatchObject({
+    targetTaskId: w.reviewDecision.targetTaskId,
+    targetThreadId: w.reviewDecision.targetThreadId,
+    reviewReworkDisposition: receipt,
+  });
+  const invalid = [
+    "{broken",
+    JSON.stringify({}),
+    JSON.stringify({ ...receipt, exceeded: [] }),
+    JSON.stringify({ ...receipt, stageDecisionId: "fake" }),
+    JSON.stringify({ ...receipt, nextReworkOrdinal: 0 }),
+    JSON.stringify({ ...receipt, verificationSourceHash: "X".repeat(64) }),
+    JSON.stringify({ ...receipt, kind: "reserved" }),
+    JSON.stringify({ ...receipt, sourceStageDecisionId: null }),
+  ];
+  for (const value of invalid)
+    expect(() => statement.run(value, w.reviewDecision.id)).toThrow();
+  const nonReview = before.find((d) => d.kind !== "review")!;
+  expect(() => statement.run(JSON.stringify(receipt), nonReview.id)).toThrow();
+  const reserved = {
+    ...receipt,
+    kind: "reserved",
+    stageDecisionId: "reserved-rework",
+  };
+  Reflect.deleteProperty(reserved, "exceeded");
+  expect(() =>
+    statement.run(JSON.stringify(reserved), w.reviewDecision.id),
+  ).not.toThrow();
 });

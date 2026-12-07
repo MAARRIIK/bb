@@ -880,7 +880,7 @@ it.each([false, true])(
 );
 
 it.each([189, 190, 191])(
-  "upgrades populated historical %s rows to 0192 preserving graph1 and manual snapshot/reservation bytes on reopen",
+  "upgrades populated historical %s rows to 0193 preserving graph1 and manual snapshot/reservation bytes on reopen",
   (version) => {
     const f = fixture(version >= 190 ? "graph" : "manual");
     if (version >= 190) {
@@ -952,6 +952,17 @@ it.each([189, 190, 191])(
               "target_queued_message_id",
             ],
           };
+    if (
+      f.db.$client
+        .prepare(
+          "SELECT name FROM pragma_table_info('agent_team_graph_decisions') WHERE name='review_rework_disposition'",
+        )
+        .get() !== undefined
+    )
+      introduced.agent_team_graph_decisions = [
+        ...(introduced.agent_team_graph_decisions ?? []),
+        "review_rework_disposition",
+      ];
     const before = Object.fromEntries(
       tables.map((table) => [
         table,
