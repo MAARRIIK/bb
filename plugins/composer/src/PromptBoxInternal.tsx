@@ -445,7 +445,12 @@ function recordPastedTextHistory(
 const PROMPT_STACK_EDGE_CARET_BUTTON_WIDTH_CLASS = "w-6 px-0";
 
 type ComposerMenuState =
-  | { kind: "suggestions"; trigger: ActiveTrigger; revealOnMatch: boolean }
+  | {
+      kind: "suggestions";
+      trigger: ActiveTrigger;
+      revealOnMatch: boolean;
+      toolbar?: boolean;
+    }
   | { kind: "plugin"; key: string; open: boolean }
   | null;
 
@@ -1170,6 +1175,12 @@ export function PromptBoxInternal({
     ) => void
   >(() => {});
   const dismissedTriggerRef = useRef<DismissedTriggerRange | null>(null);
+  const toolbarCommandRef = useRef<{
+    doc: ProseMirrorNode;
+    from: number;
+    to: number;
+  } | null>(null);
+  const autoFocusFrameRef = useRef<number | null>(null);
   const isRestoringAppliedMentionRef = useRef(false);
   const [composerMenu, setComposerMenuState] =
     useState<ComposerMenuState>(null);
@@ -1572,6 +1583,7 @@ export function PromptBoxInternal({
   const dismissComposerMenu = useCallback(
     (restoreFocus = false) => {
       const current = composerMenuRef.current;
+      toolbarCommandRef.current = null;
       triggerKeyRef.current = "";
       if (current?.kind === "suggestions") {
         dismissedTriggerRef.current = {
@@ -1616,6 +1628,18 @@ export function PromptBoxInternal({
         composerMenuRef.current.open
       )
         return;
+      const toolbarCommand = toolbarCommandRef.current;
+      if (toolbarCommand) {
+        const selection = editor.state.selection;
+        if (
+          editor.state.doc === toolbarCommand.doc &&
+          selection.from === toolbarCommand.from &&
+          selection.to === toolbarCommand.to
+        )
+          return;
+        toolbarCommandRef.current = null;
+        setComposerMenu(null);
+      }
       const caretPosition = editor.state.selection.from;
       let dismissedTrigger = dismissedTriggerRef.current;
       const isRestoringAppliedMention =
@@ -2121,6 +2145,7 @@ export function PromptBoxInternal({
     if (isPointerCoarse) return;
 
     const focusEditor = () => {
+      autoFocusFrameRef.current = null;
       if (editor.isDestroyed) return;
       if (document.activeElement?.closest("[data-sidebar-rename-editor]"))
         return;
@@ -2134,7 +2159,12 @@ export function PromptBoxInternal({
     }
 
     const handle = window.requestAnimationFrame(focusEditor);
-    return () => window.cancelAnimationFrame(handle);
+    autoFocusFrameRef.current = handle;
+    return () => {
+      window.cancelAnimationFrame(handle);
+      if (autoFocusFrameRef.current === handle)
+        autoFocusFrameRef.current = null;
+    };
   }, [
     autoFocus,
     editor,
@@ -2358,6 +2388,7 @@ export function PromptBoxInternal({
 
   const isCommandTriggerLiteral =
     activeTriggerKind === "command" &&
+    !(composerMenu?.kind === "suggestions" && composerMenu.toolbar) &&
     !commandLoading &&
     !commandError &&
     orderedCommandSuggestions.length === 0;
@@ -2447,12 +2478,14 @@ export function PromptBoxInternal({
       pills,
       trailingText,
       dismissedTrigger,
+      leadingText = "",
     }: {
       editor: Editor;
       range: { from: number; to: number };
       pills: readonly { mention: MentionTarget; serializedText: string }[];
       trailingText: string;
       dismissedTrigger: DismissedTriggerRange | null;
+      leadingText?: string;
     }) => {
       triggerKeyRef.current = "";
       dismissedTriggerRef.current = dismissedTrigger;
@@ -2467,6 +2500,7 @@ export function PromptBoxInternal({
           .focus()
           .deleteRange(range)
           .insertContent([
+            ...(leadingText ? [{ type: "text", text: leadingText }] : []),
             ...pills.flatMap(({ mention, serializedText }, index) => [
               ...(index > 0 ? [{ type: "text", text: " " }] : []),
               {
@@ -2559,6 +2593,29 @@ export function PromptBoxInternal({
       if (!currentEditor || activeTrigger === null) return;
       if (activeTrigger.kind !== "command") return;
 
+      const toolbarCommand = toolbarCommandRef.current;
+      if (
+        toolbarCommand &&
+        (currentEditor.state.doc !== toolbarCommand.doc ||
+          currentEditor.state.selection.from !== toolbarCommand.from ||
+          currentEditor.state.selection.to !== toolbarCommand.to)
+      ) {
+        toolbarCommandRef.current = null;
+        setComposerMenu(null);
+        return;
+      }
+      const fromToolbar = toolbarCommand !== null;
+      toolbarCommandRef.current = null;
+      const preceding = currentEditor.state.doc.textBetween(
+        Math.max(0, activeTrigger.from - 1),
+        activeTrigger.from,
+        "\n",
+        "\n",
+      );
+      const leadingText =
+        fromToolbar && preceding && !/\s/u.test(preceding) ? " " : "";
+      if (fromToolbar)
+        currentEditor.commands.setTextSelection(activeTrigger.to);
       const trailingText = mentionPillTrailingText(
         currentEditor.state.doc,
         activeTrigger.to,
@@ -2573,6 +2630,7 @@ export function PromptBoxInternal({
           },
         ],
         trailingText,
+        leadingText,
         dismissedTrigger: {
           start: activeTrigger.from,
           end: commandPillDismissedRangeEnd({
@@ -2584,7 +2642,7 @@ export function PromptBoxInternal({
         },
       });
     },
-    [activeTrigger, insertPromptMentionPill],
+    [activeTrigger, insertPromptMentionPill, setComposerMenu],
   );
 
   const applyTrigger = useCallback(
@@ -2705,6 +2763,42 @@ export function PromptBoxInternal({
     },
     [isPointerCoarse, scheduleRevealEditorSelection],
   );
+
+  const openToolbarCommands = useCallback(() => {
+    const currentEditor = editorRef.current;
+    if (
+      !currentEditor ||
+      currentEditor.isDestroyed ||
+      !currentEditor.isEditable ||
+      !commandTriggerChars.includes("/")
+    )
+      return;
+    if (autoFocusFrameRef.current !== null) {
+      window.cancelAnimationFrame(autoFocusFrameRef.current);
+      autoFocusFrameRef.current = null;
+    }
+    currentEditor.commands.focus();
+    const position = currentEditor.state.selection.from;
+    dismissedTriggerRef.current = null;
+    toolbarCommandRef.current = {
+      doc: currentEditor.state.doc,
+      from: currentEditor.state.selection.from,
+      to: currentEditor.state.selection.to,
+    };
+    setSelectedSuggestionKey(null);
+    setComposerMenu({
+      kind: "suggestions",
+      trigger: {
+        kind: "command",
+        char: "/",
+        query: "",
+        from: position,
+        to: position,
+      },
+      revealOnMatch: false,
+      toolbar: true,
+    });
+  }, [commandTriggerChars, setComposerMenu]);
 
   const focusAfterPromptAction = useCallback(
     (currentEditor: Editor, position?: "end") => {
@@ -3586,6 +3680,23 @@ export function PromptBoxInternal({
                     }
                     onAction={applyPromptAction}
                   />
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Commands and skills"
+                    disabled={
+                      !commandTriggerChars.includes("/") || composerInputLocked
+                    }
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={openToolbarCommands}
+                    className={cn(
+                      COARSE_POINTER_PROMPT_ICON_ACTION_BUTTON_CLASS,
+                      CHROME_SUBTLE_ICON_BUTTON_FOREGROUND_CLASS,
+                    )}
+                  >
+                    /
+                  </Button>
                   {executionControls}
                 </div>
               ) : null}

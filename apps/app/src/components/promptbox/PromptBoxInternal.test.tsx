@@ -6125,6 +6125,199 @@ describe("ComposerBox prompt actions", () => {
     ]);
   });
 
+  it("opens the existing slash suggestions without changing the draft and Escape restores the selection", async () => {
+    const onEscape = vi.fn();
+    const { changes, promptBoxRef } = renderPromptBox("hello world", {
+      commandSuggestions: [
+        {
+          kind: "command",
+          name: "review",
+          source: "command",
+          origin: "user",
+          description: null,
+          argumentHint: null,
+        },
+      ],
+      props: { onEscape },
+    });
+    await focusPromptEnd(promptBoxRef);
+    const editor = (getPromptEditorElement() as TiptapEditorHTMLElement).editor;
+    if (!editor) throw new Error("Editor was not mounted");
+    await act(async () => {
+      editor.commands.setTextSelection({ from: 3, to: 7 });
+    });
+    const before = changes.length;
+    const button = screen.getByRole("button", { name: "Commands and skills" });
+    expect(button.getAttribute("type")).toBe("button");
+    fireEvent.click(button);
+    await screen.findByRole("button", { name: "review" });
+    expect(changes).toHaveLength(before);
+    fireEvent.keyDown(getPromptEditorElement(), { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "review" })).toBeNull();
+    expect(onEscape).not.toHaveBeenCalled();
+    expect(changes).toHaveLength(before);
+    expect(editor.state.selection.from).toBe(3);
+    expect(editor.state.selection.to).toBe(7);
+    await waitForPromptFocus();
+  });
+
+  it("inserts the same command pill from the toolbar without submitting", async () => {
+    const { changes, onSubmit } = renderPromptBox("", {
+      commandSuggestions: [
+        {
+          kind: "command",
+          name: "review",
+          source: "command",
+          origin: "user",
+          description: null,
+          argumentHint: null,
+        },
+      ],
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Commands and skills" }),
+    );
+    await selectCommandSuggestion("review");
+    await waitFor(() => expect(latestValue(changes)).toBe("/review "));
+    expect(latestChange(changes)?.mentions[0]?.resource).toMatchObject({
+      kind: "command",
+      name: "review",
+      trigger: "/",
+    });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("inserts at the start of the selection without replacing selected text", async () => {
+    const { changes, promptBoxRef } = renderPromptBox("hello world", {
+      commandSuggestions: [
+        {
+          kind: "command",
+          name: "review",
+          source: "command",
+          origin: "user",
+          description: null,
+          argumentHint: null,
+        },
+      ],
+    });
+    await focusPromptEnd(promptBoxRef);
+    const editor = (getPromptEditorElement() as TiptapEditorHTMLElement).editor;
+    if (!editor) throw new Error("Editor was not mounted");
+    await act(async () => {
+      editor.commands.setTextSelection({ from: 3, to: 7 });
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Commands and skills" }),
+    );
+    await selectCommandSuggestion("review");
+    await waitFor(() =>
+      expect(latestValue(changes)).toBe("he /review llo world"),
+    );
+    expect(latestChange(changes)?.mentions[0]?.resource).toMatchObject({
+      kind: "command",
+      name: "review",
+    });
+    await act(async () => {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
+    });
+    expect(screen.queryByRole("button", { name: "review" })).toBeNull();
+  });
+
+  it("does not insert at a stale position after the draft changes while the menu is open", async () => {
+    const { changes, promptBoxRef } = renderPromptBox("hello", {
+      commandSuggestions: [
+        {
+          kind: "command",
+          name: "review",
+          source: "command",
+          origin: "user",
+          description: null,
+          argumentHint: null,
+        },
+      ],
+    });
+    await focusPromptEnd(promptBoxRef);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Commands and skills" }),
+    );
+    await screen.findByRole("button", { name: "review" });
+    const editor = (getPromptEditorElement() as TiptapEditorHTMLElement).editor;
+    if (!editor) throw new Error("Editor was not mounted");
+    await act(async () => {
+      editor.commands.insertContentAt(1, "new ");
+    });
+    await waitFor(() => expect(latestValue(changes)).toBe("new hello"));
+    expect(screen.queryByRole("button", { name: "review" })).toBeNull();
+  });
+
+  it("invalidates an open toolbar menu when only the editor selection changes", async () => {
+    const { changes, promptBoxRef } = renderPromptBox("hello world", {
+      commandSuggestions: [
+        {
+          kind: "command",
+          name: "review",
+          source: "command",
+          origin: "user",
+          description: null,
+          argumentHint: null,
+        },
+      ],
+    });
+    await focusPromptEnd(promptBoxRef);
+    const editor = (getPromptEditorElement() as TiptapEditorHTMLElement).editor;
+    if (!editor) throw new Error("Editor was not mounted");
+    await act(async () => {
+      editor.commands.setTextSelection(3);
+    });
+    const before = changes.length;
+    fireEvent.click(
+      screen.getByRole("button", { name: "Commands and skills" }),
+    );
+    await screen.findByRole("button", { name: "review" });
+    await act(async () => {
+      editor.commands.setTextSelection(6);
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "review" })).toBeNull(),
+    );
+    expect(changes).toHaveLength(before);
+    expect(editor.state.selection.from).toBe(6);
+  });
+
+  it("offers the toolbar action as a focusable native button", async () => {
+    renderPromptBox("", {
+      commandSuggestions: [
+        {
+          kind: "command",
+          name: "review",
+          source: "command",
+          origin: "user",
+          description: null,
+          argumentHint: null,
+        },
+      ],
+    });
+    const button = screen.getByRole("button", { name: "Commands and skills" });
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.getAttribute("type")).toBe("button");
+    fireEvent.click(button);
+    await screen.findByRole("button", { name: "review" });
+  });
+
+  it("does not offer an actionable command button when slash commands are unavailable", () => {
+    renderPromptBox("", {
+      props: { typeahead: testTypeaheadConfig({ commandTriggers: [] }) },
+    });
+    const button = screen.queryByRole("button", {
+      name: "Commands and skills",
+    });
+    expect(button === null || button.hasAttribute("disabled")).toBe(true);
+  });
+
   it("selects a slash typeahead command as a command pill", async () => {
     const { changes, promptBoxRef } = renderPromptBox("/re", {
       commandSuggestions: [
