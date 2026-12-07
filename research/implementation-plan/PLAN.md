@@ -4,7 +4,7 @@
 
 ## Текущий проверенный source checkpoint — 07.12.2026
 
-Последний опубликованный source checkpoint — `c004ea80`. Предшествующий `f9b5272`: parser `/goal` с agent-only контекстом проверен 871 тестом, типами/lint; исследование сбросов расширено до 26 маршрутов. Живой parser ещё не обновлён. Реальные сбросы и автосбросы агентами не используются.
+Проверенный последовательный сценарий M4 опубликован в `c004ea80`. Предшествующий `f9b5272`: parser `/goal` с agent-only контекстом проверен 871 тестом, типами/lint; исследование сбросов расширено до 26 маршрутов. Живой parser ещё не обновлён. Реальные сбросы и автосбросы агентами не используются.
 
 В `c004ea80` опубликован ограниченный последовательный сценарий M4: тот же chief принимает raw D/F, атомарно проверяет результат и резервирует обработку ошибки либо explicit final; итог доставляется через существующий M3 один раз, с сохранением owner review. Полный DB 1186/1186, focused 56/56 (перекрываются), server connected 5/5, типы/lint и независимое ревью прошли. Координатор повторно проверил итоговые SERVER 5/5 после последних изменений: `team-implementation/m4-same-chief-coordinator-final.json`. Файлы совпали с frozen manifests. Это HTTP/SQLite/fake-RPC proof; actual native context refresh проходит отдельные проверки и ещё не опубликован. Rejected-result rework, циклы, fanout/join, workspace policy и public graph остаются открытыми.
 
@@ -13,6 +13,8 @@
 Публичный owner flow M2b опубликован в `bed6f686`: server/SDK/CLI, owner guard перед validation и защита revoke/capture от plugin credentials, `no-store` на отказах, явный nonzero CLI для failed/expired/uncertain. Серверный набор 79/79, после финальной правки типов owner HTTP 9/9, CLI 5/5, SDK 6/6, contract 1/1; семь package lint/typecheck прошли с финальным server rerun, сборки server/SDK/CLI и генерация templates прошли, server проверен после templates. Независимое ревью прежний P1 закрыло. Evidence: `team-implementation/m2b-owner-final-evidence/` и `m2b-owner-current-build.log`. Public start остаётся OFF до завершения security/recovery gate; фактические три аккаунта, orphan retirement/restart adoption и UI не закрыты. Этот срез не установлен в живую IDE.
 
 Распределение моделей для этой цели по явному правилу пользователя: `gpt-6-luna/medium` — рутина и повторяющийся код; `gpt-6.1-terra/medium` — однотипные изменения; `gpt-6.1-sol/medium` — обычный код, координатор, архитектор и оркестратор. Один владелец изменений на файл. Это правило задачи, не изменение глобального профиля IDE.
+
+M5 creation UI сохранён в `4384cf58`: одна роль, явный каталог host/provider/model/reasoning/permission, shared SDK create, pending/error/empty/focus; focused UI20, типы и сборка прошли. Привязка аккаунта и полный редактор графа открыты. В `7d78c93d` добавлены фактические public Stop REVIEW/FINAL проверки: общий server7 и финальные Stop2 (перекрываются), typecheck; до ACK claim удерживается, после ACK поздний ответ не создаёт result/origin receipt. В `a637fb81` исправлена прежняя lint-ошибка хука показа инструкций: offer16, полный app lint/types/build проходят без исключений. Evidence: `team-implementation/m5-team-create-evidence/`, `m4-chief-stop-evidence/`, `offer-quiet-evidence/`. Эти изменения ещё не установлены в локальную IDE; desktop/iOS проверка и общие M7/M8 gates открыты.
 
 Ниже — исторический проверенный checkpoint; его числа относятся к тому снимку исходников.
 

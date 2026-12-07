@@ -497,9 +497,10 @@
       ],
       "taskKey": "AIDE-15",
       "sourceCheckpoint": {
-        "commit": "767007d55845db843484bee494e88993c228861c",
-        "verifiedScope": "Existing-team name/rules and role systemPrompt/rules editor through shared SDK save, retained responsive drawer and conflict/pending handling.",
-        "remaining": "Team creation/account selection, graphical editor and all remaining UI/work-panel acceptance; no full M5 claim."
+        "commit": "4384cf58",
+        "verifiedScope": "Existing instruction editor plus single-orchestrator team creation through shared SDK save(expectedRevision:null), explicit live catalog host/provider/model/reasoning/permission, no inferred account, pending/error/empty/focus/deferred drawer controls. Focused UI20, app types and build passed. Existing unrelated lint defect subsequently fixed in a637fb81 with full app lint/types/build and offer16 tests.",
+        "evidence": "team-implementation/m5-team-create-evidence/; team-implementation/offer-quiet-evidence/",
+        "remaining": "Existing-role routing/account picker, graphical editor, desktop/iOS visual checks and all remaining UI/work-panel acceptance; no full M5 claim."
       }
     },
     {
