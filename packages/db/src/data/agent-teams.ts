@@ -40,6 +40,7 @@ import {
   assertAgentTeamDelegation,
   buildAgentTeamRoleInstructions,
   buildAgentTeamControllerStageInstructions,
+  buildAgentTeamControllerReworkStageInstructions,
   permissionModeRank,
   promptInputSchema,
   providerAccountBindingSnapshotSchema,
@@ -944,7 +945,9 @@ export function reserveAgentTeamChildTaskInTransaction(
         ancestorRoleIds: [...ancestorRoleIds, parent.roleId],
       });
     else
-      buildAgentTeamControllerStageInstructions({
+      (graph.compiled.version === "controller-sequential-rework-v1"
+        ? buildAgentTeamControllerReworkStageInstructions
+        : buildAgentTeamControllerStageInstructions)({
         definition: graph.definition,
         requestPermissionCeiling: graph.compiled.requestPermissionCeiling,
         stageNodeId: graph.decision.targetNodeId!,
