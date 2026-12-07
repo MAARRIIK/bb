@@ -267,6 +267,9 @@ function registerGraphScopeForVersionInTransaction(
     now: number;
   },
   graphVersion: 1 | 2,
+  compilerVersion: NonNullable<
+    AgentTeamGraphScopeRow["compilerVersion"]
+  > = "controller-sequential-v1",
 ): { scope: AgentTeamGraphScopeRow; created: boolean } {
   requireTime(args.now);
   requireGeneration(args.requestGeneration);
@@ -277,6 +280,7 @@ function registerGraphScopeForVersionInTransaction(
           tx,
           args.requestId,
           args.ownerTaskId,
+          compilerVersion,
         )
       : null;
   const context =
@@ -534,6 +538,18 @@ export function registerAgentTeamControllerGraphScopeInTransaction(
   args: GraphScopeRegistration,
 ) {
   return registerGraphScopeForVersionInTransaction(tx, args, 2);
+}
+
+export function registerAgentTeamControllerReworkGraphScopeInTransaction(
+  tx: DbTransaction,
+  args: GraphScopeRegistration,
+) {
+  return registerGraphScopeForVersionInTransaction(
+    tx,
+    args,
+    2,
+    "controller-sequential-rework-v1",
+  );
 }
 
 export function getAgentTeamGraphScopeByRequest(

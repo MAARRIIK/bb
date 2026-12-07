@@ -75,6 +75,7 @@ function fixture(
     key?: string;
     manual?: boolean;
     recovery?: boolean;
+    rework?: number;
   } = {},
 ) {
   const db = options.db ?? createMigratedConnection();
@@ -151,7 +152,7 @@ function fixture(
     instructions: { rules: "team rules", revision: 0 },
     limits: {
       maxConcurrentExecutions: 1,
-      maxTasks: options.recovery ? 4 : 3,
+      maxTasks: options.rework !== undefined ? 64 : options.recovery ? 4 : 3,
       maxDepth: 1,
     },
     edges: [],
@@ -208,16 +209,27 @@ function fixture(
                 },
               ]
             : []),
+          ...(options.rework !== undefined
+            ? ["work", ...(options.recovery ? ["fix"] : [])].map((nodeId) => ({
+                id: nodeId + "-rework",
+                producer: "stage-outcome",
+                trigger: "rework",
+                from: { kind: "stage", nodeId },
+                to: { kind: "stage", nodeId },
+              }))
+            : []),
         ],
         fanout: "all-matching-edges",
         joins: [],
         limits: {
           maxConcurrentStages: 1,
-          maxTransitions: options.recovery ? 4 : 2,
-          maxVisitsPerNode: 1,
-          maxTraversalsPerEdge: 1,
-          maxReworksPerBranch: 0,
-          maxControlTurns: options.recovery ? 5 : 3,
+          maxTransitions:
+            options.rework !== undefined ? 64 : options.recovery ? 4 : 2,
+          maxVisitsPerNode: options.rework !== undefined ? 32 : 1,
+          maxTraversalsPerEdge: options.rework !== undefined ? 32 : 1,
+          maxReworksPerBranch: options.rework ?? 0,
+          maxControlTurns:
+            options.rework !== undefined ? 32 : options.recovery ? 5 : 3,
           deadlineMs: 60000,
         },
         controllerPolicy: {
@@ -282,7 +294,12 @@ function fixture(
     }),
   );
   function register(tx: DbTransaction, controlThreadId: string) {
-    return registerAgentTeamControllerGraphScopeInTransaction(tx, {
+    const registerScope =
+      options.rework === undefined
+        ? registerAgentTeamControllerGraphScopeInTransaction
+        : (dbData.registerAgentTeamControllerReworkGraphScopeInTransaction ??
+          registerAgentTeamControllerGraphScopeInTransaction);
+    return registerScope(tx, {
       requestId: accepted.request.id,
       requestGeneration: 0,
       ownerTaskId: accepted.task.id,
@@ -426,7 +443,11 @@ function finalMessage(
     })
     .run();
 }
-function dispatchReady(f: ReturnType<typeof fixture>, value: number) {
+function dispatchReady(
+  f: ReturnType<typeof fixture>,
+  value: number,
+  prompt = "Implement actual queued work",
+) {
   const chief = f.bootstrap();
   const running = admit(f.db, chief.bound.input.queuedMessageId, value);
   const reserved = f.db.transaction((tx) =>
@@ -436,7 +457,7 @@ function dispatchReady(f: ReturnType<typeof fixture>, value: number) {
       turnId: running.turnId,
       source: running.source,
       edgeId: "dispatch",
-      prompt: "Implement actual queued work",
+      prompt,
       now: Date.now(),
     }),
   );
@@ -477,6 +498,8 @@ function rawDeveloper(
     db?: DbConnection;
     value?: number;
     recovery?: boolean;
+    rework?: number;
+    businessPrompt?: string;
     state?: "succeeded" | "failed";
     nativeError?: boolean;
     rawOutput?: string;
@@ -487,9 +510,10 @@ function rawDeveloper(
     key: options.key,
     db: options.db,
     recovery: options.recovery,
+    rework: options.rework,
   });
   const value = options.value ?? 7100;
-  const work = dispatchReady(f, value + 1);
+  const work = dispatchReady(f, value + 1, options.businessPrompt);
   const developer = bindDeveloper(f, work.reserved.decision.id);
   const run = admit(f.db, developer.queuedMessageId, value + 2);
   finalMessage(f.db, run, value, options.rawOutput);
@@ -906,6 +930,9 @@ it("settles an unverified chief review without inventing a root result or redisp
 function admittedReview(
   options: {
     recovery?: boolean;
+    rework?: number;
+    businessPrompt?: string;
+    db?: DbConnection;
     state?: "succeeded" | "failed";
     rawOutput?: string;
   } = {},
@@ -2174,4 +2201,861 @@ it("M4 rework migration stores exhausted disposition on real review with no fake
   expect(() =>
     statement.run(JSON.stringify(reserved), w.reviewDecision.id),
   ).not.toThrow();
+});
+
+function rejectedReview(
+  w: ReturnType<typeof admittedReview>,
+  now = Date.now(),
+) {
+  return w.f.db.transaction((tx) =>
+    dbData.verifyAgentTeamControllerResultInTransaction(tx, {
+      inputId: w.review.input.id,
+      requestId: w.reviewRun.requestId,
+      turnId: w.reviewRun.turnId,
+      source: w.reviewRun.source,
+      resultId: w.result.id,
+      verdict: "rejected",
+      evidence: {
+        summary: "Concrete rejected evidence",
+        references: ["artifact:rejected-check"],
+      },
+      now,
+    }),
+  );
+}
+function stageAfterReview(
+  w: ReturnType<typeof admittedReview>,
+  decisionId: string,
+  value: number,
+  state: "succeeded" | "failed" = "succeeded",
+  onAdmitted?: (inputId: string) => void,
+  onReservedReview?: () => void,
+) {
+  finish(w.f.db, w.reviewRun);
+  expect(
+    w.f.db.transaction((tx) =>
+      reconcileAgentTeamControllerInputInTransaction(tx, {
+        inputId: w.review.input.id,
+        now: Date.now(),
+      }),
+    ),
+  ).toMatchObject({ handled: true, decisionIds: [decisionId] });
+  const developer = bindDeveloper(w.f, decisionId);
+  const run = admit(w.f.db, developer.queuedMessageId, value);
+  onAdmitted?.(developer.inputId);
+  finalMessage(w.f.db, run, value + 1, "Next immutable stage report");
+  finish(w.f.db, run, state);
+  const recorded = w.f.db.transaction((tx) =>
+    recordAgentTeamResultInTransaction(tx, {
+      queuedMessageId: developer.queuedMessageId,
+      requestId: run.requestId,
+      turnId: run.turnId,
+      source: run.source,
+      terminalState: state,
+      output: "Next immutable stage report",
+      outputEventSequence: value + 1,
+      outputTruncated: false,
+    }),
+  );
+  if (recorded.result === null)
+    throw new Error("Next actual stage raw result missing");
+  const raw = { ...w, developer, run, result: recorded.result };
+  reconcileRawReview(raw);
+  onReservedReview?.();
+  const reviewDecision = reviewDecisions(raw).find(
+    (d) => d.sourceResultId === raw.result.id,
+  )!;
+  const review = w.f.db.transaction((tx) =>
+    dbData.bindAgentTeamControllerControlInputInTransaction(tx, {
+      decisionId: reviewDecision.id,
+      now: Date.now(),
+    }),
+  );
+  const reviewRun = admit(w.f.db, review.input.queuedMessageId, value + 2);
+  return {
+    ...raw,
+    reviewDecision,
+    review,
+    reviewRun,
+    verify: {
+      ...w.verify,
+      resultId: raw.result.id,
+      verifier: { kind: "managed-input" as const, inputId: review.input.id },
+    },
+  };
+}
+
+describe("G1 rejected review producer", () => {
+  it.each(["succeeded", "failed"] as const)(
+    "atomically rejects %s D and reserves one explicit fresh same-role stage with replay",
+    (state) => {
+      const w = admittedReview({ rework: 1, recovery: true, state });
+      const scopeBefore = w.f.db.select().from(agentTeamGraphScopes).get()!;
+      const target = rejectedReview(w);
+      expect(target.result).toMatchObject({
+        verdict: "rejected",
+        evidence: {
+          summary: "Concrete rejected evidence",
+          references: ["artifact:rejected-check"],
+        },
+      });
+      expect(target.reworkDisposition).toMatchObject({
+        kind: "reserved",
+        sourceStageDecisionId: w.reserved.decision.id,
+        branchRootDecisionId: w.reserved.decision.id,
+        edgeId: "work-rework",
+        nextReworkOrdinal: 1,
+      });
+      const effect = w.f.db
+        .select()
+        .from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.id, target.decisionIds[0]!))
+        .get()!;
+      expect(effect).toMatchObject({
+        kind: "result-edge",
+        targetKind: "stage",
+        targetNodeId: "work",
+        targetRoleId: "developer",
+        sourceResultId: w.result.id,
+        verifierInputId: w.review.input.id,
+        edgeId: "work-rework",
+        targetTaskGeneration: 0,
+      });
+      expect(effect.targetTaskId).not.toBe(w.result.taskId);
+      expect(
+        w.f.db
+          .select()
+          .from(agentTeamTasks)
+          .where(eq(agentTeamTasks.id, effect.targetTaskId))
+          .get(),
+      ).toMatchObject({
+        parentTaskId: w.f.accepted.task.id,
+        generation: 0,
+        status: "accepted",
+      });
+      expect(w.f.db.select().from(agentTeamTasks).all()).toHaveLength(3);
+      expect(w.f.db.select().from(agentTeamTaskExecutions).all()).toHaveLength(
+        2,
+      );
+      expect(w.f.db.select().from(agentTeamGraphScopes).get()).toMatchObject({
+        compilerVersion: "controller-sequential-rework-v1",
+        phase: "blocked",
+        waitEpoch: scopeBefore.waitEpoch + 1,
+        transitionCount: scopeBefore.transitionCount + 1,
+        currentControlInputId: w.review.input.id,
+      });
+      const before = w.f.db.$client.serialize();
+      expect(rejectedReview(w)).toEqual(target);
+      expect(w.f.db.$client.serialize()).toEqual(before);
+      expect(() =>
+        w.f.db.transaction((tx) =>
+          dbData.verifyAgentTeamResultInTransaction(tx, {
+            ...w.verify,
+            verdict: "rejected",
+            evidence: { summary: "Conflicting evidence", references: [] },
+          }),
+        ),
+      ).toThrow();
+    },
+  );
+  it("commits max0 rejected evidence and explicit exhausted receipt with zero new targets and no root/final", () => {
+    const w = admittedReview({ rework: 0 });
+    const before = {
+      tasks: w.f.db.select().from(agentTeamTasks).all(),
+      decisions: w.f.db.select().from(agentTeamGraphDecisions).all(),
+      scope: w.f.db.select().from(agentTeamGraphScopes).get()!,
+    };
+    const result = rejectedReview(w);
+    expect(result.reworkDisposition).toMatchObject({
+      kind: "budget-exhausted",
+      exceeded: ["reworks-per-branch"],
+      nextReworkOrdinal: 1,
+      branchRootDecisionId: w.reserved.decision.id,
+    });
+    expect(result.decisionIds).toEqual([]);
+    expect(result.wakeThreadIds).toEqual([]);
+    expect(w.f.db.select().from(agentTeamTasks).all()).toHaveLength(
+      before.tasks.length,
+    );
+    expect(w.f.db.select().from(agentTeamGraphDecisions).all()).toHaveLength(
+      before.decisions.length,
+    );
+    expect(w.f.db.select().from(agentTeamGraphScopes).get()).toMatchObject({
+      phase: "blocked",
+      waitEpoch: before.scope.waitEpoch + 1,
+      transitionCount: before.scope.transitionCount,
+    });
+    expect(
+      w.f.db
+        .select()
+        .from(agentTeamManagedInputs)
+        .where(eq(agentTeamManagedInputs.id, w.review.input.id))
+        .get(),
+    ).toMatchObject({ yieldRequestedAt: null, awaitedTaskIds: [] });
+    const bytes = w.f.db.$client.serialize();
+    expect(rejectedReview(w)).toEqual(result);
+    expect(w.f.db.$client.serialize()).toEqual(bytes);
+    finish(w.f.db, w.reviewRun);
+    expect(
+      w.f.db.transaction((tx) =>
+        reconcileAgentTeamControllerInputInTransaction(tx, {
+          inputId: w.review.input.id,
+          now: Date.now(),
+        }),
+      ),
+    ).toEqual({ handled: true, decisionIds: [], wakeThreadIds: [] });
+    expect(listAgentTeamChatCapacityReservations(w.f.db)).toEqual([]);
+    expect(w.f.db.select().from(agentTeamTaskResults).all()).toHaveLength(1);
+    expect(
+      w.f.db
+        .select()
+        .from(agentTeamTasks)
+        .where(eq(agentTeamTasks.id, w.f.accepted.task.id))
+        .get()?.status,
+    ).not.toBe("completed");
+  });
+  it("spends max1 once, materializes D2 only after review settlement, then exhausts without another visit", () => {
+    const w = admittedReview({ rework: 1 });
+    const first = rejectedReview(w);
+    expect(() => bindDeveloper(w.f, first.decisionIds[0]!)).toThrow(
+      "successful native review settlement",
+    );
+    const second = stageAfterReview(w, first.decisionIds[0]!, 16000);
+    const exhausted = rejectedReview(second);
+    expect(exhausted.reworkDisposition).toMatchObject({
+      kind: "budget-exhausted",
+      branchRootDecisionId: w.reserved.decision.id,
+      nextReworkOrdinal: 2,
+      exceeded: ["reworks-per-branch"],
+    });
+    expect(exhausted.decisionIds).toEqual([]);
+    expect(w.f.db.select().from(agentTeamTasks).all()).toHaveLength(3);
+    expect(
+      w.f.db
+        .select()
+        .from(agentTeamTaskResults)
+        .where(eq(agentTeamTaskResults.id, w.result.id))
+        .get()?.verdict,
+    ).toBe("rejected");
+  });
+  it("retains the initialD branch through a rejected D, accepted failed D2->F, then rejected F exhaustion", () => {
+    const w = admittedReview({ rework: 1, recovery: true });
+    const first = rejectedReview(w);
+    const d2 = stageAfterReview(w, first.decisionIds[0]!, 17000, "failed");
+    w.f.db.transaction((tx) =>
+      dbData.verifyAgentTeamResultInTransaction(tx, d2.verify),
+    );
+    const failure = w.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .all()
+      .find(
+        (d) => d.sourceResultId === d2.result.id && d.kind === "result-edge",
+      )!;
+    expect(failure.targetNodeId).toBe("fix");
+    const fixer = stageAfterReview(d2, failure.id, 18000);
+    const exhausted = rejectedReview(fixer);
+    expect(exhausted.reworkDisposition).toMatchObject({
+      kind: "budget-exhausted",
+      edgeId: "fix-rework",
+      branchRootDecisionId: w.reserved.decision.id,
+      nextReworkOrdinal: 2,
+      exceeded: ["reworks-per-branch"],
+    });
+    expect(w.f.db.select().from(agentTeamTasks).all()).toHaveLength(4);
+  });
+  it("returns accepted D2 to the same chief explicit final while retaining rejected D forever", () => {
+    const w = admittedReview({ rework: 1 });
+    const first = rejectedReview(w);
+    const d2 = stageAfterReview(w, first.decisionIds[0]!, 19000);
+    w.f.db.transaction((tx) =>
+      dbData.verifyAgentTeamResultInTransaction(tx, d2.verify),
+    );
+    const final = w.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.kind, "finalize"))
+      .get()!;
+    finish(w.f.db, d2.reviewRun);
+    w.f.db.transaction((tx) =>
+      reconcileAgentTeamControllerInputInTransaction(tx, {
+        inputId: d2.review.input.id,
+        now: Date.now(),
+      }),
+    );
+    const bound = w.f.db.transaction((tx) =>
+      dbData.bindAgentTeamControllerControlInputInTransaction(tx, {
+        decisionId: final.id,
+        now: Date.now(),
+      }),
+    );
+    expect(bound.input.executionId).toBe(w.review.input.executionId);
+    expect(final.targetThreadId).toBe(w.chief.control.id);
+    expect(
+      w.f.db
+        .select()
+        .from(agentTeamTaskResults)
+        .where(eq(agentTeamTaskResults.id, w.result.id))
+        .get()?.verdict,
+    ).toBe("rejected");
+    expect(
+      w.f.db
+        .select()
+        .from(agentTeamTaskExecutions)
+        .all()
+        .filter((e) => e.taskId === w.f.accepted.task.id),
+    ).toHaveLength(1);
+  });
+  it.each(["transitionCount", "controlTurnCount"] as const)(
+    "persists rejected exhaustion instead of throwing on actual %s cap",
+    (field) => {
+      const w = admittedReview({ rework: 1 });
+      w.f.db
+        .update(agentTeamGraphScopes)
+        .set({ [field]: field === "transitionCount" ? 64 : 32 })
+        .where(eq(agentTeamGraphScopes.id, w.chief.scopeId))
+        .run();
+      const out = rejectedReview(w);
+      expect(out.reworkDisposition).toMatchObject({
+        kind: "budget-exhausted",
+        exceeded: [
+          field === "transitionCount" ? "transitions" : "control-turns",
+        ],
+      });
+      expect(out.result.verdict).toBe("rejected");
+      expect(out.decisionIds).toEqual([]);
+      expect(w.f.db.select().from(agentTeamTasks).all()).toHaveLength(2);
+    },
+  );
+  it("rejects malformed or forged persisted review receipts on replay before trusting the JSON/count", () => {
+    const w = admittedReview({ rework: 1 });
+    const out = rejectedReview(w);
+    const receipt = out.reworkDisposition!;
+    const forged = {
+      ...receipt,
+      kind: "budget-exhausted",
+      exceeded: ["unknown-budget"],
+    };
+    Reflect.deleteProperty(forged, "stageDecisionId");
+    w.f.db.$client
+      .prepare(
+        "UPDATE agent_team_graph_decisions SET review_rework_disposition=? WHERE id=?",
+      )
+      .run(JSON.stringify(forged), w.reviewDecision.id);
+    expect(() => rejectedReview(w)).toThrow();
+  });
+  it.each(["Stop", "source", "account", "deadline", "epoch"] as const)(
+    "keeps %s hard failure before rejected evidence or receipt commits",
+    (guard) => {
+      const w = admittedReview({ rework: 0 });
+      if (guard === "Stop")
+        w.f.db.transaction((tx) =>
+          dbData.cancelAgentTeamTaskTreeInTransaction(tx, {
+            taskId: w.f.accepted.task.id,
+            expectedGeneration: 0,
+          }),
+        );
+      if (guard === "source")
+        w.f.db
+          .update(queuedTaskRuns)
+          .set({ turnId: "foreign-turn" })
+          .where(
+            eq(queuedTaskRuns.queuedMessageId, w.developer.queuedMessageId),
+          )
+          .run();
+      if (guard === "account")
+        w.f.db
+          .update(providerAccountBindings)
+          .set({ revokedAt: Date.now() })
+          .where(eq(providerAccountBindings.id, w.f.binding.id))
+          .run();
+      if (guard === "epoch")
+        w.f.db
+          .update(agentTeamGraphScopes)
+          .set({ waitEpoch: 99 })
+          .where(eq(agentTeamGraphScopes.id, w.chief.scopeId))
+          .run();
+      const now =
+        guard === "deadline"
+          ? w.f.db
+              .select()
+              .from(agentTeamGraphScopes)
+              .where(eq(agentTeamGraphScopes.id, w.chief.scopeId))
+              .get()!.deadlineAt + 1
+          : Date.now();
+      expect(() => rejectedReview(w, now)).toThrow();
+      expect(
+        w.f.db
+          .select()
+          .from(agentTeamTaskResults)
+          .where(eq(agentTeamTaskResults.id, w.result.id))
+          .get()?.verdict,
+      ).toBe("unverified");
+      expect(
+        w.f.db
+          .select()
+          .from(agentTeamGraphDecisions)
+          .where(eq(agentTeamGraphDecisions.id, w.reviewDecision.id))
+          .get()?.reviewReworkDisposition,
+      ).toBeNull();
+    },
+  );
+  it("rolls rejection, receipt, stage task and scope epoch back together before verdict commit", () => {
+    const w = admittedReview({ rework: 1 });
+    w.f.db.$client.exec(
+      "CREATE TRIGGER inject_rework_verdict_failure BEFORE UPDATE OF verdict ON agent_team_task_results BEGIN SELECT RAISE(ABORT, 'injected verdict commit failure'); END",
+    );
+    expect(() => rejectedReview(w)).toThrow();
+    w.f.db.$client.exec("DROP TRIGGER inject_rework_verdict_failure");
+    expect(w.f.db.select().from(agentTeamTasks).all()).toHaveLength(2);
+    expect(w.f.db.select().from(agentTeamTaskResults).get()?.verdict).toBe(
+      "unverified",
+    );
+    expect(
+      w.f.db
+        .select()
+        .from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.id, w.reviewDecision.id))
+        .get()?.reviewReworkDisposition,
+    ).toBeNull();
+    expect(w.f.db.select().from(agentTeamGraphScopes).get()).toMatchObject({
+      phase: "active",
+      waitEpoch: w.reviewDecision.waitEpoch,
+      transitionCount: 1,
+    });
+  });
+  it.each([0, 1])(
+    "reopens exact committed disposition with rework budget%s without new task or counterspend",
+    (maximum) => {
+      const directory = mkdtempSync(join(tmpdir(), "m4-rework-reopen-"));
+      migrationDirectories.push(directory);
+      const path = join(directory, "database.sqlite");
+      const db = createConnection(path);
+      dbData.migrate(db);
+      const w = admittedReview({ rework: maximum, db });
+      const first = rejectedReview(w);
+      const scope = db.select().from(agentTeamGraphScopes).get()!;
+      const tasks = db.select().from(agentTeamTasks).all();
+      const decisions = db.select().from(agentTeamGraphDecisions).all();
+      db.$client.close();
+      const reopened = createConnection(path);
+      open.push(reopened);
+      const replay = rejectedReview({ ...w, f: { ...w.f, db: reopened } });
+      expect(replay).toEqual(first);
+      expect(reopened.select().from(agentTeamGraphScopes).get()).toEqual(scope);
+      expect(reopened.select().from(agentTeamTasks).all()).toEqual(tasks);
+      expect(reopened.select().from(agentTeamGraphDecisions).all()).toEqual(
+        decisions,
+      );
+    },
+  );
+});
+
+it.each(["deadline", "account"] as const)(
+  "G1 preserves legacy exact accepted replay after mutable %s guard changes",
+  (guard) => {
+    const w = admittedReview();
+    const args = {
+      inputId: w.review.input.id,
+      requestId: w.reviewRun.requestId,
+      turnId: w.reviewRun.turnId,
+      source: w.reviewRun.source,
+      resultId: w.result.id,
+      verdict: "accepted" as const,
+      evidence: w.verify.evidence,
+      now: Date.now(),
+    };
+    const first = w.f.db.transaction((tx) =>
+      dbData.verifyAgentTeamControllerResultInTransaction(tx, args),
+    );
+    if (guard === "account")
+      w.f.db
+        .update(providerAccountBindings)
+        .set({ revokedAt: Date.now() })
+        .where(eq(providerAccountBindings.id, w.f.binding.id))
+        .run();
+    const bytes = w.f.db.$client.serialize();
+    const now =
+      guard === "deadline"
+        ? w.f.db.select().from(agentTeamGraphScopes).get()!.deadlineAt + 1
+        : Date.now();
+    expect(
+      w.f.db.transaction((tx) =>
+        dbData.verifyAgentTeamControllerResultInTransaction(tx, {
+          ...args,
+          now,
+        }),
+      ),
+    ).toEqual(first);
+    expect(w.f.db.$client.serialize()).toEqual(bytes);
+  },
+);
+
+it("G1 rework source getter returns complete stored rejected output/evidence beyond the prompt excerpt only to its admitted D2", () => {
+  const output = "large-raw-".repeat(5000) + "exact-full-tail";
+  const w = admittedReview({ rework: 1, rawOutput: output });
+  const out = rejectedReview(w);
+  finish(w.f.db, w.reviewRun);
+  w.f.db.transaction((tx) =>
+    reconcileAgentTeamControllerInputInTransaction(tx, {
+      inputId: w.review.input.id,
+      now: Date.now(),
+    }),
+  );
+  const next = bindDeveloper(w.f, out.decisionIds[0]!);
+  expect(() =>
+    dbData.getAgentTeamControllerReworkSourceResult(w.f.db, next.inputId),
+  ).toThrow();
+  admit(w.f.db, next.queuedMessageId, 22000);
+  const source = dbData.getAgentTeamControllerReworkSourceResult(
+    w.f.db,
+    next.inputId,
+  );
+  expect(source).toMatchObject({
+    result: {
+      id: w.result.id,
+      verdict: "rejected",
+      output,
+      evidence: {
+        summary: "Concrete rejected evidence",
+        references: ["artifact:rejected-check"],
+      },
+    },
+    activation: {
+      stageDecisionId: w.reserved.decision.id,
+      taskId: w.result.taskId,
+      prompt: "Implement actual queued work",
+    },
+  });
+  expect(
+    w.f.db
+      .select()
+      .from(agentTeamTasks)
+      .where(eq(agentTeamTasks.id, w.result.taskId))
+      .get()?.generation,
+  ).toBe(0);
+  expect(
+    w.f.db
+      .select()
+      .from(agentTeamManagedInputs)
+      .where(eq(agentTeamManagedInputs.id, next.inputId))
+      .get()?.resultIds,
+  ).toEqual([]);
+  expect(
+    dbData.getAgentTeamControllerReworkSourceResult(w.f.db, w.review.input.id),
+  ).toBeNull();
+});
+
+it.each([
+  "account",
+  "Stop",
+  "session",
+  "source-output",
+  "receipt",
+  "cancel-epoch",
+] as const)(
+  "G1 rework source getter denies %s changes before exposing predecessor",
+  (guard) => {
+    const w = admittedReview({ rework: 1 });
+    const out = rejectedReview(w);
+    finish(w.f.db, w.reviewRun);
+    w.f.db.transaction((tx) =>
+      reconcileAgentTeamControllerInputInTransaction(tx, {
+        inputId: w.review.input.id,
+        now: Date.now(),
+      }),
+    );
+    const next = bindDeveloper(w.f, out.decisionIds[0]!);
+    admit(w.f.db, next.queuedMessageId, 23000);
+    if (guard === "account")
+      w.f.db
+        .update(providerAccountBindings)
+        .set({ revokedAt: Date.now() })
+        .where(eq(providerAccountBindings.id, w.f.binding.id))
+        .run();
+    if (guard === "Stop")
+      w.f.db.transaction((tx) =>
+        dbData.cancelAgentTeamTaskTreeInTransaction(tx, {
+          taskId: w.f.accepted.task.id,
+          expectedGeneration: 0,
+        }),
+      );
+    if (guard === "session")
+      w.f.db
+        .update(threads)
+        .set({ providerSessionId: "foreign-current-session" })
+        .where(eq(threads.id, next.thread.id))
+        .run();
+    if (guard === "source-output")
+      w.f.db
+        .update(agentTeamTaskResults)
+        .set({ output: "tampered stored predecessor" })
+        .where(eq(agentTeamTaskResults.id, w.result.id))
+        .run();
+    if (guard === "receipt")
+      w.f.db.$client
+        .prepare(
+          "UPDATE agent_team_graph_decisions SET review_rework_disposition=? WHERE id=?",
+        )
+        .run(
+          JSON.stringify({
+            ...out.reworkDisposition,
+            stageDecisionId: "foreign-stage",
+          }),
+          w.reviewDecision.id,
+        );
+    if (guard === "cancel-epoch")
+      w.f.db
+        .update(agentTeamGraphScopes)
+        .set({ cancelEpoch: 1 })
+        .where(eq(agentTeamGraphScopes.id, w.chief.scopeId))
+        .run();
+    expect(() =>
+      dbData.getAgentTeamControllerReworkSourceResult(w.f.db, next.inputId),
+    ).toThrow();
+  },
+);
+
+it("G1 D2 and D3 retrieve the full original business specification separately from bounded result/evidence excerpts", () => {
+  const specification =
+    "Original distinct business specification. ".repeat(1100) +
+    "exact-original-business-tail";
+  const w = admittedReview({
+    rework: 2,
+    businessPrompt: specification,
+    rawOutput: "Outcome without the original business specification",
+  });
+  const first = rejectedReview(w);
+  const check = (inputId: string) => {
+    const source = dbData.getAgentTeamControllerReworkSourceResult(
+      w.f.db,
+      inputId,
+    );
+    expect(source?.activation).toEqual({
+      stageDecisionId: w.reserved.decision.id,
+      taskId: w.result.taskId,
+      prompt: specification,
+    });
+    expect(source?.result.output).not.toContain(specification);
+    const input = w.f.db
+      .select()
+      .from(agentTeamManagedInputs)
+      .where(eq(agentTeamManagedInputs.id, inputId))
+      .get()!;
+    const execution = w.f.db
+      .select()
+      .from(agentTeamTaskExecutions)
+      .where(eq(agentTeamTaskExecutions.id, input.executionId))
+      .get()!;
+    const task = w.f.db
+      .select()
+      .from(agentTeamTasks)
+      .where(eq(agentTeamTasks.id, execution.taskId))
+      .get()!;
+    expect(task.prompt.length).toBeLessThan(specification.length);
+    expect(task.prompt).not.toContain("exact-original-business-tail");
+  };
+  const d2 = stageAfterReview(
+    w,
+    first.decisionIds[0]!,
+    24000,
+    "succeeded",
+    check,
+  );
+  const second = rejectedReview(d2);
+  stageAfterReview(d2, second.decisionIds[0]!, 25000, "succeeded", check);
+});
+
+it.each(["task", "thread", "queue", "payload"] as const)(
+  "G1 immutable rejection replay detects altered reserved target %s",
+  (field) => {
+    const w = admittedReview({ rework: 1 });
+    const out = rejectedReview(w);
+    const effect = w.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, out.decisionIds[0]!))
+      .get()!;
+    if (field === "task") {
+      const original = w.f.db
+        .select()
+        .from(agentTeamTasks)
+        .where(eq(agentTeamTasks.id, effect.targetTaskId))
+        .get()!;
+      w.f.db
+        .insert(agentTeamTasks)
+        .values({
+          ...original,
+          id: "foreign-rework-target",
+          delegationKey: "foreign-rework-target-key",
+        })
+        .run();
+      w.f.db
+        .update(agentTeamGraphDecisions)
+        .set({ targetTaskId: "foreign-rework-target" })
+        .where(eq(agentTeamGraphDecisions.id, effect.id))
+        .run();
+    }
+    if (field === "thread")
+      w.f.db
+        .update(agentTeamGraphDecisions)
+        .set({ targetThreadId: "foreign-rework-thread" })
+        .where(eq(agentTeamGraphDecisions.id, effect.id))
+        .run();
+    if (field === "queue")
+      w.f.db
+        .update(agentTeamGraphDecisions)
+        .set({ targetQueuedMessageId: "foreign-rework-queue" })
+        .where(eq(agentTeamGraphDecisions.id, effect.id))
+        .run();
+    if (field === "payload") {
+      const input = [
+        { type: "text" as const, text: "Changed business input", mentions: [] },
+      ];
+      w.f.db
+        .update(agentTeamGraphDecisions)
+        .set({ input, payloadHash: dbData.hashAgentTeamGraphPayload(input) })
+        .where(eq(agentTeamGraphDecisions.id, effect.id))
+        .run();
+    }
+    expect(() => rejectedReview(w)).toThrow();
+  },
+);
+
+it("G1 current exhausted disposition cannot override legitimate Stop or cancelled history", () => {
+  const w = admittedReview({ rework: 0 });
+  const out = rejectedReview(w);
+  expect(
+    dbData.getAgentTeamControllerCurrentReworkDisposition(
+      w.f.db,
+      w.chief.scopeId,
+    ),
+  ).toEqual(out.reworkDisposition);
+  w.f.db.transaction((tx) =>
+    dbData.cancelAgentTeamTaskTreeInTransaction(tx, {
+      taskId: w.f.accepted.task.id,
+      expectedGeneration: 0,
+    }),
+  );
+  expect(
+    dbData.getAgentTeamControllerCurrentReworkDisposition(
+      w.f.db,
+      w.chief.scopeId,
+    ),
+  ).toBeNull();
+});
+it("G1 current active exhausted disposition fails closed on corrupt immutable hash", () => {
+  const w = admittedReview({ rework: 0 });
+  const out = rejectedReview(w);
+  w.f.db.$client
+    .prepare(
+      "UPDATE agent_team_graph_decisions SET review_rework_disposition=? WHERE id=?",
+    )
+    .run(
+      JSON.stringify({
+        ...out.reworkDisposition,
+        verificationSourceHash: "f".repeat(64),
+      }),
+      w.reviewDecision.id,
+    );
+  expect(() =>
+    dbData.getAgentTeamControllerCurrentReworkDisposition(
+      w.f.db,
+      w.chief.scopeId,
+    ),
+  ).toThrow();
+});
+
+it("G1 accepted successor report cannot bypass corrupt preceding immutable rework receipt", () => {
+  const w = admittedReview({ rework: 1 });
+  const out = rejectedReview(w);
+  const next = stageAfterReview(w, out.decisionIds[0]!, 26000);
+  w.f.db.$client
+    .prepare(
+      "UPDATE agent_team_graph_decisions SET review_rework_disposition=? WHERE id=?",
+    )
+    .run(
+      JSON.stringify({
+        ...out.reworkDisposition,
+        verificationSourceHash: "f".repeat(64),
+      }),
+      w.reviewDecision.id,
+    );
+  expect(() =>
+    w.f.db.transaction((tx) =>
+      dbData.verifyAgentTeamResultInTransaction(tx, next.verify),
+    ),
+  ).toThrow();
+  expect(
+    w.f.db
+      .select()
+      .from(agentTeamTaskResults)
+      .where(eq(agentTeamTaskResults.id, next.result.id))
+      .get()?.verdict,
+  ).toBe("unverified");
+  expect(
+    w.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .all()
+      .filter((d) => d.kind === "finalize"),
+  ).toEqual([]);
+});
+
+it("G1 pending next chief review handoff is readonly between reservation and binding while corruption still fails", () => {
+  const w = admittedReview({ rework: 1 });
+  const out = rejectedReview(w);
+  const next = stageAfterReview(
+    w,
+    out.decisionIds[0]!,
+    27000,
+    "succeeded",
+    undefined,
+    () => {
+      expect(
+        dbData.getAgentTeamControllerCurrentReworkDisposition(
+          w.f.db,
+          w.chief.scopeId,
+        ),
+      ).toBeNull();
+      expect(
+        w.f.db.transaction((tx) =>
+          reconcileAgentTeamControllerInputInTransaction(tx, {
+            inputId: w.review.input.id,
+            now: Date.now(),
+          }),
+        ),
+      ).toEqual({ handled: true, decisionIds: [], wakeThreadIds: [] });
+      const update = w.f.db.$client.prepare(
+        "UPDATE agent_team_graph_decisions SET review_rework_disposition=? WHERE id=?",
+      );
+      update.run(
+        JSON.stringify({
+          ...out.reworkDisposition,
+          verificationSourceHash: "f".repeat(64),
+        }),
+        w.reviewDecision.id,
+      );
+      expect(() =>
+        dbData.getAgentTeamControllerCurrentReworkDisposition(
+          w.f.db,
+          w.chief.scopeId,
+        ),
+      ).toThrow();
+      update.run(JSON.stringify(out.reworkDisposition), w.reviewDecision.id);
+      expect(
+        dbData.getAgentTeamControllerCurrentReworkDisposition(
+          w.f.db,
+          w.chief.scopeId,
+        ),
+      ).toBeNull();
+    },
+  );
+  expect(next.review.input.id).not.toBe(w.review.input.id);
+  expect(
+    dbData.getAgentTeamControllerCurrentReworkDisposition(
+      w.f.db,
+      w.chief.scopeId,
+    ),
+  ).toBeNull();
 });
