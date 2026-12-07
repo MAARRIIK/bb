@@ -245,6 +245,8 @@ export interface RunTurnArgs {
   options: AgentRuntimeExecutionOptions;
   contributedEnv?: readonly AgentRuntimeContributedEnvEntry[];
   instructions?: string;
+  dynamicTools?: DynamicTool[];
+  instructionMode?: InstructionMode;
 }
 
 export type RunTurnResult = { status: "started" } | { status: "unconfirmed" };

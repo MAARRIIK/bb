@@ -31,7 +31,7 @@ import {
   runBridgeRequest,
   type ProviderRecoveryHint,
 } from "@get-bb/plugin-sdk/provider-bridge";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, unlinkSync } from "node:fs";
 import { z } from "zod";
 
 const scriptedMethodSchema = z.enum([
@@ -58,13 +58,25 @@ export const scriptedEchoOptionsSchema = z
     steerResponseDelayMs: z.number().int().nonnegative().optional(),
     steerFindsNewTurn: z.boolean().optional(),
     answerStartWithoutIdentity: z.boolean().optional(),
+    requestScopedThreadIdentity: z.boolean().optional(),
+    identityControlPath: z.string().min(1).optional(),
     identityAfterResponse: z.boolean().optional(),
+    identityAfterResponseDelayMs: z.number().int().nonnegative().optional(),
     initialSessionState: z.boolean().optional(),
+    terminalNotificationsBeforeTurn: z
+      .array(
+        z.object({
+          threadId: z.string().min(1),
+          providerTurnId: z.string().min(1),
+        }),
+      )
+      .optional(),
     identityNotificationsBeforeTurn: z
       .array(
         z.object({
           threadId: z.string().min(1),
           providerThreadId: z.string().min(1),
+          identityRequestId: z.string().uuid().optional(),
           asDelta: z.boolean().optional(),
         }),
       )
@@ -159,6 +171,7 @@ type JsonRpcId = string | number;
 
 interface ActiveTurn {
   providerTurnId: string;
+  identityRequestId?: string;
   timer: NodeJS.Timeout | null;
 }
 
@@ -465,10 +478,19 @@ function completeTurn(
   });
   if (session.options.completionIdentity !== undefined) {
     session.providerThreadId = session.options.completionIdentity;
-    deltas.push({
-      kind: "thread.identity",
-      providerThreadId: session.providerThreadId,
-    });
+    if (processOptions.requestScopedThreadIdentity === false)
+      deltas.push({
+        kind: "thread.identity",
+        providerThreadId: session.providerThreadId,
+      });
+    else
+      notify(BRIDGE_NOTIFICATION_METHODS.threadIdentity, {
+        threadId: session.threadId,
+        providerThreadId: session.providerThreadId,
+        ...(turn.identityRequestId === undefined
+          ? {}
+          : { identityRequestId: turn.identityRequestId }),
+      });
   }
   emitDeltas(session.threadId, deltas);
 }
@@ -597,8 +619,21 @@ function beginTurn(args: {
   session: Session;
   input: readonly PromptInput[];
   clientRequestId?: ClientTurnRequestId;
+  identityRequestId?: string;
 }): void {
   const { session } = args;
+  for (const terminal of session.options.terminalNotificationsBeforeTurn ??
+    []) {
+    emitDeltas(terminal.threadId, [
+      { kind: "turn.open", providerTurnId: terminal.providerTurnId },
+      {
+        kind: "turn.boundary",
+        providerTurnId: terminal.providerTurnId,
+        status: "completed",
+      },
+    ]);
+    logProcessStep(`retired-terminal:${terminal.threadId}`);
+  }
   for (const identity of session.options.identityNotificationsBeforeTurn ??
     []) {
     if (identity.asDelta === true) {
@@ -612,6 +647,9 @@ function beginTurn(args: {
       notify(BRIDGE_NOTIFICATION_METHODS.threadIdentity, {
         threadId: identity.threadId,
         providerThreadId: identity.providerThreadId,
+        ...(identity.identityRequestId === undefined
+          ? {}
+          : { identityRequestId: identity.identityRequestId }),
       });
     }
   }
@@ -637,7 +675,13 @@ function beginTurn(args: {
   }
   session.turnCount += 1;
   const providerTurnId = `turn-${session.turnCount}`;
-  session.activeTurn = { providerTurnId, timer: null };
+  session.activeTurn = {
+    providerTurnId,
+    timer: null,
+    ...(args.identityRequestId === undefined
+      ? {}
+      : { identityRequestId: args.identityRequestId }),
+  };
 
   const deltas: ThreadDelta[] = [];
   if (args.clientRequestId !== undefined) {
@@ -907,13 +951,19 @@ function openSession(args: {
 }
 
 function notifySessionIdentity(session: Session): void {
-  notify(BRIDGE_NOTIFICATION_METHODS.threadIdentity, {
-    threadId: session.threadId,
-    providerThreadId: session.providerThreadId,
-    ...(session.options.sessionRestorable === undefined
-      ? {}
-      : { sessionRestorable: session.options.sessionRestorable }),
-  });
+  const send = () => {
+    notify(BRIDGE_NOTIFICATION_METHODS.threadIdentity, {
+      threadId: session.threadId,
+      providerThreadId: session.providerThreadId,
+      ...(session.options.sessionRestorable === undefined
+        ? {}
+        : { sessionRestorable: session.options.sessionRestorable }),
+    });
+    if (session.options.identityAfterResponseDelayMs !== undefined)
+      logProcessStep(`late-thread-identity:${session.threadId}`);
+  };
+  if (session.options.identityAfterResponseDelayMs === undefined) send();
+  else setTimeout(send, session.options.identityAfterResponseDelayMs);
 }
 
 function mintProviderThreadId(options: ScriptedEchoOptions): string {
@@ -988,6 +1038,9 @@ const handlers: Record<string, RequestHandler> = {
     io.sendResult(id, {
       protocolVersion: PROVIDER_BRIDGE_PROTOCOL_VERSION,
       capabilities: {
+        ...(processOptions.requestScopedThreadIdentity === false
+          ? {}
+          : { experimental_requestScopedThreadIdentity: true }),
         sessionRestore: true,
         threadArchive: true,
         threadRename: true,
@@ -1006,6 +1059,22 @@ const handlers: Record<string, RequestHandler> = {
     if (!parsed.success) {
       invalidParams(id, BRIDGE_REQUEST_METHODS.modelList, parsed.error.issues);
       return;
+    }
+    if (
+      processOptions.identityControlPath !== undefined &&
+      existsSync(processOptions.identityControlPath)
+    ) {
+      const identity = z
+        .object({
+          threadId: z.string().min(1),
+          providerThreadId: z.string().min(1),
+          identityRequestId: z.uuid(),
+        })
+        .parse(
+          JSON.parse(readFileSync(processOptions.identityControlPath, "utf8")),
+        );
+      unlinkSync(processOptions.identityControlPath);
+      notify(BRIDGE_NOTIFICATION_METHODS.threadIdentity, identity);
     }
     io.sendResult(id, MODEL_LIST);
   },
@@ -1187,6 +1256,9 @@ const handlers: Record<string, RequestHandler> = {
         session,
         input: parsed.data.input,
         clientRequestId: parsed.data.clientRequestId,
+        ...(parsed.data.identityRequestId === undefined
+          ? {}
+          : { identityRequestId: parsed.data.identityRequestId }),
       });
     }
     if (responseDelayMs !== undefined) {

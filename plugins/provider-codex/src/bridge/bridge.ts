@@ -517,7 +517,8 @@ interface PendingCompactionDispatch extends UnopenedDispatch {
 }
 
 type UnopenedDispatchOutcome =
-  { status: "completed" } | { status: "failed"; error: { message: string } };
+  | { status: "completed" }
+  | { status: "failed"; error: { message: string } };
 
 const codexThreadStatusChangedParamsSchema = z
   .object({
@@ -550,6 +551,7 @@ interface CodexBridgeSession {
   turnSettledWaiters: Map<string, Array<() => void>>;
   awaitingReplayedUsage: boolean;
   identityAnnounced: boolean;
+  identityRequestId: string | undefined;
   pendingPreIdentityDeltas: ThreadDelta[];
   turnRateLimits: ProviderRateLimitState | null;
   quotaRecoveryAttempted: boolean;
@@ -788,6 +790,9 @@ function announceSessionIdentity(
     threadId: session.bbThreadId,
     providerThreadId: codexThreadId,
     sessionRestorable: true,
+    ...(session.identityRequestId === undefined
+      ? {}
+      : { identityRequestId: session.identityRequestId }),
   });
   const buffered = session.pendingPreIdentityDeltas;
   session.pendingPreIdentityDeltas = [];
@@ -1474,6 +1479,7 @@ type CodexSessionConstructionRequest =
 
 interface ConstructThreadSessionArgs {
   threadId: string;
+  identityRequestId?: string;
   cwd: string;
   options: BridgeExecutionOptions;
   instructionMode: "append" | "replace";
@@ -1597,6 +1603,7 @@ async function constructThreadSessionWithSignal(
     turnSettledWaiters: new Map(),
     awaitingReplayedUsage: args.request.kind !== "start",
     identityAnnounced: false,
+    identityRequestId: args.identityRequestId,
     pendingPreIdentityDeltas: [],
     turnRateLimits: null,
     quotaRecoveryAttempted: false,
@@ -1759,7 +1766,7 @@ async function constructThreadSessionWithSignal(
       model: decoded.sessionOptions.model ?? undefined,
       serviceTier: toCodexServiceTier(decoded.sessionOptions.serviceTier),
       config: preparedGitRoots.config ?? undefined,
-      ...(dynamicTools && dynamicTools.length > 0 ? { dynamicTools } : {}),
+      ...(dynamicTools !== undefined ? { dynamicTools } : {}),
     };
 
     let method: string;
@@ -1848,6 +1855,12 @@ async function constructThreadSessionWithSignal(
     )
       throw new CodexBoundAccountError("unsupported_transport");
     const codexThreadId = result.thread.id;
+    if (
+      boundAccount !== null &&
+      args.request.kind === "resume" &&
+      args.request.providerThreadId !== codexThreadId
+    )
+      throw new CodexBoundAccountError("identity_mismatch");
     session.codexThreadId = codexThreadId;
     if (
       args.request.kind === "resume" &&
@@ -1954,6 +1967,7 @@ function registerResumableSession(session: CodexBridgeSession): void {
     turnSettledWaiters: new Map(),
     awaitingReplayedUsage: true,
     identityAnnounced: session.identityAnnounced,
+    identityRequestId: undefined,
     pendingPreIdentityDeltas: [],
     turnRateLimits: null,
     quotaRecoveryAttempted: false,
@@ -1976,6 +1990,7 @@ async function rebuildThreadSession(
   session: CodexBridgeSession,
   options: BridgeExecutionOptions,
   reason: string,
+  identityRequestId?: string,
 ): Promise<CodexBridgeSession> {
   const codexThreadId = session.codexThreadId;
   if (codexThreadId === null) {
@@ -1987,6 +2002,7 @@ async function rebuildThreadSession(
   try {
     replacement = await constructThreadSession({
       threadId: session.bbThreadId,
+      ...(identityRequestId === undefined ? {} : { identityRequestId }),
       cwd: session.construction.cwd,
       options,
       instructionMode: session.construction.instructionMode,
@@ -2316,6 +2332,7 @@ function handleInitialize(id: string | number): void {
   const result: InitializeResult = {
     protocolVersion: PROVIDER_BRIDGE_PROTOCOL_VERSION,
     capabilities: {
+      experimental_requestScopedThreadIdentity: true,
       experimental_currentAccount: true,
       experimental_accountProfiles: true,
       sessionRestore: true,
@@ -2542,18 +2559,21 @@ async function requireLiveSessionForTurn(
       session.hasSubmittedTurn
         ? "codex app-server exited; the session was restored from its rollout."
         : "codex app-server exited before its first input; the empty session was recreated.",
+      params.identityRequestId,
     );
   } else if (session.rebuildBeforeNextTurnReason !== null) {
     session = await rebuildThreadSession(
       session,
       params.options,
       session.rebuildBeforeNextTurnReason,
+      params.identityRequestId,
     );
   } else if (signature !== session.constructionSignature) {
     session = await rebuildThreadSession(
       session,
       params.options,
       "Execution settings changed; the codex session was rebuilt to apply them.",
+      params.identityRequestId,
     );
   }
   if (session.connection === null) {

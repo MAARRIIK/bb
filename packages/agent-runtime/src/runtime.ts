@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { z } from "zod";
 import {
@@ -327,6 +327,53 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
   }
   let nextRequestId = 1;
   const threadIdentityRegistry = new RuntimeThreadIdentityRegistry();
+  type IdentityCommand = {
+    identityRequestId: string | undefined;
+    providerState: ProviderProcess["identity"];
+    config: ThreadRuntimeConfig;
+    rpcSettled: boolean;
+    allowMigration: boolean;
+  };
+  const identityCommands = new Map<string, IdentityCommand>();
+
+  function discardIdentityCommand(
+    threadId: string,
+    command: IdentityCommand | undefined,
+  ): void {
+    if (command !== undefined && identityCommands.get(threadId) === command)
+      identityCommands.delete(threadId);
+  }
+  function settleIdentityCommandRpc(
+    threadId: string,
+    command: IdentityCommand | undefined,
+  ): void {
+    if (command !== undefined && identityCommands.get(threadId) === command)
+      command.rpcSettled = true;
+  }
+  function identityCommandIsCurrent(
+    threadId: string,
+    command: IdentityCommand,
+    providerState: ProviderProcess["identity"],
+  ): boolean {
+    return (
+      identityCommands.get(threadId) === command &&
+      command.providerState === providerState &&
+      threadRuntimeConfigs.get(threadId) === command.config
+    );
+  }
+  function requireCurrentTurnCommand(
+    threadId: string,
+    config: ThreadRuntimeConfig,
+    providerState: ProviderProcess["identity"],
+    command: IdentityCommand,
+  ): void {
+    if (
+      threadRuntimeConfigs.get(threadId) !== config ||
+      !providerState.threadIds.has(threadId) ||
+      !identityCommandIsCurrent(threadId, command, providerState)
+    )
+      throw new CompetingTurnError(threadId);
+  }
   const threadRuntimeConfigs = new Map<string, ThreadRuntimeConfig>();
   const rateLimitedRetryDelaysMs =
     options.rateLimitRetry?.delaysMs ?? DEFAULT_RATE_LIMITED_RETRY_DELAYS_MS;
@@ -964,6 +1011,8 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     pendingTurnStarts.delete(threadId);
     threadGoalState.clearThread(threadId);
     threadRuntimeConfigs.delete(threadId);
+    identityCommands.delete(threadId);
+    threadsRefreshingContext.delete(threadId);
   }
 
   function beginThreadOperation(threadId: string): void {
@@ -1053,6 +1102,30 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       threadId,
       providerThreadId,
     });
+  }
+
+  function recordProviderThreadIdentityReceipt(
+    proc: ProviderProcess,
+    threadId: string,
+    providerThreadId: string,
+  ): void {
+    recordProviderThreadIdentity(proc, threadId, providerThreadId);
+    if (
+      threadIdentityRegistry.commitThreadIdentityConstruction({
+        providerState: proc.identity,
+        threadId,
+        providerThreadId,
+      })
+    )
+      emitRuntimeEvent(
+        {
+          type: "thread/identity",
+          threadId,
+          providerThreadId,
+          scope: { kind: "thread" },
+        },
+        proc.identity.source,
+      );
   }
 
   function forgetThreadRuntimeStateForProviderState(
@@ -1304,6 +1377,35 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         );
       }
     }
+  }
+
+  type ContextRefresh = {
+    config: ThreadRuntimeConfig;
+    session: AgentRuntimeProviderSession;
+    resumePending: boolean;
+  };
+  const threadsRefreshingContext = new Map<string, ContextRefresh>();
+
+  function contextRefreshIsCurrent(
+    threadId: string,
+    refresh: ContextRefresh,
+  ): boolean {
+    return (
+      threadsRefreshingContext.get(threadId) === refresh &&
+      threadRuntimeConfigs.get(threadId) === refresh.config &&
+      isDeepStrictEqual(
+        threadIdentityRegistry.getProviderSession(threadId),
+        refresh.session,
+      )
+    );
+  }
+
+  function requireCurrentContextRefresh(
+    threadId: string,
+    refresh: ContextRefresh,
+  ): void {
+    if (!contextRefreshIsCurrent(threadId, refresh))
+      throw new CompetingTurnError(threadId);
   }
 
   async function resumeThreadFromConfig(args: {
@@ -1558,6 +1660,34 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         continue;
       }
       if (event.type === "thread/identity" && event.providerThreadId) {
+        if (
+          !threadIdentityRegistry.allowsThreadIdentityNotification({
+            providerState: args.proc.identity,
+            threadId: targetThreadId,
+            providerThreadId: event.providerThreadId,
+          })
+        ) {
+          const authority = identityCommands.get(targetThreadId);
+          if (
+            authority === undefined ||
+            authority.identityRequestId === undefined ||
+            !authority.allowMigration ||
+            (authority.config.accountBinding ?? null) !== null ||
+            event.identityRequestId !== authority.identityRequestId ||
+            !identityCommandIsCurrent(
+              targetThreadId,
+              authority,
+              args.proc.identity,
+            ) ||
+            threadsRefreshingContext.has(targetThreadId)
+          )
+            continue;
+          threadIdentityRegistry.commitThreadIdentityConstruction({
+            providerState: args.proc.identity,
+            threadId: targetThreadId,
+            providerThreadId: event.providerThreadId,
+          });
+        }
         recordProviderThreadIdentity(
           args.proc,
           targetThreadId,
@@ -2384,6 +2514,8 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         requestedAccountBinding,
       );
       assertRuntimeAccountProfile(accountBinding, accountProfile, execOpts);
+      identityCommands.delete(threadId);
+      threadIdentityRegistry.beginThreadIdentityConstruction({ threadId });
       return runThreadOperation({
         threadId,
         work: async () => {
@@ -2403,6 +2535,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           const proc = providerProcesses.requireProviderProcess({
             processKey,
             providerId,
+          });
+          threadIdentityRegistry.beginThreadIdentityConstruction({
+            threadId,
+            providerState: proc.identity,
           });
           proc.adapter.assertAccountBindingSupported(accountBinding);
           assertProviderSupportsExecutionOptions({
@@ -2501,7 +2637,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
               result,
             );
             updateSessionRestoreCapability(threadId, result.sessionRestorable);
-            recordProviderThreadIdentity(
+            recordProviderThreadIdentityReceipt(
               proc,
               threadId,
               result.providerThreadId,
@@ -2765,12 +2901,21 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       instructionMode = "append",
     }) {
       assertProviderSessionFinalized(threadId);
+      const contextRefresh = threadsRefreshingContext.get(threadId);
+      if (contextRefresh !== undefined) {
+        if (!contextRefresh.resumePending)
+          throw new CompetingTurnError(threadId);
+        contextRefresh.resumePending = false;
+        requireCurrentContextRefresh(threadId, contextRefresh);
+      }
       const accountBinding = requireRuntimeAccountBinding(
         threadId,
         providerId,
         requestedAccountBinding,
       );
       assertRuntimeAccountProfile(accountBinding, accountProfile, execOpts);
+      identityCommands.delete(threadId);
+      threadIdentityRegistry.beginThreadIdentityConstruction({ threadId });
       return runThreadOperation({
         threadId,
         work: async () => {
@@ -2790,6 +2935,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           const proc = providerProcesses.requireProviderProcess({
             processKey,
             providerId,
+          });
+          threadIdentityRegistry.beginThreadIdentityConstruction({
+            threadId,
+            providerState: proc.identity,
           });
           proc.adapter.assertAccountBindingSupported(accountBinding);
           assertProviderSupportsExecutionOptions({
@@ -2814,12 +2963,18 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             projectId,
             threadId,
           });
+          if (contextRefresh !== undefined) {
+            requireCurrentContextRefresh(threadId, contextRefresh);
+            assertThreadCanStartTurn(threadId);
+            if (backgroundWorkState.hasOpenThreadWork(threadId))
+              throw new CompetingTurnError(threadId);
+          }
           threadIdentityRegistry.registerThreadProvider({
             providerId,
             providerState: proc.identity,
             threadId,
           });
-          setThreadRuntimeConfig(threadId, {
+          const resumedConfig: ThreadRuntimeConfig = {
             accountBinding,
             bridgeThreadId: threadId,
             additionalWorkspaceWriteRoots,
@@ -2837,7 +2992,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
             providerId,
             providerSessionId,
             sessionRestorable: false,
-          });
+          };
+          if (contextRefresh === undefined)
+            setThreadRuntimeConfig(threadId, resumedConfig);
 
           recordProviderThreadIdentity(proc, threadId, providerThreadId);
 
@@ -2858,6 +3015,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           };
           const plan = buildProviderCommandPlan(proc, adapterCommand);
           if (plan.kind === "noop") {
+            if (contextRefresh !== undefined)
+              throw new Error(
+                "The provider cannot refresh the native thread context",
+              );
             if (accountBinding !== null)
               throw new Error(
                 "A bound resume requires an account identity receipt",
@@ -2886,16 +3047,33 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
                 threadId,
               },
             });
+            if (contextRefresh !== undefined)
+              requireCurrentContextRefresh(threadId, contextRefresh);
             accountIdentity = requireAccountIdentityReceipt(
               accountBinding,
               result,
             );
-            recordProviderThreadIdentity(
+            if (
+              contextRefresh !== undefined &&
+              result.providerThreadId !== providerThreadId
+            )
+              throw new Error(
+                "Refreshing a thread context changed its native conversation identity",
+              );
+            if (contextRefresh !== undefined)
+              setThreadRuntimeConfig(threadId, resumedConfig);
+            recordProviderThreadIdentityReceipt(
               proc,
               threadId,
               result.providerThreadId,
             );
             updateSessionRestoreCapability(threadId, result.sessionRestorable);
+            if (contextRefresh !== undefined) {
+              const committed = threadRuntimeConfigs.get(threadId);
+              if (committed === undefined)
+                throw new CompetingTurnError(threadId);
+              contextRefresh.config = committed;
+            }
             resolved = result.providerThreadId;
             emitResolvedProviderEnvironment({
               source: proc.identity.source,
@@ -2905,7 +3083,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
               threadId,
             });
           } catch (resumeError) {
-            await abandonFailedSessionConstruction({ proc, threadId });
+            if (
+              contextRefresh === undefined ||
+              contextRefreshIsCurrent(threadId, contextRefresh)
+            )
+              await abandonFailedSessionConstruction({ proc, threadId });
             throw resumeError;
           }
           markHostedProviderSessionIdle(threadId);
@@ -2926,148 +3108,291 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       options: execOpts,
       contributedEnv,
       instructions,
+      dynamicTools,
+      instructionMode,
     }) {
       assertProviderSessionFinalized(threadId);
+      if (
+        threadsRefreshingContext.has(threadId) ||
+        identityCommands.get(threadId)?.rpcSettled === false
+      )
+        throw new CompetingTurnError(threadId);
       const accountBinding = requireRuntimeAccountBinding(
         threadId,
         threadIdentityRegistry.resolveProviderForThread(threadId),
         requestedAccountBinding,
       );
       assertRuntimeAccountProfile(accountBinding, accountProfile, execOpts);
-      return runThreadOperation({
-        threadId,
-        work: async () => {
-          const pid = threadIdentityRegistry.resolveProviderForThread(threadId);
-          requireProviderProcessForThread(threadId);
-          assertThreadCanStartTurn(threadId);
-          await restartThreadBridgeIfRecommended({
-            threadId,
-            options: execOpts,
-            instructions,
-          });
-          const proc = requireProviderProcessForThread(threadId);
-          proc.adapter.assertAccountBindingSupported(accountBinding);
-          assertProviderSupportsExecutionOptions({
-            adapter: proc.adapter,
-            options: execOpts,
-            providerId: pid,
-          });
-          const currentConfig = threadRuntimeConfigs.get(threadId);
-          if (!currentConfig) {
-            throw new Error(`No runtime configuration for thread ${threadId}`);
-          }
-          const resolvedContributedEnv =
-            contributedEnv ?? currentConfig.contributedEnv;
-          const resolvedEnvironment = resolveRuntimeThreadEnvironment({
-            bridgeLaunch: currentConfig.bridgeLaunch,
-            contributedEnv: resolvedContributedEnv,
-            environmentId: currentConfig.environmentId,
-            projectId: currentConfig.projectId,
-            threadId,
-          });
-          const environmentChanged = !environmentRecordsEqual(
-            currentConfig.envVars,
-            resolvedEnvironment.envVars,
-          );
-          recordThreadExecutionOptions({
-            threadId,
-            options: execOpts,
-          });
-
-          const providerThreadId = requireProviderThreadId(threadId);
-          const adapterCommand: AdapterCommand = {
-            type: "turn/start",
-            threadId,
-            providerThreadId,
-            input,
-            clientRequestId,
-            options: toProviderExecutionContext({
-              accountBinding,
-              additionalWorkspaceWriteRoots:
-                currentConfig.additionalWorkspaceWriteRoots,
-              envVars: resolvedEnvironment.envVars,
-              execOpts,
+      let contextRefresh: ContextRefresh | undefined;
+      try {
+        return await runThreadOperation({
+          threadId,
+          work: async () => {
+            const pid =
+              threadIdentityRegistry.resolveProviderForThread(threadId);
+            requireProviderProcessForThread(threadId);
+            assertThreadCanStartTurn(threadId);
+            await restartThreadBridgeIfRecommended({
+              threadId,
+              options: execOpts,
               instructions,
-            }),
-          };
-          const cmd = requireProviderRequestPlan({
-            commandType: adapterCommand.type,
-            plan: buildProviderCommandPlan(proc, adapterCommand),
-            providerId: pid,
-          });
-          assertThreadCanStartTurn(threadId);
-          const pendingTurnStart = {
-            clientRequestId,
-            source: proc.identity.source,
-            sinceMs: Date.now(),
-            watchdogFired: false,
-          };
-          pendingTurnStarts.set(threadId, pendingTurnStart);
-          markProviderSessionNotIdle(threadId);
-          let status: RunTurnResult["status"] = "started";
-          try {
-            const result = await sendCommand({
-              proc,
-              message: cmd,
-              resultSchema: ignoredJsonRpcResultSchema,
-              afterTimeout: {
-                resolve: () => {},
-                reject: (error) => {
-                  if (pendingTurnStarts.get(threadId) !== pendingTurnStart) {
-                    return;
-                  }
-                  pendingTurnStarts.delete(threadId);
-                  markHostedProviderSessionIdle(threadId);
-                  emitRuntimeEvent(
-                    {
-                      type: "system/error",
-                      threadId,
-                      scope: { kind: "thread" },
-                      code: "provider_turn_start_failed",
-                      message: `The provider failed to start the turn after its request timed out: ${error.message}`,
-                    },
-                    proc.identity.source,
-                  );
-                },
-              },
-              recovery: {
-                providerId: pid,
-                providerThreadId: adapterCommand.providerThreadId,
+            });
+            assertThreadCanStartTurn(threadId);
+            const hostedConfig = threadRuntimeConfigs.get(threadId);
+            if (!hostedConfig)
+              throw new Error(
+                `No runtime configuration for thread ${threadId}`,
+              );
+            const resolvedTools = dynamicTools ?? hostedConfig.dynamicTools;
+            const resolvedInstructions =
+              instructions ?? hostedConfig.instructions;
+            const resolvedInstructionMode =
+              instructionMode ?? hostedConfig.instructionMode;
+            if (
+              !isDeepStrictEqual(resolvedTools, hostedConfig.dynamicTools) ||
+              resolvedInstructions !== hostedConfig.instructions ||
+              resolvedInstructionMode !== hostedConfig.instructionMode
+            ) {
+              if (
+                (threadOperationCounts.get(threadId) ?? 0) > 1 ||
+                backgroundWorkState.hasOpenThreadWork(threadId)
+              )
+                throw new CompetingTurnError(threadId);
+              if (
+                !requireProviderProcessForThread(
+                  threadId,
+                ).adapter.supportsRequestScopedThreadIdentity()
+              )
+                throw new Error(
+                  "The provider cannot safely refresh the native thread context without request-scoped identity support",
+                );
+              const session =
+                threadIdentityRegistry.getProviderSession(threadId);
+              if (session === null) throw new CompetingTurnError(threadId);
+              contextRefresh = {
+                config: hostedConfig,
+                session,
+                resumePending: true,
+              };
+              threadsRefreshingContext.set(threadId, contextRefresh);
+              threadIdentityRegistry.fenceThreadIdentity({
                 threadId,
-              },
-            });
-            requireAccountIdentityReceipt(accountBinding, result);
-          } catch (error) {
-            if (!(error instanceof JsonRpcRequestTimeoutError)) {
-              pendingTurnStarts.delete(threadId);
-              markHostedProviderSessionIdle(threadId);
-              throw error;
+                providerState:
+                  requireProviderProcessForThread(threadId).identity,
+              });
+              await resumeThreadFromConfig({
+                currentConfig: {
+                  ...hostedConfig,
+                  dynamicTools: resolvedTools,
+                  instructionMode: resolvedInstructionMode,
+                },
+                instructions: resolvedInstructions,
+                options: execOpts,
+                providerThreadId: requireProviderThreadId(threadId),
+                threadId,
+              });
+              requireCurrentContextRefresh(threadId, contextRefresh);
+              assertThreadCanStartTurn(threadId);
             }
-            options.onStderr?.(
-              `Turn start for thread "${threadId}" timed out; whether the provider starts it is unconfirmed.`,
-              threadId,
-            );
-            status = "unconfirmed";
-          }
-          setThreadRuntimeConfig(threadId, {
-            accountBinding,
-            ...currentConfig,
-            contributedEnv: resolvedContributedEnv,
-            envVars: resolvedEnvironment.envVars,
-            options: execOpts,
-          });
-          if (environmentChanged) {
-            emitResolvedProviderEnvironment({
-              source: proc.identity.source,
-              droppedContributions: resolvedEnvironment.droppedContributions,
-              entries: resolvedEnvironment.entries,
-              providerThreadId,
+            const proc = requireProviderProcessForThread(threadId);
+            proc.adapter.assertAccountBindingSupported(accountBinding);
+            assertProviderSupportsExecutionOptions({
+              adapter: proc.adapter,
+              options: execOpts,
+              providerId: pid,
+            });
+            const currentConfig = threadRuntimeConfigs.get(threadId);
+            if (!currentConfig) {
+              throw new Error(
+                `No runtime configuration for thread ${threadId}`,
+              );
+            }
+            const resolvedContributedEnv =
+              contributedEnv ?? currentConfig.contributedEnv;
+            const resolvedEnvironment = resolveRuntimeThreadEnvironment({
+              bridgeLaunch: currentConfig.bridgeLaunch,
+              contributedEnv: resolvedContributedEnv,
+              environmentId: currentConfig.environmentId,
+              projectId: currentConfig.projectId,
               threadId,
             });
-          }
-          return { status };
-        },
-      });
+            const environmentChanged = !environmentRecordsEqual(
+              currentConfig.envVars,
+              resolvedEnvironment.envVars,
+            );
+            recordThreadExecutionOptions({
+              threadId,
+              options: execOpts,
+            });
+
+            const providerThreadId = requireProviderThreadId(threadId);
+            const identityRequestId =
+              proc.adapter.supportsRequestScopedThreadIdentity()
+                ? randomUUID()
+                : undefined;
+            const identityConfig = threadRuntimeConfigs.get(threadId);
+            if (identityConfig === undefined)
+              throw new CompetingTurnError(threadId);
+            const identityAuthority: IdentityCommand = {
+              identityRequestId,
+              providerState: proc.identity,
+              config: identityConfig,
+              rpcSettled: false,
+              allowMigration: contextRefresh === undefined,
+            };
+            const adapterCommand: AdapterCommand = {
+              type: "turn/start",
+              threadId,
+              providerThreadId,
+              input,
+              clientRequestId,
+              ...(identityRequestId === undefined ? {} : { identityRequestId }),
+              options: toProviderExecutionContext({
+                accountBinding,
+                additionalWorkspaceWriteRoots:
+                  currentConfig.additionalWorkspaceWriteRoots,
+                envVars: resolvedEnvironment.envVars,
+                execOpts,
+                instructions: resolvedInstructions,
+              }),
+            };
+            const cmd = requireProviderRequestPlan({
+              commandType: adapterCommand.type,
+              plan: buildProviderCommandPlan(proc, adapterCommand),
+              providerId: pid,
+            });
+            assertThreadCanStartTurn(threadId);
+            const pendingTurnStart = {
+              clientRequestId,
+              source: proc.identity.source,
+              sinceMs: Date.now(),
+              watchdogFired: false,
+            };
+            identityCommands.set(threadId, identityAuthority);
+            pendingTurnStarts.set(threadId, pendingTurnStart);
+            markProviderSessionNotIdle(threadId);
+            let status: RunTurnResult["status"] = "started";
+            try {
+              const result = await sendCommand({
+                proc,
+                message: cmd,
+                resultSchema: ignoredJsonRpcResultSchema,
+                afterTimeout: {
+                  resolve: (lateResult) => {
+                    try {
+                      requireCurrentTurnCommand(
+                        threadId,
+                        identityAuthority.config,
+                        proc.identity,
+                        identityAuthority,
+                      );
+                      requireAccountIdentityReceipt(accountBinding, lateResult);
+                      settleIdentityCommandRpc(threadId, identityAuthority);
+                    } catch {
+                      discardIdentityCommand(threadId, identityAuthority);
+                    }
+                  },
+                  reject: (error) => {
+                    const stillOwned = identityCommandIsCurrent(
+                      threadId,
+                      identityAuthority,
+                      proc.identity,
+                    );
+                    discardIdentityCommand(threadId, identityAuthority);
+                    if (
+                      !stillOwned ||
+                      pendingTurnStarts.get(threadId) !== pendingTurnStart
+                    ) {
+                      return;
+                    }
+                    pendingTurnStarts.delete(threadId);
+                    markHostedProviderSessionIdle(threadId);
+                    emitRuntimeEvent(
+                      {
+                        type: "system/error",
+                        threadId,
+                        scope: { kind: "thread" },
+                        code: "provider_turn_start_failed",
+                        message: `The provider failed to start the turn after its request timed out: ${error.message}`,
+                      },
+                      proc.identity.source,
+                    );
+                  },
+                },
+                recovery: {
+                  providerId: pid,
+                  providerThreadId: adapterCommand.providerThreadId,
+                  threadId,
+                },
+              });
+              requireCurrentTurnCommand(
+                threadId,
+                identityConfig,
+                proc.identity,
+                identityAuthority,
+              );
+              requireAccountIdentityReceipt(accountBinding, result);
+              settleIdentityCommandRpc(threadId, identityAuthority);
+            } catch (error) {
+              if (!(error instanceof JsonRpcRequestTimeoutError)) {
+                discardIdentityCommand(threadId, identityAuthority);
+                if (pendingTurnStarts.get(threadId) === pendingTurnStart) {
+                  pendingTurnStarts.delete(threadId);
+                  if (threadRuntimeConfigs.get(threadId) === identityConfig)
+                    markHostedProviderSessionIdle(threadId);
+                }
+                throw error;
+              }
+              options.onStderr?.(
+                `Turn start for thread "${threadId}" timed out; whether the provider starts it is unconfirmed.`,
+                threadId,
+              );
+              status = "unconfirmed";
+            }
+            requireCurrentTurnCommand(
+              threadId,
+              identityConfig,
+              proc.identity,
+              identityAuthority,
+            );
+            setThreadRuntimeConfig(threadId, {
+              accountBinding,
+              ...currentConfig,
+              contributedEnv: resolvedContributedEnv,
+              envVars: resolvedEnvironment.envVars,
+              options: execOpts,
+              instructions: resolvedInstructions,
+            });
+            if (identityCommands.get(threadId) === identityAuthority) {
+              const committed = threadRuntimeConfigs.get(threadId);
+              if (committed !== undefined) identityAuthority.config = committed;
+            }
+            if (environmentChanged) {
+              emitResolvedProviderEnvironment({
+                source: proc.identity.source,
+                droppedContributions: resolvedEnvironment.droppedContributions,
+                entries: resolvedEnvironment.entries,
+                providerThreadId,
+                threadId,
+              });
+            }
+            return { status };
+          },
+        });
+      } finally {
+        if (
+          contextRefresh !== undefined &&
+          threadsRefreshingContext.get(threadId) === contextRefresh
+        ) {
+          if (contextRefreshIsCurrent(threadId, contextRefresh))
+            threadIdentityRegistry.commitThreadIdentityConstruction({
+              providerState: requireProviderProcessForThread(threadId).identity,
+              threadId,
+              providerThreadId: contextRefresh.session.providerThreadId,
+            });
+          threadsRefreshingContext.delete(threadId);
+        }
+      }
     },
 
     async steerTurn({
@@ -3233,6 +3558,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
 
     async stopThread({ threadId }) {
       assertProviderSessionFinalized(threadId);
+      identityCommands.delete(threadId);
+      threadIdentityRegistry.beginThreadIdentityConstruction({ threadId });
+      threadsRefreshingContext.delete(threadId);
       toolCalls.cancelThread(threadId);
       return runThreadOperation({
         threadId,

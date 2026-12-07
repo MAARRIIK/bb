@@ -120,6 +120,7 @@ export type AdapterCommand =
       providerThreadId: string;
       input: PromptInput[];
       clientRequestId: ClientTurnRequestId;
+      identityRequestId?: string;
       options: ProviderExecutionContext;
     }
   | {

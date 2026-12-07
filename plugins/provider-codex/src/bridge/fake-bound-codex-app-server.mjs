@@ -234,7 +234,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         error(id, "Provider mismatch");
         break;
       }
-      providerThreadId = params.threadId ?? "provider-bound";
+      providerThreadId =
+        method === "thread/resume" && script.resumeProviderThreadId
+          ? script.resumeProviderThreadId
+          : (params.threadId ?? "provider-bound");
       log({ kind: "dispatch", method, pid: process.pid, auth });
       result(id, {
         modelProvider: script.threadProvider ?? "openai",

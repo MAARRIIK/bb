@@ -459,6 +459,8 @@ async function runSubmittedTurn(
       ? {}
       : { accountBinding: command.accountBinding }),
     instructions: command.resumeContext.instructions,
+    dynamicTools: command.resumeContext.dynamicTools,
+    instructionMode: command.resumeContext.instructionMode,
   });
   if (result.status === "unconfirmed") {
     throw new CommandDispatchError(

@@ -124,7 +124,12 @@ const turnInputFields = {
   options: bridgeExecutionOptionsSchema,
 };
 
-export const turnStartParamsSchema = z.object(turnInputFields).passthrough();
+export const turnStartParamsSchema = z
+  .object({
+    ...turnInputFields,
+    identityRequestId: z.string().uuid().optional(),
+  })
+  .passthrough();
 
 export const turnSteerParamsSchema = z
   .object({

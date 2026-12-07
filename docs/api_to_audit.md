@@ -5793,6 +5793,37 @@ passwords or forward sessions to another origin.
 
 Stabilization requires current-account capture and exact receipt validation across model lookup, construction, resume, rebuild and turns, with inherited and contributed environment, restart, account drift and unsupported-bridge tests. Custom profiles and public account-management UI are separate work.
 
+## Request-scoped native identity and idle context refresh
+
+`BridgeCapabilities.experimental_requestScopedThreadIdentity` defaults false.
+It deliberately preserves bridge protocol 2 compatibility: ordinary calls to
+older bridges retain their behavior, while native context refresh requires
+the negotiated capability before dispatch. The updated server/daemon path
+requires host protocol 292.
+
+Core generates a fresh `identityRequestId` UUID for each opted-in `turn/start`.
+A bridge echoes it on `thread/identity` only when that exact command causes an
+ordinary unbound native conversation migration, before its turn events. A
+caller-supplied `clientRequestId` is not this proof and can be reused. Runtime
+validates the current command, provider process and cached configuration;
+Stop, replacement and a new command invalidate older authority. A command
+that refreshed context never gains ordinary migration authority after it ends.
+
+Core's host thread handler and `AgentRuntime.runTurn` use the same bridge
+construction path to refresh instructions and tools while idle. The resume
+receipt must preserve native conversation and bound account identity before
+the new configuration is published. An explicit empty `dynamicTools` list
+revokes tools. Unsupported or no-op refresh fails without pretending the
+native context changed; ordinary legacy work remains usable.
+
+Stabilization requires live provider-specific context/tool conformance,
+account and native identity receipts, Stop/replacement/late-event/timeout
+and restart checks, and supported-platform packaging. Current Codex evidence
+uses controlled native processes and is not live SDK certification. Other
+bridges must establish these guarantees before advertising the capability.
+The existing SDK schemas and `BridgeCapabilities` carry this contract; no
+new public export or alternate plugin-only runtime is introduced.
+
 ## Registered provider account profiles
 
 `bb.sdk.providers.experimental_accountProfiles.list/create/revoke` shares the

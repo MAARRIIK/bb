@@ -49,11 +49,19 @@ export interface ScriptedEchoLaunchScript {
   steerResponseDelayMs?: number;
   steerFindsNewTurn?: boolean;
   answerStartWithoutIdentity?: boolean;
+  requestScopedThreadIdentity?: boolean;
+  identityControlPath?: string;
   identityAfterResponse?: boolean;
+  identityAfterResponseDelayMs?: number;
   initialSessionState?: boolean;
+  terminalNotificationsBeforeTurn?: {
+    threadId: string;
+    providerTurnId: string;
+  }[];
   identityNotificationsBeforeTurn?: {
     threadId: string;
     providerThreadId: string;
+    identityRequestId?: string;
     asDelta?: boolean;
   }[];
   completionIdentity?: string;

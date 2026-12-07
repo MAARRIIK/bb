@@ -496,6 +496,7 @@ const unscopedProviderEventSchema = z.discriminatedUnion("type", [
     type: z.literal("thread/identity"),
     threadId: z.string(),
     providerThreadId: z.string(),
+    identityRequestId: z.string().uuid().optional(),
   }),
   z.object({
     type: z.literal("turn/started"),

@@ -57,6 +57,78 @@ async function* attachmentContent(content: string): AsyncGenerator<Uint8Array> {
 }
 
 describe("thread command dispatch", () => {
+  it("forwards exact idle planning, review and empty final tools to an already hosted conversation", async () => {
+    const harness = createHarness({ workspacePath: "/tmp/phase-context" });
+    await harness.manager.ensureEnvironment({
+      environmentId: "env-phase",
+      workspacePath: "/tmp/phase-context",
+    });
+    harness.threadControls.setProviderSession("chief-phase", {
+      providerId: "fake",
+      providerSessionId: null,
+      providerThreadId: "native-chief-phase",
+    });
+    const run = vi.spyOn(harness.runtime, "runTurn");
+    const phases = [
+      ["graph_dispatch"],
+      ["managed_results", "managed_verify"],
+      [],
+    ];
+    for (const [index, names] of phases.entries()) {
+      const dynamicTools = names.map((name) => ({
+        name,
+        description: name,
+        inputSchema: { type: "object", properties: {} },
+      }));
+      await dispatchCommand(
+        {
+          bridgeLaunch: DISPATCH_TEST_BRIDGE_LAUNCH,
+          type: "turn.submit",
+          environmentId: "env-phase",
+          threadId: "chief-phase",
+          requestId: nextClientRequestId(),
+          input: [textPromptInput("phase" + index)],
+          options: {
+            model: "gpt-5",
+            serviceTier: "default",
+            reasoningLevel: "medium",
+            providerOptions: {},
+            permissionMode: "full",
+            permissionScope: "full",
+            approvalReviewer: null,
+            permissionEscalation: null,
+          },
+          resumeContext: {
+            bridgeLaunch: DISPATCH_TEST_BRIDGE_LAUNCH,
+            workspaceContext: { workspacePath: "/tmp/phase-context" },
+            projectId: "project-phase",
+            providerId: "fake",
+            providerSessionId: null,
+            providerThreadId: "native-chief-phase",
+            instructions: "phase-instructions-" + index,
+            additionalWorkspaceFolders: [],
+            dynamicTools,
+            contributedEnv: [],
+            injectedSkillSources: [],
+            instructionMode: "append",
+          },
+          target: { mode: "start" },
+        },
+        harness.dispatchOptions(),
+      );
+      expect(run.mock.calls.at(-1)?.[0]).toMatchObject({
+        dynamicTools,
+        instructionMode: "append",
+        instructions: "phase-instructions-" + index,
+      });
+      expect(
+        harness.runtime.getProviderSession("chief-phase")?.providerThreadId,
+      ).toBe("native-chief-phase");
+      harness.threadControls.endActiveTurn("chief-phase");
+    }
+    expect(harness.runtimeState.resumedThreadId).toBeUndefined();
+  });
+
   it.each([
     "thread.start",
     "turn.submit",

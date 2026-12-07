@@ -7,6 +7,47 @@ import {
 } from "./runtime-thread-identity.js";
 
 describe("RuntimeThreadIdentityRegistry", () => {
+  it("pins only strict construction identities and leaves ordinary migrations and unrelated sources alone", () => {
+    const registry = new RuntimeThreadIdentityRegistry();
+    const source = registry.createProviderState({ providerId: "codex" });
+    const other = registry.createProviderState({ providerId: "codex" });
+    const old = {
+      providerState: source,
+      threadId: "chief",
+      providerThreadId: "old-native",
+    };
+    const next = { ...old, providerThreadId: "next-native" };
+    expect(registry.allowsThreadIdentityNotification(old)).toBe(true);
+    expect(registry.allowsThreadIdentityNotification(next)).toBe(true);
+    registry.fenceThreadIdentity(old);
+    expect(registry.allowsThreadIdentityNotification(old)).toBe(false);
+    expect(registry.allowsThreadIdentityNotification(next)).toBe(false);
+    expect(
+      registry.allowsThreadIdentityNotification({
+        ...old,
+        threadId: "unrelated",
+      }),
+    ).toBe(true);
+    expect(
+      registry.allowsThreadIdentityNotification({
+        ...old,
+        providerState: other,
+      }),
+    ).toBe(true);
+    expect(registry.commitThreadIdentityConstruction(next)).toBe(true);
+    expect(registry.allowsThreadIdentityNotification(next)).toBe(true);
+    expect(registry.allowsThreadIdentityNotification(old)).toBe(false);
+    registry.beginThreadIdentityConstruction({
+      threadId: "chief",
+      providerState: source,
+    });
+    expect(registry.allowsThreadIdentityNotification(next)).toBe(false);
+    expect(registry.allowsThreadIdentityNotification(old)).toBe(false);
+    registry.commitThreadIdentityConstruction(old);
+    expect(registry.allowsThreadIdentityNotification(old)).toBe(true);
+    expect(registry.allowsThreadIdentityNotification(next)).toBe(false);
+  });
+
   it.each(["codex", "claude-code"])(
     "detaches the old process when a thread moves to a new %s process",
     (providerId) => {

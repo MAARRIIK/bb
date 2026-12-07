@@ -299,6 +299,7 @@
     "badge": "optional"
   },
   "capabilities": {
+    "experimental_requestScopedThreadIdentity": "default",
     "experimental_currentAccount": "default",
     "experimental_accountProfiles": "default",
     "sessionRestore": "default",

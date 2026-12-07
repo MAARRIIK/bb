@@ -20,6 +20,7 @@ export const threadIdentityNotificationSchema = z
   .object({
     threadId: z.string().min(1),
     providerThreadId: z.string().min(1),
+    identityRequestId: z.string().uuid().optional(),
     sessionRestorable: z.boolean().optional(),
   })
   .passthrough();

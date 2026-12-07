@@ -46,6 +46,52 @@ interface StampThreadEventScopeArgs {
 }
 
 export class RuntimeThreadIdentityRegistry {
+  private readonly authoritativeIdentityPins = new WeakMap<
+    RuntimeProviderIdentityState,
+    Map<string, string | null>
+  >();
+
+  fenceThreadIdentity(args: {
+    providerState: RuntimeProviderIdentityState;
+    threadId: string;
+  }): void {
+    const pins =
+      this.authoritativeIdentityPins.get(args.providerState) ??
+      new Map<string, string | null>();
+    pins.set(args.threadId, null);
+    this.authoritativeIdentityPins.set(args.providerState, pins);
+  }
+
+  beginThreadIdentityConstruction(args: {
+    threadId: string;
+    providerState?: RuntimeProviderIdentityState;
+  }): void {
+    const providerState =
+      args.providerState ?? this.threadToProviderState.get(args.threadId);
+    if (providerState === undefined) return;
+    const pins = this.authoritativeIdentityPins.get(providerState);
+    if (pins?.has(args.threadId)) pins.set(args.threadId, null);
+  }
+
+  commitThreadIdentityConstruction(
+    args: RecordProviderThreadIdentityArgs,
+  ): boolean {
+    const pins = this.authoritativeIdentityPins.get(args.providerState);
+    if (!pins?.has(args.threadId)) return false;
+    pins.set(args.threadId, args.providerThreadId);
+    return true;
+  }
+
+  allowsThreadIdentityNotification(
+    args: RecordProviderThreadIdentityArgs,
+  ): boolean {
+    const pins = this.authoritativeIdentityPins.get(args.providerState);
+    return (
+      !pins?.has(args.threadId) ||
+      pins.get(args.threadId) === args.providerThreadId
+    );
+  }
+
   private readonly retiredThreadHints = new WeakMap<
     RuntimeProviderIdentityState,
     Set<string>

@@ -61,6 +61,7 @@ export interface BridgeProtocolAdapter {
   capabilities: BridgeEnforcedCapabilities;
   readonly approvalEnforcedBy: "runtime" | "provider";
   process: { command: string; args: string[]; env?: Record<string, string> };
+  supportsRequestScopedThreadIdentity(): boolean;
   assertAccountBindingSupported(
     binding: ProviderAccountBindingSnapshot | null,
   ): void;
@@ -278,6 +279,8 @@ export function createBridgeProtocolAdapter(
     },
     process: options.process,
     assertAccountBindingSupported,
+    supportsRequestScopedThreadIdentity: () =>
+      handshake.experimental_requestScopedThreadIdentity,
 
     buildCommandPlan(command: AdapterCommand): ProviderCommandPlan {
       const binding =
@@ -492,6 +495,9 @@ export function createBridgeProtocolAdapter(
               providerThreadId: command.providerThreadId,
               input: command.input,
               clientRequestId: command.clientRequestId,
+              ...(command.identityRequestId === undefined
+                ? {}
+                : { identityRequestId: command.identityRequestId }),
               options: toBridgeWireOptions(
                 command.options,
                 options.staticProviderOptions,
@@ -668,6 +674,9 @@ export function createBridgeProtocolAdapter(
             type: "thread/identity",
             threadId: parsed.data.threadId,
             providerThreadId: parsed.data.providerThreadId,
+            ...(parsed.data.identityRequestId === undefined
+              ? {}
+              : { identityRequestId: parsed.data.identityRequestId }),
             scope: { kind: "thread" },
           },
         ];
