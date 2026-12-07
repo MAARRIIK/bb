@@ -2,6 +2,7 @@ import {
   assertAgentTeamDelegation,
   isAgentTeamControllerGraphDefinition,
   type AgentTeamDefinition,
+  type AgentTeamControllerGraphDefinition,
   type AgentTeamRole,
 } from "./agent-team.js";
 import {
@@ -239,5 +240,124 @@ export function buildAgentTeamControllerStageInstructions(args: {
     systemPrompt: target.instructions.systemPrompt,
     rules,
     utf16Length,
+  });
+}
+
+function withoutControllerReworkEdges(
+  definition: AgentTeamControllerGraphDefinition,
+): AgentTeamControllerGraphDefinition {
+  return {
+    ...definition,
+    execution: {
+      ...definition.execution,
+      graph: {
+        ...definition.execution.graph,
+        edges: definition.execution.graph.edges.filter(
+          (edge) =>
+            edge.producer !== "stage-outcome" || edge.trigger !== "rework",
+        ),
+      },
+    },
+  };
+}
+
+export function compileAgentTeamControllerReworkVertical(args: {
+  definition: AgentTeamDefinition;
+  requestPermissionCeiling: PermissionMode;
+}) {
+  const definition = args.definition;
+  if (!isAgentTeamControllerGraphDefinition(definition))
+    fail("unsupported_definition");
+  const graph = definition.execution.graph;
+  const reworks = graph.edges.filter(
+    (edge) => edge.producer === "stage-outcome" && edge.trigger === "rework",
+  );
+  if (graph.limits.maxConcurrentStages !== 1 || reworks.length === 0)
+    fail("unsupported_topology");
+  const base = compileAgentTeamControllerVertical({
+    definition: withoutControllerReworkEdges(definition),
+    requestPermissionCeiling: args.requestPermissionCeiling,
+  });
+  if (reworks.length !== base.stages.length) fail("unsupported_topology");
+  const routes = base.stages.map((stage) => {
+    const matching = reworks.filter(
+      (edge) => edge.from.nodeId === stage.nodeId,
+    );
+    const edge = matching[0];
+    if (
+      matching.length !== 1 ||
+      edge === undefined ||
+      edge.to.kind !== "stage" ||
+      edge.to.nodeId !== stage.nodeId
+    )
+      fail("unsupported_topology");
+    return Object.freeze({
+      edgeId: edge.id,
+      sourceNodeId: stage.nodeId,
+      targetNodeId: stage.nodeId,
+      targetRoleId: stage.roleId,
+    });
+  });
+  return Object.freeze({
+    ...base,
+    version: "controller-sequential-rework-v1" as const,
+    rework: Object.freeze({
+      producer: "explicit-rejected-review" as const,
+      verdict: "rejected" as const,
+      terminalStates: Object.freeze(["succeeded", "failed"] as const),
+      branchRoot: "initial-dispatch-stage" as const,
+      activation: "new-stage-task" as const,
+      maxConcurrentStages: 1 as const,
+      maxReworksPerBranch: graph.limits.maxReworksPerBranch,
+      onExhaustion: "immutable-rejected-budget-exhausted" as const,
+      routes: Object.freeze(routes),
+    }),
+  });
+}
+
+export type AgentTeamCompiledControllerReworkVertical = ReturnType<
+  typeof compileAgentTeamControllerReworkVertical
+>;
+
+export function classifyAgentTeamControllerReworkLimit(args: {
+  compiled: AgentTeamCompiledControllerReworkVertical;
+  sourceNodeId: string;
+  committedReworks: number;
+}) {
+  if (!Number.isSafeInteger(args.committedReworks) || args.committedReworks < 0)
+    fail("budget");
+  const route = args.compiled.rework.routes.find(
+    (candidate) => candidate.sourceNodeId === args.sourceNodeId,
+  );
+  if (route === undefined) fail("unsupported_topology");
+  const maximum = args.compiled.rework.maxReworksPerBranch;
+  if (args.committedReworks >= maximum)
+    return Object.freeze({
+      kind: "budget-exhausted" as const,
+      reason: "max-reworks-per-branch" as const,
+      edgeId: route.edgeId,
+      sourceNodeId: route.sourceNodeId,
+      committedReworks: args.committedReworks,
+      maximum,
+    });
+  return Object.freeze({
+    kind: "within-rework-limit" as const,
+    route,
+    nextReworkOrdinal: args.committedReworks + 1,
+  });
+}
+
+export function buildAgentTeamControllerReworkStageInstructions(args: {
+  definition: AgentTeamDefinition;
+  requestPermissionCeiling: PermissionMode;
+  stageNodeId: string;
+  descendantRoleIds: readonly string[];
+}): { systemPrompt: string; rules: string; utf16Length: number } {
+  if (!isAgentTeamControllerGraphDefinition(args.definition))
+    fail("unsupported_definition");
+  compileAgentTeamControllerReworkVertical(args);
+  return buildAgentTeamControllerStageInstructions({
+    ...args,
+    definition: withoutControllerReworkEdges(args.definition),
   });
 }
