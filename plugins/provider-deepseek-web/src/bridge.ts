@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
+  readSessionMode,
+  sessionModePath,
+  writeSessionMode,
+} from "./session-mode.js";
+import {
   BRIDGE_INBOUND_REQUEST_METHODS,
   BRIDGE_JSON_RPC_ERRORS,
   BRIDGE_NOTIFICATION_METHODS,
@@ -29,6 +34,9 @@ import {
   EXCHANGE_TOOL,
   MODEL_ID,
   WEB_PROTOCOL,
+  TEXT_PROTOCOL,
+  WORKSPACE_ACTIONS_OPTION,
+  type ExchangeReplyMode,
   exchangeInputSchema,
   exchangeOutputSchema,
   executeOutputSchema,
@@ -39,12 +47,15 @@ interface Session {
   providerThreadId: string;
   tools: ReadonlyMap<string, DynamicTool>;
   active: Turn | null;
+  workspaceActions: boolean;
+  modePath: string | undefined;
 }
 interface Turn {
   session: Session;
   key: string;
   rounds: number;
   actionIds: Set<string>;
+  replyMode: ExchangeReplyMode;
 }
 interface Pending {
   turn: Turn;
@@ -80,6 +91,19 @@ function active(turn: Turn) {
     sessions.get(turn.session.threadId) === turn.session &&
     turn.session.active === turn
   );
+}
+function reportSessionMode(session: Session) {
+  emit(session, [
+    {
+      kind: "extension.state",
+      extensionKind: "bb/session-options",
+      payload: {
+        options: [
+          { ...WORKSPACE_ACTIONS_OPTION, value: session.workspaceActions },
+        ],
+      },
+    },
+  ]);
 }
 function finish(
   turn: Turn,
@@ -160,20 +184,35 @@ function exchange(turn: Turn, value: string) {
     throw new Error(
       "DeepSeek website reached the limit of 20 exchange rounds. Review the completed actions before continuing.",
     );
-  const input = exchangeInputSchema.parse({ turnKey: turn.key, text: value });
+  const input = exchangeInputSchema.parse({
+    turnKey: turn.key,
+    text: value,
+    replyMode: turn.replyMode,
+  });
   callTool(turn, EXCHANGE_TOOL, input);
+}
+function resolveWorkspaceActions(
+  current: boolean,
+  requested: string | boolean | undefined,
+): boolean {
+  if (requested === undefined) return current;
+  if (typeof requested !== "boolean")
+    throw new Error("The workspace-actions option must be boolean.");
+  return requested;
 }
 function begin(
   session: Session,
   input: PromptInput[],
   instructions: string,
   clientRequestId?: ClientTurnRequestId,
+  workspaceActions = session.workspaceActions,
 ) {
   const turn: Turn = {
     session,
     key: randomUUID(),
     rounds: 0,
     actionIds: new Set(),
+    replyMode: workspaceActions === false ? "text" : "workspace",
   };
   session.active = turn;
   emit(session, [
@@ -196,7 +235,11 @@ function begin(
       .join("\n");
     exchange(
       turn,
-      `${WEB_PROTOCOL}\n\nBB INSTRUCTIONS:\n${instructions}\n\nUSER REQUEST:\n${prompt}`,
+      (turn.replyMode === "text" ? TEXT_PROTOCOL : WEB_PROTOCOL) +
+        "\n\nBB INSTRUCTIONS:\n" +
+        instructions +
+        "\n\nUSER REQUEST:\n" +
+        prompt,
     );
   } catch (error) {
     finish(
@@ -265,6 +308,8 @@ function handleResponse(message: unknown) {
       if (result.status === "blocked")
         throw new Error(`DeepSeek website blocked: ${result.reason}`);
       const reply = result.reply;
+      if (call.turn.replyMode === "text" && reply.kind !== "final")
+        throw new Error("Workspace actions are unavailable in text-only mode.");
       text(call.turn, reply.text);
       if (reply.kind === "final") {
         finish(call.turn, "completed");
@@ -329,6 +374,7 @@ async function handleRequest(
           ],
           defaultReasoningEffort: "medium",
           isDefault: true,
+          sessionOptions: [WORKSPACE_ACTIONS_OPTION],
         },
       ],
       selectedOnlyModels: [],
@@ -342,6 +388,11 @@ async function handleRequest(
     const session: Session = {
       threadId: value.threadId,
       providerThreadId: `deepseek_${randomUUID()}`,
+      workspaceActions: resolveWorkspaceActions(
+        true,
+        value.options.sessionOptions?.[WORKSPACE_ACTIONS_OPTION.id],
+      ),
+      modePath: undefined,
       tools: new Map(
         (value.dynamicTools ?? [])
           .filter((tool) => !(value.disallowedTools ?? []).includes(tool.name))
@@ -349,6 +400,16 @@ async function handleRequest(
       ),
       active: null,
     };
+    session.modePath = sessionModePath(
+      value.options.envVars?.BB_THREAD_STORAGE,
+      session.providerThreadId,
+    );
+    writeSessionMode(
+      session.modePath,
+      session.threadId,
+      session.providerThreadId,
+      session.workspaceActions,
+    );
     sessions.set(value.threadId, session);
     io.send({
       jsonrpc: "2.0",
@@ -359,15 +420,26 @@ async function handleRequest(
       },
     });
     emit(session, [{ kind: "session.reset" }]);
+    reportSessionMode(session);
     io.sendResult(id, {
       providerThreadId: session.providerThreadId,
       sessionRestorable: true,
     });
     if (value.input !== undefined && value.input.length > 0)
-      begin(session, value.input, value.options.instructions ?? "");
+      begin(
+        session,
+        value.input,
+        value.options.instructions ?? "",
+        undefined,
+        session.workspaceActions,
+      );
   } else if (method === BRIDGE_REQUEST_METHODS.threadResume) {
     const value = threadResumeParamsSchema.parse(params);
     let session = sessions.get(value.threadId);
+    if (session?.active != null)
+      throw new Error(
+        "The DeepSeek website turn is still active; stop it before resuming.",
+      );
     if (
       !providerThreadIdSchema.safeParse(value.providerThreadId).success ||
       (session !== undefined &&
@@ -380,10 +452,34 @@ async function handleRequest(
       );
       return;
     }
+    const modePath =
+      value.options.envVars?.BB_THREAD_STORAGE === undefined &&
+      session !== undefined
+        ? session.modePath
+        : sessionModePath(
+            value.options.envVars?.BB_THREAD_STORAGE,
+            value.providerThreadId,
+          );
+    if (session !== undefined && session.modePath !== modePath)
+      throw new Error(
+        "DeepSeek session mode storage changed; release the session before reconnecting.",
+      );
+    const workspaceActions = resolveWorkspaceActions(
+      session?.workspaceActions ??
+        readSessionMode(modePath, value.threadId, value.providerThreadId) ??
+        true,
+      value.options.sessionOptions?.[WORKSPACE_ACTIONS_OPTION.id],
+    );
     const tools = new Map(
       (value.dynamicTools ?? [])
         .filter((tool) => !(value.disallowedTools ?? []).includes(tool.name))
         .map((tool) => [tool.name, tool]),
+    );
+    writeSessionMode(
+      modePath,
+      value.threadId,
+      value.providerThreadId,
+      workspaceActions,
     );
     if (session === undefined) {
       session = {
@@ -391,11 +487,15 @@ async function handleRequest(
         providerThreadId: value.providerThreadId,
         tools,
         active: null,
+        workspaceActions,
+        modePath,
       };
       sessions.set(value.threadId, session);
     } else {
       session.tools = tools;
+      session.workspaceActions = workspaceActions;
     }
+    reportSessionMode(session);
     io.sendResult(id, {
       providerThreadId: session.providerThreadId,
       sessionRestorable: true,
@@ -416,12 +516,25 @@ async function handleRequest(
       throw new Error(
         "DeepSeek website exposes only website-current; choose the actual model on the website.",
       );
+    const workspaceActions = resolveWorkspaceActions(
+      session.workspaceActions,
+      value.options.sessionOptions?.[WORKSPACE_ACTIONS_OPTION.id],
+    );
+    writeSessionMode(
+      session.modePath,
+      session.threadId,
+      session.providerThreadId,
+      workspaceActions,
+    );
+    session.workspaceActions = workspaceActions;
+    reportSessionMode(session);
     io.sendResult(id, {});
     begin(
       session,
       value.input,
       value.options.instructions ?? "",
       value.clientRequestId,
+      session.workspaceActions,
     );
   } else if (method === BRIDGE_REQUEST_METHODS.threadStop) {
     const value = threadStopParamsSchema.parse(params);

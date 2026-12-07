@@ -17,6 +17,8 @@ import { buildExchangeScript, buildInspectScript } from "./browser-driver.js";
 import {
   actionResultSchema,
   exchangeOutputSchema,
+  exchangeReplyModeSchema,
+  type ExchangeReplyMode,
   PROVIDER_ID,
   type WebAction,
 } from "./vocabulary.js";
@@ -25,28 +27,36 @@ const browserOutput = z.object({
   text: z.string().max(300_000),
   exitCode: z.number().int(),
 });
-const browserSession = z.object({
-  id: z.string().uuid(),
-  threadId: z.string().min(1),
-  hostId: z.string().min(1),
-  backend: z.literal("desktop"),
-  state: z.literal("ready"),
-  createdAt: z.number().int(),
-  expiresAt: z.number().int(),
-  desktopTarget: z.object({
+const browserSession = z
+  .object({
+    id: z.string().uuid(),
+    threadId: z.string().min(1),
     hostId: z.string().min(1),
-    instanceId: z.string().min(1),
-    generation: z.string().min(1),
-    tabId: z.string().min(1),
-  }).strict(),
-}).strict();
+    backend: z.literal("desktop"),
+    state: z.literal("ready"),
+    createdAt: z.number().int(),
+    expiresAt: z.number().int(),
+    desktopTarget: z
+      .object({
+        hostId: z.string().min(1),
+        instanceId: z.string().min(1),
+        generation: z.string().min(1),
+        tabId: z.string().min(1),
+      })
+      .strict(),
+  })
+  .strict();
 
-function admittedSession(value: unknown, threadId: string, target: {
-  hostId: string;
-  instanceId: string;
-  generation: string;
-  tabId: string;
-}) {
+function admittedSession(
+  value: unknown,
+  threadId: string,
+  target: {
+    hostId: string;
+    instanceId: string;
+    generation: string;
+    tabId: string;
+  },
+) {
   const session = browserSession.parse(value);
   if (
     session.threadId !== threadId ||
@@ -56,7 +66,9 @@ function admittedSession(value: unknown, threadId: string, target: {
     session.desktopTarget.generation !== target.generation ||
     session.desktopTarget.tabId !== target.tabId
   )
-    throw new Error("Browser session target identity does not match the selected thread and window");
+    throw new Error(
+      "Browser session target identity does not match the selected thread and window",
+    );
   return session;
 }
 const browserExchange = z.union([
@@ -121,6 +133,7 @@ const exchangeJournal = z.discriminatedUnion("state", [
   z
     .object({
       state: z.literal("running"),
+      replyMode: exchangeReplyModeSchema.optional(),
       identity: routeIdentitySchema,
       workspace: journalWorkspace,
     })
@@ -128,6 +141,7 @@ const exchangeJournal = z.discriminatedUnion("state", [
   z
     .object({
       state: z.literal("completed"),
+      replyMode: exchangeReplyModeSchema.optional(),
       identity: routeIdentitySchema,
       workspace: journalWorkspace,
       output: exchangeOutputSchema,
@@ -333,8 +347,13 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
     return work;
   }
 
-  async function workspace(threadId: string): Promise<
-    Awaited<ReturnType<typeof bb.sdk.environments.get>> & { path: string; webProviderId: typeof PROVIDER_ID }
+  async function workspace(
+    threadId: string,
+  ): Promise<
+    Awaited<ReturnType<typeof bb.sdk.environments.get>> & {
+      path: string;
+      webProviderId: typeof PROVIDER_ID;
+    }
   > {
     const thread = await bb.sdk.threads.get({ threadId });
     if (thread.providerId !== PROVIDER_ID || thread.deletedAt !== null)
@@ -385,13 +404,15 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
   async function retireAdmittedSession(threadId: string, sessionId: string) {
     const closedSchema = z.object({ state: z.literal("closed") });
     try {
-      closedSchema.parse(await bb.sdk.plugins.callRpc({
-        pluginId: "browser-automation",
-        method: "close",
-        input: { threadId, sessionId },
-        outputSchema: closedSchema,
-        signal: AbortSignal.timeout(10_000),
-      }));
+      closedSchema.parse(
+        await bb.sdk.plugins.callRpc({
+          pluginId: "browser-automation",
+          method: "close",
+          input: { threadId, sessionId },
+          outputSchema: closedSchema,
+          signal: AbortSignal.timeout(10_000),
+        }),
+      );
       return null;
     } catch (error) {
       return new Error(
@@ -499,10 +520,15 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
         outputSchema: browserSession,
         signal,
       });
-      admitted = admittedSession(session, threadId, { ...scope, tabId: created.tab.tabId });
+      admitted = admittedSession(session, threadId, {
+        ...scope,
+        tabId: created.tab.tabId,
+      });
       signal.throwIfAborted();
       if ((await workspace(threadId)).hostId !== hostId)
-        throw new Error("The workspace host changed while opening the browser session");
+        throw new Error(
+          "The workspace host changed while opening the browser session",
+        );
       signal.throwIfAborted();
       const record = bindingSchema.parse({
         version: 2,
@@ -518,14 +544,17 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
       await bb.storage.kv.set(bindingKey(threadId), record);
       return record;
     } catch (error) {
-      const cleanupFailure = admitted === null
-        ? null
-        : await retireAdmittedSession(threadId, admitted.id);
+      const cleanupFailure =
+        admitted === null
+          ? null
+          : await retireAdmittedSession(threadId, admitted.id);
       await desktop
         .closeTab({ ...scope, tabId: created.tab.tabId })
         .catch(() => {});
       if (cleanupFailure !== null)
-        throw new Error(`${errorMessage(error)} ${cleanupFailure.message}`, { cause: cleanupFailure });
+        throw new Error(`${errorMessage(error)} ${cleanupFailure.message}`, {
+          cause: cleanupFailure,
+        });
       throw error;
     }
   }
@@ -678,7 +707,9 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
             admitted = admittedSession(session, threadId, existing);
             activeSignal.throwIfAborted();
             if ((await workspace(threadId)).hostId !== existing.hostId)
-              throw new Error("The workspace host changed while reopening the browser session");
+              throw new Error(
+                "The workspace host changed while reopening the browser session",
+              );
             activeSignal.throwIfAborted();
             const record = bindingSchema.parse({
               ...existing,
@@ -693,11 +724,15 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
             await bb.storage.kv.set(bindingKey(threadId), record);
             return record;
           } catch (error) {
-            const cleanupFailure = admitted === null
-              ? null
-              : await retireAdmittedSession(threadId, admitted.id);
+            const cleanupFailure =
+              admitted === null
+                ? null
+                : await retireAdmittedSession(threadId, admitted.id);
             if (cleanupFailure !== null)
-              throw new Error(`${errorMessage(error)} ${cleanupFailure.message}`, { cause: cleanupFailure });
+              throw new Error(
+                `${errorMessage(error)} ${cleanupFailure.message}`,
+                { cause: cleanupFailure },
+              );
             throw error;
           }
         }
@@ -815,6 +850,7 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
       turnKey: string,
       text: string,
       signal: AbortSignal,
+      replyMode: ExchangeReplyMode = "workspace",
     ) {
       return serialized(threadId, signal, async (activeSignal) => {
         const environment = await workspace(threadId);
@@ -859,13 +895,30 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
             return blocked(
               "This exchange belongs to another browser route or workspace. Its receipt was preserved; no result was returned or request replayed.",
             );
+          if ((journal.replyMode ?? "workspace") !== replyMode)
+            return blocked(
+              "This exchange was recorded with another reply mode. Its receipt was preserved; no request was replayed.",
+            );
+          if (
+            replyMode === "text" &&
+            journal.state === "completed" &&
+            journal.output.status === "reply" &&
+            journal.output.reply.kind !== "final"
+          )
+            return blocked(
+              "A saved text-only exchange contains workspace actions. Its receipt was preserved; no request was replayed.",
+            );
           return journal.state === "completed"
             ? journal.output
             : blocked(
                 "This browser exchange may already have been sent. Inspect the existing conversation; automatic resubmission is refused.",
               );
         }
-        const script = buildExchangeScript(text, current.conversationUrl);
+        const script = buildExchangeScript(
+          text,
+          current.conversationUrl,
+          replyMode,
+        );
         if (script.length > 128_000)
           return blocked(
             "The escaped message exceeds the browser script limit. Shorten the request; no message was sent.",
@@ -873,6 +926,7 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
         activeSignal.throwIfAborted();
         await bb.storage.kv.set(key, {
           state: "running",
+          replyMode,
           identity,
           workspace: workspaceSnapshot,
         });
@@ -899,6 +953,10 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
             );
           const observed = browserExchange.parse(JSON.parse(response));
           if (observed.status === "reply") {
+            if (replyMode === "text" && observed.reply.kind !== "final")
+              throw new Error(
+                "A text-only exchange cannot return workspace actions.",
+              );
             if (
               current.conversationUrl !== null &&
               current.conversationUrl !== observed.conversationUrl
@@ -927,6 +985,7 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
           );
         await bb.storage.kv.set(key, {
           state: "completed",
+          replyMode,
           identity,
           workspace: workspaceSnapshot,
           output,

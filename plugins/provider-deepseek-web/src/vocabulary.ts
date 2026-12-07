@@ -4,6 +4,17 @@ export const PROVIDER_ID = "deepseek-web";
 export const MODEL_ID = "website-current";
 export const EXCHANGE_TOOL = "deepseek_web_exchange";
 export const EXECUTE_TOOL = "deepseek_web_execute";
+export const WORKSPACE_ACTIONS_OPTION = {
+  id: "workspace-actions",
+  type: "boolean",
+  label: "Workspace actions",
+  value: true,
+  fixed: false,
+} as const;
+export const TEXT_PROTOCOL =
+  "You are a text-only assistant. Answer the user directly without a protocol envelope. Do not request workspace actions or tools.";
+export const exchangeReplyModeSchema = z.enum(["workspace", "text"]);
+export type ExchangeReplyMode = z.infer<typeof exchangeReplyModeSchema>;
 const actionId = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/u);
 const path = z.string().min(1).max(2_000);
 export const actionSchema = z.discriminatedUnion("kind", [
@@ -40,7 +51,11 @@ export const webReplySchema = z.discriminatedUnion("kind", [
     .strict(),
 ]);
 export const exchangeInputSchema = z
-  .object({ turnKey: z.string().uuid(), text: z.string().min(1).max(100_000) })
+  .object({
+    turnKey: z.string().uuid(),
+    text: z.string().min(1).max(100_000),
+    replyMode: exchangeReplyModeSchema.optional(),
+  })
   .strict();
 export const exchangeOutputSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("reply"), reply: webReplySchema }).strict(),

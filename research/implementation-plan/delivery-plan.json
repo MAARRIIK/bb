@@ -2424,5 +2424,18 @@
     "checks": "2 semantic RED; 66 GREEN; timestamp-only final fixture2 GREEN overlaps66; plugin types/lint2. Exact installed old SDK0.6.181 synthetic semantic RED -> compatible rebuilt bundle GREEN.",
     "runtimeInstallation": "pending safe idle window; another user Codex thread active. No shared reload/running writer replacement.",
     "fullGoalComplete": false
+  },
+  "deepSeekTextModeSourceProof": {
+    "status": "bounded source proof; live installation pending",
+    "patchSha256": "7b8f0500a9f456ee11f9e91edb50f08af14b8fb7769c5ef38904c33c37e2c0fc",
+    "evidence": "team-implementation/deepseek-text-mode-source-evidence/manifest.json",
+    "checks": {
+      "pluginTests": 180,
+      "typecheckAndTypedLintTasks": 2,
+      "durableSelectionSemanticRed": 3,
+      "activeResumeSemanticRed": 2
+    },
+    "behavior": "Explicit Workspace actions=false sends a compact literal-text protocol, preserves required BB instructions, blocks action receipts in live/cache/bridge, preserves immutable exchange mode without replay, publishes actual boolean session option and saves exact thread/provider mode in BB_THREAD_STORAGE. Active resume is rejected before mode/tools/publication mutation.",
+    "limits": "Source/fake browser tests only; installed SDK181 update and new actual website roundtrip pending. Mandatory project/user instruction payload is unchanged. No real resets or autoreset."
   }
 }

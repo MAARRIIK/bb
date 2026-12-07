@@ -81,8 +81,14 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
         ctx.experimental_signal,
         ctx.experimental_caller,
       ),
-    exchange: ({ threadId, turnKey, text }, ctx) =>
-      service.exchange(threadId, turnKey, text, ctx.experimental_signal),
+    exchange: ({ threadId, turnKey, text, replyMode }, ctx) =>
+      service.exchange(
+        threadId,
+        turnKey,
+        text,
+        ctx.experimental_signal,
+        replyMode,
+      ),
     execute: ({ threadId, turnKey, actions }, ctx) =>
       service.execute(threadId, turnKey, actions, ctx.experimental_signal),
     executionStart: ({ threadId, requestId, turnKey, actions }) =>
@@ -357,11 +363,17 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
               required: true,
               description: "Exact message to submit once",
             },
+            format: {
+              type: "string",
+              description:
+                "Reply format: workspace (default) or text with no action protocol",
+            },
           },
           async run(input, ctx) {
             const parsed = exchangeInputSchema.parse({
               turnKey: input.options.turn,
               text: input.options.text,
+              replyMode: input.options.format,
             });
             return {
               exitCode: 0,
@@ -371,6 +383,7 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
                   parsed.turnKey,
                   parsed.text,
                   ctx.signal ?? new AbortController().signal,
+                  parsed.replyMode,
                 ),
               ),
             };

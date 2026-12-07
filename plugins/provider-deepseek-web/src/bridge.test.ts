@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -36,14 +39,22 @@ beforeEach(() => {
 });
 afterEach(() => harness.restore());
 
-async function start() {
+async function start(
+  sessionOptions?: Record<string, string | boolean>,
+  envVars?: Record<string, string>,
+) {
+  const selectedOptions = {
+    ...options,
+    ...(envVars === undefined ? {} : { envVars }),
+    ...(sessionOptions === undefined ? {} : { sessionOptions }),
+  };
   const threadId = `thr_${randomUUID()}`;
   const requestId = randomUUID();
   harness.sendRequest(requestId, "thread/start", {
     threadId,
     cwd: "/workspace",
     instructionMode: "append",
-    options,
+    options: selectedOptions,
     dynamicTools,
   });
   const response = await harness.waitForResponse(requestId);
@@ -58,7 +69,7 @@ async function start() {
   harness.sendRequest(turnRequestId, "turn/start", {
     threadId,
     providerThreadId,
-    options,
+    options: selectedOptions,
     clientRequestId: "creq_23456789ab",
     input: [{ type: "text", text: "Inspect the workspace.", mentions: [] }],
   });
@@ -384,4 +395,416 @@ describe("DeepSeek website bridge", () => {
       expect(calls()).toHaveLength(0);
     },
   );
+});
+
+describe("DeepSeek text-only exchange", () => {
+  it("advertises an explicit workspace-actions switch without changing legacy defaults", async () => {
+    const id = randomUUID();
+    harness.sendRequest(id, "model/list", { envVars: {} });
+    const result = await harness.waitForResponse(id);
+    expect(result.result).toMatchObject({
+      models: [
+        expect.objectContaining({
+          sessionOptions: [
+            expect.objectContaining({
+              id: "workspace-actions",
+              type: "boolean",
+              value: true,
+              fixed: false,
+            }),
+          ],
+        }),
+      ],
+    });
+  });
+  it("keeps required instructions and sends a compact text protocol without workspace action examples", async () => {
+    await start({ "workspace-actions": false });
+    const first = calls()[0]!;
+    expect(first.params.arguments).toMatchObject({ replyMode: "text" });
+    expect(first.params.arguments.text).toContain("Follow project rules.");
+    expect(first.params.arguments.text).toContain("Inspect the workspace.");
+    expect(first.params.arguments.text).not.toContain('"kind":"actions"');
+    expect(first.params.arguments.text).not.toContain("shell command");
+    const finalText = '{"check":"quoted JSON","value":"a \\"quoted\\" string"}';
+    answer(first.id, {
+      status: "reply",
+      reply: { kind: "final", text: finalText },
+    });
+    expectBoundary("completed");
+    expect(calls()).toHaveLength(1);
+    expect(harness.messages).toContainEqual(
+      expect.objectContaining({
+        method: "thread/delta",
+        params: expect.objectContaining({
+          deltas: expect.arrayContaining([
+            expect.objectContaining({
+              kind: "item.textDelta",
+              text: finalText,
+            }),
+          ]),
+        }),
+      }),
+    );
+  });
+  it("rejects workspace actions in text-only mode even if an exchange receipt contains them", async () => {
+    await start({ "workspace-actions": false });
+    answer(calls()[0]!.id, {
+      status: "reply",
+      reply: {
+        kind: "actions",
+        text: "Attempted action",
+        actions: [{ id: "read_disallowed", kind: "read", path: "README.md" }],
+      },
+    });
+    expectBoundary("failed", /text-only/i);
+    expect(calls()).toHaveLength(1);
+  });
+  it("rejects a nonboolean workspace-actions selection before any exchange", async () => {
+    const requestId = randomUUID();
+    harness.sendRequest(requestId, "thread/start", {
+      threadId: "thr_" + randomUUID(),
+      cwd: "/workspace",
+      instructionMode: "append",
+      options: { ...options, sessionOptions: { "workspace-actions": "false" } },
+      dynamicTools,
+    });
+    expect((await harness.waitForResponse(requestId)).error).toMatchObject({
+      message: expect.stringMatching(/boolean/i),
+    });
+    expect(calls()).toEqual([]);
+  });
+});
+
+async function nextTextModeTurn(
+  session: { threadId: string; providerThreadId: string },
+  sessionOptions?: Record<string, string | boolean>,
+) {
+  const requestId = randomUUID();
+  harness.sendRequest(requestId, "turn/start", {
+    ...session,
+    options: {
+      ...options,
+      ...(sessionOptions === undefined ? {} : { sessionOptions }),
+    },
+    clientRequestId:
+      "creq_" +
+      randomUUID()
+        .replaceAll("-", "")
+        .replaceAll("0", "2")
+        .replaceAll("1", "3")
+        .slice(0, 10),
+    input: [{ type: "text", text: "Next independent task.", mentions: [] }],
+  });
+  const response = await harness.waitForResponse(requestId);
+  expect(response.error, JSON.stringify(response.error)).toBeUndefined();
+  return calls().at(-1)!;
+}
+
+describe("DeepSeek durable mode and reported options", () => {
+  it.each([false, true])(
+    "rejects a mode-changing resume while a turn is active (workspaceActions=%s)",
+    async (workspaceActions) => {
+      const directory = mkdtempSync(join(tmpdir(), "deepseek-active-mode-"));
+      try {
+        const session = await start(
+          { "workspace-actions": workspaceActions },
+          { BB_THREAD_STORAGE: directory },
+        );
+        const first = calls()[0]!;
+        const before = harness.messages.length;
+        const resumeId = randomUUID();
+        harness.sendRequest(resumeId, "thread/resume", {
+          ...session,
+          cwd: "/workspace",
+          instructionMode: "append",
+          options: {
+            ...options,
+            envVars: { BB_THREAD_STORAGE: directory },
+            sessionOptions: { "workspace-actions": !workspaceActions },
+          },
+          dynamicTools: [],
+        });
+        expect((await harness.waitForResponse(resumeId)).error).toMatchObject({
+          message: expect.stringMatching(/active|still active/i),
+        });
+        expect(calls()).toHaveLength(1);
+        expect(
+          harness.messages
+            .slice(before)
+            .filter((message) => message.method === "thread/delta"),
+        ).toEqual([]);
+        answer(first.id, {
+          status: "reply",
+          reply: { kind: "final", text: "Current turn complete." },
+        });
+        const next = await nextTextModeTurn(session);
+        expect(next.params.arguments.replyMode).toBe(
+          workspaceActions ? "workspace" : "text",
+        );
+        answer(next.id, {
+          status: "reply",
+          reply: { kind: "final", text: "Original mode retained." },
+        });
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
+  it("keeps the previous mode and emits no exchange when saving an explicit change fails", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "deepseek-mode-failure-"));
+    try {
+      const session = await start(
+        { "workspace-actions": false },
+        { BB_THREAD_STORAGE: directory },
+      );
+      answer(calls()[0]!.id, {
+        status: "reply",
+        reply: { kind: "final", text: "Text." },
+      });
+      const path = join(
+        directory,
+        ".deepseek-web",
+        session.providerThreadId + ".json",
+      );
+      rmSync(path);
+      mkdirSync(path);
+      const before = calls().length;
+      const requestId = randomUUID();
+      harness.sendRequest(requestId, "turn/start", {
+        ...session,
+        options: { ...options, sessionOptions: { "workspace-actions": true } },
+        clientRequestId: "creq_23456789ac",
+        input: [
+          {
+            type: "text",
+            text: "Do not start if persistence fails.",
+            mentions: [],
+          },
+        ],
+      });
+      expect((await harness.waitForResponse(requestId)).error).toBeDefined();
+      expect(calls()).toHaveLength(before);
+      expect(reportedOptions().at(-1)).toMatchObject({
+        options: [{ value: false }],
+      });
+      rmSync(path, { recursive: true });
+      writeFileSync(
+        path,
+        JSON.stringify({
+          version: 1,
+          threadId: session.threadId,
+          providerThreadId: session.providerThreadId,
+          workspaceActions: false,
+        }),
+      );
+      const next = await nextTextModeTurn(session);
+      expect(next.params.arguments.replyMode).toBe("text");
+      answer(next.id, {
+        status: "reply",
+        reply: { kind: "final", text: "Still text." },
+      });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+  function reportedOptions() {
+    return harness.messages.flatMap((message) => {
+      if (message.method !== "thread/delta") return [];
+      const value = z
+        .object({
+          deltas: z.array(
+            z.object({
+              kind: z.string(),
+              extensionKind: z.string().optional(),
+              payload: z.unknown().optional(),
+            }),
+          ),
+        })
+        .parse(message.params);
+      return value.deltas
+        .filter(
+          (delta) =>
+            delta.kind === "extension.state" &&
+            delta.extensionKind === "bb/session-options",
+        )
+        .map((delta) => delta.payload);
+    });
+  }
+
+  it("reports the applied boolean choice for the existing CLI and UI", async () => {
+    const session = await start({ "workspace-actions": false });
+    expect(reportedOptions().at(-1)).toEqual({
+      options: [
+        {
+          id: "workspace-actions",
+          type: "boolean",
+          label: "Workspace actions",
+          value: false,
+          fixed: false,
+        },
+      ],
+    });
+    answer(calls()[0]!.id, {
+      status: "reply",
+      reply: { kind: "final", text: "Text." },
+    });
+    const next = await nextTextModeTurn(session, { "workspace-actions": true });
+    expect(reportedOptions().at(-1)).toMatchObject({
+      options: [{ id: "workspace-actions", value: true }],
+    });
+    answer(next.id, {
+      status: "reply",
+      reply: { kind: "final", text: "Workspace." },
+    });
+  });
+
+  it.each([false, true])(
+    "restores the saved choice after release without a pending core selection (workspaceActions=%s)",
+    async (workspaceActions) => {
+      const directory = mkdtempSync(join(tmpdir(), "deepseek-mode-"));
+      try {
+        const session = await start(
+          { "workspace-actions": !workspaceActions },
+          { BB_THREAD_STORAGE: directory },
+        );
+        answer(calls()[0]!.id, {
+          status: "reply",
+          reply: { kind: "final", text: "Initial." },
+        });
+        const changed = await nextTextModeTurn(session, {
+          "workspace-actions": workspaceActions,
+        });
+        answer(changed.id, {
+          status: "reply",
+          reply: { kind: "final", text: "Changed." },
+        });
+        const stopId = randomUUID();
+        harness.sendRequest(stopId, "thread/stop", {
+          ...session,
+          intent: "release",
+          activeTurnId: null,
+        });
+        expect((await harness.waitForResponse(stopId)).error).toBeUndefined();
+        const resumeId = randomUUID();
+        harness.sendRequest(resumeId, "thread/resume", {
+          ...session,
+          cwd: "/workspace",
+          instructionMode: "append",
+          options: { ...options, envVars: { BB_THREAD_STORAGE: directory } },
+          dynamicTools,
+        });
+        expect((await harness.waitForResponse(resumeId)).error).toBeUndefined();
+        const resumed = await nextTextModeTurn(session);
+        expect(resumed.params.arguments.replyMode).toBe(
+          workspaceActions ? "workspace" : "text",
+        );
+        expect(reportedOptions().at(-1)).toMatchObject({
+          options: [{ id: "workspace-actions", value: workspaceActions }],
+        });
+        answer(resumed.id, {
+          status: "reply",
+          reply: { kind: "final", text: "Restored." },
+        });
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
+describe("DeepSeek text-mode session ownership", () => {
+  it.each([false, true])(
+    "retains explicit text mode from resume when the next turn omits it (released=%s)",
+    async (released) => {
+      const session = await start();
+      answer(calls()[0]!.id, {
+        status: "reply",
+        reply: { kind: "final", text: "Previous task complete." },
+      });
+      if (released) {
+        const stopId = randomUUID();
+        harness.sendRequest(stopId, "thread/stop", {
+          ...session,
+          intent: "release",
+          activeTurnId: null,
+        });
+        await harness.waitForResponse(stopId);
+      }
+      const resumeId = randomUUID();
+      harness.sendRequest(resumeId, "thread/resume", {
+        ...session,
+        cwd: "/workspace",
+        instructionMode: "append",
+        options: { ...options, sessionOptions: { "workspace-actions": false } },
+        dynamicTools,
+      });
+      expect((await harness.waitForResponse(resumeId)).error).toBeUndefined();
+      const next = await nextTextModeTurn(session);
+      expect(next.params.arguments.replyMode).toBe("text");
+      answer(next.id, {
+        status: "reply",
+        reply: { kind: "final", text: "Literal answer." },
+      });
+      expectBoundary("completed");
+    },
+  );
+
+  it("keeps actions disabled across omitted options until a later explicit true selection", async () => {
+    const session = await start({ "workspace-actions": false });
+    answer(calls()[0]!.id, {
+      status: "reply",
+      reply: { kind: "final", text: "First text." },
+    });
+    const inherited = await nextTextModeTurn(session);
+    expect(inherited.params.arguments.replyMode).toBe("text");
+    answer(inherited.id, {
+      status: "reply",
+      reply: { kind: "final", text: "Still text." },
+    });
+    const enabled = await nextTextModeTurn(session, {
+      "workspace-actions": true,
+    });
+    expect(enabled.params.arguments.replyMode).toBe("workspace");
+    answer(enabled.id, {
+      status: "reply",
+      reply: { kind: "final", text: "Workspace enabled." },
+    });
+    const remembered = await nextTextModeTurn(session);
+    expect(remembered.params.arguments.replyMode).toBe("workspace");
+  });
+
+  it("ignores an interrupted workspace action reply after a new text-only turn starts", async () => {
+    const session = await start();
+    const stale = calls()[0]!;
+    const stopId = randomUUID();
+    harness.sendRequest(stopId, "thread/stop", {
+      ...session,
+      intent: "interrupt",
+      activeTurnId: null,
+    });
+    await harness.waitForResponse(stopId);
+    const current = await nextTextModeTurn(session, {
+      "workspace-actions": false,
+    });
+    const beforeLateReply = harness.messages.length;
+    answer(stale.id, {
+      status: "reply",
+      reply: {
+        kind: "actions",
+        text: "Stale action",
+        actions: [
+          { id: "stale_command", kind: "command", command: "do-not-run" },
+        ],
+      },
+    });
+    expect(harness.messages).toHaveLength(beforeLateReply);
+    expect(calls().filter((call) => call.params.tool === EXECUTE_TOOL)).toEqual(
+      [],
+    );
+    answer(current.id, {
+      status: "reply",
+      reply: { kind: "final", text: "Current text." },
+    });
+    expectBoundary("completed");
+  });
 });

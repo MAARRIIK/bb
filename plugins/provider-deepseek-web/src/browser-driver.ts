@@ -1,3 +1,5 @@
+import type { ExchangeReplyMode } from "./vocabulary.js";
+
 const pageSetup = String.raw`
 const acquirePage = async () => {
   const pages = await browser.listPages();
@@ -86,10 +88,12 @@ return JSON.stringify({ status: state.status, hint: state.hint, url: state.url }
 export function buildExchangeScript(
   text: string,
   expectedConversationUrl: string | null = null,
+  replyMode: ExchangeReplyMode = "workspace",
 ): string {
   return `(async () => {
 const text = ${JSON.stringify(text)};
 const expectedConversationUrl = ${JSON.stringify(expectedConversationUrl)};
+const replyMode = ${JSON.stringify(replyMode)};
 const blocked = reason => JSON.stringify({ status: "blocked", reason });
 let submitted = false;
 try {
@@ -197,6 +201,10 @@ try {
     if (started && current.status === "ready" && current.sendSelector && current.editable && current.draft.trim() === "" && isNewReply) {
       const response = candidate.text;
       if (!response || response.length > 250000) return blocked("DeepSeek finished without a bounded final answer. Inspect the existing conversation; do not resend automatically.");
+      if (replyMode === "text") {
+        if (response.length > 200000) return blocked("The text answer exceeds the bounded reply limit. Inspect the existing conversation; do not resend automatically.");
+        return JSON.stringify({ status: "reply", reply: { kind: "final", text: response }, conversationUrl });
+      }
       let reply;
       try { reply = JSON.parse(response); }
       catch { return blocked("DeepSeek finished, but the final answer is not a complete JSON object. Inspect the existing conversation; do not resend automatically."); }

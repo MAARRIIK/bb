@@ -1959,6 +1959,10 @@ completed delegation calls are not a running-agent count. See the owning
 
 ## DeepSeek Web (experimental)
 
+The discovered model exposes a **Workspace actions** session switch. It defaults to on for the existing JSON final/actions agent protocol. Turn it off for literal text replies without workspace action dispatch; the choice persists across turns and, with BB-provided per-thread `BB_THREAD_STORAGE`, across bridge release/restart. Without that storage it must be supplied again on resume; invalid saved state blocks resume. Project and user instructions remain included. The CLI form is `bb thread options <thread-id> --set workspace-actions=false`, then `bb thread tell <thread-id> --message-file <brief-file>`.
+
+Direct `bb deepseek-web exchange` accepts `--format text` or `--format workspace` (the default); its RPC input uses optional `replyMode`. Saved receipts retain their original format and are not replayed or reinterpreted if the format changes.
+
 DeepSeek Web connects a BB thread to a dedicated desktop browser tab at
 `https://chat.deepseek.com/`. It requires the built-in Browser Automation
 plugin, which is not installed automatically. In a source checkout, build with

@@ -31,6 +31,14 @@ Login prompts, CAPTCHA, verification challenges, uncertain replies, and an unrec
 
 A new page has up to ten seconds to finish loading before any draft is inserted. Send is activated once through its visible website control, including when the native browser pane is too narrow for pointer coordinates. If an existing conversation redirects to sign-in or verification, its binding remains intact and status shows that required interaction. After signing in, restore the saved website conversation before continuing that BB thread.
 
+## Text-only tasks
+
+Turn **Workspace actions** off in the model's session options for summaries and other text-only tasks. The discovered model catalog exposes this switch; the legacy default is on. The choice remains active across turns. BB supplies per-thread `BB_THREAD_STORAGE`; the bridge saves only the exact thread/provider identity and boolean mode there, so release/restart does not silently re-enable workspace actions. Without host thread storage, the choice lasts only for the current bridge session and must be supplied again on resume. Invalid saved state blocks resume. The CLI equivalent is `bb thread options <thread-id> --set workspace-actions=false`, then `bb thread tell <thread-id> --message-file <brief-file>`.
+
+Text-only mode sends a short text protocol and accepts the completed website answer literally, including Markdown or JSON. It cannot dispatch workspace actions. BB instructions are still included; this switch does not remove project or user rules. Workspace mode retains the strict final/actions JSON protocol and the existing user approvals.
+
+For a direct exchange, use `bb deepseek-web exchange --thread <id> --turn <uuid> --text <text> --format text`. Omit `--format` or use `--format workspace` for the legacy protocol. The RPC field is optional `replyMode: "text" | "workspace"`. A saved exchange cannot be reinterpreted under another format; its receipt is preserved without resubmission. Inspect an uncertain exchange before sending a new request.
+
 ## Workspace actions
 
 The protocol supports reading a relative workspace file, listing a relative directory, writing complete file contents, and running a shell command. Website responses are validated before use. Each response may request at most eight actions; a turn permits at most 20 exchanges. Repeated action IDs are rejected instead of replayed. Tool output is returned to the model as untrusted data. Continuation messages have a shared 50,000-character JSON budget; shortened outputs are marked `truncated` and retain each action ID and exit code. Original BB tool receipts remain complete within their own bounds.
