@@ -2454,5 +2454,19 @@
     "lifecycle": "Both existing DeepSeek threads had no active/background work. Private plugin-file backup; disable awaited, only backend/host artifacts and scoped skill changed, enable succeeded. Frontend/package/profile and existing binding data preserved. User explicitly reconnected the original browser tab.",
     "observed": "One new literal-text-roundtrip-4 returned the requested Russian text; thread idle, reported workspace-actions=false and pendingValue=null. The earlier closed-session bootstrap failed without retrying its request. No uncertain request was replayed.",
     "limits": "Only DeepSeek text-mode smoke, not full MW/M2b/M7/M8. Shared desktop cookie jar and old SDK181 routing retained; full account isolation and other WEB providers remain open. Mandatory BB project/user instructions remain in the prompt. No actual reset or autoreset."
+  },
+  "usageRefreshIdentitySourceProof": {
+    "status": "bounded source fix and quota UI conformance; M6 still in progress",
+    "patchSha256": "c67099bf282ddac1b90f26427e8ab8e5a72a48139106613986572ed87ac8d02f",
+    "evidence": "team-implementation/provider-usage-snapshot-source-evidence/manifest.json",
+    "checks": {
+      "providerUsageTests": 115,
+      "typecheckTypedLintTasks": 2,
+      "snapshotSemanticRed": 2,
+      "snapshotFileGreen": 14,
+      "normalizationConformance": 9
+    },
+    "behavior": "Capture resource and nested scope values before asynchronous quota refresh; in-place account/scope rebinding no longer changes the captured target or permits stale refresh-error mutation. Existing source/account/scope eligibility guards remain. Independent five-hour/weekly percentages, reset timestamps and observation timestamps covered on footer/settings rerender; unknown/unsupported and invalid timestamp semantics preserved.",
+    "limits": "Source/fake-provider tests only, not installed. No claim of fresh-to-stale threshold, grant availability or banked consume implementation. No real resets/autoreset used."
   }
 }

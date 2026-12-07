@@ -18,7 +18,10 @@ export function quotaRefreshTarget(
     : {
         machineId,
         pluginId: account.source.pluginId,
-        resource: observation.resource,
+        resource: {
+          ...observation.resource,
+          scope: { ...observation.resource.scope },
+        },
       };
 }
 

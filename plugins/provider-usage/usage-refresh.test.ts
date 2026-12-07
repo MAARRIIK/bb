@@ -183,3 +183,109 @@ it.each([false, undefined])(
     expect(result[1]).toBe(machines[1]);
   },
 );
+
+it.each(["disconnected", "disabled", "unknown"] as const)(
+  "drops a stale successful response when the current target became %s before it arrived",
+  (change) => {
+    const machines = quotaMachines();
+    const source = machines[0];
+    const selected = source?.providers[0];
+    if (source === undefined || selected === undefined)
+      throw new Error("Missing selected account");
+    const target = quotaRefreshTarget(source.id, selected);
+    if (target === undefined) throw new Error("Missing target");
+    const incoming = quotaAccount("A", 13);
+    if (change === "disconnected") source.status = "disconnected";
+    if (change === "disabled") selected.refreshSupported = false;
+    if (change === "unknown") delete selected.refreshSupported;
+    const snapshot = structuredClone(machines);
+    const observation = selected.quotaObservation;
+    const sibling = source.providers[1];
+    const other = machines[1];
+    expect(currentQuotaTarget(machines, target)).toBe(false);
+    const merged = mergeQuotaRefresh(machines, target, [
+      {
+        id: "source:pool",
+        displayName: "Pool",
+        status: "connected",
+        error: null,
+        providers: [incoming],
+      },
+    ]);
+    expect(merged).toBe(machines);
+    expect(selected.quotaObservation).toBe(observation);
+    expect(selected.quotaObservation?.windows[0]?.usedPercent).toBe(42);
+    expect(source.providers[1]).toBe(sibling);
+    expect(machines[1]).toBe(other);
+    expect(machines).toEqual(snapshot);
+  },
+);
+
+it("captures an independent identity snapshot that ignores in-place account rebinding", () => {
+  const machines = quotaMachines();
+  const source = machines[0];
+  const selected = source?.providers[0];
+  if (source === undefined || selected === undefined)
+    throw new Error("Missing selected account");
+  const target = quotaRefreshTarget(source.id, selected);
+  if (target === undefined) throw new Error("Missing target");
+  const expectedResource = structuredClone(target.resource);
+  const observation = selected.quotaObservation;
+  if (observation === undefined) throw new Error("Missing observation");
+  const incoming = quotaAccount("A", 13);
+  const sibling = source.providers[1];
+  const other = machines[1];
+  observation.resource.accountKey = "issuer:rebound";
+  const before = structuredClone(machines);
+  expect(target.resource).toStrictEqual(expectedResource);
+  expect(currentQuotaTarget(machines, target)).toBe(false);
+  const merged = mergeQuotaRefresh(machines, target, [
+    { ...source, providers: [incoming] },
+  ]);
+  expect(merged).toBe(machines);
+  expect(machines).toStrictEqual(before);
+  expect(machines[0]?.providers[1]).toBe(sibling);
+  expect(machines[1]).toBe(other);
+});
+
+it("captures an independent nested host scope snapshot before in-place scope mutation", () => {
+  const machines = quotaMachines();
+  const source = machines[0];
+  const selected = source?.providers[0];
+  if (source === undefined || selected === undefined)
+    throw new Error("Missing selected account");
+  const observation = selected.quotaObservation;
+  if (observation === undefined) throw new Error("Missing observation");
+  observation.resource.scope = {
+    kind: "host",
+    hostId: "host-original",
+    hostName: "Original",
+  };
+  const target = quotaRefreshTarget(source.id, selected);
+  if (target === undefined) throw new Error("Missing target");
+  const expectedResource = structuredClone(target.resource);
+  const incoming = quotaAccount("A", 13);
+  const incomingObservation = incoming.quotaObservation;
+  if (incomingObservation === undefined)
+    throw new Error("Missing incoming observation");
+  incomingObservation.resource.scope = {
+    kind: "host",
+    hostId: "host-original",
+    hostName: "Original",
+  };
+  const sibling = source.providers[1];
+  const other = machines[1];
+  const scope = observation.resource.scope;
+  if (scope.kind !== "host") throw new Error("Missing host scope");
+  scope.hostId = "host-rebound";
+  const before = structuredClone(machines);
+  expect(target.resource).toStrictEqual(expectedResource);
+  expect(currentQuotaTarget(machines, target)).toBe(false);
+  const merged = mergeQuotaRefresh(machines, target, [
+    { ...source, providers: [incoming] },
+  ]);
+  expect(merged).toBe(machines);
+  expect(machines).toStrictEqual(before);
+  expect(machines[0]?.providers[1]).toBe(sibling);
+  expect(machines[1]).toBe(other);
+});
