@@ -668,6 +668,7 @@ describe("codex subagent activity correlation", () => {
   }
 
   function subAgentActivity(args: {
+    agentPath?: string;
     agentThreadId?: string;
     id: string;
     kind: "started" | "interacted" | "interrupted" | "completed";
@@ -686,7 +687,7 @@ describe("codex subagent activity correlation", () => {
           id: args.id,
           kind: args.kind,
           agentThreadId,
-          agentPath: "/root/lifecycle_child",
+          agentPath: args.agentPath ?? "/root/lifecycle_child",
         },
       },
     };
@@ -705,6 +706,79 @@ describe("codex subagent activity correlation", () => {
       turn: codexTurn({ id, status: "completed", error: null }),
     });
   }
+
+  it.each(["started", "interacted"] as const)(
+    "keeps an autonomous root turn unparented after %s root activity",
+    (kind) => {
+      const harness = createHarness();
+      harness.translate(childTurnStarted("parent-turn"));
+      harness.translate(childTurnCompleted("parent-turn"));
+
+      expect(
+        harness.translate(
+          subAgentActivity({
+            agentPath: "/root",
+            agentThreadId: rootProviderThreadId,
+            id: "root-activity",
+            kind,
+          }),
+        ),
+      ).toEqual([]);
+
+      const rootEvents = harness.translate(childTurnStarted("goal-root-turn"));
+      expect(rootEvents).toEqual([
+        {
+          type: "turn/started",
+          threadId: "",
+          providerThreadId: "",
+          scope: turnScope(harness.turnId("goal-root-turn")),
+        },
+      ]);
+
+      const rootMessage = harness.translate(
+        codexEvent("item/completed", {
+          threadId: rootProviderThreadId,
+          turnId: "goal-root-turn",
+          completedAtMs: 0,
+          item: {
+            type: "agentMessage",
+            id: "root-message",
+            text: "Continuing the goal.",
+            phase: null,
+            memoryCitation: null,
+            delivery: null,
+            questions: null,
+          },
+        }),
+      );
+      expect(rootMessage).toContainEqual(
+        expect.objectContaining({
+          type: "item/completed",
+          scope: turnScope(harness.turnId("goal-root-turn")),
+          item: expect.objectContaining({
+            type: "agentMessage",
+            id: harness.itemId("root-message"),
+          }),
+        }),
+      );
+      expect(rootMessage[0]).not.toHaveProperty("item.parentToolCallId");
+
+      harness.translate(
+        subAgentActivity({
+          id: "real-child-spawn",
+          kind: "started",
+          turnId: "goal-root-turn",
+        }),
+      );
+      expect(harness.translate(childTurnStarted("real-child-turn"))).toEqual([
+        expect.objectContaining({
+          type: "turn/started",
+          scope: turnScope(harness.turnId("real-child-turn")),
+          parentToolCallId: harness.itemId("real-child-spawn"),
+        }),
+      ]);
+    },
+  );
 
   it("consumes completion activity notifications without duplicating the finished agent", () => {
     const harness = createHarness();

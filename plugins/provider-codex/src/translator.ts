@@ -1343,6 +1343,9 @@ export function createCodexEventTranslator(
     if (!activity) {
       return null;
     }
+    if (activity.item.agentPath === "/root") {
+      return [];
+    }
 
     switch (activity.item.kind) {
       case "completed":
