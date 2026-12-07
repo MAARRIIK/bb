@@ -64,7 +64,7 @@
       "sourceCheckpoint": {
         "commit": "bed6f686dc4fa3ea726323eba980068634d177d6",
         "verifiedScope": "Private native sign-in plus owner-scoped public server/SDK/CLI snapshots, no-store and guarded revoke/capture. Server79/final ownerHTTP9/CLI5/SDK6/contract1; package types/lint and server/SDK/CLI builds passed; independent review closed plugin-revoke P1. Public start OFF.",
-        "remaining": "R9 bounded kernel source check 78 plus review GO is not full M2b: manager/physical proof remains pending. Native orphan retirement/restart adoption, three actual accounts, UI and full conformance remain open; public start remains OFF until security/recovery acceptance.",
+        "remaining": "R9 kernel78 and bounded review GO, plus synthetic macOS process fixtures24 (5+17+1+1) and runtime/host types-lint4 passed. Coherent current-source integration and final bundle proof remain pending. Native three-live-account conformance, UI, Windows parity and full M2b remain open; public start stays OFF pending integration acceptance.",
         "additionalSourceCheckpoints": [
           {
             "commit": "b5eace2a",
@@ -574,7 +574,7 @@
       "sourceCheckpoint": {
         "commit": "767007d55845db843484bee494e88993c228861c",
         "verifiedScope": "Duration/kind usage transport and version/account-gated Codex banked-reset adapter with fake-only tests; other-provider capability research.",
-        "remaining": "Quota observation consumer and rendering source checkpoint 9e4c59f7 is checked (446 Account Pool + 72 Provider Usage; types/lints6 tasks). Exact selected-account resourceRefs refresh UI wiring is in progress. Common durable manual/auto operation/ledger, scheduler and UI/SDK/CLI remain open. Agents must not redeem real grants or enable user autoreset, including QA/M8.",
+        "remaining": "Quota observation and selected-account refresh source checked in9e4c59f7/43486ead. Common durable manual/auto operation/ledger, scheduler and UI/SDK/CLI, browser/installed proof and localization remain open. Agents must not redeem real grants or enable user autoreset, including QA/M8.",
         "additionalSourceCheckpoints": [
           {
             "commit": "9399895f",
@@ -587,6 +587,12 @@
             "verifiedScope": "Exact window/provenance rendering, unknown versus zero, approximate labels, safe timestamps and accessible quota descriptions; cold consumer publication/context guards and exact resourceRefs validation/response ownership. Full source AccountPool446 and ProviderUsage72 passed, typecheck/lint/typedlint6 tasks passed with4 existing regular lint warnings.",
             "evidence": "team-implementation/m6-observation-ui-source-evidence/source-verification.json; team-implementation/m6-integrated-account-pool-tests.json; team-implementation/m6-integrated-provider-usage-tests.json; team-implementation/m6-integrated-types-lint.log",
             "limits": "Source proof only; selected-account refresh UI wiring, durable reset/autoreset service, browser/installed proof and full M6 remain open. No real resets/autoreset used."
+          },
+          {
+            "commit": "43486ead",
+            "verifiedScope": "Selected-account quota refresh uses exact source/DTO reference; partial publication preserves siblings/current labels. Background/manual publication guard fences late success/failure, unsupported capabilities disable action. Final actual source94 tests and typecheck/lint/typedlint3 tasks passed;1 existing regular lint warning.",
+            "evidence": "team-implementation/m6-selected-refresh-source-evidence/source-verification.json; team-implementation/m6-selected-source-tests.json; team-implementation/m6-selected-source-types-lint.log",
+            "limits": "Source proof; full M6 reset/autoreset service, browser/installed proof and localization remain open. No live quota/auth/reset calls."
           }
         ]
       }
@@ -1679,7 +1685,7 @@
       "milestones": ["M2a", "M2b", "M6"],
       "existingService": "provider-usage discovery/normalization/RPC; source plugins implement real reads. Source checkpoint9e4c59f7 adds shared quota observations, precise duration/provenance rendering, unknown versus zero, defensive timestamps, accessible summaries and guarded exact resourceRefs consumer. Source446+72 tests and types/lints6 tasks passed.",
       "implementationWork": "Подключить table к resource IDs и scope sharing; unknown≠0; usage refresh≠reset. На экранах «Модели и аккаунты» и «Расход и лимиты» показывать одинаковые независимые окна account «За 5 часов» и «За неделю» из общего наблюдения, с отдельными remaining/resetsAt/source/observedAt. Provider сообщает windowDuration/resource/scope/account; не угадывать по provider name/тарифу. Unknown/unsupported/stale/error явны; shared quota не дублировать и не суммировать.",
-      "remainingGap": "Wire explicit selected-account resourceRefs refresh actions without collecting sibling profiles, preserve sibling UI cache and reject late identity changes. Finish Russian labels, browser/installed proof and full table/scope-sharing acceptance. Usage refresh is distinct from reset; shared quota must not be summed or double counted. Existing sdk system.usageLimits remains a separate legacy aggregated surface.",
+      "remainingGap": "Exact selected-account resourceRefs refresh UI is source-checked in43486ead (94 tests/type-lint3), with sibling retention and late-response guards. Finish Russian labels, browser/installed proof and full scope-sharing acceptance. Usage refresh is distinct from reset; shared quota must not be summed or double counted. Existing sdk system.usageLimits remains a separate legacy aggregated surface.",
       "acceptanceTests": [
         "Недоступный source сохраняет last observation/freshness и error отдельно.",
         "Refresh одной строки не читает другие аккаунты.",
