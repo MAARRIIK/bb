@@ -2388,6 +2388,19 @@
     ],
     "historicalProofMeaning": "Existing no-live/no-install evidence describes prior runs, not a future prohibition; authorization does not claim that M8 already ran."
   },
+  "coldIssuedAdmissionSourceProof": {
+    "date": "2026-12-07",
+    "baseCommit": "38e49989bca86bcc9dd9ccbecff58dbc5e2cf13c",
+    "scope": "Private request-issued admission for cold result-edge fanout members; public starting materialization/context stay strict. Initial controller-dispatch remains on original validation path.",
+    "evidence": "team-implementation/m4-cold-admission-evidence/source-manifest.json",
+    "checks": {
+      "targeted": 19,
+      "fullDB": 1409,
+      "dbTypecheckAndTypedLint": 2,
+      "controlledServerS1Flow": 1
+    },
+    "remaining": "SERVER S1 remains isolated; S2 evaluationLock/ready commit plus deferred Stop/source fences, global/host cap1/2 matrix, protected branch rework/final, Stop/restart/public graph and full M4 remain open. No live install or real reset/autoreset."
+  },
   "runtimeReliabilitySourceProof": {
     "commit": "681557d71924f28dada90b53912eeb70846bbcc2",
     "issue": "Native /root activity parent-stamped an autonomous goal turn, causing false provider_turn_start_deadline.",

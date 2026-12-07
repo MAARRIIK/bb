@@ -16,6 +16,9 @@ import {
   PERSONAL_PROJECT_ID,
   agentTeamDefinitionSchema,
   encodeClientTurnRequestIdNumber,
+  threadScope,
+  promptInputSchema,
+  turnRequestEventDataSchema,
   type PermissionMode,
 } from "@bb/domain";
 import {
@@ -3549,4 +3552,180 @@ describe("G3 A3 A5 actual managed continuation", () => {
     ).toThrow();
     expect(allocationSnapshot(t.f.db)).toEqual(before);
   });
+});
+
+
+type ColdMemberMutation = "none" | "missing-request" | "foreign-request" | "foreign-startup" |
+  "receipt-input" | "receipt-model" | "source" | "model" | "effort" | "account" | "role" | "branch" | "generation" | "stale-event" | "unconsumed" | "startup-groups" | "startup-initiator" | "startup-language";
+
+function coreColdMemberAttempt(
+  t: Pick<ReturnType<typeof settledFork>, "f">,
+  bound: ReturnType<typeof bindDeveloper>,
+  value: number,
+  mutation: ColdMemberMutation = "none",
+  onCommonAdmission: () => void = () => {},
+) {
+  const db = t.f.db;
+  const queue = getQueuedThreadMessage(db, bound.queuedMessageId);
+  if (!queue || queue.providerId === null) throw new Error("Expected exact cold member queue");
+  const requestId = encodeClientTurnRequestIdNumber({ value });
+  const foreignRequestId = encodeClientTurnRequestIdNumber({ value: value + 1 });
+  const source = { providerId: queue.providerId, providerSessionId: queue.providerSessionId };
+  const execution = {
+    model: queue.model, reasoningLevel: queue.reasoningLevel, serviceTier: queue.serviceTier,
+    permissionMode: queue.permissionMode, source: "client/turn/requested" as const,
+  };
+  const input = promptInputSchema.array().parse(JSON.parse(queue.content));
+  return db.transaction((tx) => {
+    const claimed = dbData.claimQueuedThreadMessageGroup(db, noopNotifier, queue.id, {
+      kind: "automatic", isGroupEligible: () => true, retryingFailure: false,
+    });
+    if (!claimed) throw new Error("Expected canonical cold member claim");
+    assertAgentTeamDispatchInTransaction(tx, { threadId: queue.threadId, queuedMessageIds: [queue.id] });
+    const previous = dbData.readThreadRunState(tx, queue.threadId);
+    expect(dbData.writeThreadLifecycleStateInTransaction(tx, {
+      threadId: queue.threadId, expectedStatus: "pending", previous,
+      next: { ...previous, status: "starting" },
+    }).kind).toBe("written");
+    if (mutation !== "missing-request") {
+      dbData.appendStoredThreadEventInTransaction(tx, {
+        threadId: queue.threadId, environmentId: bound.thread.environmentId,
+        type: "client/turn/requested", scope: threadScope(),
+        data: turnRequestEventDataSchema.parse({
+          direction: "outbound", requestId: mutation === "foreign-request" ? foreignRequestId : requestId,
+          source: "spawn", initiator: "system", senderThreadId: null,
+          input: mutation === "receipt-input" ? [{ type: "text", text: "Foreign cold input", mentions: [] }] : input,
+          target: { kind: "thread-start" }, request: { method: "thread/start", params: {} },
+          execution: mutation === "receipt-model" ? { ...execution, model: "foreign-model" } : execution,
+        }),
+      });
+      const startup = {
+        kind: "provisioning",
+        request: { clientRequestId: mutation === "foreign-startup" ? foreignRequestId : requestId,
+          environmentIntent: { type: "reuse", environmentId: bound.thread.environmentId },
+          execution, fork: null, input, titleProvided: false, seedWithoutRun: false, initiator: mutation === "startup-initiator" ? "user" : "system",
+          ...(mutation === "startup-groups" ? { inputGroups: [[{ type: "text", text: "Foreign grouped input", mentions: [] }]] } : {}),
+          ...(mutation === "startup-language" ? { clientLanguage: "ru" } : {}),
+        },
+        state: { environmentId: null, provisioningId: "core-cold-member-" + value,
+          provisionEventSequence: null, workspaceReadyEventSequence: null },
+      };
+      expect(dbData.setStartingThreadProvisioningStartupContext(tx, {
+        threadId: queue.threadId, replace: true, provisioningId: startup.state.provisioningId,
+        startupContext: JSON.stringify(startup),
+      })).toBe(true);
+    }
+    if (mutation === "model") tx.update(threads).set({ modelOverride: "foreign-model" })
+      .where(eq(threads.id, queue.threadId)).run();
+    if (mutation === "effort") tx.update(threads).set({ reasoningLevelOverride: "low" })
+      .where(eq(threads.id, queue.threadId)).run();
+    if (mutation === "account") tx.update(dbData.providerAccountBindings).set({ revokedAt: Date.now() })
+      .where(eq(dbData.providerAccountBindings.id, t.f.binding.id)).run();
+    if (mutation === "role") tx.update(agentTeamTasks).set({ roleId: "chief" })
+      .where(eq(agentTeamTasks.id, tx.select().from(dbData.agentTeamTaskExecutions)
+        .where(eq(dbData.agentTeamTaskExecutions.threadId, queue.threadId)).get()!.taskId)).run();
+    if (mutation === "stale-event") dbData.appendStoredThreadEventInTransaction(tx, {
+      threadId: queue.threadId, environmentId: bound.thread.environmentId,
+      type: "client/turn/requested", scope: threadScope(),
+      data: turnRequestEventDataSchema.parse({ direction: "outbound", requestId: foreignRequestId,
+        source: "spawn", initiator: "system", senderThreadId: null, input,
+        target: { kind: "thread-start" }, request: { method: "thread/start", params: {} }, execution }),
+    });
+    if (mutation === "generation") tx.update(agentTeamTasks).set({ generation: 1 })
+      .where(eq(agentTeamTasks.id, tx.select().from(dbData.agentTeamTaskExecutions)
+        .where(eq(dbData.agentTeamTaskExecutions.threadId, queue.threadId)).get()!.taskId)).run();
+    if (mutation === "branch") {
+      const member = tx.select().from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.targetInputId, bound.inputId)).get();
+      if (!member?.branchState) throw new Error("Expected member branch authority");
+      tx.update(agentTeamGraphDecisions).set({ branchState: {
+        ...member.branchState, branchCancelEpoch: member.branchState.branchCancelEpoch + 1,
+      } }).where(eq(agentTeamGraphDecisions.id, member.id)).run();
+    }
+    const stageContext = () => dbData.requireAgentTeamControllerStageTaskContext(tx,
+      tx.select().from(dbData.agentTeamTaskExecutions).where(eq(dbData.agentTeamTaskExecutions.threadId, queue.threadId)).get()!.taskId,
+      Date.now());
+    const decision = tx.select().from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.targetInputId, bound.inputId)).get();
+    if (decision?.kind === "controller-dispatch") expect(stageContext).not.toThrow();
+    else expect(stageContext).toThrow();
+    if (mutation !== "unconsumed") {
+      const consumed = dbData.deleteClaimedQueuedThreadMessageBatchInTransaction(tx, { queuedMessages: claimed });
+      expect(consumed).toBe(true);
+    }
+    onCommonAdmission();
+    recordQueuedTaskRunsAdmittedInTransaction(tx, {
+      queuedMessages: claimed, requestId, threadId: queue.threadId,
+      source: mutation === "source" ? { ...source, providerSessionId: "foreign-session" } : source,
+    });
+    return { requestId, source };
+  });
+}
+
+function coldAdmissionSnapshot(db: DbConnection) {
+  return { ...allocationSnapshot(db), nativeEvents: db.select().from(events).all(),
+    nativeRunStates: db.select().from(dbData.threadRunStates).all(),
+    nativeRequests: db.select().from(dbData.threadTurnRequests).all(),
+    accountBindings: db.select().from(dbData.providerAccountBindings).all() };
+}
+
+describe("G3 cold member request-issued CORE transaction", () => {
+  it("preserves initial chief-to-stage cold dispatch through common CORE admission", () => {
+    const f = fixture({ compiler: "fanout", maxConcurrentStages: 2 });
+    const first = dispatchReady(f, 59500);
+    const bound = bindDeveloper(f, first.reserved.decision.id);
+    const controls = fanoutScope(f.db, first.chief.scopeId).controlTurnCount;
+    const issued = coreColdMemberAttempt({ f }, bound, 59600);
+    const decision = f.db.select().from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, first.reserved.decision.id)).get();
+    expect(dbData.getThread(f.db, bound.thread.id)?.status).toBe("starting");
+    expect(getQueuedThreadMessage(f.db, bound.queuedMessageId)).toBeNull();
+    expect(decision?.capacityState).toBe("held");
+    expect(decision?.admissionLease?.admission).toMatchObject({
+      inputId: bound.inputId, requestId: issued.requestId,
+    });
+    expect(fanoutScope(f.db, first.chief.scopeId).controlTurnCount).toBe(controls);
+  });
+  it("admits exact pending-to-starting member only through common issued-request boundary", () => {
+    const t = settledFork(59100, 2);
+    const bound = bindDeveloper(t.f, t.members[0]!.id);
+    const controls = fanoutScope(t.f.db, t.first.chief.scopeId).controlTurnCount;
+    const issued = coreColdMemberAttempt(t, bound, 59200);
+    const decision = t.f.db.select().from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, t.members[0]!.id)).get();
+    expect(dbData.getThread(t.f.db, bound.thread.id)?.status).toBe("starting");
+    expect(getQueuedThreadMessage(t.f.db, bound.queuedMessageId)).toBeNull();
+    expect(decision?.capacityState).toBe("held");
+    expect(decision?.admissionLease?.admission).toMatchObject({
+      inputId: bound.inputId, queuedMessageId: bound.queuedMessageId,
+      requestId: issued.requestId, originalRequestId: issued.requestId,
+      providerId: issued.source.providerId, providerSessionId: issued.source.providerSessionId,
+    });
+    expect(fanoutScope(t.f.db, t.first.chief.scopeId).controlTurnCount).toBe(controls);
+    const execution = t.f.db.select().from(dbData.agentTeamTaskExecutions)
+      .where(eq(dbData.agentTeamTaskExecutions.threadId, bound.thread.id)).get();
+    if (!execution) throw new Error("Expected exact admitted cold execution");
+    expect(dbData.getAgentTeamGraphRuntimeInstructions(t.f.db, { executionId: execution.id }))
+      .toMatchObject({ systemPrompt: expect.any(String), rules: expect.any(String) });
+    expect(() => dbData.requireAgentTeamControllerStageTaskContext(t.f.db, execution.taskId, Date.now()))
+      .toThrow("frozen thread lineage");
+    expect(() => dbData.requireAgentTeamControllerDecisionForMaterialization(t.f.db, {
+      decisionId: t.members[0]!.id, now: Date.now(),
+    })).toThrow("frozen thread lineage");
+  });
+  it.each(["missing-request", "foreign-request", "foreign-startup", "receipt-input", "receipt-model",
+    "source", "model", "effort", "account", "role", "branch", "generation", "stale-event", "unconsumed", "startup-groups", "startup-initiator", "startup-language"] as const)(
+    "rolls back cold flip, receipt, consumption and admission for %s", (mutation) => {
+      const t = settledFork(59300, 2);
+      const bound = bindDeveloper(t.f, t.members[0]!.id);
+      const before = coldAdmissionSnapshot(t.f.db);
+      let reachedCommonAdmission = false;
+      expect(() => coreColdMemberAttempt(t, bound, 59400, mutation, () => { reachedCommonAdmission = true; }))
+        .toThrow(dbData.AgentTeamStateError);
+      expect(reachedCommonAdmission).toBe(true);
+      expect(coldAdmissionSnapshot(t.f.db)).toEqual(before);
+      expect(dbData.getThread(t.f.db, bound.thread.id)?.status).toBe("pending");
+      expect(getQueuedThreadMessage(t.f.db, bound.queuedMessageId)).not.toBeNull();
+    },
+  );
 });

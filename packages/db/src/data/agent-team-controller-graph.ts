@@ -29,6 +29,9 @@ import {
   isAgentTeamGraphDefinition,
   jsonObjectSchema,
   threadProvisionEnvironmentIntentSchema,
+  turnRequestEventDataSchema,
+  clientTurnRequestIdSchema,
+  resolvedThreadExecutionOptionsSchema,
   promptInputSchema,
   type AgentTeamCompiledControllerVertical,
   type AgentTeamCompiledControllerReworkVertical,
@@ -53,6 +56,7 @@ import {
   agentTeamTaskCancellations,
   agentTeamTasks,
   environments,
+  events,
   hosts,
   queuedTaskRuns,
   queuedThreadMessages,
@@ -1218,15 +1222,122 @@ function pendingStartupMatches(
     return false;
   }
 }
+type FanoutColdIssuedProof = {
+  decisionId: string;
+  inputId: string;
+  executionId: string;
+  threadId: string;
+};
+
+function requireFanoutColdIssuedProof(
+  db: DbQueryConnection,
+  decision: Decision,
+  input: typeof agentTeamManagedInputs.$inferSelect,
+  execution: typeof agentTeamTaskExecutions.$inferSelect,
+  run: typeof queuedTaskRuns.$inferSelect,
+  requestId: ClientTurnRequestId,
+  source: ProviderSessionSource,
+): FanoutColdIssuedProof | null {
+  const thread = getThread(db, execution.threadId);
+  if (thread?.status !== "starting" || decision.kind !== "result-edge" || decision.targetKind !== "stage") return null;
+  const lease = parseAgentTeamFanoutAdmissionLease(decision.admissionLease);
+  if (
+    decision.kind !== "result-edge" || decision.targetKind !== "stage" ||
+    decision.state !== "bound" || decision.capacityState !== "dormant" ||
+    decision.targetThreadId !== thread.id || decision.targetTaskId !== execution.taskId ||
+    decision.targetInputId !== input.id || decision.targetQueuedMessageId !== input.queuedMessageId ||
+    input.kind !== "initial" || input.executionId !== execution.id ||
+    getQueuedThreadMessage(db, input.queuedMessageId) !== null ||
+    lease.admission !== null || lease.stop !== null || lease.intent.kind !== "stage" ||
+    lease.binding.inputId !== input.id || lease.binding.executionId !== execution.id ||
+    lease.binding.queuedMessageId !== input.queuedMessageId ||
+    run.threadId !== thread.id || run.queuedMessageId !== input.queuedMessageId ||
+    run.state !== "running" || run.originalRequestId !== requestId || run.requestId !== requestId ||
+    run.turnId !== null || run.providerId !== source.providerId || run.providerSessionId !== source.providerSessionId ||
+    thread.providerId !== source.providerId || thread.providerSessionId !== source.providerSessionId
+  )
+    throw new AgentTeamStateError("conflict", "Cold fanout admission has no exact initial request-issued tuple");
+  requireGraphInputLeaf(db, input.id, execution.id);
+  const requestEvents = db.select().from(events).where(and(
+    eq(events.threadId, thread.id), eq(events.type, "client/turn/requested"),
+    sql`json_extract(${events.data}, '$.requestId') = ${requestId}`,
+  )).limit(2).all();
+  const latest = db.select({ sequence: events.sequence }).from(events).where(and(
+    eq(events.threadId, thread.id), eq(events.type, "client/turn/requested"),
+  )).orderBy(desc(events.sequence)).get();
+  const event = requestEvents[0];
+  if (
+    requestEvents.length !== 1 || event === undefined || latest?.sequence !== event.sequence ||
+    event.scopeKind !== "thread" || event.turnId !== null || event.environmentId !== thread.environmentId ||
+    event.providerId !== source.providerId || event.providerSessionId !== source.providerSessionId
+  )
+    throw new AgentTeamStateError("conflict", "Cold fanout admission has no exact current native-start event");
+  let eventData: unknown;
+  let startupData: unknown;
+  try {
+    eventData = JSON.parse(event.data);
+    startupData = thread.startupContext === null ? null : JSON.parse(thread.startupContext);
+  } catch {
+    throw new AgentTeamStateError("conflict", "Cold fanout native-start proof is malformed");
+  }
+  const native = turnRequestEventDataSchema.safeParse(eventData);
+  const startup = z.object({
+    kind: z.literal("provisioning"),
+    request: z.object({
+      clientRequestId: clientTurnRequestIdSchema,
+      environmentIntent: threadProvisionEnvironmentIntentSchema,
+      fork: z.null(), input: promptInputSchema.array(), execution: resolvedThreadExecutionOptionsSchema,
+      inputGroups: z.undefined().optional(),
+      initiator: turnRequestEventDataSchema.shape.initiator,
+      clientLanguage: turnRequestEventDataSchema.shape.clientLanguage,
+      seedWithoutRun: z.literal(false),
+    }),
+    state: z.object({
+      provisioningId: z.string().min(1), environmentId: z.null(),
+      provisionEventSequence: z.null(), workspaceReadyEventSequence: z.null(),
+    }),
+  }).safeParse(startupData);
+  if (!native.success || !startup.success)
+    throw new AgentTeamStateError("conflict", "Cold fanout native-start proof is malformed");
+  const nativeExecution = resolvedThreadExecutionOptionsSchema.safeParse(native.data.execution);
+  if (!nativeExecution.success)
+    throw new AgentTeamStateError("conflict", "Cold fanout native-start execution is not current");
+  const queuedHash = (content: typeof native.data.input, resolved: typeof startup.data.request.execution) =>
+    hashAgentTeamQueuedExecution({ ...resolved, providerId: source.providerId, providerSwitchPolicy: "manual", content });
+  if (
+    native.data.requestId !== requestId || native.data.source !== "spawn" ||
+    native.data.target.kind !== "thread-start" || native.data.request.method !== "thread/start" ||
+    native.data.retryOfRequestId !== undefined || native.data.retryAttempt !== undefined ||
+    native.data.inputGroups !== undefined || native.data.senderThreadId !== null ||
+    native.data.systemMessageKind !== undefined || native.data.systemMessageSubject !== undefined ||
+    startup.data.request.clientRequestId !== requestId ||
+    startup.data.request.initiator !== native.data.initiator ||
+    (startup.data.request.clientLanguage ?? null) !== (native.data.clientLanguage ?? null) ||
+    startup.data.request.environmentIntent.type !== "reuse" ||
+    startup.data.request.environmentIntent.environmentId !== thread.environmentId ||
+    queuedHash(native.data.input, nativeExecution.data) !== input.queuedContentHash ||
+    queuedHash(startup.data.request.input, startup.data.request.execution) !== input.queuedContentHash
+  )
+    throw new AgentTeamStateError("conflict", "Cold fanout native-start proof differs from its frozen managed input");
+  return { decisionId: decision.id, inputId: input.id, executionId: execution.id, threadId: thread.id };
+}
+
 export function requireAgentTeamControllerDecisionForMaterialization(
   db: DbQueryConnection,
   args: { decisionId: string; now: number },
+) {
+  return requireControllerDecisionForPhase(db, args, null);
+}
+function requireControllerDecisionForPhase(
+  db: DbQueryConnection,
+  args: { decisionId: string; now: number },
+  coldIssued: FanoutColdIssuedProof | null,
 ) {
   const decision = getDecision(db, args.decisionId);
   if (decision.kind === "review")
     return requireControllerReviewDecision(db, decision, args.now);
   if (decision.kind === "result-edge" || decision.kind === "finalize")
-    return requireControllerOutcomeDecision(db, decision, args.now);
+    return requireControllerOutcomeDecision(db, decision, args.now, coldIssued);
   const context = requireScopeWork(db, decision.scopeId, args.now);
   const { scope, request, compiled, definition } = context;
   const task = getAgentTeamTask(db, decision.targetTaskId);
@@ -1744,6 +1855,14 @@ export function requireAgentTeamControllerStageTaskContext(
   taskId: string,
   now: number,
 ) {
+  return requireControllerStageTaskContext(db, taskId, now, null);
+}
+function requireControllerStageTaskContext(
+  db: DbQueryConnection,
+  taskId: string,
+  now: number,
+  coldIssued: FanoutColdIssuedProof | null,
+) {
   const task = getAgentTeamTask(db, taskId);
   const request =
     task === null ? null : getAgentTeamRequest(db, task.requestId);
@@ -1814,10 +1933,7 @@ export function requireAgentTeamControllerStageTaskContext(
       "invalid",
       "Graph worker has no bound compiler stage",
     );
-  requireAgentTeamControllerDecisionForMaterialization(db, {
-    decisionId: decision.id,
-    now,
-  });
+  requireControllerDecisionForPhase(db, { decisionId: decision.id, now }, coldIssued);
   if (
     task.generation < 0 ||
     ["completed", "failed", "cancelled"].includes(task.status)
@@ -7812,11 +7928,10 @@ export function recordAgentTeamControllerInputAdmittedInTransaction(
           "conflict",
           "Fanout issued continuation changed its immutable stage anchor",
         );
-      requireAgentTeamControllerStageTaskContext(
-        tx,
-        execution.taskId,
-        args.now,
+      const coldIssued = requireFanoutColdIssuedProof(
+        tx, decision, input, execution, required.canonicalRun, args.requestId, args.source,
       );
+      requireControllerStageTaskContext(tx, execution.taskId, args.now, coldIssued);
     }
     const context = requireScopeWork(tx, decision.scopeId, args.now, true);
     if (context.compiled.version !== "controller-fanout-v1")
@@ -9764,6 +9879,7 @@ function requireFanoutMemberDecision(
   db: DbQueryConnection,
   decision: Decision,
   now: number,
+  coldIssued: FanoutColdIssuedProof | null,
 ) {
   const context = requireScopeWork(db, decision.scopeId, now);
   const { scope, request, compiled, definition } = context;
@@ -9902,7 +10018,10 @@ function requireFanoutMemberDecision(
       target.executionKind !== "provider" ||
       target.sourceThreadId !== null ||
       target.originKind !== null ||
-      !["pending", "idle", "active"].includes(target.status) ||
+      (!["pending", "idle", "active"].includes(target.status) &&
+        !(target.status === "starting" && coldIssued?.decisionId === decision.id &&
+          coldIssued.inputId === decision.targetInputId && coldIssued.threadId === target.id &&
+          coldIssued.executionId === getAgentTeamManagedInput(db, coldIssued.inputId)?.executionId)) ||
       (decision.state === "bound"
         ? target.modelOverride !== role.model ||
           target.reasoningLevelOverride !== role.reasoningLevel
@@ -9969,6 +10088,7 @@ function requireControllerOutcomeDecision(
   db: DbQueryConnection,
   decision: Decision,
   now: number,
+  coldIssued: FanoutColdIssuedProof | null = null,
 ) {
   const context = requireScopeWork(
     db,
@@ -9978,7 +10098,7 @@ function requireControllerOutcomeDecision(
   );
   const { scope, request, compiled, definition } = context;
   if (compiled.version === "controller-fanout-v1")
-    return requireFanoutMemberDecision(db, decision, now);
+    return requireFanoutMemberDecision(db, decision, now, coldIssued);
   const result =
     decision.sourceResultId === null
       ? undefined
