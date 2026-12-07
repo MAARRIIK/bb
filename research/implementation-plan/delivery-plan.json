@@ -544,6 +544,15 @@
             "sourceManifestSha256": "d8d353cb0e0523ee42cb60024f7b7c3d76bc9d1437195ac9a4370a450195008e",
             "evidence": "team-implementation/m4-g3-a3-a5-source-evidence/; independent DATA review7d988998… bounded GO; bootstrap stale assertion reproduced on prior adfd baseline before fixture correction",
             "limits": "DATA and controlled synthetic legacy sequential HTTP proof only. No G3 real-plugin/global/host/native-overlap acceptance. Broader member-token/rework/final, A4, SERVER/Stop/restart remain open. Public graph and public sign-in OFF; no real auth/reset/autoreset/install."
+          },
+          {
+            "verifiedScope": "Test-only: same-fork intact sibling token cannot authorize another member after mutable binding/hash recomputation; atomic rollback and immutable specs preserved. Positive A consumes only A and leaves B/final reserved. DATA D->managed S->same D current raw is admitted to SAME chief execution. Production source unchanged; diagnostic mutant not applied.",
+            "sourcePaths": [
+              "packages/db/test/agent-team-controller-fanout.test.ts"
+            ],
+            "evidence": "team-implementation/m4-a3-member-token-evidence/final-report.json",
+            "checks": "3 targeted passed; DB types/lint2. Selected overlapping cases, not a new full DB rerun.",
+            "remaining": "Connected SERVER/native global-host admission, member retry/rework/final, Stop/restart and fullM4/all41 open."
           }
         ]
       }
@@ -2378,5 +2387,14 @@
       "fake-provider unit/fault/restart checks"
     ],
     "historicalProofMeaning": "Existing no-live/no-install evidence describes prior runs, not a future prohibition; authorization does not claim that M8 already ran."
+  },
+  "runtimeReliabilitySourceProof": {
+    "commit": "681557d71924f28dada90b53912eeb70846bbcc2",
+    "issue": "Native /root activity parent-stamped an autonomous goal turn, causing false provider_turn_start_deadline.",
+    "change": "Consume /root activity without delegation; retain genuine children/same-thread correlation. Deadlines unchanged.",
+    "evidence": "team-implementation/goal-root-parent-fix-evidence/final-report.json",
+    "checks": "2 semantic RED; 66 GREEN; timestamp-only final fixture2 GREEN overlaps66; plugin types/lint2. Exact installed old SDK0.6.181 synthetic semantic RED -> compatible rebuilt bundle GREEN.",
+    "runtimeInstallation": "pending safe idle window; another user Codex thread active. No shared reload/running writer replacement.",
+    "fullGoalComplete": false
   }
 }

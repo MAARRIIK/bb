@@ -2485,6 +2485,113 @@ function activateOnePending(t: ReturnType<typeof settledFork>) {
     }),
   );
 }
+describe("G3 A3 exact member token authority", () => {
+  it("rejects an intact sibling token after swapping mutable input bindings and chief lease before common queue effects", () => {
+    const t = settledFork(59700);
+    const a = bindDeveloper(t.f, t.members[0]!.id);
+    const completed = completedMemberRaw(t, a, 59710);
+    const pending = reserveMemberPending(t, completed);
+    expect(activateOnePending(t).decisionIds).toEqual([pending.decision.id]);
+    const review = t.f.db.transaction((tx) =>
+      dbData.bindAgentTeamControllerControlInputInTransaction(tx, {
+        decisionId: pending.decision.id,
+        now: Date.now(),
+      }),
+    );
+    const scope = fanoutScope(t.f.db, t.first.chief.scopeId);
+    const state = scope.fanoutState;
+    if (state === null) throw new Error("Actual fork ledger missing");
+    const owned = state.tokens.find(
+      (token) =>
+        token.spec.kind === "review" &&
+        token.spec.stageDecisionId === t.members[0]!.id,
+    );
+    const sibling = state.tokens.find(
+      (token) =>
+        token.spec.kind === "review" &&
+        token.spec.stageDecisionId === t.members[1]!.id,
+    );
+    if (
+      owned?.state !== "reserved" ||
+      owned.spec.kind !== "review" ||
+      owned.binding?.kind !== "input" ||
+      sibling?.state !== "reserved" ||
+      sibling.spec.kind !== "review" ||
+      sibling.binding !== null
+    )
+      throw new Error("Actual member bindings missing");
+    expect(owned.spec.owner).toEqual(sibling.spec.owner);
+    expect(owned.spec.branchEpoch).toBe(sibling.spec.branchEpoch);
+    expect(owned.spec.sourceReceiptHash).toBe(sibling.spec.sourceReceiptHash);
+    expect(owned.spec.branchRootDecisionId).not.toBe(
+      sibling.spec.branchRootDecisionId,
+    );
+    expect(owned.spec.stageDecisionId).not.toBe(sibling.spec.stageDecisionId);
+    const decision = t.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, pending.decision.id))
+      .get();
+    const lease = decision?.admissionLease;
+    if (lease?.intent.kind !== "review")
+      throw new Error("Actual bound review lease missing");
+    t.f.db
+      .update(agentTeamGraphScopes)
+      .set({
+        fanoutState: {
+          ...state,
+          tokens: state.tokens.map((token) => {
+            if (token.spec.tokenKey === owned.spec.tokenKey)
+              return { ...owned, binding: null };
+            if (token.spec.tokenKey === sibling.spec.tokenKey)
+              return { ...sibling, binding: owned.binding };
+            return token;
+          }),
+        },
+      })
+      .where(eq(agentTeamGraphScopes.id, scope.id))
+      .run();
+    const intent = { ...lease.intent, tokenKey: sibling.spec.tokenKey };
+    t.f.db
+      .update(agentTeamGraphDecisions)
+      .set({
+        admissionLease: {
+          ...lease,
+          intent,
+          intentHash: hashAgentTeamGraphPayload({
+            domain: "agent-team-fanout-activation-intent",
+            version: 1,
+            intent,
+          }),
+        },
+      })
+      .where(eq(agentTeamGraphDecisions.id, pending.decision.id))
+      .run();
+    const queue = getQueuedThreadMessage(t.f.db, review.input.queuedMessageId);
+    if (queue === null) throw new Error("Actual review queue missing");
+    const before = allocationSnapshot(t.f.db);
+    expect(() =>
+      t.f.db.transaction((tx) =>
+        recordQueuedTaskRunsAdmittedInTransaction(tx, {
+          threadId: queue.threadId,
+          queuedMessages: [queue],
+          requestId: encodeClientTurnRequestIdNumber({ value: 59711 }),
+          source: {
+            providerId: "codex",
+            providerSessionId: queue.providerSessionId,
+          },
+        }),
+      ),
+    ).toThrow(
+      "Fanout actual review cannot consume another member or final token",
+    );
+    expect(allocationSnapshot(t.f.db)).toEqual(before);
+    expect(
+      fanoutScope(t.f.db, scope.id).fanoutState?.tokens.map((token) => token.spec),
+    ).toEqual(state.tokens.map((token) => token.spec));
+  });
+});
+
 describe("G3 A2 independent pending member review", () => {
   it("keeps a completed A pending without chief mutation then admits one owned review while B uses its captured branch", () => {
     const t = settledFork(58100);
@@ -3283,6 +3390,61 @@ describe("G3 A3 A5 actual managed continuation", () => {
     expect(completed).toMatchObject({
       inputId: continuation.input.id,
       taskId: t.first.reserved.task.id,
+    });
+    if (completed === null) throw new Error("Actual current D raw missing");
+    const reconciled = t.f.db.transaction((tx) =>
+      reconcileAgentTeamControllerInputInTransaction(tx, {
+        inputId: continuation.input.id,
+        now: Date.now(),
+      }),
+    );
+    const pending = t.f.db.transaction((tx) =>
+      dbData.reserveAgentTeamControllerReviewInTransaction(tx, {
+        resultId: completed.id,
+        now: Date.now(),
+      }),
+    );
+    expect(reconciled.decisionIds).toContain(pending.decision.id);
+    expect(pending.decision).toMatchObject({
+      sourceResultId: completed.id,
+      sourceInputId: continuation.input.id,
+      targetThreadId: t.first.chief.control.id,
+    });
+    const reservedSnapshot = allocationSnapshot(t.f.db);
+    expect(
+      t.f.db.transaction((tx) =>
+        dbData.reserveAgentTeamControllerReviewInTransaction(tx, {
+          resultId: completed.id,
+          now: Date.now(),
+        }),
+      ).decision.id,
+    ).toBe(pending.decision.id);
+    expect(allocationSnapshot(t.f.db)).toEqual(reservedSnapshot);
+    const review = t.f.db.transaction((tx) =>
+      dbData.bindAgentTeamControllerControlInputInTransaction(tx, {
+        decisionId: pending.decision.id,
+        now: Date.now(),
+      }),
+    );
+    expect(review.execution.id).toBe(t.first.chief.bound.execution.id);
+    expect(review.input.resultIds).toEqual([completed.id]);
+    admit(t.f.db, review.input.queuedMessageId, 59404);
+    expect(
+      dbData.listAgentTeamResultsForInput(t.f.db, {
+        inputId: review.input.id,
+        limit: 10,
+      }),
+    ).toMatchObject([
+      {
+        id: completed.id,
+        inputId: continuation.input.id,
+        output: "Actual current D continuation completed",
+      },
+    ]);
+    expect(fanoutScope(t.f.db, before.id)).toMatchObject({
+      currentControlInputId: review.input.id,
+      waitEpoch: before.waitEpoch + 1,
+      controlTurnCount: before.controlTurnCount + 1,
     });
     expect(
       t.f.db
