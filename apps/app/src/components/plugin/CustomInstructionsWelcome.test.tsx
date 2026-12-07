@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -216,4 +218,32 @@ it("finishes profile readiness while the application window is inactive", async 
   await waitFor(() => expect(mocks.profileStatus).toHaveBeenCalledTimes(1));
   mocks.profileReady = true;
   expect(await screen.findByRole("dialog", {}, { timeout: 2500 })).toBeTruthy();
+});
+
+it("waits for a fresh quiet period when readiness returns at the same version", async () => {
+  mocks.state.reviewedVersion = mocks.version;
+  const client = new QueryClient();
+  const { result } = renderHook(() => useCustomInstructionsReview(), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  await waitFor(() => expect(result.current.blocksOtherOffers).toBe(false));
+  mocks.profileReady = false;
+  await act(async () => {
+    client.setQueryData(["personal-profile-instructions-status"], {
+      version: "profile-1",
+      instructionsReady: false,
+    });
+  });
+  await waitFor(() => expect(result.current.blocksOtherOffers).toBe(true));
+  mocks.profileReady = true;
+  await act(async () => {
+    client.setQueryData(["personal-profile-instructions-status"], {
+      version: "profile-1",
+      instructionsReady: true,
+    });
+  });
+  expect(result.current.blocksOtherOffers).toBe(true);
+  await waitFor(() => expect(result.current.blocksOtherOffers).toBe(false));
 });

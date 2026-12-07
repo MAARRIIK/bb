@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   useSystemConfig,
@@ -53,21 +53,25 @@ export function useCustomInstructionsReview() {
     state !== undefined &&
     (state.reviewedVersion === null ||
       (state.remindOnUpdate && state.reviewedVersion !== version));
-  const [offersAllowed, setOffersAllowed] = useState(false);
   const settled = ready && !review.isPending;
+  const offerWindow = useMemo(
+    () => ({ open, settled, version }),
+    [open, settled, version],
+  );
+  const [allowedWindow, setAllowedWindow] = useState<typeof offerWindow | null>(
+    null,
+  );
   useEffect(() => {
-    if (!settled || open) {
-      setOffersAllowed(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setOffersAllowed(true), 280);
+    if (!settled || open) return;
+    const timer = window.setTimeout(() => setAllowedWindow(offerWindow), 280);
     return () => window.clearTimeout(timer);
-  }, [open, settled, version]);
+  }, [open, settled, offerWindow]);
   return {
     version,
     queryKey,
     review,
     open,
-    blocksOtherOffers: enabled && (!settled || open || !offersAllowed),
+    blocksOtherOffers:
+      enabled && (!settled || open || allowedWindow !== offerWindow),
   };
 }
