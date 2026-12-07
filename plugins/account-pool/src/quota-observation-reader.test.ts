@@ -325,3 +325,70 @@ it("exposes a cached duration-only observation as unknown quantity without refre
   });
   f.noEffects();
 });
+
+it("lists exact legacy resource payloads and reads cached v2 data without loading a cold hub-token inventory", async () => {
+  const f = await fixture();
+  const warmTokens = new HubTokenStore(f.tokensDir, () => 3000);
+  await warmTokens.forHost("synthetic-existing-host");
+  expect((await fs.readdir(f.tokensDir)).length).toBeGreaterThan(0);
+  const listTokens = vi.spyOn(f.hubTokens, "list");
+  const initialize = vi.spyOn(f.hubTokens, "initialize");
+  const mkdir = vi
+    .spyOn(fs, "mkdir")
+    .mockRejectedValue(
+      new Error("Cached quota inventory must not create token directories"),
+    );
+  const chmod = vi
+    .spyOn(fs, "chmod")
+    .mockRejectedValue(
+      new Error("Cached quota inventory must not change token permissions"),
+    );
+  const readdir = vi
+    .spyOn(fs, "readdir")
+    .mockRejectedValue(
+      new Error("Cached quota inventory must not enumerate token files"),
+    );
+  const readFile = vi
+    .spyOn(fs, "readFile")
+    .mockRejectedValue(
+      new Error("Cached quota inventory must not read token bytes"),
+    );
+  const listed = usageResourceListSchema.parse(
+    await f.host.harness.behavior.callRpc(usageListMethod, {}),
+  );
+  expect(listed).toEqual({
+    label: "Account Pooler",
+    resources: [
+      {
+        id: f.first.id,
+        accountKey: "openai:chatgpt:issuer-0",
+        providerId: "codex",
+        label: "Codex",
+        scope: { kind: "shared" },
+      },
+      {
+        id: f.second.id,
+        accountKey: "openai:chatgpt:issuer-1",
+        providerId: "codex",
+        label: "Codex",
+        scope: { kind: "shared" },
+      },
+    ],
+  });
+  expect(await f.read(f.first.id)).toMatchObject({
+    resource: {
+      id: f.first.id,
+      accountKey: "openai:chatgpt:issuer-0",
+      providerId: "codex",
+      scope: { kind: "shared" },
+    },
+    windows: [{ usedPercent: 123.456 }, { usedPercent: 0 }],
+  });
+  expect(listTokens).not.toHaveBeenCalled();
+  expect(initialize).not.toHaveBeenCalled();
+  expect(mkdir).not.toHaveBeenCalled();
+  expect(chmod).not.toHaveBeenCalled();
+  expect(readdir).not.toHaveBeenCalled();
+  expect(readFile).not.toHaveBeenCalled();
+  f.noEffects();
+});

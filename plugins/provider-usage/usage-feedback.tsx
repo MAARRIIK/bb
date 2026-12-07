@@ -11,7 +11,10 @@ export const usageFeedbackMessages = {
 } as const;
 
 export function hasReportedUsage(providers: readonly UsageProvider[]): boolean {
-  return providers.some((provider) => provider.usage !== null);
+  return providers.some(
+    (provider) =>
+      provider.usage !== null || provider.quotaObservation !== undefined,
+  );
 }
 
 export function emptyUsageMessage(machine: UsageMachine): string {

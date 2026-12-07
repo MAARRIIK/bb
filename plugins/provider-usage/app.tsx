@@ -54,7 +54,11 @@ import {
 } from "./usage-feedback.js";
 
 import { UsageSettings } from "./settings.js";
-import { UsageMeasurementDetails } from "./usage-measurement.js";
+import {
+  UsageMeasurementDetails,
+  UsageObservationWindows,
+  observationTone,
+} from "./usage-measurement.js";
 
 export interface UsageStoreSnapshot {
   data: UsageSnapshot | null;
@@ -420,7 +424,9 @@ function AccountUsage({
       <div className="col-span-full pb-1 text-2xs text-subtle-foreground">
         <UsageMeasurementDetails account={account} unavailable={unavailable} />
       </div>
-      {message !== null ? (
+      {account.quotaObservation ? (
+        <UsageObservationWindows account={account} compact />
+      ) : message !== null ? (
         <p className="col-span-full text-2xs text-subtle-foreground">
           {message}
         </p>
@@ -568,7 +574,11 @@ export function ProviderUsageStatusContent({
       UsageProvider & { accounts: UsageProvider[] }
     >();
     for (const account of activeMachine?.providers ?? []) {
-      if (account.usage?.status === "not_installed") continue;
+      if (
+        account.usage?.status === "not_installed" &&
+        !account.quotaObservation
+      )
+        continue;
       const group = groups.get(account.providerId);
       if (group) group.accounts.push(account);
       else
@@ -789,7 +799,11 @@ export function ProviderUsageStatusContent({
             {providers.map((provider, providerIndex) => {
               const index = providerIndex + (showAllTab ? 1 : 0);
               const isActive = provider.id === activeProvider?.id;
-              const tones = provider.accounts.map(providerUsageTone);
+              const tones = provider.accounts.map((account) =>
+                account.quotaObservation
+                  ? observationTone(account)
+                  : providerUsageTone(account),
+              );
               const tone = tones.includes("critical")
                 ? "critical"
                 : tones.includes("warning")

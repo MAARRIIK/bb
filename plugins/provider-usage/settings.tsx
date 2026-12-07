@@ -19,7 +19,10 @@ import {
   formatUsdCents,
   usageBarColorClass as barColorClass,
 } from "./usage-format.js";
-import { UsageMeasurementDetails } from "./usage-measurement.js";
+import {
+  UsageMeasurementDetails,
+  UsageObservationWindows,
+} from "./usage-measurement.js";
 import type { providerUsageRpcContract, UsageRequest } from "./server.js";
 import {
   emptyUsageMessage,
@@ -186,7 +189,8 @@ function ProviderUsageBlock({
     accountLabel ?? (usage?.status === "ok" ? usage.accountEmail : null);
   const headingId = useId();
   const showsUsageWindows =
-    !isError && usage?.status === "ok" && usage.windows.length > 0;
+    account.quotaObservation !== undefined ||
+    (!isError && usage?.status === "ok" && usage.windows.length > 0);
 
   return (
     <section
@@ -241,12 +245,16 @@ function ProviderUsageBlock({
       </div>
       {showsUsageWindows ? (
         <div className="pl-6">
-          <ProviderUsageBody
-            config={config}
-            usage={usage}
-            isLoading={isLoading}
-            isError={isError}
-          />
+          {account.quotaObservation ? (
+            <UsageObservationWindows account={account} />
+          ) : (
+            <ProviderUsageBody
+              config={config}
+              usage={usage}
+              isLoading={isLoading}
+              isError={isError}
+            />
+          )}
         </div>
       ) : null}
     </section>
@@ -368,7 +376,11 @@ export function UsageSettingsContent({
   const selected = selectUsageMachine(machines, selectedId, null);
   const groups = new Map<string, UsageProvider[]>();
   for (const provider of selected?.providers ?? []) {
-    if (provider.usage?.status === "not_installed") continue;
+    if (
+      provider.usage?.status === "not_installed" &&
+      !provider.quotaObservation
+    )
+      continue;
     const group = groups.get(provider.providerId);
     if (group) group.push(provider);
     else groups.set(provider.providerId, [provider]);

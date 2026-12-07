@@ -1,4 +1,5 @@
 import { z } from "zod/mini";
+import { usageObservationSchema } from "./quota-observation-contract.js";
 
 const nonemptyStringSchema = z.string().check(z.minLength(1));
 const costSchema = z.strictObject({
@@ -56,6 +57,8 @@ export const usageProviderSchema = z.strictObject({
   }),
   observedAt: z.nullable(z.number().check(z.int(), z.nonnegative())),
   refreshError: z.optional(nonemptyStringSchema),
+  quotaObservation: z.optional(usageObservationSchema),
+  refreshSupported: z.optional(z.boolean()),
   usage: z.nullable(providerUsageSchema),
 });
 

@@ -21,12 +21,37 @@ import {
   type UsageResource as Resource,
 } from "./usage-source-contract.js";
 
+import {
+  usageObservationMethod,
+  usageObservationSchema,
+  type UsageObservation,
+} from "./quota-observation-contract.js";
+
 interface SourceResult {
   pluginId: string;
   displayName: string;
   label: string | null;
   resources: UsageResourceList["resources"];
   error: string | null;
+  observationSupported: boolean;
+  refreshSupported: boolean | null;
+  methodsKnown: boolean;
+}
+
+type CachedUsage =
+  | { kind: "legacy"; value: UsageMeasurement; loadedAt: number }
+  | { kind: "observation"; value: UsageObservation; loadedAt: number };
+
+function sameResourceIdentity(
+  listed: UsageResourceList["resources"][number],
+  observed: UsageObservation["resource"],
+): boolean {
+  return (
+    listed.id === observed.id &&
+    listed.providerId === observed.providerId &&
+    listed.accountKey === observed.accountKey &&
+    JSON.stringify(listed.scope) === JSON.stringify(observed.scope)
+  );
 }
 
 const TINT_COLOR_PATTERN =
@@ -39,6 +64,16 @@ export const providerUsageRpcContract = defineRpcContract({
       machineIds: z.nullable(z.array(z.string().check(z.minLength(1)))),
       providerIds: z.array(z.string().check(z.minLength(1))),
       maxAgeMs: z.number().check(z.int(), z.nonnegative()),
+      resourceRefs: z.optional(
+        z
+          .array(
+            z.strictObject({
+              pluginId: z.string().check(z.minLength(1)),
+              resourceId: z.string().check(z.minLength(1)),
+            }),
+          )
+          .check(z.minLength(1)),
+      ),
     }),
     output: usageSnapshotSchema,
   },
@@ -130,13 +165,26 @@ function normalizedProvider(
 
 function resourceProvider(
   resource: UsageResourceList["resources"][number],
-  measurement: UsageMeasurement | undefined,
-  source: Pick<SourceResult, "pluginId" | "displayName">,
+  cached: CachedUsage | undefined,
+  source: Pick<
+    SourceResult,
+    "pluginId" | "displayName" | "observationSupported" | "refreshSupported"
+  >,
   providers: Provider[],
 ): UsageProvider {
   const metadata = providers.find(
     (provider) => provider.id === resource.providerId,
   );
+  const measurement =
+    !source.observationSupported && cached?.kind === "legacy"
+      ? cached.value
+      : undefined;
+  const observation =
+    source.observationSupported &&
+    cached?.kind === "observation" &&
+    sameResourceIdentity(resource, cached.value.resource)
+      ? cached.value
+      : undefined;
   return {
     ...normalizedProvider(
       metadata ?? {
@@ -156,67 +204,191 @@ function resourceProvider(
       : {}),
     id: `${source.pluginId}:${resource.id}`,
     source: { pluginId: source.pluginId, displayName: source.displayName },
-    observedAt: measurement?.observedAt ?? null,
+    observedAt: observation?.observedAt ?? measurement?.observedAt ?? null,
+    ...(observation === undefined ? {} : { quotaObservation: observation }),
+    ...(source.observationSupported && source.refreshSupported !== null
+      ? { refreshSupported: source.refreshSupported }
+      : {}),
     accountLabel:
       resource.scope.kind === "shared"
-        ? (measurement?.usage.accountEmail ?? resource.label)
+        ? (observation?.resource.label ??
+          measurement?.usage.accountEmail ??
+          resource.label)
         : null,
   };
 }
 
 export default function providerUsagePlugin(bb: BbPluginApi): void {
   const inventories = new Map<string, SourceResult>();
-  const measurements = new Map<
-    string,
-    { value: UsageMeasurement; loadedAt: number }
-  >();
+  const measurements = new Map<string, CachedUsage>();
   const failures = new Map<string, string>();
-  const pending = new Map<
-    string,
-    { force: boolean; promise: Promise<UsageMeasurement> }
-  >();
+  type ReadContext = {
+    pluginId: string;
+    resource: UsageResourceList["resources"][number];
+    observation: boolean;
+    job?: { force: boolean; promise: Promise<string | undefined> };
+  };
+  const contexts = new Map<string, ReadContext>();
+  const publications = new Map<string, number>();
+  let requestOrdinal = 0;
+  let rosterOrdinal = 0;
+  let roster = new Set<string>();
   const keyOf = (pluginId: string, resourceId: string) =>
     JSON.stringify([pluginId, resourceId]);
-  const fetchResource = async (
-    pluginId: string,
-    resourceId: string,
+  const currentContext = (context: ReadContext): boolean =>
+    contexts.get(keyOf(context.pluginId, context.resource.id)) === context;
+  const retireContext = (key: string): void => {
+    contexts.delete(key);
+    measurements.delete(key);
+    failures.delete(key);
+  };
+  const publishSource = (ordinal: number, source: SourceResult): void => {
+    if (
+      ordinal < rosterOrdinal ||
+      ordinal < (publications.get(source.pluginId) ?? 0) ||
+      !roster.has(source.pluginId)
+    )
+      return;
+    publications.set(source.pluginId, ordinal);
+    inventories.set(source.pluginId, source);
+    for (const [key, context] of contexts) {
+      if (context.pluginId !== source.pluginId) continue;
+      const listed = source.resources.find(
+        (resource) => resource.id === context.resource.id,
+      );
+      if (
+        listed === undefined ||
+        context.observation !== source.observationSupported ||
+        !sameResourceIdentity(listed, context.resource)
+      )
+        retireContext(key);
+    }
+    for (const resource of source.resources) {
+      const key = keyOf(source.pluginId, resource.id);
+      if (!contexts.has(key))
+        contexts.set(key, {
+          pluginId: source.pluginId,
+          resource,
+          observation: source.observationSupported,
+        });
+    }
+  };
+  const readResource = async (
+    context: ReadContext,
     force: boolean,
-  ): Promise<UsageMeasurement> => {
-    const key = keyOf(pluginId, resourceId);
-    const running = pending.get(key);
+  ): Promise<string | undefined> => {
+    if (!currentContext(context)) return;
+    const running = context.job;
     if (running) {
       if (!force || running.force) return running.promise;
-      await running.promise.catch(() => undefined);
-      return fetchResource(pluginId, resourceId, force);
+      await running.promise;
+      return readResource(context, force);
     }
-    const promise = bb.sdk.plugins
-      .callRpc({
-        pluginId,
-        method: usageFetchMethod,
-        input: { resourceId, refresh: force },
-        outputSchema: usageSourceRpcContract[usageFetchMethod].output,
-        signal: AbortSignal.timeout(45_000),
-      })
-      .then((raw) => {
-        const value = normalizeUsageMeasurement(raw);
-        if (value.usage.status === "error") {
-          failures.set(
-            key,
-            value.usage.message || "Usage could not be refreshed.",
-          );
-          return value;
+    if (inventories.get(context.pluginId)?.methodsKnown !== true) return;
+    const key = keyOf(context.pluginId, context.resource.id);
+    const job = {
+      force,
+      promise: Promise.resolve<string | undefined>(undefined),
+    };
+    const publish = (value: CachedUsage | undefined, error?: string): void => {
+      if (!currentContext(context) || context.job !== job) return;
+      if (value !== undefined) measurements.set(key, value);
+      if (error === undefined) failures.delete(key);
+      else failures.set(key, error);
+    };
+    job.promise = Promise.resolve().then(async () => {
+      let actionError: string | undefined;
+      try {
+        if (
+          !currentContext(context) ||
+          inventories.get(context.pluginId)?.methodsKnown !== true
+        )
+          return;
+        if (context.observation) {
+          if (force) {
+            const current = inventories.get(context.pluginId);
+            if (current?.refreshSupported === true && current.error === null) {
+              try {
+                const raw = await bb.sdk.plugins.callRpc({
+                  pluginId: context.pluginId,
+                  method: usageFetchMethod,
+                  input: { resourceId: context.resource.id, refresh: true },
+                  outputSchema: usageSourceRpcContract[usageFetchMethod].output,
+                  signal: AbortSignal.timeout(45_000),
+                });
+                if (normalizeUsageMeasurement(raw).usage.status === "error")
+                  actionError = "Usage could not be refreshed.";
+              } catch {
+                actionError = "Usage could not be refreshed.";
+              }
+            } else {
+              actionError =
+                current?.refreshSupported === false
+                  ? "This source does not support refreshing quota."
+                  : "Usage methods could not be discovered.";
+            }
+          }
+          if (
+            !currentContext(context) ||
+            inventories.get(context.pluginId)?.methodsKnown !== true
+          )
+            return;
+          const value = await bb.sdk.plugins.callRpc({
+            pluginId: context.pluginId,
+            method: usageObservationMethod,
+            input: { resourceId: context.resource.id },
+            outputSchema: usageObservationSchema,
+            signal: AbortSignal.timeout(45_000),
+          });
+          if (!sameResourceIdentity(context.resource, value.resource))
+            publish(
+              undefined,
+              "Usage observation identity did not match the listed account.",
+            );
+          else publish({ kind: "observation", value, loadedAt: Date.now() });
+        } else {
+          const raw = await bb.sdk.plugins.callRpc({
+            pluginId: context.pluginId,
+            method: usageFetchMethod,
+            input: { resourceId: context.resource.id, refresh: force },
+            outputSchema: usageSourceRpcContract[usageFetchMethod].output,
+            signal: AbortSignal.timeout(45_000),
+          });
+          const value = normalizeUsageMeasurement(raw);
+          if (value.usage.status === "error")
+            publish(
+              undefined,
+              value.usage.message || "Usage could not be refreshed.",
+            );
+          else publish({ kind: "legacy", value, loadedAt: Date.now() });
         }
-        measurements.set(key, { value, loadedAt: Date.now() });
-        failures.delete(key);
-        return value;
-      })
-      .finally(() => pending.delete(key));
-    pending.set(key, { force, promise });
-    return promise;
+      } catch {
+        publish(
+          undefined,
+          context.observation
+            ? "Usage observation could not be read."
+            : "Usage could not be refreshed.",
+        );
+      } finally {
+        if (context.job === job) delete context.job;
+      }
+      return actionError;
+    });
+    context.job = job;
+    return job.promise;
   };
   const readUsage = async (request: UsageRequest): Promise<UsageSnapshot> => {
+    const ordinal = ++requestOrdinal;
+    const actionErrors = new Map<ReadContext, string>();
     const hostId = request.machineIds?.find((id) => !id.startsWith("source:"));
-    const [hosts, sources, providers, config] = await Promise.all([
+    const [
+      hosts,
+      sources,
+      providers,
+      config,
+      observationMethods,
+      refreshMethods,
+    ] = await Promise.all([
       bb.sdk.hosts
         .list()
         .then((hosts) => hosts.filter((host) => host.type !== "ephemeral")),
@@ -229,57 +401,82 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
         )
         .catch(() => []),
       bb.sdk.system.config().catch(() => null),
+      bb.sdk.plugins
+        .experimental_discoverRpc({ method: usageObservationMethod })
+        .catch(() => null),
+      bb.sdk.plugins
+        .experimental_discoverRpc({ method: usageFetchMethod })
+        .catch(() => null),
     ]);
     hosts.sort(
       (a, b) =>
         Number(b.id === config?.primaryHostId) -
         Number(a.id === config?.primaryHostId),
     );
-    for (const id of inventories.keys())
-      if (!sources.some((source) => source.pluginId === id))
+    if (ordinal >= rosterOrdinal) {
+      rosterOrdinal = ordinal;
+      roster = new Set(sources.map((source) => source.pluginId));
+      for (const id of inventories.keys()) {
+        if (roster.has(id)) continue;
         inventories.delete(id);
+        publications.delete(id);
+        for (const [key, context] of contexts)
+          if (context.pluginId === id) retireContext(key);
+      }
+    }
     for (let offset = 0; offset < sources.length; offset += 3) {
       await Promise.all(
         sources.slice(offset, offset + 3).map(async (source) => {
+          if (ordinal < rosterOrdinal || !roster.has(source.pluginId)) return;
+          let inventory: UsageResourceList | undefined;
           try {
-            const inventory = await bb.sdk.plugins.callRpc({
+            inventory = await bb.sdk.plugins.callRpc({
               pluginId: source.pluginId,
               method: usageListMethod,
               input: {},
               outputSchema: usageSourceRpcContract[usageListMethod].output,
               signal: AbortSignal.timeout(45_000),
             });
-            inventories.set(source.pluginId, {
-              pluginId: source.pluginId,
-              displayName: source.displayName,
-              label: inventory.label ?? null,
-              resources: inventory.resources,
-              error: null,
-            });
           } catch {
-            const previous = inventories.get(source.pluginId);
-            inventories.set(source.pluginId, {
-              pluginId: source.pluginId,
-              displayName: source.displayName,
-              label: previous?.label ?? null,
-              resources: previous?.resources ?? [],
-              error: "Usage resources could not be listed.",
-            });
+            inventory = undefined;
           }
+          const previous = inventories.get(source.pluginId);
+          publishSource(ordinal, {
+            pluginId: source.pluginId,
+            displayName: source.displayName,
+            label:
+              inventory === undefined
+                ? (previous?.label ?? null)
+                : (inventory.label ?? null),
+            resources: inventory?.resources ?? previous?.resources ?? [],
+            error:
+              inventory === undefined
+                ? "Usage resources could not be listed."
+                : observationMethods === null
+                  ? "Usage methods could not be discovered."
+                  : null,
+            observationSupported:
+              observationMethods === null
+                ? (previous?.observationSupported ?? false)
+                : observationMethods.some(
+                    (method) =>
+                      method.method === usageObservationMethod &&
+                      method.pluginId === source.pluginId,
+                  ),
+            refreshSupported:
+              refreshMethods === null
+                ? null
+                : refreshMethods.some(
+                    (method) =>
+                      method.method === usageFetchMethod &&
+                      method.pluginId === source.pluginId,
+                  ),
+            methodsKnown: observationMethods !== null,
+          });
         }),
       );
     }
-    const keys = new Set(
-      [...inventories.values()].flatMap((source) =>
-        source.resources.map((resource) => keyOf(source.pluginId, resource.id)),
-      ),
-    );
-    for (const key of [...measurements.keys(), ...failures.keys()])
-      if (!keys.has(key)) {
-        measurements.delete(key);
-        failures.delete(key);
-      }
-    const selected = [...inventories.values()].flatMap((source) =>
+    const eligible = [...inventories.values()].flatMap((source) =>
       source.resources
         .filter((resource) => {
           const machineId =
@@ -299,27 +496,108 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
               ))
           );
         })
-        .map((resource) => ({ source, resource })),
+        .map((resource) => ({
+          source,
+          resource,
+          context: contexts.get(keyOf(source.pluginId, resource.id)),
+        })),
     );
+    const requestedKeys =
+      request.resourceRefs === undefined
+        ? undefined
+        : new Set(
+            request.resourceRefs.map((ref) =>
+              keyOf(ref.pluginId, ref.resourceId),
+            ),
+          );
+    if (
+      requestedKeys !== undefined &&
+      (requestedKeys.size !== request.resourceRefs?.length ||
+        [...requestedKeys].some(
+          (key) =>
+            !eligible.some(
+              ({ source, resource, context }) =>
+                keyOf(source.pluginId, resource.id) === key &&
+                source.error === null &&
+                source.methodsKnown &&
+                context !== undefined &&
+                currentContext(context),
+            ),
+        ))
+    )
+      throw new Error(
+        "Requested usage resources do not match the current inventory and filters.",
+      );
+    const selected =
+      requestedKeys === undefined
+        ? eligible
+        : eligible.filter(({ source, resource }) =>
+            requestedKeys.has(keyOf(source.pluginId, resource.id)),
+          );
     for (let offset = 0; offset < selected.length; offset += 3) {
       await Promise.all(
-        selected.slice(offset, offset + 3).map(async ({ source, resource }) => {
-          const key = keyOf(source.pluginId, resource.id);
-          const cached = measurements.get(key);
-          if (
-            !request.force &&
-            cached &&
-            Date.now() - cached.loadedAt < request.maxAgeMs
-          )
-            return;
-          try {
-            await fetchResource(source.pluginId, resource.id, request.force);
-          } catch {
-            failures.set(key, "Usage could not be refreshed.");
-          }
-        }),
+        selected
+          .slice(offset, offset + 3)
+          .map(async ({ source, resource, context }) => {
+            const key = keyOf(source.pluginId, resource.id);
+            if (
+              context === undefined ||
+              !currentContext(context) ||
+              !source.methodsKnown
+            )
+              return;
+            const cached = measurements.get(key);
+            if (context.observation) {
+              if (
+                source.error === null &&
+                (request.force ||
+                  cached?.kind !== "observation" ||
+                  Date.now() - cached.loadedAt >= request.maxAgeMs)
+              ) {
+                const actionError = await readResource(
+                  context,
+                  request.force && requestedKeys !== undefined,
+                );
+                if (
+                  request.force &&
+                  requestedKeys !== undefined &&
+                  actionError !== undefined &&
+                  currentContext(context)
+                )
+                  actionErrors.set(context, actionError);
+              }
+              if (
+                request.force &&
+                requestedKeys === undefined &&
+                currentContext(context)
+              ) {
+                const current = inventories.get(source.pluginId);
+                actionErrors.set(
+                  context,
+                  current?.refreshSupported === false
+                    ? "This source does not support refreshing quota."
+                    : "Choose an account to refresh quota.",
+                );
+              }
+              return;
+            }
+            if (
+              !request.force &&
+              cached?.kind === "legacy" &&
+              Date.now() - cached.loadedAt < request.maxAgeMs
+            )
+              return;
+            await readResource(context, request.force);
+          }),
       );
     }
+    if (
+      requestedKeys !== undefined &&
+      selected.some(
+        ({ context }) => context === undefined || !currentContext(context),
+      )
+    )
+      throw new Error("Requested usage resources changed while reading usage.");
     const machines: UsageMachine[] = hosts.map((host) => ({
       id: host.id,
       displayName: host.name,
@@ -349,6 +627,11 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
           error: source.error,
         });
       for (const resource of source.resources) {
+        if (
+          requestedKeys !== undefined &&
+          !requestedKeys.has(keyOf(source.pluginId, resource.id))
+        )
+          continue;
         const machineId =
           resource.scope.kind === "shared"
             ? `source:${source.pluginId}`
@@ -361,24 +644,29 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
         candidates.filter((candidate) => candidate.machineId === machine.id),
         ({ source, resource }) => ({
           ...resource,
-          accountKey: measurements.has(keyOf(source.pluginId, resource.id))
-            ? measurements.get(keyOf(source.pluginId, resource.id))!.value
-                .accountKey
-            : resource.accountKey,
+          accountKey: (() => {
+            const cached = measurements.get(
+              keyOf(source.pluginId, resource.id),
+            );
+            return !source.observationSupported && cached?.kind === "legacy"
+              ? cached.value.accountKey
+              : resource.accountKey;
+          })(),
         }),
       );
       for (const { source, resource } of visible) {
         const key = keyOf(source.pluginId, resource.id);
         const cached = measurements.get(key);
-        const provider = resourceProvider(
-          resource,
-          cached?.value,
-          source,
-          providers,
-        );
-        const error = failures.get(key) ?? source.error;
+        const provider = resourceProvider(resource, cached, source, providers);
+        const context = contexts.get(key);
+        const error =
+          (context === undefined ? undefined : actionErrors.get(context)) ??
+          failures.get(key) ??
+          source.error;
         if (error !== null) {
-          if (provider.usage === null)
+          if (provider.quotaObservation !== undefined)
+            provider.refreshError = error;
+          else if (provider.usage === null)
             provider.usage = { status: "error", message: error };
           else provider.refreshError = error;
         }

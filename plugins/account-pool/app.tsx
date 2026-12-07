@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type ReactNode,
@@ -60,11 +61,7 @@ import type {
   AccountSummary,
   AccountPoolConfig,
   AccountPoolConfigSetInput,
-  FamilyQuota,
-  LimitWindow,
-  LimitWindowSlot,
   LoginTarget,
-  ModelFamily,
   PoolAvailability,
   PoolProvider,
   PoolStatus,
@@ -72,13 +69,10 @@ import type {
 import type { accountPoolRpcContract } from "./src/rpc.js";
 import type { OAuthLoginStart } from "./src/oauth-login.js";
 import type { CodexDeviceLoginStart } from "./src/codex-device-login.js";
-import {
-  DEFAULT_ACCOUNT_POOL_CONFIG,
-  limitWindowSlotSchema,
-  modelFamilySchema,
-  statusSchema,
-} from "./src/contracts.js";
+import { DEFAULT_ACCOUNT_POOL_CONFIG, statusSchema } from "./src/contracts.js";
 import { blockingResetAt } from "./src/quota.js";
+import { projectQuotaObservation } from "./src/quota-observation.js";
+import type { UsageObservationWindow } from "./src/quota-observation-contract.js";
 import {
   ACCOUNT_POOL_ACCOUNTS_CHANGED,
   ACCOUNT_POOL_CONFIG_CHANGED,
@@ -126,13 +120,6 @@ const PROVIDERS: Array<{
     description: "Codex threads route through these ChatGPT accounts.",
   },
 ];
-const FAMILY_LABELS: Record<ModelFamily, string> = {
-  fable: "Fable 7 day",
-  sonnet: "Sonnet 7 day",
-  opus: "Opus 7 day",
-  haiku: "Haiku 7 day",
-  other: "Other 7 day",
-};
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -183,8 +170,41 @@ function parentBannerBody(parent: NonNullable<PoolStatus["parent"]>): string {
     ? `${routed} Accounts on this server are not used while this is on.`
     : `${routed} ${missing.join(" and ")} has no accounts there, so those requests fall back to their own credentials.`;
 }
-function percent(value: number | null): string {
-  return value === null ? "—" : `${Math.round(value * 100)}%`;
+function amountLabel(window: UsageObservationWindow): string {
+  if (window.usedPercent === null) return "Unknown";
+  const amount = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits:
+      window.utilizationPrecision === "approximate" ? 2 : 20,
+  }).format(window.usedPercent);
+  return `${window.utilizationPrecision === "approximate" ? "≈ " : ""}${amount}% used`;
+}
+function windowLabel(window: UsageObservationWindow, compact: boolean): string {
+  const duration = window.durationSeconds;
+  const label =
+    duration === 18_000
+      ? compact
+        ? "5H"
+        : "5 hour"
+      : duration === 604_800
+        ? compact
+          ? "7D"
+          : "7 day"
+        : duration === 86_400
+          ? compact
+            ? "1D"
+            : "1 day"
+          : duration === null
+            ? "Usage limit"
+            : `${duration} seconds`;
+  if (window.model === null) return label;
+  const families: Record<string, string> = {
+    fable: "Fable",
+    sonnet: "Sonnet",
+    opus: "Opus",
+    haiku: "Haiku",
+    other: "Other",
+  };
+  return `${families[window.model] ?? window.model} ${label}`;
 }
 function relative(timestamp: number, now = Date.now()): string {
   const minutes = Math.max(0, Math.round((now - timestamp) / 60_000));
@@ -192,24 +212,6 @@ function relative(timestamp: number, now = Date.now()): string {
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
   return hours < 24 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
-}
-function windowShortLabel(window: LimitWindow): string {
-  if (window.windowMinutes === null)
-    return window.slot === "primary" ? "LIMIT" : "LIMIT 2";
-  if (window.windowMinutes % 1_440 === 0)
-    return `${window.windowMinutes / 1_440}D`;
-  if (window.windowMinutes % 60 === 0) return `${window.windowMinutes / 60}H`;
-  return `${window.windowMinutes}M`;
-}
-function windowLongLabel(window: LimitWindow): string {
-  if (window.windowMinutes === null)
-    return window.slot === "primary" ? "Usage limit" : "Secondary limit";
-  if (window.windowMinutes === 7 * 24 * 60) return "Weekly";
-  if (window.windowMinutes % 1_440 === 0)
-    return `${window.windowMinutes / 1_440} day`;
-  if (window.windowMinutes % 60 === 0)
-    return `${window.windowMinutes / 60} hour`;
-  return `${window.windowMinutes} minute`;
 }
 function resetLabel(timestamp: number | null): string {
   if (timestamp === null) return "";
@@ -312,62 +314,17 @@ type QuotaSlot = {
   label: string;
   utilization: number | null;
   status: string | null;
+  window: UsageObservationWindow;
 };
-
-const CLAUDE_WINDOW_LABELS = {
-  primary: { short: "5H", long: "5 hour" },
-  secondary: { short: "7D", long: "7 day" },
-} as const satisfies Record<LimitWindowSlot, { short: string; long: string }>;
-
-type DisplayWindow = {
-  key: string;
-  short: string;
-  long: string;
-  quota: FamilyQuota | null;
-};
-
-function displayWindows(account: AccountSummary): DisplayWindow[] {
-  if (account.provider === "codex")
-    return account.limitWindows.map((window) => ({
-      key: window.slot,
-      short: windowShortLabel(window),
-      long: windowLongLabel(window),
-      quota: window,
-    }));
-  const observed =
-    account.limitWindows.length === 0
-      ? limitWindowSlotSchema.options.map((slot) => ({ slot, quota: null }))
-      : account.limitWindows.map((window) => ({
-          slot: window.slot,
-          quota: window,
-        }));
-  return observed.map(({ slot, quota }) => ({
-    key: slot,
-    ...CLAUDE_WINDOW_LABELS[slot],
-    quota,
-  }));
-}
 
 function quotaSlots(account: AccountSummary): QuotaSlot[] {
-  const windows = displayWindows(account).map((window) => ({
-    key: window.key,
-    label: window.short,
-    utilization: window.quota?.utilization ?? null,
-    status: window.quota?.status ?? null,
+  return projectQuotaObservation(account).windows.map((window) => ({
+    key: window.id,
+    label: windowLabel(window, true),
+    utilization: window.usedPercent === null ? null : window.usedPercent / 100,
+    status: window.reportedStatus,
+    window,
   }));
-  if (account.provider === "codex")
-    return windows.length === 0
-      ? [{ key: "primary", label: "LIMIT", utilization: null, status: null }]
-      : windows;
-  return [
-    ...windows,
-    {
-      key: "fable",
-      label: "FABLE",
-      utilization: account.familyWeekly.fable?.utilization ?? null,
-      status: account.familyWeekly.fable?.status ?? null,
-    },
-  ];
 }
 
 function quotaToneClass(slot: QuotaSlot, threshold: number): string {
@@ -405,7 +362,7 @@ function QuotaValue({
       <div
         className={cn("text-xs font-semibold", quotaToneClass(slot, threshold))}
       >
-        {percent(slot.utilization)}
+        {amountLabel(slot.window)}
       </div>
     </div>
   );
@@ -436,6 +393,7 @@ function AccountRow({
 }) {
   const status = statusPresentation(account);
   const slots = quotaSlots(account);
+  const quotaDescriptionId = useId();
   const email = secondaryEmail(account);
   const {
     attributes,
@@ -478,6 +436,7 @@ function AccountRow({
           type="button"
           className="grid min-w-0 flex-1 grid-cols-1 items-center gap-y-1.5 rounded-md text-left outline-none after:absolute after:inset-0 after:rounded-md after:content-[''] focus-visible:ring-2 focus-visible:ring-ring @min-[32rem]/account-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/account-row:gap-y-0"
           aria-label={`Open ${account.label}`}
+          aria-describedby={slots.length > 0 ? quotaDescriptionId : undefined}
           onClick={onOpen}
         >
           <div className="min-w-0 flex-1 space-y-1">
@@ -506,7 +465,10 @@ function AccountRow({
               {refreshing ? <span>refreshing usage…</span> : null}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 @min-[32rem]/account-row:flex-nowrap @min-[32rem]/account-row:gap-1">
+          <div
+            id={quotaDescriptionId}
+            className="flex flex-wrap items-center gap-x-4 gap-y-1 @min-[32rem]/account-row:flex-nowrap @min-[32rem]/account-row:gap-1"
+          >
             {slots.map((slot) => (
               <QuotaValue
                 key={slot.key}
@@ -573,6 +535,7 @@ function AccountRow({
         <button
           type="button"
           aria-label={`Open ${account.label} details`}
+          aria-describedby={slots.length > 0 ? quotaDescriptionId : undefined}
           className="relative"
           onClick={onOpen}
         >
@@ -653,41 +616,73 @@ function StepIndicator({ step }: { step: 1 | 2 | 3 }) {
   );
 }
 function QuotaDetail({
-  label,
-  quota,
+  window,
   threshold,
 }: {
-  label: string;
-  quota: FamilyQuota | null;
+  window: UsageObservationWindow;
   threshold: number;
 }) {
-  const utilization = quota?.utilization ?? null;
+  const value = window.usedPercent;
+  const label = windowLabel(window, false);
+  const reset = window.resetsAt === null ? null : Date.parse(window.resetsAt);
+  const amountDate =
+    window.utilizationObservedAt === null
+      ? null
+      : new Date(window.utilizationObservedAt);
+  const validAmountDate =
+    amountDate !== null && Number.isFinite(amountDate.getTime())
+      ? amountDate
+      : null;
   return (
     <div className="grid grid-cols-[7rem_1fr] items-center gap-3 text-sm">
       <div className="text-muted-foreground">{label}</div>
       <div className="min-w-0">
-        <div className="mb-1 h-1.5 overflow-hidden rounded-full bg-muted">
+        {value === null ? null : (
           <div
-            className={cn(
-              "h-full rounded-full",
-              utilization !== null && utilization >= 1
-                ? "bg-destructive"
-                : utilization !== null && utilization >= threshold - 0.1
-                  ? "bg-warning"
-                  : "bg-primary",
-            )}
-            style={{
-              width: `${Math.min(100, Math.max(0, (utilization ?? 0) * 100))}%`,
-            }}
-          />
-        </div>
+            role="progressbar"
+            aria-label={`${label} usage`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.min(100, Math.max(0, value))}
+            aria-valuetext={amountLabel(window)}
+            className="mb-1 h-1.5 overflow-hidden rounded-full bg-muted"
+          >
+            <div
+              className={cn(
+                "h-full rounded-full",
+                value >= 100
+                  ? "bg-destructive"
+                  : value >= (threshold - 0.1) * 100
+                    ? "bg-warning"
+                    : "bg-primary",
+              )}
+              style={{ width: `${Math.min(100, Math.max(0, value))}%` }}
+            />
+          </div>
+        )}
         <div className="text-xs text-muted-foreground">
-          {percent(utilization)}
-          {quota?.resetAt === null || quota === null
+          {amountLabel(window)}
+          {reset === null || !Number.isFinite(reset)
             ? ""
-            : ` · ${resetLabel(quota.resetAt)}`}{" "}
+            : ` · ${resetLabel(reset)}`}{" "}
           · other accounts preferred from {Math.round(threshold * 100)}%
         </div>
+        {window.utilizationObservedAt === null ||
+        window.utilizationSource === null ? null : (
+          <div className="text-xs text-muted-foreground">
+            Amount source: {window.utilizationSource} ·{" "}
+            {validAmountDate === null ? (
+              "Measurement time unavailable."
+            ) : (
+              <time dateTime={validAmountDate.toISOString()}>
+                {new Intl.DateTimeFormat(undefined, {
+                  dateStyle: "medium",
+                  timeStyle: "long",
+                }).format(validAmountDate)}
+              </time>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1692,7 +1687,8 @@ function AccountDialog({
   threshold: number;
   act: (action: "toggle" | "refresh" | "relogin" | "remove") => void;
 }) {
-  const windows = displayWindows(account);
+  const observation = projectQuotaObservation(account);
+  const windows = observation.windows;
   const providerId =
     account.provider === "claude"
       ? account.accountUuid
@@ -1738,24 +1734,16 @@ function AccountDialog({
         ) : (
           windows.map((window) => (
             <QuotaDetail
-              key={window.key}
-              label={window.long}
-              quota={window.quota}
+              key={window.id}
+              window={window}
               threshold={threshold}
             />
           ))
         )}
-        {modelFamilySchema.options.flatMap((family) =>
-          account.familyWeekly[family] === null
-            ? []
-            : [
-                <QuotaDetail
-                  key={family}
-                  label={FAMILY_LABELS[family]}
-                  quota={account.familyWeekly[family]}
-                  threshold={threshold}
-                />,
-              ],
+        {observation.refreshError === null ? null : (
+          <p className="text-xs text-muted-foreground">
+            {observation.refreshError} Showing last update.
+          </p>
         )}
       </div>
       <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-2 border-t border-border pt-4 text-sm">

@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type {
@@ -27,6 +33,7 @@ function claudeWindow(
   return {
     slot,
     windowMinutes: slot === "primary" ? 300 : 10_080,
+    durationSeconds: slot === "primary" ? 18_000 : 604_800,
     utilization,
     resetAt: null,
     status: null,
@@ -230,18 +237,22 @@ describe("Account Pool settings", () => {
   it("renders cached accounts as refreshing until live status arrives, then caches it", async () => {
     window.localStorage.setItem(
       STATUS_CACHE_KEY,
-      JSON.stringify(status([account({ limitWindows: [claudeWindow("primary", 0.21)] })])),
+      JSON.stringify(
+        status([account({ limitWindows: [claudeWindow("primary", 0.21)] })]),
+      ),
     );
     const live = deferred<PoolStatus>();
     const slot = render([], { "status.get": () => live.promise });
     expect(slot.getByText("person@example.com")).toBeTruthy();
-    expect(slot.getByText("21%")).toBeTruthy();
+    expect(slot.getByText("≈ 21% used")).toBeTruthy();
     expect(slot.getByText("refreshing usage…")).toBeTruthy();
     expect(slot.getByText(/· refreshing…$/)).toBeTruthy();
     expect(slot.queryByText("Loading…")).toBeNull();
     expect(slot.queryByText("No accounts in the pool")).toBeNull();
-    live.resolve(status([account({ limitWindows: [claudeWindow("primary", 0.6)] })]));
-    expect(await slot.findByText("60%")).toBeTruthy();
+    live.resolve(
+      status([account({ limitWindows: [claudeWindow("primary", 0.6)] })]),
+    );
+    expect(await slot.findByText("≈ 60% used")).toBeTruthy();
     expect(slot.queryByText("refreshing usage…")).toBeNull();
     expect(slot.queryByText(/· refreshing…$/)).toBeNull();
     const cached = JSON.parse(
@@ -275,16 +286,15 @@ describe("Account Pool settings", () => {
     );
   });
 
-  it("renders only the windows a Claude account reports and an unobserved Fable slot as an em dash", async () => {
+  it("renders only the windows a Claude account reports", async () => {
     const slot = render([
       account({ limitWindows: [claudeWindow("secondary", 0.3)] }),
     ]);
     expect(await slot.findByText("person@example.com")).toBeTruthy();
     expect(slot.getByText("7D")).toBeTruthy();
-    expect(slot.getByText("30%")).toBeTruthy();
+    expect(slot.getByText("≈ 30% used")).toBeTruthy();
     expect(slot.queryByText("5H")).toBeNull();
-    expect(slot.getByText("FABLE")).toBeTruthy();
-    expect(slot.getAllByText("—")).toHaveLength(1);
+    expect(slot.queryByText("FABLE")).toBeNull();
     expect(
       slot.getByText("Hub accepting · 2 in flight · used by bee"),
     ).toBeTruthy();
@@ -298,21 +308,168 @@ describe("Account Pool settings", () => {
     expect(slot.queryByText("5 hour")).toBeNull();
   });
 
-  it("renders a Claude account with no observed windows as empty 5H and 7D slots", async () => {
+  it("does not invent five-hour or weekly windows when none were observed", async () => {
     const slot = render([account({ limitWindows: [] })]);
     expect(await slot.findByText("person@example.com")).toBeTruthy();
-    expect(slot.getByText("5H")).toBeTruthy();
-    expect(slot.getByText("7D")).toBeTruthy();
-    expect(slot.queryByText("LIMIT")).toBeNull();
-    expect(slot.getAllByText("—")).toHaveLength(3);
+    expect(slot.queryByText("5H")).toBeNull();
+    expect(slot.queryByText("7D")).toBeNull();
     fireEvent.click(
       await slot.findByRole("button", {
         name: "Open person@example.com details",
       }),
     );
-    expect(await slot.findByText("5 hour")).toBeTruthy();
-    expect(slot.getByText("7 day")).toBeTruthy();
-    expect(slot.queryByText("No usage limits observed yet.")).toBeNull();
+    expect(await slot.findByText("No usage limits observed yet.")).toBeTruthy();
+    expect(slot.queryByText("5 hour")).toBeNull();
+    expect(slot.queryByText("7 day")).toBeNull();
+  });
+
+  it("shows raw overage and known zero in the account row and details without confusing custom duration", async () => {
+    const amountAt = Date.parse("2026-11-24T08:00:00Z");
+    const observedAt = Date.parse("2026-11-24T09:00:00Z");
+    const slot = render([
+      account({
+        error: "refresh failed",
+        observedAt,
+        limitWindows: [
+          claudeWindow("primary", 1, {
+            durationSeconds: 18001,
+            windowMinutes: 300,
+            rawUsedPercent: 123.456,
+            rawUsedPercentObservedAt: amountAt,
+            rawUsedPercentSource: "usage",
+            observedAt,
+            source: "header",
+          }),
+          claudeWindow("secondary", 0, {
+            durationSeconds: 604800,
+            rawUsedPercent: 0,
+            rawUsedPercentObservedAt: amountAt,
+            rawUsedPercentSource: "usage",
+            observedAt,
+            source: "header",
+          }),
+        ],
+      }),
+    ]);
+    expect(
+      await slot.findByText(/123[.,]456%.*used|used.*123[.,]456%/i),
+    ).toBeTruthy();
+    expect(slot.queryByText("5H")).toBeNull();
+    expect(slot.getByText("7D")).toBeTruthy();
+    fireEvent.click(
+      await slot.findByRole("button", {
+        name: "Open person@example.com details",
+      }),
+    );
+    const dialog = slot.getByRole("dialog");
+    const details = within(dialog);
+    expect(details.getByText(/18001\s*(s|sec|seconds)/i)).toBeTruthy();
+    expect(
+      details.getAllByText(/123[.,]456%.*used|used.*123[.,]456%/i).length,
+    ).toBeGreaterThan(0);
+    expect(details.getAllByText(/0%.*used|used.*0%/i).length).toBeGreaterThan(
+      0,
+    );
+    const zero = details.getByRole("progressbar", { name: /7 day|week/i });
+    expect(zero.getAttribute("aria-valuenow")).toBe("0");
+    expect(zero.querySelector('[style*="width: 0%"]')).toBeTruthy();
+    const amountTime = dialog.querySelector(
+      'time[datetime="2026-11-24T08:00:00.000Z"]',
+    );
+    expect(amountTime).toBeTruthy();
+    expect(amountTime?.parentElement?.textContent).toMatch(/usage/i);
+    expect(dialog.textContent).toMatch(/refresh|collect/i);
+  });
+
+  it("keeps unknown reset-only data neutral and marks legacy estimates approximate", async () => {
+    const slot = render([
+      account({
+        limitWindows: [
+          claudeWindow("primary", 0, {
+            durationSeconds: 18000,
+            utilization: null,
+            rawUsedPercent: null,
+            rawUsedPercentObservedAt: null,
+            rawUsedPercentSource: null,
+            resetAt: Date.parse("2100-01-01T00:00:00Z"),
+          }),
+          claudeWindow("secondary", 0.214, { durationSeconds: 604800 }),
+        ],
+      }),
+    ]);
+    await slot.findByText("person@example.com");
+    fireEvent.click(
+      await slot.findByRole("button", {
+        name: "Open person@example.com details",
+      }),
+    );
+    const details = within(slot.getByRole("dialog"));
+    expect(details.getAllByText(/approximate|≈/i).length).toBeGreaterThan(0);
+    expect(details.getAllByText(/unknown|—/i).length).toBeGreaterThan(0);
+    expect(slot.getByRole("dialog").textContent).toMatch(/reset/i);
+    expect(
+      details.queryByRole("progressbar", { name: /5 hour|5h/i }),
+    ).toBeNull();
+    expect(details.getAllByRole("progressbar")).toHaveLength(1);
+  });
+
+  it.each([
+    ["normal", Date.parse("2026-11-24T08:00:00Z"), true],
+    ["outside Date range", 8_640_000_000_000_001, false],
+  ] as const)(
+    "shows the amount source safely for %s amount timestamp",
+    async (_label, amountAt, validDate) => {
+      const slot = render([
+        account({
+          limitWindows: [
+            claudeWindow("primary", 0.125, {
+              durationSeconds: 18000,
+              rawUsedPercent: 12.5,
+              rawUsedPercentObservedAt: amountAt,
+              rawUsedPercentSource: "usage",
+            }),
+          ],
+        }),
+      ]);
+      await slot.findByText("person@example.com");
+      fireEvent.click(
+        await slot.findByRole("button", {
+          name: "Open person@example.com details",
+        }),
+      );
+      const dialog = slot.getByRole("dialog");
+      expect(dialog.textContent).toMatch(/12[.,]5%.*used|used.*12[.,]5%/i);
+      expect(dialog.textContent).toMatch(/amount source: usage/i);
+      if (validDate) {
+        expect(
+          dialog.querySelector('time[datetime="2026-11-24T08:00:00.000Z"]'),
+        ).toBeTruthy();
+      } else {
+        expect(dialog.textContent).toMatch(
+          /time.*(unavailable|unknown|not reported)/i,
+        );
+        expect(dialog.querySelector("time")).toBeNull();
+      }
+    },
+  );
+
+  it("describes the account quota on its details button without changing its name", async () => {
+    const slot = render([
+      account({ limitWindows: [claudeWindow("primary", 0.21)] }),
+    ]);
+    const button = await slot.findByRole("button", {
+      name: "Open person@example.com details",
+    });
+    const descriptionId = button.getAttribute("aria-describedby");
+    expect(descriptionId).toBeTruthy();
+    const rowButton = slot.getByRole("button", {
+      name: "Open person@example.com",
+    });
+    expect(rowButton.getAttribute("aria-describedby")).toBe(descriptionId);
+    const description =
+      descriptionId === null ? null : document.getElementById(descriptionId);
+    expect(description?.textContent).toMatch(/5H/i);
+    expect(description?.textContent).toMatch(/21%.*used|used.*21%/i);
   });
 
   it("keeps the quota slots visible at mobile widths", async () => {
@@ -364,8 +521,9 @@ describe("Account Pool settings", () => {
       }),
     ]);
     expect(await slot.findByText("pro@example.com")).toBeTruthy();
-    expect(slot.getByText("7D")).toBeTruthy();
-    expect(slot.getByText("100%")).toBeTruthy();
+    expect(slot.getByText("Usage limit")).toBeTruthy();
+    expect(slot.queryByText("7D")).toBeNull();
+    expect(slot.getByText("≈ 100% used")).toBeTruthy();
     expect(slot.queryByText("5H")).toBeNull();
     expect(slot.queryByText("FABLE")).toBeNull();
     expect(
@@ -376,7 +534,10 @@ describe("Account Pool settings", () => {
     fireEvent.click(
       await slot.findByRole("button", { name: "Open pro@example.com details" }),
     );
-    expect(await slot.findByText("Weekly")).toBeTruthy();
+    expect(
+      within(slot.getByRole("dialog")).getByText("Usage limit"),
+    ).toBeTruthy();
+    expect(slot.queryByText("Weekly")).toBeNull();
     expect(slot.queryByText("5 hour")).toBeNull();
     expect(slot.queryByText("7 day")).toBeNull();
   });

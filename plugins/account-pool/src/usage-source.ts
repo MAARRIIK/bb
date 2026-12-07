@@ -51,7 +51,7 @@ function accountKey(account: AccountSummary): string | null {
 async function subscriptionAccounts(
   hub: AccountPoolHub,
 ): Promise<AccountSummary[]> {
-  const { accounts } = await hub.status();
+  const accounts = await hub.cachedQuotaAccounts();
   return accounts.filter((account) => account.kind === "oauth");
 }
 
