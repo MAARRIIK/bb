@@ -112,13 +112,7 @@ function ProjectTeamCreatorForm({
     catalog.data.providers.some(
       (item) => item.id === providerId && item.available,
     );
-  const models = catalogReady
-    ? (catalog.data?.models.filter(
-        (item) =>
-          item.routeProviderId === undefined ||
-          item.routeProviderId === providerId,
-      ) ?? [])
-    : [];
+  const models = catalogReady ? (catalog.data?.models ?? []) : [];
   const model = models.find((item) => item.id === modelId);
   const efforts = model?.supportedReasoningEfforts.length
     ? model.supportedReasoningEfforts.map((item) => ({
@@ -281,6 +275,7 @@ function ProjectTeamCreatorForm({
                 ...models.map((item) => ({
                   value: item.id,
                   label: item.displayName,
+                  description: item.routeProviderId,
                 })),
               ]}
               disabled={!catalogReady || save.isPending}

@@ -1,6 +1,15 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { AgentTeamDefinition } from "@bb/domain";
+import {
+  agentTeamDefinitionSchema,
+  type AgentTeamDefinition,
+} from "@bb/domain";
+import {
+  ProjectTeamRoleRouting,
+  validateTeamRoleRoutingChange,
+  getTeamRoleRoutingErrorMessage,
+  type TeamRoleRoutingChange,
+} from "./ProjectTeamRoleRouting";
 import { Button } from "@bb/shared-ui/button";
 import { Input } from "@bb/shared-ui/input";
 import { Textarea } from "@bb/shared-ui/textarea";
@@ -10,7 +19,6 @@ import {
 } from "@bb/shared-ui/responsive-overlay";
 import { invalidateProjectAgentTeamQueries } from "@/hooks/cache-owners/agent-team-cache-owner";
 import { useResolvedInterfaceLanguage } from "@/lib/interface-language";
-import { getMutationErrorMessage } from "@/lib/mutation-errors";
 import { sdk } from "@/lib/sdk";
 
 export function ProjectTeamEditor({
@@ -70,11 +78,29 @@ function ProjectTeamEditorForm({
       rules: role.instructions.rules,
     })),
   );
+  const [routingChanges, setRoutingChanges] = useState<
+    Record<string, TeamRoleRoutingChange>
+  >({});
+  const [editingRouting, setEditingRouting] = useState<string | null>(null);
+  const [routingPending, setRoutingPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
     onMutate: () => onPendingChange(true),
     onSettled: () => onPendingChange(false),
     mutationFn: async () => {
+      if (editingRouting !== null)
+        throw new Error("Apply or cancel the role changes before saving.");
+      const changes = await Promise.all(
+        Object.values(routingChanges).map(validateTeamRoleRoutingChange),
+      );
+      if (
+        new Set(
+          changes
+            .filter((change) => change.routing.accountBindingId !== null)
+            .map((change) => change.hostId),
+        ).size > 1
+      )
+        throw new Error("All bound roles must use the same machine.");
       const definition: AgentTeamDefinition = {
         ...team,
         name: name.trim(),
@@ -94,6 +120,7 @@ function ProjectTeamEditorForm({
             draft.rules !== role.instructions.rules;
           return {
             ...role,
+            ...routingChanges[role.id]?.routing,
             instructions: {
               ...role.instructions,
               systemPrompt: draft.systemPrompt,
@@ -105,7 +132,7 @@ function ProjectTeamEditorForm({
       };
       return sdk.experimental_agentTeams.save({
         projectId: team.projectId,
-        definition,
+        definition: agentTeamDefinitionSchema.parse(definition),
         expectedRevision: team.revision,
       });
     },
@@ -115,12 +142,11 @@ function ProjectTeamEditorForm({
     },
     onError: (failure) => {
       setError(
-        getMutationErrorMessage({
-          error: failure,
-          fallbackMessage: ru
-            ? "Не удалось сохранить команду."
-            : "Could not save the team.",
-        }),
+        getTeamRoleRoutingErrorMessage(
+          failure,
+          ru,
+          ru ? "Не удалось сохранить команду." : "Could not save the team.",
+        ),
       );
       void invalidateProjectAgentTeamQueries(queryClient, team.projectId);
     },
@@ -146,7 +172,10 @@ function ProjectTeamEditorForm({
             ? "Сохранение меняет настройки команды, но не привязывает её к проекту. Уже принятые задания сохраняют прежние инструкции."
             : "Saving updates the team but does not attach it to the project. Already accepted work keeps its original instructions."}
         </p>
-        <fieldset disabled={save.isPending} className="space-y-4">
+        <fieldset
+          disabled={save.isPending || routingPending}
+          className="space-y-4"
+        >
           <label className="block space-y-1 text-sm">
             <span>{ru ? "Название" : "Name"}</span>
             <Input
@@ -166,6 +195,58 @@ function ProjectTeamEditorForm({
           {team.roles.map((role, index) => (
             <fieldset key={role.id} className="space-y-3">
               <legend className="text-sm font-medium">{role.name}</legend>
+              <p className="break-words text-sm text-muted-foreground">
+                {(routingChanges[role.id]?.routing ?? role).providerId} ·{" "}
+                {(routingChanges[role.id]?.routing ?? role).model}
+                {" · "}
+                {(routingChanges[role.id]?.routing ?? role).accountBindingId ??
+                  (ru ? "Без привязки аккаунта" : "No account binding")}
+              </p>
+              {editingRouting === role.id ? (
+                <ProjectTeamRoleRouting
+                  projectId={team.projectId}
+                  role={{ ...role, ...routingChanges[role.id]?.routing }}
+                  disabled={save.isPending}
+                  onPendingChange={(pending) => {
+                    setRoutingPending(pending);
+                    onPendingChange(pending);
+                  }}
+                  onCancel={() => setEditingRouting(null)}
+                  onApply={(change) => {
+                    const otherHosts = Object.values(routingChanges)
+                      .filter(
+                        (other) =>
+                          other.roleId !== role.id &&
+                          other.routing.accountBindingId !== null,
+                      )
+                      .map((other) => other.hostId);
+                    if (
+                      change.routing.accountBindingId !== null &&
+                      otherHosts.some((hostId) => hostId !== change.hostId)
+                    )
+                      throw new Error(
+                        "All bound roles must use the same machine.",
+                      );
+                    setRoutingChanges((current) => ({
+                      ...current,
+                      [role.id]: change,
+                    }));
+                    setEditingRouting(null);
+                  }}
+                />
+              ) : (
+                <Button
+                  variant="outline"
+                  disabled={
+                    save.isPending || routingPending || editingRouting !== null
+                  }
+                  onClick={() => setEditingRouting(role.id)}
+                >
+                  {ru
+                    ? `Изменить исполнителя: ${role.name}`
+                    : `Edit role routing: ${role.name}`}
+                </Button>
+              )}
               <label className="block space-y-1 text-sm">
                 <span>{ru ? "Системная инструкция" : "System prompt"}</span>
                 <Textarea
@@ -197,7 +278,12 @@ function ProjectTeamEditorForm({
       </div>
       <div className="flex shrink-0 gap-2 border-t border-border px-6 py-4">
         <Button
-          disabled={save.isPending || !name.trim()}
+          disabled={
+            save.isPending ||
+            routingPending ||
+            editingRouting !== null ||
+            !name.trim()
+          }
           onClick={() => {
             setError(null);
             save.mutate();
@@ -205,7 +291,11 @@ function ProjectTeamEditorForm({
         >
           {ru ? "Сохранить" : "Save"}
         </Button>
-        <Button variant="outline" disabled={save.isPending} onClick={onClose}>
+        <Button
+          variant="outline"
+          disabled={save.isPending || routingPending}
+          onClick={onClose}
+        >
           {ru ? "Отмена" : "Cancel"}
         </Button>
       </div>

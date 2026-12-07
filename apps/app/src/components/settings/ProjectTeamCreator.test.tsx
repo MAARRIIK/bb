@@ -367,3 +367,47 @@ it("defers realization and leaves the application accessible", () => {
     app.remove();
   }
 });
+
+it("creates with the exact nested subscription model from a Pi catalog", async () => {
+  const originalProviders = state.providers.data;
+  const originalCatalogProviders = state.catalog.data.providers;
+  const originalModels = state.catalog.data.models;
+  state.providers.data = [
+    { ...originalProviders[0]!, id: "pi", displayName: "Pi" },
+  ];
+  state.catalog.data.providers = [{ id: "pi", available: true }];
+  state.catalog.data.models = originalModels.map((item) => ({
+    ...item,
+    model: "openai-codex/model-wire",
+    routeProviderId: "openai-codex",
+    displayName: "Subscription model",
+  }));
+  vi.mocked(sdk.experimental_agentTeams.save).mockImplementation(
+    async ({ definition }) => definition,
+  );
+  try {
+    const { onClose } = show();
+    await screen.findByLabelText("Name");
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Pi team" },
+    });
+    await pick("Model catalog machine", "My machine");
+    await pick("Provider", "Pi");
+    await pick("Model", "Subscription model");
+    await pick("Reasoning", "Medium");
+    await pick("Permissions", "Accept Edits");
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    const request = vi.mocked(sdk.experimental_agentTeams.save).mock
+      .calls[0]![0];
+    expect(request.definition.roles[0]).toMatchObject({
+      providerId: "pi",
+      model: "openai-codex/model-wire",
+      accountBindingId: null,
+    });
+  } finally {
+    state.providers.data = originalProviders;
+    state.catalog.data.providers = originalCatalogProviders;
+    state.catalog.data.models = originalModels;
+  }
+});

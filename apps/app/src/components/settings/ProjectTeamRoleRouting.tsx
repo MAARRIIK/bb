@@ -1,0 +1,610 @@
+import { useState } from "react";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  permissionModeRank,
+  type AgentTeamRole,
+  type PermissionMode,
+  type AvailableModel,
+} from "@bb/domain";
+import { Button } from "@bb/shared-ui/button";
+import { OptionPicker } from "@/components/pickers/OptionPicker";
+import { useHosts } from "@/hooks/queries/host-queries";
+import { useSystemProviders } from "@/hooks/queries/system-queries";
+import {
+  useInterfaceTranslation,
+  useResolvedInterfaceLanguage,
+} from "@/lib/interface-language";
+import { PERMISSION_MODE_OPTIONS } from "@/lib/permission-mode-options";
+import { getMutationErrorMessage } from "@/lib/mutation-errors";
+import { sdk } from "@/lib/sdk";
+
+type Routing = Pick<
+  AgentTeamRole,
+  | "providerId"
+  | "model"
+  | "reasoningLevel"
+  | "permissionMode"
+  | "accountBindingId"
+>;
+export type TeamRoleRoutingChange = {
+  roleId: string;
+  projectId: string;
+  environmentId: string;
+  hostId: string;
+  bindingRevision: number | null;
+  routing: Routing;
+};
+const PAGE_SIZE = 50;
+const mergeModels = (
+  models: readonly AvailableModel[],
+  selected: readonly AvailableModel[],
+) =>
+  [...models, ...selected].filter(
+    (item, index, all) =>
+      all.findIndex((other) => other.model === item.model) === index,
+  );
+const reasoningOptions = (model: AvailableModel) =>
+  model.supportedReasoningEfforts.length > 0
+    ? model.supportedReasoningEfforts.map((item) => ({
+        value: item.reasoningEffort,
+        label: item.label ?? item.reasoningEffort,
+      }))
+    : [
+        {
+          value: model.defaultReasoningEffort,
+          label: model.defaultReasoningEffort,
+        },
+      ];
+
+const routingErrorTranslations = {
+  "The selected project workspace changed or is unavailable.":
+    "Выбранное окружение проекта изменилось или недоступно.",
+  "The selected account binding is unavailable. Select it again or explicitly remove the binding.":
+    "Выбранная привязка аккаунта недоступна. Выберите её повторно или явно снимите привязку.",
+  "The selected model or execution options are no longer available. Review the role settings.":
+    "Выбранная модель или параметры исполнения больше недоступны. Проверьте настройки роли.",
+  "Review the role settings.": "Проверьте настройки роли.",
+  "All bound roles must use the same machine.":
+    "Все привязанные роли должны использовать одну машину.",
+  "Apply or cancel the role changes before saving.":
+    "Примените или отмените правки исполнителя перед сохранением.",
+};
+export function getTeamRoleRoutingErrorMessage(
+  error: unknown,
+  ru: boolean,
+  fallbackMessage: string,
+): string {
+  const message = getMutationErrorMessage({ error, fallbackMessage });
+  return ru
+    ? (Object.entries(routingErrorTranslations).find(
+        ([english]) => english === message,
+      )?.[1] ?? message)
+    : message;
+}
+
+export async function validateTeamRoleRoutingChange(
+  change: TeamRoleRoutingChange,
+): Promise<TeamRoleRoutingChange> {
+  const environment = await sdk.environments.get({
+    environmentId: change.environmentId,
+  });
+  if (
+    environment.projectId !== change.projectId ||
+    environment.hostId !== change.hostId ||
+    environment.status !== "ready" ||
+    !environment.path ||
+    environment.lifecycle.phase !== "active" ||
+    environment.hostLifecycle !== "active"
+  )
+    throw new Error(
+      "The selected project workspace changed or is unavailable.",
+    );
+  const { routing } = change;
+  if (routing.accountBindingId !== null) {
+    const bindings = await sdk.providers.accountBindings({
+      environmentId: change.environmentId,
+      providerId: routing.providerId,
+    });
+    const binding = bindings.find(
+      (item) =>
+        item.bindingId === routing.accountBindingId &&
+        item.hostId === change.hostId &&
+        item.providerId === routing.providerId &&
+        item.revokedAt === null &&
+        item.revision === change.bindingRevision,
+    );
+    if (!binding)
+      throw new Error(
+        "The selected account binding is unavailable. Select it again or explicitly remove the binding.",
+      );
+  }
+  const response = await sdk.providers.models(
+    routing.accountBindingId === null
+      ? {
+          environmentId: change.environmentId,
+          providerId: routing.providerId,
+          selectedModel: routing.model,
+          preferCached: false,
+        }
+      : {
+          environmentId: change.environmentId,
+          providerId: routing.providerId,
+          accountBindingId: routing.accountBindingId,
+          selectedModel: routing.model,
+          preferCached: false,
+        },
+  );
+  const provider = response.providers.find(
+    (item) => item.id === routing.providerId && item.available,
+  );
+  const model = mergeModels(response.models, response.selectedOnlyModels).find(
+    (item) => item.model === routing.model,
+  );
+  if (
+    response.modelLoadError !== null ||
+    !provider ||
+    !model ||
+    !reasoningOptions(model).some(
+      (item) => item.value === routing.reasoningLevel,
+    ) ||
+    !provider.capabilities.permissionModes.includes(routing.permissionMode) ||
+    permissionModeRank(routing.permissionMode) >
+      permissionModeRank(response.permissionCeiling)
+  )
+    throw new Error(
+      "The selected model or execution options are no longer available. Review the role settings.",
+    );
+  return change;
+}
+
+export function ProjectTeamRoleRouting({
+  projectId,
+  role,
+  disabled,
+  onApply,
+  onCancel,
+  onPendingChange,
+}: {
+  projectId: string;
+  role: AgentTeamRole;
+  disabled: boolean;
+  onApply: (change: TeamRoleRoutingChange) => void;
+  onCancel: () => void;
+  onPendingChange: (pending: boolean) => void;
+}) {
+  const ru = useResolvedInterfaceLanguage() === "ru";
+  const { t } = useInterfaceTranslation();
+  const [environmentId, setEnvironmentId] = useState("");
+  const [providerId, setProviderId] = useState(role.providerId);
+  const [accountBindingId, setAccountBindingId] = useState<string | null>(
+    role.accountBindingId,
+  );
+  const [model, setModel] = useState("");
+  const [reasoning, setReasoning] = useState("");
+  const [permission, setPermission] = useState<PermissionMode | "">("");
+  const [error, setError] = useState<string | null>(null);
+  const hosts = useHosts();
+  const environments = useInfiniteQuery({
+    queryKey: ["teamRoleEnvironments", projectId],
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      sdk.environments.list({
+        projectId,
+        limit: PAGE_SIZE,
+        offset: pageParam,
+        status: "ready",
+        signal,
+      }),
+    getNextPageParam: (last, pages) =>
+      last.length === PAGE_SIZE
+        ? pages.reduce((count, page) => count + page.length, 0)
+        : undefined,
+    staleTime: 0,
+    retry: false,
+  });
+  const availableEnvironments = (environments.data?.pages.flat() ?? []).filter(
+    (item) =>
+      item.projectId === projectId &&
+      item.status === "ready" &&
+      item.path &&
+      item.lifecycle.phase === "active" &&
+      item.hostLifecycle === "active",
+  );
+  const environment = availableEnvironments.find(
+    (item) => item.id === environmentId,
+  );
+  const host = hosts.data?.find((item) => item.id === environment?.hostId);
+  const online = host?.status === "connected" && !hosts.isError;
+  const providers = useSystemProviders(
+    environmentId
+      ? { environmentId, enabled: environment !== undefined && online }
+      : { enabled: false },
+  );
+  const provider =
+    !providers.isPlaceholderData && !providers.isError
+      ? providers.data?.find((item) => item.id === providerId && item.available)
+      : undefined;
+  const accountSupported =
+    provider?.maintenance.experimental_currentAccount === true;
+  const bindings = useQuery({
+    queryKey: [
+      "teamRoleAccountBindings",
+      projectId,
+      environmentId,
+      environment?.hostId ?? null,
+      providerId,
+    ],
+    queryFn: ({ signal }) =>
+      sdk.providers.accountBindings({ environmentId, providerId, signal }),
+    enabled: environment !== undefined && providerId.length > 0,
+    staleTime: 0,
+    retry: false,
+  });
+  const compatibleBindings = (bindings.data ?? []).filter(
+    (item) =>
+      item.hostId === environment?.hostId &&
+      item.providerId === providerId &&
+      item.revokedAt === null,
+  );
+  const binding = compatibleBindings.find(
+    (item) => item.bindingId === accountBindingId,
+  );
+  const accountReady =
+    accountBindingId === null ||
+    (accountSupported &&
+      binding !== undefined &&
+      bindings.isSuccess &&
+      !bindings.isFetching);
+  const catalog = useQuery({
+    queryKey: [
+      "teamRoleModels",
+      projectId,
+      environmentId,
+      environment?.hostId ?? null,
+      providerId,
+      accountBindingId,
+      binding?.revision ?? null,
+      model || role.model,
+    ],
+    queryFn: ({ signal }) =>
+      sdk.providers.models(
+        accountBindingId === null
+          ? {
+              environmentId,
+              providerId,
+              selectedModel: model || role.model,
+              preferCached: false,
+              signal,
+            }
+          : {
+              environmentId,
+              providerId,
+              accountBindingId,
+              selectedModel: model || role.model,
+              preferCached: false,
+              signal,
+            },
+      ),
+    enabled:
+      environment !== undefined &&
+      online &&
+      provider !== undefined &&
+      accountReady,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const catalogReady =
+    environment !== undefined &&
+    online &&
+    provider !== undefined &&
+    accountReady &&
+    catalog.isSuccess &&
+    !catalog.isFetching &&
+    catalog.data.modelLoadError === null &&
+    catalog.data.providers.some(
+      (item) => item.id === providerId && item.available,
+    );
+  const models = catalogReady
+    ? mergeModels(catalog.data.models, catalog.data.selectedOnlyModels)
+    : [];
+  const selectedModel = models.find((item) => item.model === model);
+  const efforts = selectedModel ? reasoningOptions(selectedModel) : [];
+  const permissions = catalogReady
+    ? provider.capabilities.permissionModes.filter(
+        (value) =>
+          permissionModeRank(value) <=
+          permissionModeRank(catalog.data.permissionCeiling),
+      )
+    : [];
+  const valid =
+    catalogReady &&
+    selectedModel !== undefined &&
+    efforts.some((item) => item.value === reasoning) &&
+    permission !== "" &&
+    permissions.includes(permission) &&
+    !providers.isFetching &&
+    !environments.isError;
+  const apply = useMutation({
+    onMutate: () => onPendingChange(true),
+    onSettled: () => onPendingChange(false),
+    mutationFn: async () => {
+      if (!valid || !environment) throw new Error("Review the role settings.");
+      const change = await validateTeamRoleRoutingChange({
+        projectId,
+        roleId: role.id,
+        environmentId,
+        hostId: environment.hostId,
+        bindingRevision: binding?.revision ?? null,
+        routing: {
+          providerId,
+          model,
+          reasoningLevel: reasoning,
+          permissionMode: permission,
+          accountBindingId,
+        },
+      });
+      onApply(change);
+    },
+    onError: (failure) => {
+      setError(
+        getTeamRoleRoutingErrorMessage(
+          failure,
+          ru,
+          ru
+            ? "Не удалось проверить настройки роли."
+            : "Could not verify the role settings.",
+        ),
+      );
+      if (accountBindingId !== null) void bindings.refetch();
+    },
+    meta: { showErrorToast: false },
+  });
+  const busy = disabled || apply.isPending;
+  const resetModel = () => {
+    setModel("");
+    setReasoning("");
+    setPermission("");
+    setError(null);
+  };
+  const choose = ru ? "Выберите" : "Choose";
+  const unavailableAccount = accountBindingId !== null && binding === undefined;
+  return (
+    <fieldset
+      disabled={busy}
+      className="space-y-3 rounded-md border border-border p-3"
+    >
+      <legend className="text-sm font-medium">
+        {ru ? "Исполнитель роли" : "Role execution settings"}
+      </legend>
+      <p className="text-sm text-muted-foreground">
+        {ru
+          ? "Окружение нужно для проверки списка моделей и аккаунтов. Оно не меняет машину команды. Все привязанные роли должны запускаться на одной машине. Проверьте остальные привязанные роли для этой же машины."
+          : "The workspace is used to check models and accounts. It does not change the team's machine. All bound roles must run on one machine. Review the other bound roles for the same machine."}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <OptionPicker
+          label={ru ? "Окружение для проверки" : "Workspace for verification"}
+          value={environmentId}
+          options={[
+            { value: "", label: choose },
+            ...availableEnvironments.map((item) => ({
+              value: item.id,
+              label: `${hosts.data?.find((machine) => machine.id === item.hostId)?.name ?? item.hostId} · ${item.name ?? item.path}${item.branchName ? ` · ${item.branchName}` : ""}`,
+            })),
+          ]}
+          disabled={busy || environments.isPending}
+          onChange={(value) => {
+            setEnvironmentId(value);
+            resetModel();
+          }}
+        />
+        <OptionPicker
+          label={ru ? "Провайдер роли" : "Role provider"}
+          value={providerId}
+          options={[
+            { value: "", label: choose },
+            ...(!providers.isPlaceholderData && environment && online
+              ? (providers.data ?? [])
+              : []
+            )
+              .filter((item) => item.available)
+              .map((item) => ({ value: item.id, label: item.displayName })),
+          ]}
+          disabled={
+            busy ||
+            !environment ||
+            !online ||
+            providers.isPending ||
+            providers.isError
+          }
+          onChange={(value) => {
+            setProviderId(value);
+            resetModel();
+          }}
+        />
+        <OptionPicker
+          label={ru ? "Привязка аккаунта" : "Account binding"}
+          value={accountBindingId ?? ""}
+          options={[
+            {
+              value: "",
+              label: ru ? "Без привязки аккаунта" : "No account binding",
+            },
+            ...compatibleBindings.map((item) => ({
+              value: item.bindingId,
+              label: `${item.profileId ?? (ru ? "Сохранённая привязка" : "Captured binding")} · ${item.bindingId}`,
+              description: `${item.profileKind} · ${ru ? "Ревизия" : "Revision"} ${item.revision}`,
+            })),
+            ...(unavailableAccount
+              ? [
+                  {
+                    value: accountBindingId,
+                    label: `${ru ? "Недоступная привязка" : "Unavailable binding"} · ${accountBindingId}`,
+                    disabled: true,
+                  },
+                ]
+              : []),
+          ]}
+          disabled={
+            busy || !environment || (!provider && online) || bindings.isPending
+          }
+          onChange={(value) => {
+            setAccountBindingId(value || null);
+            resetModel();
+          }}
+        />
+        <OptionPicker
+          label={ru ? "Модель роли" : "Role model"}
+          value={model}
+          options={[
+            { value: "", label: choose },
+            ...models.map((item) => ({
+              value: item.model,
+              label: item.displayName,
+              description: item.routeProviderId,
+            })),
+          ]}
+          disabled={busy || !catalogReady}
+          onChange={(value) => {
+            setModel(value);
+            setReasoning("");
+            setError(null);
+          }}
+        />
+        <OptionPicker
+          label={ru ? "Рассуждения роли" : "Role reasoning"}
+          value={reasoning}
+          options={[{ value: "", label: choose }, ...efforts]}
+          disabled={busy || !selectedModel}
+          onChange={setReasoning}
+        />
+        <OptionPicker
+          label={ru ? "Разрешения роли" : "Role permissions"}
+          value={permission}
+          options={[
+            { value: "", label: choose },
+            ...PERMISSION_MODE_OPTIONS.filter((item) =>
+              permissions.includes(item.value),
+            ).map((item) => ({
+              ...item,
+              label: t(item.label),
+              description: t(item.description),
+            })),
+          ]}
+          disabled={busy || !catalogReady}
+          onChange={(value) =>
+            setPermission(permissions.find((item) => item === value) ?? "")
+          }
+        />
+      </div>
+      {environments.hasNextPage ? (
+        <Button
+          variant="outline"
+          disabled={busy || environments.isFetchingNextPage}
+          onClick={() => void environments.fetchNextPage()}
+        >
+          {ru ? "Показать ещё окружения" : "Load more workspaces"}
+        </Button>
+      ) : null}
+      {environments.isPending ||
+      hosts.isPending ||
+      (environment && providers.isFetching) ||
+      (environment && bindings.isFetching) ||
+      (environment && accountReady && catalog.isFetching) ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {ru ? "Загрузка настроек роли…" : "Loading role settings…"}
+        </p>
+      ) : null}
+      {environments.isError ||
+      hosts.isError ||
+      (environment && providers.isError) ||
+      (environment && bindings.isError) ||
+      (accountReady && (catalog.isError || catalog.data?.modelLoadError)) ? (
+        <p role="alert" className="text-sm text-destructive">
+          {ru
+            ? "Не удалось загрузить настройки. Закройте редактор роли и попробуйте снова."
+            : "Could not load role settings. Reopen the role editor to retry."}
+        </p>
+      ) : null}
+      {environments.isSuccess && availableEnvironments.length === 0 ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {ru
+            ? "Нет готовых окружений проекта. Создайте окружение через существующие настройки рабочих копий."
+            : "No ready project workspaces. Create one through the existing workspace controls."}
+        </p>
+      ) : null}
+      {environment && !hosts.isPending && !hosts.isError && !online ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {ru
+            ? "Машина окружения недоступна. Настройки роли сохранены в черновике."
+            : "The workspace machine is offline. The role draft is preserved."}
+        </p>
+      ) : null}
+      {environment &&
+      provider &&
+      accountBindingId !== null &&
+      (!accountSupported || (!bindings.isPending && !binding)) ? (
+        <p role="alert" className="text-sm text-destructive">
+          {ru
+            ? "Сохранённая привязка недоступна в выбранном окружении. Выберите другую или явно снимите привязку."
+            : "The stored binding is unavailable in this workspace. Choose another or explicitly remove it."}
+        </p>
+      ) : null}
+      {bindings.isSuccess ? (
+        <p className="text-sm text-muted-foreground">
+          {ru
+            ? "Показаны до 200 последних сохранённых привязок этой машины и провайдера. Новые аккаунты здесь не подключаются."
+            : "Showing up to 200 recent captured bindings for this machine and provider. New accounts are not connected here."}
+          {compatibleBindings.length === 0
+            ? ru
+              ? " Сохранённых привязок нет."
+              : " No captured bindings."
+            : ""}
+        </p>
+      ) : null}
+      {environment &&
+      online &&
+      providers.isSuccess &&
+      !providers.isPlaceholderData &&
+      !providers.data.some((item) => item.available) ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {ru ? "Нет доступных провайдеров." : "No available providers."}
+        </p>
+      ) : null}
+      {catalogReady && model && !selectedModel ? (
+        <p role="alert" className="text-sm text-destructive">
+          {ru
+            ? "Выбранная модель больше недоступна. Выберите модель повторно."
+            : "The selected model is no longer available. Select a model again."}
+        </p>
+      ) : null}
+      {catalogReady && models.length === 0 ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {ru
+            ? "В выбранном каталоге нет моделей."
+            : "No models in the selected catalog."}
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex gap-2">
+        <Button
+          disabled={busy || !valid}
+          onClick={() => {
+            setError(null);
+            apply.mutate();
+          }}
+        >
+          {ru ? "Применить к черновику" : "Apply to draft"}
+        </Button>
+        <Button variant="outline" disabled={busy} onClick={onCancel}>
+          {ru ? "Отменить правки исполнителя" : "Cancel role changes"}
+        </Button>
+      </div>
+    </fieldset>
+  );
+}
