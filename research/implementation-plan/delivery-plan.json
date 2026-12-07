@@ -2437,5 +2437,22 @@
     },
     "behavior": "Explicit Workspace actions=false sends a compact literal-text protocol, preserves required BB instructions, blocks action receipts in live/cache/bridge, preserves immutable exchange mode without replay, publishes actual boolean session option and saves exact thread/provider mode in BB_THREAD_STORAGE. Active resume is rejected before mode/tools/publication mutation.",
     "limits": "Source/fake browser tests only; installed SDK181 update and new actual website roundtrip pending. Mandatory project/user instruction payload is unchanged. No real resets or autoreset."
+  },
+  "deepSeekCompatibilityHotfixProof": {
+    "status": "narrow compatible plugin hotfix installed and one new website text roundtrip passed",
+    "sourceCommit": "d97afaefd4023fe6bdc9f8aa49af1a49248b6da5",
+    "baselineSourceCommit": "59f888b6030dae6b0c6f7dbb80bf9bf48b0d3b47",
+    "sdkVersion": "0.6.181",
+    "hostSha256": "31a9682a5cce2379ff4ed6e94d725458779bd947d958ec9f1c6239f12eeecdab",
+    "evidence": "team-implementation/deepseek-sdk181-live-evidence",
+    "backup": "team-implementation/deepseek-sdk181-plugin-backup-r1",
+    "checks": {
+      "builtHostChecks": 4,
+      "builtServerChecks": 3,
+      "newActualWebsiteRoundtrips": 1
+    },
+    "lifecycle": "Both existing DeepSeek threads had no active/background work. Private plugin-file backup; disable awaited, only backend/host artifacts and scoped skill changed, enable succeeded. Frontend/package/profile and existing binding data preserved. User explicitly reconnected the original browser tab.",
+    "observed": "One new literal-text-roundtrip-4 returned the requested Russian text; thread idle, reported workspace-actions=false and pendingValue=null. The earlier closed-session bootstrap failed without retrying its request. No uncertain request was replayed.",
+    "limits": "Only DeepSeek text-mode smoke, not full MW/M2b/M7/M8. Shared desktop cookie jar and old SDK181 routing retained; full account isolation and other WEB providers remain open. Mandatory BB project/user instructions remain in the prompt. No actual reset or autoreset."
   }
 }
