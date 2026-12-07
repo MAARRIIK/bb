@@ -19,8 +19,25 @@ const write = {
 } as const;
 
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(hosts.splice(0).map((host) => host.harness.dispose()));
 });
+
+type BrowserSessionFixture = {
+  id: string;
+  threadId: string;
+  hostId: string;
+  backend: "desktop" | "local";
+  state: "ready" | "stopped" | "closed";
+  createdAt: number;
+  expiresAt: number;
+  desktopTarget?: {
+    hostId: string;
+    instanceId: string;
+    generation: string;
+    tabId: string;
+  };
+};
 
 async function setup(
   executeHost?: (call: {
@@ -45,6 +62,9 @@ async function setup(
   };
   const sessionId = randomUUID();
   let openCount = 0;
+  const browserSessions = new Map<string, BrowserSessionFixture>();
+  let browserListOverride: BrowserSessionFixture[] | null = null;
+  let browserListFailure = false;
   const host = createFakePluginHost({
     pluginId: "provider-deepseek-web",
     experimental_callHostRpc: (call) => {
@@ -97,12 +117,40 @@ async function setup(
             return host.harness.callRpc(input.method, input.input, {
               signal: input.signal,
             });
-          if (input.method === "open")
-            return browserOpenReply(
+          if (input.method === "open") {
+            const opened = browserOpenReply(
               ++openCount === 1 ? sessionId : randomUUID(),
               input.input,
             );
-          if (input.method === "close") return { state: "closed" };
+            const { desktopTarget: _omitted, ...persisted } = opened;
+            browserSessions.set(opened.id, persisted);
+            return opened;
+          }
+          if (input.method === "list") {
+            if (browserListFailure) throw new Error("Browser list failed");
+            const { threadId: listThreadId } = z
+              .object({ threadId: z.string() })
+              .parse(input.input);
+            const source = browserListOverride ?? [...browserSessions.values()];
+            return source
+              .filter((item) => item.threadId === listThreadId)
+              .slice(0, 64);
+          }
+          if (input.method === "close") {
+            const closedInput = z
+              .object({ sessionId: z.string().optional() })
+              .safeParse(input.input);
+            if (closedInput.success && closedInput.data.sessionId) {
+              const existing = browserSessions.get(closedInput.data.sessionId);
+              if (existing) {
+                browserSessions.set(existing.id, {
+                  ...existing,
+                  state: "closed",
+                });
+              }
+            }
+            return { state: "closed" };
+          }
           if (input.method === "run") {
             browserRuns += 1;
             browserScripts.push(
@@ -148,6 +196,13 @@ async function setup(
     setBrowserReply(value: z.infer<typeof webReplySchema>) {
       browserReply = value;
     },
+    setBrowserList(sessions: BrowserSessionFixture[] | null) {
+      browserListOverride = sessions;
+    },
+    failBrowserList(value = true) {
+      browserListFailure = value;
+    },
+    browserSessions: () => [...browserSessions.values()],
   };
 }
 
@@ -176,8 +231,8 @@ function browserOpenReply(id: string, value: unknown) {
     id,
     threadId: input.threadId,
     hostId: input.selection.hostId,
-    backend: "desktop",
-    state: "ready",
+    backend: "desktop" as const,
+    state: "ready" as const,
     createdAt: Date.now(),
     expiresAt: Date.now() + 60_000,
     desktopTarget: {
@@ -724,7 +779,11 @@ describe("DeepSeek Web server policy", () => {
     expect(
       host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
     ).toHaveLength(1);
-    expect(host.harness.sdk.callsTo("plugins.callRpc")).toHaveLength(3);
+    expect(
+      host.harness.sdk
+        .callsTo("plugins.callRpc")
+        .map(([input]) => z.object({ method: z.string() }).parse(input).method),
+    ).toEqual(["open", "list", "run", "run"]);
   });
 
   it.each([
@@ -804,6 +863,7 @@ describe("DeepSeek Web server policy", () => {
         })
         .parse(raw);
       expect(input.pluginId).toBe("browser-automation");
+      if (input.method === "list") return host.browserSessions();
       if (input.method === "run") {
         started = true;
         return new Promise((_resolve, reject) => {
@@ -860,6 +920,7 @@ describe("DeepSeek Web server policy", () => {
     let finishInspection = () => {};
     host.harness.sdk.stub("plugins.callRpc", async (raw: unknown) => {
       const input = z.object({ method: z.string() }).parse(raw);
+      if (input.method === "list") return host.browserSessions();
       if (input.method !== "run") throw new Error("Unexpected browser method");
       if (!inspecting) {
         inspecting = true;
@@ -1719,6 +1780,7 @@ describe("MW2A unsupported v2 records and in-flight context changes", () => {
     host.harness.sdk.stub(
       "plugins.callRpc",
       async (input: { method: string }) => {
+        if (input.method === "list") return host.browserSessions();
         if (input.method !== "run")
           throw new Error("Unexpected browser operation");
         entered();
@@ -2434,4 +2496,188 @@ it("bounds UTF-8 text receipts independently of character count and never resubm
   });
   expect(await host.harness.callRpc("exchange", input)).toEqual(first);
   expect(host.browserRuns()).toBe(1);
+});
+
+describe("DeepSeek Web exchange browser session preflight", () => {
+  const fixedNow = 1_700_000_000_000;
+  const exchangeKey = (text: string) =>
+    `exchanges/${encodeURIComponent(threadId)}/${turnKey}/${createHash("sha256").update(text).digest("hex")}`;
+
+  it.each([
+    { name: "ready", mode: "ready" as const, expectedStatus: "reply" as const },
+    {
+      name: "ready with unrelated local session omitting desktopTarget",
+      mode: "ready-with-unrelated-local" as const,
+      expectedStatus: "reply" as const,
+    },
+    {
+      name: "stopped",
+      mode: "stopped" as const,
+      expectedStatus: "blocked" as const,
+    },
+    {
+      name: "closed",
+      mode: "closed" as const,
+      expectedStatus: "blocked" as const,
+    },
+    {
+      name: "expired",
+      mode: "expired" as const,
+      expectedStatus: "blocked" as const,
+    },
+    {
+      name: "absent",
+      mode: "absent" as const,
+      expectedStatus: "blocked" as const,
+    },
+    {
+      name: "wrongtarget",
+      mode: "wrongtarget" as const,
+      expectedStatus: "blocked" as const,
+    },
+    {
+      name: "listfailure",
+      mode: "listfailure" as const,
+      expectedStatus: "blocked" as const,
+    },
+  ])(
+    "handles new exchange preflight for $name",
+    async ({ mode, expectedStatus }) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(fixedNow);
+      const host = await setup();
+      await connect(host);
+      const opened = host.browserSessions()[0];
+      if (!opened) throw new Error("Expected opened browser session");
+
+      if (mode === "ready-with-unrelated-local") {
+        host.setBrowserList([
+          {
+            id: randomUUID(),
+            threadId,
+            hostId: "host-local",
+            backend: "local",
+            state: "ready",
+            createdAt: fixedNow,
+            expiresAt: fixedNow + 60_000,
+          },
+          opened,
+        ]);
+      } else if (mode === "stopped") {
+        host.setBrowserList([{ ...opened, state: "stopped" }]);
+      } else if (mode === "closed") {
+        host.setBrowserList([{ ...opened, state: "closed" }]);
+      } else if (mode === "expired") {
+        vi.setSystemTime(opened.expiresAt + 1);
+      } else if (mode === "absent") {
+        host.setBrowserList([]);
+      } else if (mode === "wrongtarget") {
+        host.setBrowserList([
+          {
+            ...opened,
+            desktopTarget: {
+              hostId: opened.hostId,
+              instanceId: "desktop-one",
+              generation: "generation-one",
+              tabId: "tab-other",
+            },
+          },
+        ]);
+      } else if (mode === "listfailure") {
+        host.failBrowserList(true);
+      }
+
+      const text = `preflight-${mode}`;
+      const result = await host.harness.callRpc("exchange", {
+        threadId,
+        turnKey,
+        text,
+        replyMode: "text",
+      });
+
+      expect(result).toMatchObject({ status: expectedStatus });
+      if (expectedStatus === "blocked") {
+        expect(result).toMatchObject({
+          status: "blocked",
+          reason: expect.stringMatching(/no message was sent/i),
+        });
+        expect(host.browserRuns()).toBe(0);
+        expect(await host.bb.storage.kv.get(exchangeKey(text))).toBeUndefined();
+      } else {
+        expect(host.browserRuns()).toBe(1);
+      }
+    },
+  );
+
+  it("prioritizes an existing completed exchange receipt even when session metadata is expired or list fails", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(fixedNow);
+    const host = await setup();
+    await connect(host);
+    const opened = host.browserSessions()[0];
+    if (!opened) throw new Error("Expected opened browser session");
+
+    const input = {
+      threadId,
+      turnKey,
+      text: "cached-before-expiry",
+      replyMode: "text" as const,
+    };
+    const first = await host.harness.callRpc("exchange", input);
+    expect(first).toMatchObject({ status: "reply" });
+    const savedBefore = await host.bb.storage.kv.get(exchangeKey(input.text));
+    expect(host.browserRuns()).toBe(1);
+
+    vi.setSystemTime(opened.expiresAt + 1);
+    expect(await host.harness.callRpc("exchange", input)).toEqual(first);
+    expect(host.browserRuns()).toBe(1);
+    expect(await host.bb.storage.kv.get(exchangeKey(input.text))).toEqual(
+      savedBefore,
+    );
+
+    host.failBrowserList(true);
+    expect(await host.harness.callRpc("exchange", input)).toEqual(first);
+    expect(host.browserRuns()).toBe(1);
+    expect(await host.bb.storage.kv.get(exchangeKey(input.text))).toEqual(
+      savedBefore,
+    );
+  });
+
+  it("prioritizes an existing uncertain exchange receipt even when session metadata is expired or list fails", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(fixedNow);
+    const host = await setup();
+    await connect(host);
+    const opened = host.browserSessions()[0];
+    if (!opened) throw new Error("Expected opened browser session");
+
+    host.failBrowser();
+    const input = {
+      threadId,
+      turnKey,
+      text: "uncertain-before-expiry",
+      replyMode: "text" as const,
+    };
+    const first = await host.harness.callRpc("exchange", input);
+    expect(first).toMatchObject({
+      status: "blocked",
+      reason: expect.stringContaining("uncertain"),
+    });
+    const savedBefore = await host.bb.storage.kv.get(exchangeKey(input.text));
+    expect(host.browserRuns()).toBe(1);
+
+    vi.setSystemTime(opened.expiresAt + 1);
+    expect(await host.harness.callRpc("exchange", input)).toEqual(first);
+    expect(host.browserRuns()).toBe(1);
+    expect(await host.bb.storage.kv.get(exchangeKey(input.text))).toEqual(
+      savedBefore,
+    );
+
+    host.failBrowserList(true);
+    expect(await host.harness.callRpc("exchange", input)).toEqual(first);
+    expect(host.browserRuns()).toBe(1);
+    expect(await host.bb.storage.kv.get(exchangeKey(input.text))).toEqual(
+      savedBefore,
+    );
+  });
 });

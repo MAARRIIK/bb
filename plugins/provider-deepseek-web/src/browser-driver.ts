@@ -47,10 +47,55 @@ const read = () => page.evaluate(() => {
   }
   const mainNodes = [...document.querySelectorAll('.ds-assistant-message-main-content')];
   const fallbackNodes = [...document.querySelectorAll('[data-message-author-role="assistant"], [data-role="assistant"]')].filter(element => !element.parentElement?.closest('[data-message-author-role="assistant"], [data-role="assistant"]'));
+  const replyText = root => {
+    const parts = [];
+    const paragraphs = new Set(["P", "PRE", "BLOCKQUOTE", "H1", "H2", "H3", "H4", "H5", "H6"]);
+    const blocks = new Set(["DIV", "SECTION", "ARTICLE", "UL", "OL", "LI", "TABLE", "TR", "HR"]);
+    const walk = node => {
+      if (node.nodeType === 3) {
+        parts.push({ kind: "text", text: (node.textContent || "").replace(/\s+/g, " ") });
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      if (node.tagName === "BR") {
+        parts.push({ kind: "break", lines: 1 });
+        return;
+      }
+      const lines = paragraphs.has(node.tagName) ? 2 : blocks.has(node.tagName) ? 1 : 0;
+      if (lines) parts.push({ kind: "break", lines });
+      if (node.tagName === "PRE") parts.push({ kind: "pre", text: node.textContent || "" });
+      else for (const child of node.childNodes) walk(child);
+      if (lines) parts.push({ kind: "break", lines });
+    };
+    walk(root);
+    let output = "";
+    let pending = 0;
+    let lastPre = false;
+    for (const part of parts) {
+      if (part.kind === "break") {
+        pending = Math.max(pending, part.lines);
+        continue;
+      }
+      let text = part.text;
+      if (part.kind === "text") {
+        if (!output || pending || (!lastPre && output.endsWith(" "))) text = text.replace(/^ +/, "");
+        if (!text) continue;
+      }
+      if (pending && output) {
+        if (!lastPre) output = output.replace(/[ \t]+$/, "");
+        const trailing = output.match(/\n*$/)[0].length;
+        output += "\n".repeat(Math.max(0, pending - trailing));
+      }
+      output += text;
+      pending = 0;
+      lastPre = part.kind === "pre";
+    }
+    return lastPre ? output : output.trimEnd();
+  };
   const replies = (mainNodes.length ? mainNodes : fallbackNodes).map(element => {
     const clone = element.cloneNode(true);
     clone.querySelectorAll('.ds-think-content, [data-testid="thinking"], [data-role="thinking"], button, [role="button"]').forEach(child => child.remove());
-    return { text: (clone.innerText || clone.textContent || "").trim(), id: element.closest("[data-virtual-list-item-key]")?.getAttribute("data-virtual-list-item-key") ?? null };
+    return { text: replyText(clone), id: element.closest("[data-virtual-list-item-key]")?.getAttribute("data-virtual-list-item-key") ?? null };
   });
   const requests = [...document.querySelectorAll('[data-virtual-list-item-key]')].filter(element => visible(element) && !element.querySelector('.ds-assistant-message-main-content, [data-message-author-role="assistant"], [data-role="assistant"]') && !element.matches('[data-message-author-role="assistant"], [data-role="assistant"]')).map(element => {
     const clone = element.cloneNode(true);

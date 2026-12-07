@@ -8,6 +8,7 @@ function fixture(
     url?: string;
     body?: string;
     answer?: string;
+    answerHtml?: string;
     showGeneration?: boolean;
     iconControls?: boolean;
     instantReply?: boolean;
@@ -40,6 +41,7 @@ function fixture(
     context,
   );
   const document = dom.window.document;
+  let replyMarkup: string | null = null;
   const submissions: string[] = [];
   const drafts: string[] = [];
   const writesBeforeReady: string[] = [];
@@ -139,7 +141,10 @@ function fixture(
         thinking.textContent = "This must never be parsed as the answer.";
         const final = document.createElement("div");
         final.className = "ds-assistant-message-main-content";
-        final.textContent = options.answer ?? '{"kind":"final","text":"ready"}';
+        if (options.answerHtml === undefined)
+          final.textContent =
+            options.answer ?? '{"kind":"final","text":"ready"}';
+        else final.append(JSDOM.fragment(options.answerHtml));
         reply.append(thinking, final);
         document.body.append(reply);
         if (options.chatUrlAfterGeneration)
@@ -200,6 +205,9 @@ function fixture(
     get draft() {
       return remainingDraft;
     },
+    get replyMarkup() {
+      return replyMarkup;
+    },
     submissions,
     drafts,
     writesBeforeReady,
@@ -209,6 +217,9 @@ function fixture(
         return JSON.parse(await runInContext(script, context));
       } finally {
         remainingDraft = document.querySelector("textarea")?.value ?? null;
+        replyMarkup =
+          document.querySelector(".ds-assistant-message-main-content")
+            ?.innerHTML ?? null;
         dom.window.close();
       }
     },
@@ -586,4 +597,43 @@ it("bounds text-only answers without submitting another request", async () => {
     reason: expect.stringContaining("bounded reply limit"),
   });
   expect(browser.submissions).toEqual(["bounded text"]);
+});
+
+describe("DeepSeek reply text boundaries", () => {
+  it.each([
+    {
+      name: "paragraph and inline spacing",
+      html: "<p>One <strong>bold</strong> word.</p><p>Two</p>",
+      expected: "One bold word.\n\nTwo",
+    },
+    {
+      name: "preformatted indentation between paragraphs",
+      html: "<p>Code:</p><pre><code>  first\n    second\n</code></pre><p>After</p>",
+      expected: "Code:\n\n  first\n    second\n\nAfter",
+    },
+    {
+      name: "nested block and explicit line breaks with excluded controls",
+      html: '<div>First<span> inline</span><br>line</div><div class="ds-think-content">private reasoning</div><button>Copy</button><div>Last <span>word</span></div>',
+      expected: "First inline\nline\nLast word",
+    },
+    {
+      name: "leading indentation and final newline of a preformatted-only answer",
+      html: "<pre><code>  first\n    second\n</code></pre>",
+      expected: "  first\n    second\n",
+    },
+  ])(
+    "preserves $name without editing the live reply",
+    async ({ html, expected }) => {
+      const browser = fixture({ answerHtml: html });
+      expect(
+        await browser.run(buildExchangeScript("One new request", null, "text")),
+      ).toEqual({
+        status: "reply",
+        reply: { kind: "final", text: expected },
+        conversationUrl: "https://chat.deepseek.com/a/chat/s/test",
+      });
+      expect(browser.replyMarkup).toBe(html);
+      expect(browser.submissions).toEqual(["One new request"]);
+    },
+  );
 });

@@ -2464,6 +2464,25 @@
     "uncertainRequestReplayed": false,
     "limits": "No reconnect between the two new checks. Earlier session-expired failure occurred approximately 31 minutes after a successful reply, consistent with the bounded 30-minute desktop control lease; exact old-session expiry was not captured. The recovered tab differs from the older recorded tab, so preservation of that old conversation is unverified. No lease extension or automatic resend; full MW and account isolation remain open."
   },
+  "deepSeekAvailabilityAndTextProof": {
+    "status": "source verified and narrow installed SDK181 backend updated; new live paragraph reply passed",
+    "evidence": "team-implementation/deepseek-session-format-source-evidence/manifest.json",
+    "backup": "team-implementation/deepseek-sdk181-plugin-backup-r2",
+    "checks": {
+      "preflightSemanticRed": 6,
+      "preflightGreen": 10,
+      "textBoundarySemanticRed": 4,
+      "textBoundaryGreen": 4,
+      "fullPluginPassed": 194,
+      "typecheckAndTypedLintTasks": 2,
+      "sdk181BackendArtifactChecks": 5,
+      "liveParagraphReplySequence": 97,
+      "liveCompletedSequence": 98
+    },
+    "behavior": "New exchanges check exact attached-session availability before journal/run; saved receipts retain priority and uncertain submissions never replay. Detached DOM extraction preserves paragraphs, line breaks and preformatted indentation without editing the live answer. A real new reply returned PARAGRAPH_ALPHA and PARAGRAPH_BETA separated by a blank line.",
+    "installation": "Private backup, idle DeepSeek threads, awaited disable/enable; only server.js and its source map changed. SDK181 metadata, host bundle, frontend and profile unchanged; same dedicated tab and current conversation URL retained on explicit reconnect.",
+    "limits": "Desktop leases remain bounded and require explicit reconnect after expiry. Metadata preflight is availability, not website account/quota authority. Full MW/M2b/M7/M8 remain open. No real resets or autoreset."
+  },
   "usageRefreshIdentitySourceProof": {
     "status": "bounded source fix and quota UI conformance; M6 still in progress",
     "patchSha256": "c67099bf282ddac1b90f26427e8ab8e5a72a48139106613986572ed87ac8d02f",

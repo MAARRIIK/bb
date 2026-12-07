@@ -71,6 +71,22 @@ function admittedSession(
     );
   return session;
 }
+const browserAvailabilitySession = z.object({
+  id: z.string().uuid(),
+  threadId: z.string().min(1),
+  hostId: z.string().min(1),
+  backend: z.enum(["desktop", "local"]),
+  state: z.enum(["ready", "stopped", "closed"]),
+  expiresAt: z.number().int(),
+  desktopTarget: z
+    .object({
+      hostId: z.string().min(1),
+      instanceId: z.string().min(1),
+      generation: z.string().min(1),
+      tabId: z.string().min(1),
+    })
+    .optional(),
+});
 const browserExchange = z.union([
   exchangeOutputSchema.options[0].extend({
     conversationUrl: z
@@ -347,9 +363,7 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
     return work;
   }
 
-  async function workspace(
-    threadId: string,
-  ): Promise<
+  async function workspace(threadId: string): Promise<
     Awaited<ReturnType<typeof bb.sdk.environments.get>> & {
       path: string;
       webProviderId: typeof PROVIDER_ID;
@@ -420,6 +434,39 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
         { cause: error },
       );
     }
+  }
+
+  async function browserReady(
+    threadId: string,
+    current: z.infer<typeof bindingSchema>,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const sessions = await bb.sdk.plugins.callRpc({
+      pluginId: "browser-automation",
+      method: "list",
+      input: { threadId },
+      outputSchema: z.array(browserAvailabilitySession).max(64),
+      signal,
+    });
+    signal.throwIfAborted();
+    const matching = sessions.filter(
+      (session) => session.id === current.sessionId,
+    );
+    if (matching.length !== 1) return false;
+    const session = matching[0];
+    return (
+      session !== undefined &&
+      session.state === "ready" &&
+      session.expiresAt > Date.now() &&
+      session.threadId === threadId &&
+      session.hostId === current.hostId &&
+      session.backend === "desktop" &&
+      (session.desktopTarget === undefined ||
+        (session.desktopTarget.hostId === current.hostId &&
+          session.desktopTarget.instanceId === current.instanceId &&
+          session.desktopTarget.generation === current.generation &&
+          session.desktopTarget.tabId === current.tabId))
+    );
   }
 
   async function browserRun(
@@ -914,6 +961,31 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
                 "This browser exchange may already have been sent. Inspect the existing conversation; automatic resubmission is refused.",
               );
         }
+        let ready: boolean;
+        try {
+          ready = await browserReady(threadId, current, activeSignal);
+        } catch {
+          activeSignal.throwIfAborted();
+          return blocked(
+            "Browser session availability could not be confirmed. Reconnect explicitly before a new request; no message was sent.",
+          );
+        }
+        if (!ready)
+          return blocked(
+            "The dedicated browser session is stopped, expired or changed. Reconnect explicitly before a new request; no message was sent.",
+          );
+        const availableBinding = await binding(threadId);
+        const availableEnvironment = await workspace(threadId);
+        activeSignal.throwIfAborted();
+        if (
+          availableBinding === null ||
+          JSON.stringify(availableBinding) !== JSON.stringify(current) ||
+          JSON.stringify(workspaceIdentity(availableEnvironment)) !==
+            JSON.stringify(workspaceSnapshot)
+        )
+          return blocked(
+            "The browser route or workspace changed during its availability check. No message was sent.",
+          );
         const script = buildExchangeScript(
           text,
           current.conversationUrl,
