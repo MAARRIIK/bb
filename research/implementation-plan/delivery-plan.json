@@ -64,7 +64,14 @@
       "sourceCheckpoint": {
         "commit": "bed6f686dc4fa3ea726323eba980068634d177d6",
         "verifiedScope": "Private native sign-in plus owner-scoped public server/SDK/CLI snapshots, no-store and guarded revoke/capture. Server79/final ownerHTTP9/CLI5/SDK6/contract1; package types/lint and server/SDK/CLI builds passed; independent review closed plugin-revoke P1. Public start OFF.",
-        "remaining": "Native orphan retirement/restart adoption, three actual accounts, UI and full conformance; public start remains OFF until security/recovery acceptance."
+        "remaining": "Native orphan retirement/restart adoption, three actual accounts, UI and full conformance; public start remains OFF until security/recovery acceptance.",
+        "additionalSourceCheckpoints": [
+          {
+            "commit": "b5eace2a",
+            "verifiedScope": "Auth worker deadline actual 21 checks plus 4 types/lint checks. Packaged 8 checks are TMP-only. Evidence: team-implementation/m2b-auth-worker-deadline-evidence/.",
+            "limits": "V2/session195/private wire, DB33 plus populated migration1, and identity21/65 remain TMP-only and are not promoted. No live auth or reset; M2b remains in_progress."
+          }
+        ]
       }
     },
     {
@@ -470,6 +477,18 @@
             "verifiedScope": "Bounded rejected-stage rework for the same chief after reading full source20k and original spec9k in checks (not product limits). Success D2→explicit final→M3 result once; exhaustion Stop ACK precedes physical failed team queue and creates no root/origin result receipt; next ordinary origin request is admitted once. Success dependencies unchanged. DB36 focused/full DB1230; SERVER connected12 includes legacy7 plus G1 five; Guide76, types/lint/build passed. Independent review ad420478… found no issues across exact six source hashes.",
             "evidence": "team-implementation/m4-rework-producer-evidence/; team-implementation/m4-rework-delegation-evidence/; team-implementation/m4-g1-server-evidence/",
             "limits": "Bounded source proof only. Public graph remains OFF; no actual native SDK/live/install proof; full M4 remains open."
+          },
+          {
+            "commits": ["199c2676"],
+            "verifiedScope": "G2 DATA access layer actual 37/37 source checks and 4 DB/server types/lint checks. Full DB1282 plus legacy158 are TMP-only, overlapping counts and not additive.",
+            "evidence": "team-implementation/m4-g2-dal-evidence/",
+            "limits": "DAL checkpoint alone did not establish producer execution."
+          },
+          {
+            "commits": ["199c2676", "7698a8c7"],
+            "verifiedScope": "Bounded sequential cycles producer source proof: SERVER18/18 PASS (exit0), exact9 changed files; root final types/lint2 PASS (`m4-g2-server-source-final-types-lint.log`). Server source build3 passed earlier on exact6 unchanged files.",
+            "evidence": "team-implementation/m4-g2-server-evidence/; team-implementation/m4-g2-server-source-final-tests.json; team-implementation/m4-g2-server-source-final-tests.log; team-implementation/m4-g2-server-source-checks.log; team-implementation/m4-g2-server-source-final-types-lint.log; team-implementation/m4-g2-plugin-guide-checks.log",
+            "limits": "Bounded sequential cycles only. Public graph remains OFF; general G3 fanout/join/nested/workspace policy, native SDK proof, and full M4 remain open."
           }
         ]
       }
