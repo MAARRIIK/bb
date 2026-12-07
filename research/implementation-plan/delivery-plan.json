@@ -449,7 +449,7 @@
         "commit": "c004ea80",
         "verifiedScope": "Sequential same-chief review of D/F, atomic verified outcome and F/final reservation, exact native source/claims, full stored failure context and explicit final through existing M3 once. DB1186/focused56 overlap; server connected5, final coordinator rerun5, types/lint and independent review passed. Earlier delegation/Stop checkpoints remain3c4e3c13/a40fc143. Separate controlled-native same-conversation context refresh/request-identity checked in 63f14d90 + fix 11c8349b: 437 passed, 1 Linux skip, 0 failed; original orphan WIP remains RED and excluded. Bounded rejected-stage rework separately verified in 38d39278/806f14f2/d5835635: same-chief bounded rework; full source20k/original spec9k read in checks (not product limits). Success D2→explicit final→M3 result once. Exhaustion Stop ACK precedes physical failed team queue and creates no root/origin receipt; next ordinary origin request is admitted once. Success dependencies unchanged. DB36 focused/full DB1230; SERVER12 (legacy7+G1 five), Guide76, type/lint/build passed. Independent review had no findings across six exact hashes.",
         "evidence": "team-implementation/m4-same-chief-data-final/manifest.json; team-implementation/m4-same-chief-server-final-manifest.json; team-implementation/m4-same-chief-final-independent-review.json; team-implementation/m4-same-chief-coordinator-final.json",
-        "remaining": "General cycles/fanout/join/nested regions/workspace policy before public graph or complete M4; public graph remains OFF.",
+        "remaining": "G3 domain/compiler-static-metadata proof is bounded; next integrate G3 DATA/server paths. General fanout/join/nested regions/workspace policy, actual native overlap, public graph, and full M4 remain open. M2b V2 remains pending; public graph stays OFF.",
         "additionalSourceCheckpoints": [
           {
             "commits": [
@@ -489,6 +489,12 @@
             "verifiedScope": "Bounded sequential cycles producer source proof: SERVER18/18 PASS (exit0), exact9 changed files; root final types/lint2 PASS (`m4-g2-server-source-final-types-lint.log`). Server source build3 passed earlier on exact6 unchanged files.",
             "evidence": "team-implementation/m4-g2-server-evidence/; team-implementation/m4-g2-server-source-final-tests.json; team-implementation/m4-g2-server-source-final-tests.log; team-implementation/m4-g2-server-source-checks.log; team-implementation/m4-g2-server-source-final-types-lint.log; team-implementation/m4-g2-plugin-guide-checks.log",
             "limits": "Bounded sequential cycles only. Public graph remains OFF; general G3 fanout/join/nested/workspace policy, native SDK proof, and full M4 remain open."
+          },
+          {
+            "commits": ["6a955357"],
+            "verifiedScope": "G3 domain/compiler-static-metadata source proof: DOMAIN594/594 and types/lint2 passed; independent R2 review /tmp/m4-g3-domain-independent-review-r2.json (0aeb…) had no findings. Old three compiler implementations preserved byte-for-byte; private controller fanout-v1 caps at 1/2.",
+            "evidence": "team-implementation/m4-g3-domain-evidence/; team-implementation/m4-g3-domain-source-final-tests.json; team-implementation/m4-g3-domain-source-final-tests.log; team-implementation/m4-g3-domain-source-final-types-lint.log",
+            "limits": "Compiler/static metadata only. No public graph, actual native overlap, or DAL integration proof. M4/all41 remain open; public graph OFF. Next: G3 DATA/server connected integration; M2b V2 remains pending."
           }
         ]
       }
