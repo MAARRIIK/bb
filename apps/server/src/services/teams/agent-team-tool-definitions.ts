@@ -114,7 +114,7 @@ export const AGENT_TEAM_TOOLS: DynamicTool[] = [
   {
     name: AGENT_TEAM_TOOL_NAMES.results,
     description:
-      "Read a bounded page of child results and confirmed cancellations included in your current team continuation. Use the independent returned cursors to inspect additional pages. Reports remain unverified until explicitly reviewed with managed_verify.",
+      "Read a bounded page of child results and confirmed cancellations included in your current team continuation. An admitted rework stage also receives its exact rejected predecessor and full original business activation in reworkContext; other stages cannot read that source. Use the independent returned cursors to inspect additional pages. Reports remain unverified until explicitly reviewed with managed_verify.",
     inputSchema: z.toJSONSchema(agentTeamResultsInputSchema),
     presentation: {
       label: {

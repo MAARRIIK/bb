@@ -16,6 +16,8 @@ a revision tombstone. Accepted chats keep their frozen settings. Read responses
 include account binding IDs but no account identity or credentials. Configuration routes
 require owner access and reject machine credentials.
 
+Internal controller experiments use frozen compiler and route receipts; they do not add a public graph launch method. Public graph promotion still requires independent acceptance of rework and cycle limits, exact predecessor access, exhausted launches without a root result, and physical Stop acknowledgments before queue settlement.
+
 Before stabilization, audit UI/SDK/CLI parity, cross-project access, stale
 definition/binding conflicts, detach/reattach ABA protection and durable
 accepted-request isolation. Docs: Plugin Guide, The bb SDK.

@@ -4,12 +4,18 @@ import {
   getAgentTeamGraphScopeByRequest,
   getThread,
   registerAgentTeamControllerGraphScopeInTransaction,
+  registerAgentTeamControllerReworkGraphScopeInTransaction,
+  requireAgentTeamControllerGraphChatLaunchForStartInTransaction,
+  recordAgentTeamControllerGraphChatLaunchRunningInTransaction,
   requireAgentTeamTaskExecutionContext,
   reserveAgentTeamControllerBootstrapInTransaction,
   setThreadStartupContext,
   type DbTransaction,
 } from "@bb/db";
-import { compileAgentTeamControllerVertical } from "@bb/domain";
+import {
+  compileAgentTeamControllerVertical,
+  compileAgentTeamControllerReworkVertical,
+} from "@bb/domain";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
 import { createThreadRecord } from "../threads/thread-create-helpers.js";
 import { requestQueuedMessageDispatch } from "../threads/queued-message-dispatch.js";
@@ -19,17 +25,68 @@ import type { PendingThreadStartContext } from "../threads/dispatch-attempt.js";
 type GraphDeps = LoggedPendingInteractionWorkSessionDeps;
 type BootstrapArgs = Parameters<typeof requireAgentTeamTaskExecutionContext>[1];
 
-function contextForBootstrap(tx: DbTransaction, args: BootstrapArgs) {
+type CompilerVersion = Parameters<
+  typeof requireAgentTeamControllerGraphChatLaunchForStartInTransaction
+>[2];
+type BootstrapAdmission = {
+  compilerVersion: CompilerVersion;
+  launchId: string | null;
+};
+
+function contextForBootstrap(
+  tx: DbTransaction,
+  args: BootstrapArgs,
+  admission: BootstrapAdmission,
+) {
   const context = requireAgentTeamTaskExecutionContext(tx, args);
   if (context.request.permissionCeiling === null)
     throw new AgentTeamStateError(
       "invalid",
       "Controller execution needs its accepted request permission ceiling",
     );
-  compileAgentTeamControllerVertical({
+  const previous = getAgentTeamGraphScopeByRequest(tx, {
+    requestId: context.request.id,
+    requestGeneration: context.request.generation,
+  });
+  if (
+    previous !== null &&
+    previous.compilerVersion !== admission.compilerVersion
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "An existing controller scope cannot change its stored compiler",
+    );
+  if (admission.launchId !== null) {
+    const launch =
+      requireAgentTeamControllerGraphChatLaunchForStartInTransaction(
+        tx,
+        admission.launchId,
+        admission.compilerVersion,
+      );
+    if (
+      launch.request.id !== context.request.id ||
+      launch.task.id !== context.task.id ||
+      launch.launch.rootTaskGeneration !== context.task.generation ||
+      launch.launch.admissionRequestGeneration !== context.request.generation
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Graph chat bootstrap differs from its admitted root",
+      );
+  }
+  const compile =
+    admission.compilerVersion === "controller-sequential-rework-v1"
+      ? compileAgentTeamControllerReworkVertical
+      : compileAgentTeamControllerVertical;
+  const compiled = compile({
     definition: context.request.snapshot,
     requestPermissionCeiling: context.request.permissionCeiling,
   });
+  if (compiled.version !== admission.compilerVersion)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph bootstrap compiler differs from its explicit admission",
+    );
   if (
     context.task.parentTaskId !== null ||
     context.task.roleId !== context.request.snapshot.entryRoleId
@@ -56,9 +113,10 @@ function contextForBootstrap(tx: DbTransaction, args: BootstrapArgs) {
 function bindBootstrap(
   tx: DbTransaction,
   args: BootstrapArgs,
+  admission: BootstrapAdmission,
   controlThreadId?: string,
 ) {
-  const context = contextForBootstrap(tx, args);
+  const context = contextForBootstrap(tx, args, admission);
   const previous = getAgentTeamGraphScopeByRequest(tx, {
     requestId: context.request.id,
     requestGeneration: context.request.generation,
@@ -76,7 +134,9 @@ function bindBootstrap(
     previous ??
     (controlThreadId === undefined
       ? null
-      : registerAgentTeamControllerGraphScopeInTransaction(tx, {
+      : (admission.compilerVersion === "controller-sequential-rework-v1"
+          ? registerAgentTeamControllerReworkGraphScopeInTransaction
+          : registerAgentTeamControllerGraphScopeInTransaction)(tx, {
           requestId: context.request.id,
           requestGeneration: context.request.generation,
           ownerTaskId: context.task.id,
@@ -97,6 +157,13 @@ function bindBootstrap(
     decisionId: prepared.decision.id,
     now: Date.now(),
   });
+  if (admission.launchId !== null)
+    recordAgentTeamControllerGraphChatLaunchRunningInTransaction(tx, {
+      launchId: admission.launchId,
+      executionId: bound.execution.id,
+      now: Date.now(),
+      compilerVersion: admission.compilerVersion,
+    });
   if (bound.created) {
     const thread = getThread(tx, bound.execution.threadId);
     if (thread?.status !== "pending")
@@ -129,13 +196,14 @@ function bindBootstrap(
   };
 }
 
-export function bootstrapAgentTeamControllerGraph(
+function bootstrapControllerGraph(
   deps: GraphDeps,
   args: BootstrapArgs,
+  admission: BootstrapAdmission,
 ) {
   const prepared = deps.db.transaction(
     (tx) => {
-      const context = contextForBootstrap(tx, args);
+      const context = contextForBootstrap(tx, args, admission);
       const existing = getAgentTeamGraphScopeByRequest(tx, {
         requestId: context.request.id,
         requestGeneration: context.request.generation,
@@ -169,7 +237,7 @@ export function bootstrapAgentTeamControllerGraph(
           visibility: "visible",
         },
         beforeCommit: ({ tx, threadId }) => {
-          bindBootstrap(tx, args, threadId);
+          bindBootstrap(tx, args, admission, threadId);
         },
       });
     } catch (error) {
@@ -181,13 +249,60 @@ export function bootstrapAgentTeamControllerGraph(
       replayed = true;
     }
   }
-  const result = deps.db.transaction((tx) => bindBootstrap(tx, args), {
-    behavior: "immediate",
-  });
+  const result = deps.db.transaction(
+    (tx) => bindBootstrap(tx, args, admission),
+    {
+      behavior: "immediate",
+    },
+  );
   deps.hub.notifyThread(result.threadId, ["queue-changed"]);
   requestQueuedMessageDispatch(deps, {
     kind: "thread-ready",
     threadId: result.threadId,
   });
   return { ...result, replayed };
+}
+
+export function bootstrapAgentTeamControllerGraph(
+  deps: GraphDeps,
+  args: BootstrapArgs,
+) {
+  return bootstrapControllerGraph(deps, args, {
+    compilerVersion: "controller-sequential-v1",
+    launchId: null,
+  });
+}
+
+export function bootstrapAgentTeamControllerReworkGraph(
+  deps: GraphDeps,
+  args: BootstrapArgs,
+) {
+  return bootstrapControllerGraph(deps, args, {
+    compilerVersion: "controller-sequential-rework-v1",
+    launchId: null,
+  });
+}
+
+export function bootstrapAgentTeamControllerGraphChatLaunch(
+  deps: GraphDeps,
+  args: { launchId: string; compilerVersion: CompilerVersion },
+) {
+  const admitted = deps.db.transaction(
+    (tx) =>
+      requireAgentTeamControllerGraphChatLaunchForStartInTransaction(
+        tx,
+        args.launchId,
+        args.compilerVersion,
+      ),
+    { behavior: "immediate" },
+  );
+  return bootstrapControllerGraph(
+    deps,
+    {
+      taskId: admitted.task.id,
+      taskGeneration: admitted.launch.rootTaskGeneration,
+      requestGeneration: admitted.launch.admissionRequestGeneration,
+    },
+    { compilerVersion: args.compilerVersion, launchId: args.launchId },
+  );
 }

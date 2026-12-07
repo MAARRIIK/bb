@@ -9,6 +9,7 @@ import {
   agentTeamTaskResults,
   getAgentTeamTask,
   getAgentTeamGraphInputDisposition,
+  getAgentTeamControllerReworkSourceResult,
   getAgentTeamExecutionByTask,
   getThread,
   listAgentTeamCancellationsForInput,
@@ -348,7 +349,26 @@ function verifyOperation(
         requestAgentTeamGraphMaterialization(deps);
       dispatchAgentTeamContinuations(deps, verified.wakeThreadIds);
     });
+    const reworkDisposition = verified.reworkDisposition;
+    const diagnostic =
+      reworkDisposition === null
+        ? null
+        : reworkDisposition.kind === "reserved"
+          ? {
+              code: "rework_reserved" as const,
+              message:
+                "One rework stage is reserved. End this review turn so the new stage can run. This report remains rejected.",
+            }
+          : {
+              code: "rework_budget_exhausted" as const,
+              message:
+                "Rework budget exhausted: " +
+                reworkDisposition.exceeded.join(", ") +
+                ". No stage was created. End this review turn; no root report is authorized.",
+            };
     return {
+      reworkDisposition,
+      diagnostic,
       operation: "verify" as const,
       taskId: verified.result.taskId,
       resultId: verified.result.id,
@@ -391,14 +411,19 @@ function resultsOperation(
   input: z.infer<typeof agentTeamResultsInputSchema>,
 ) {
   const caller = requireCaller(tx, callerArgs);
-  if (caller.input.kind !== "child-results")
+  const reworkSource = getAgentTeamControllerReworkSourceResult(
+    tx,
+    caller.input.id,
+  );
+  if (caller.input.kind !== "child-results" && reworkSource === null)
     throw new AgentTeamStateError(
       "invalid",
-      "Reports are available only in the current child-results continuation",
+      "Reports require the current child-results continuation or its exact admitted rework predecessor",
     );
   if (
     (input.afterResultId !== undefined &&
-      !caller.input.resultIds.includes(input.afterResultId)) ||
+      !caller.input.resultIds.includes(input.afterResultId) &&
+      reworkSource?.result.id !== input.afterResultId) ||
     (input.afterCancellationId !== undefined &&
       !caller.input.cancellationIds.includes(input.afterCancellationId))
   )
@@ -406,13 +431,25 @@ function resultsOperation(
       "invalid",
       "The report cursor does not belong to this managed input",
     );
-  const results = listAgentTeamResultsForInput(tx, {
+  const ownedResults = listAgentTeamResultsForInput(tx, {
     inputId: caller.input.id,
     limit: input.limit + 1,
     ...(input.afterResultId === undefined
       ? {}
       : { afterResultId: input.afterResultId }),
   });
+  const results = [
+    ...new Map(
+      [
+        ...ownedResults,
+        ...(reworkSource !== null &&
+        (input.afterResultId === undefined ||
+          reworkSource.result.id > input.afterResultId)
+          ? [reworkSource.result]
+          : []),
+      ].map((result) => [result.id, result]),
+    ).values(),
+  ].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const cancellations = listAgentTeamCancellationsForInput(tx, {
     inputId: caller.input.id,
     limit: input.limit + 1,
@@ -424,8 +461,20 @@ function resultsOperation(
     operation: "results" as const,
     inputId: caller.input.id,
     results: results.slice(0, input.limit),
+    reworkContext:
+      reworkSource === null
+        ? null
+        : {
+            sourceResultId: reworkSource.result.id,
+            activation: reworkSource.activation,
+          },
     cancellations: cancellations.slice(0, input.limit),
-    totalResults: caller.input.resultIds.length,
+    totalResults:
+      caller.input.resultIds.length +
+      (reworkSource !== null &&
+      !caller.input.resultIds.includes(reworkSource.result.id)
+        ? 1
+        : 0),
     totalCancellations: caller.input.cancellationIds.length,
     nextResultId:
       results.length > input.limit ? results[input.limit - 1]!.id : null,

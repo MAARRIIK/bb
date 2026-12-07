@@ -1,7 +1,11 @@
+import { eq } from "drizzle-orm";
 import { requestAgentTeamGraphMaterialization } from "./agent-team-graph-materialize.js";
 import { z } from "zod";
 import {
   AgentTeamStateError,
+  agentTeamGraphDecisions,
+  getAgentTeamGraphScopeByRequest,
+  getAgentTeamControllerCurrentReworkDisposition,
   afterCommit,
   closeAgentTeamChatLaunchInTransaction,
   getAgentTeamChatLaunchByRequest,
@@ -42,6 +46,7 @@ import {
   projectAgentTeamChatLaunchStatus,
   projectAgentTeamChatRequestStatus,
   projectAgentTeamChatThreadStatus,
+  projectAgentTeamReworkExhaustedDiagnostic,
 } from "./agent-team-chat-status.js";
 
 type TerminalInput = ReturnType<
@@ -92,6 +97,64 @@ function closeReportedLaunch(
     );
 }
 
+function closeExhaustedReworkLaunch(
+  tx: DbTransaction,
+  entry: TerminalInput,
+  notifier: DbNotifier | null,
+  deps: LoggedPendingInteractionWorkSessionDeps | undefined,
+): void {
+  if (entry.task.parentTaskId !== null) return;
+  const launch = getAgentTeamChatLaunchByRequest(tx, entry.task.requestId);
+  if (
+    launch === null ||
+    launch.workClosedAt !== null ||
+    launch.settledAt !== null
+  )
+    return;
+  const scope = getAgentTeamGraphScopeByRequest(tx, {
+    requestId: entry.task.requestId,
+    requestGeneration: entry.input.requestGeneration,
+  });
+  if (
+    scope === null ||
+    scope.phase !== "blocked" ||
+    scope.currentControlInputId !== entry.input.id
+  )
+    return;
+  const decision = tx
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(eq(agentTeamGraphDecisions.targetInputId, entry.input.id))
+    .get();
+  if (
+    decision === undefined ||
+    decision.scopeId !== scope.id ||
+    decision.kind !== "review" ||
+    decision.state !== "bound" ||
+    decision.capacityState !== "released"
+  )
+    return;
+  const disposition = getAgentTeamControllerCurrentReworkDisposition(
+    tx,
+    scope.id,
+  );
+  if (disposition?.kind !== "budget-exhausted") return;
+  projectAgentTeamReworkExhaustedDiagnostic(tx, notifier, {
+    scopeId: scope.id,
+    inputId: entry.input.id,
+  });
+  closeAgentTeamChatLaunchInTransaction(tx, {
+    launchId: launch.id,
+    reason: "launch-failed",
+    now: Date.now(),
+  });
+  projectAgentTeamChatLaunchStatus(tx, notifier, launch.id);
+  if (deps !== undefined)
+    afterCommit(tx, () =>
+      requestAgentTeamChatLaunchReconciliation(deps, launch.id),
+    );
+}
+
 function reconcileInput(
   tx: DbTransaction,
   entry: TerminalInput,
@@ -105,6 +168,7 @@ function reconcileInput(
     now: Date.now(),
   });
   if (controller.handled) {
+    closeExhaustedReworkLaunch(tx, entry, originNotifier, deps);
     if (deps !== undefined && controller.decisionIds.length > 0)
       afterCommit(tx, () => requestAgentTeamGraphMaterialization(deps));
     return controller.wakeThreadIds;
