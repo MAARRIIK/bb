@@ -250,6 +250,11 @@ describe("desktop preload browser API", () => {
 
   it("exposes only the typed browser commands and forwards them over fixed channels", async () => {
     const attachRequest = {
+      expectedTarget: {
+        hostId: "selected-host",
+        instanceId: "selected-profile",
+        generation: "selected-generation",
+      },
       threadId: "thread-1",
       existingOnly: true as const,
       tabId: "browser:a",

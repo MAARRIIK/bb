@@ -1,3 +1,5 @@
+import { WebProviderSetup } from "./WebProviderSetup";
+import { isWebProvider } from "@/lib/web-provider-options";
 import {
   useCallback,
   useEffect,
@@ -351,6 +353,7 @@ async function closeAbandonedSignInTerminals({
 }
 
 function AgentStepContainer({
+  webSetupActive,
   chrome,
   entry,
   hostId,
@@ -361,6 +364,7 @@ function AgentStepContainer({
   onContinue,
 }: {
   chrome: StepChrome;
+  webSetupActive: boolean;
   entry: OnboardingEntry;
   hostId: string | null;
   hostConnected: boolean;
@@ -674,23 +678,33 @@ function AgentStepContainer({
       primaryDisabled={statesLoading && !statesLoad.timedOut}
       onPrimary={onContinue}
     >
-      <AgentStep
-        machineName={hostName}
-        agents={agents}
-        loadFailed={loadFailed}
-        onSignIn={(providerId) => void startSignIn(providerId)}
-        onInstall={(providerId) => void startInstall(providerId)}
-        onCancelSignIn={(providerId) => signIns.end(providerId)}
-        onRetryCheck={(providerId) => recheck([providerId])}
-        onRecheck={() => {
-          statesLoad.restart();
-          if (checks.length === 0) {
-            void restartSystemProviderStatesLoad({ queryClient, hostId });
-            return;
+      <section aria-label="CLI">
+        <h3 className="mb-3 text-sm font-semibold">CLI</h3>
+        <AgentStep
+          machineName={hostName}
+          agents={
+            agents?.filter(
+              (agent) => !("id" in agent) || !isWebProvider(agent.id),
+            ) ?? null
           }
-          recheck(failedAgentProviderIds(rows, checks));
-        }}
-      />
+          loadFailed={loadFailed}
+          onSignIn={(providerId) => void startSignIn(providerId)}
+          onInstall={(providerId) => void startInstall(providerId)}
+          onCancelSignIn={(providerId) => signIns.end(providerId)}
+          onRetryCheck={(providerId) => recheck([providerId])}
+          onRecheck={() => {
+            statesLoad.restart();
+            if (checks.length === 0) {
+              void restartSystemProviderStatesLoad({ queryClient, hostId });
+              return;
+            }
+            recheck(failedAgentProviderIds(rows, checks));
+          }}
+        />
+      </section>
+      {webSetupActive ? (
+        <WebProviderSetup hostId={hostId} hostConnected={hostConnected} />
+      ) : null}
     </OnboardingLayout>
   );
 }
@@ -1355,6 +1369,7 @@ export function OnboardingFlow({
     case "agent":
       return (
         <AgentStepContainer
+          webSetupActive={!closing}
           chrome={chrome}
           entry={entry}
           hostId={hostId}

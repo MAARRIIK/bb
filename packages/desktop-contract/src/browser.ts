@@ -123,6 +123,7 @@ export const bbDesktopBrowserAttachRequestSchema = z
     threadId: z.string().min(1),
     url: z.string().max(BB_DESKTOP_BROWSER_MAX_URL_LENGTH),
     existingOnly: z.literal(true).optional(),
+    expectedTarget: bbDesktopBrowserTargetSchema.optional(),
     bounds: bbDesktopBrowserViewBoundsSchema,
     visible: z.boolean(),
   })

@@ -518,3 +518,39 @@ describe("OnboardingFlow", () => {
     expect(await toasterPlacement()).toBe("top-center");
   });
 });
+
+it("offers CLI and four manual WEB sign-ins independently without starting CLI or a conversation", () => {
+  renderFlow({ initialStep: "agent", catalog: ["codex"], cachedStates: [] });
+  const cli = screen.getByRole("region", { name: "CLI" });
+  const web = screen.getByRole("region", {
+    name: "WEB (priority for free models)",
+  });
+  expect(
+    cli.compareDocumentPosition(web) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  for (const name of ["Claude Web", "Kimi Web", "Qwen Web", "DeepSeek Web"])
+    expect(
+      within(web)
+        .getByRole("button", { name: name + " · Sign in on the website" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+  expect(
+    sdkCalls.some((call) => /signIn|createThread|sendMessage/.test(call)),
+  ).toBe(false);
+});
+
+it("unmounts manual WEB setup as soon as the guide starts closing while preserving CLI", () => {
+  const { setClosing } = renderFlow({
+    initialStep: "agent",
+    catalog: ["codex"],
+    cachedStates: [],
+  });
+  expect(
+    screen.getByRole("region", { name: "WEB (priority for free models)" }),
+  ).toBeTruthy();
+  setClosing(true);
+  expect(
+    screen.queryByRole("region", { name: "WEB (priority for free models)" }),
+  ).toBeNull();
+  expect(screen.getByRole("region", { name: "CLI" })).toBeTruthy();
+});

@@ -591,7 +591,12 @@
       "gate": "Prepared branch diff integrated; provider contracts, fake browser failures and manual-login UI tested; no password automation",
       "status": "planned",
       "features": ["F21", "F40"],
-      "taskKey": "AIDE-17"
+      "taskKey": "AIDE-17",
+      "sourceCheckpoint": {
+        "verifiedScope": "MW1 final14 exact source files archived in team-implementation/mw1-final-source-evidence/final-manifest.json and team-implementation/mw1-final-source-evidence/independent-review.json (manifest ac74…, patch f558…, review 89d47a18…) found no blocking findings. Repo checks app56/56, contract17/17, types3 tasks, lint1958 files 0 errors/0 warnings, build exit0 compiler enabled (cache EPERM and chunk warnings only). Native IPC24 reused exact-identical files plus isolated test from /tmp/mw1-atomic-exec-r1; Electron mocked. UI exposes manual entries for Claude Web/Kimi Web/Qwen Web/DeepSeek Web.",
+        "evidence": "team-implementation/mw1-source-tests.json; team-implementation/mw1-source-contract-tests.json; team-implementation/mw1-source-types.log; team-implementation/mw1-source-lint.log; team-implementation/mw1-source-build.log",
+        "limits": "MW1 is a manual-entry UI slice only: no routable provider catalog, private profile, proven account/session isolation, installed native/browser proof, or completed login. MW remains planned/incomplete; M5 remains in_progress. Next MW2/UI needs routing contracts/catalog, private profile and account/host/session isolation plus manual login/cancel/status/logout. M2b V2/session contract remains pending where required. No password automation."
+      }
     },
     {
       "id": "M7",
@@ -1335,9 +1340,9 @@
       "id": "F21",
       "feature": "WEB-подключения",
       "milestones": ["MW", "M5", "M7"],
-      "existingService": "По подтверждённому контексту координатора prepared branch bb-provider-connections с manual login уже reviewed, но не integrated в bb-ide-design. Это обязательная авторизованная часть плана, а не новый вопрос о необходимости WEB.",
+      "existingService": "MW1 final14 manual website onboarding UI source slice integrated from the prepared WEB work; this is not provider routing or completed login.",
       "implementationWork": "Интеграция уже разрешённой prepared WEB branch с отдельной вкладкой и manual flow; account/host/session guards; password autofill остаётся отключённым.",
-      "remainingGap": "Интегрировать подготовленную ветку с проверкой конфликтов/контрактов и regression coverage. automaticPassword=false; автоматический ввод паролей blocked. Не выдавать reviewed branch за уже подключённый production route.",
+      "remainingGap": "MW1 exposes only manual website entries for Claude/Kimi/Qwen/DeepSeek. Add routable provider catalog/contracts, private profiles, account/host/session isolation, native installed/browser proof, actual manual login/cancel/status/logout and regression coverage. automaticPassword=false; no password automation.",
       "acceptanceTests": [
         "После интеграции WEB connection manual login/cancel/status/logout работают через reviewed contract.",
         "Никакого автоматического ввода/хранения паролей; automaticPassword остаётся false.",

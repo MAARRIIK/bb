@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { getBrowserHistoryStorageKey } from "@/lib/browser-history";
+
 import {
   act,
   cleanup,
@@ -10,6 +12,7 @@ import {
 } from "@testing-library/react";
 import type {
   BbDesktopBrowserApi,
+  BbDesktopBrowserTarget,
   BbDesktopBrowserState,
 } from "@bb/desktop-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -91,6 +94,8 @@ function renderBrowserChrome(
   harness: BrowserChromeHarness,
   initialUrl = "",
   options: {
+    persistHistory?: boolean;
+    desktopTarget?: BbDesktopBrowserTarget;
     canHandleBrowserCommands?: boolean;
     canShowNativeBrowserView?: boolean;
     onNativeFocus?: () => void;
@@ -101,6 +106,8 @@ function renderBrowserChrome(
   return render(
     <BrowserTabContent
       tabId="browser:test"
+      persistHistory={options.persistHistory}
+      desktopTarget={options.desktopTarget}
       initialUrl={initialUrl}
       addressFocusRequest={null}
       canHandleBrowserCommands={options.canHandleBrowserCommands}
@@ -116,6 +123,51 @@ function renderBrowserChrome(
 }
 
 describe("BrowserTabContent persistent navigation", () => {
+  it("forwards the frozen desktop scope to native attach without looking up a replacement", () => {
+    const harness = createBrowserChromeHarness();
+    const target = {
+      hostId: "selected-host",
+      instanceId: "selected-profile",
+      generation: "selected-generation",
+    };
+    const attach = vi.spyOn(harness.api, "attach");
+    renderBrowserChrome(harness, "https://chat.qwen.ai/auth", {
+      desktopTarget: target,
+    });
+    expect(attach).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedTarget: target }),
+    );
+  });
+
+  it.each([false, true])(
+    "honors history persistence for sensitive setup URLs (persist=%s)",
+    async (persistHistory) => {
+      const harness = createBrowserChromeHarness();
+      renderBrowserChrome(harness, "https://chat.qwen.ai/auth", {
+        persistHistory,
+      });
+      const url = "https://chat.qwen.ai/auth?code=synthetic-secret-code";
+      act(() =>
+        harness.emitState(
+          browserState({ url, title: "Sign in", isLoading: false }),
+        ),
+      );
+      await screen.findByDisplayValue(url);
+      const key = getBrowserHistoryStorageKey("thread-1");
+      if (persistHistory)
+        await waitFor(() =>
+          expect(window.localStorage.getItem(key)).toContain(url),
+        );
+      else {
+        expect(window.localStorage.getItem(key)).toBeNull();
+        for (let index = 0; index < window.localStorage.length; index++)
+          expect(
+            window.localStorage.getItem(window.localStorage.key(index)!),
+          ).not.toContain("synthetic-secret-code");
+      }
+    },
+  );
+
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();

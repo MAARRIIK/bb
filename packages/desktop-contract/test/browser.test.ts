@@ -144,3 +144,46 @@ describe("desktop browser IPC schemas", () => {
     ).toBe(false);
   });
 });
+
+describe("optional native attach target binding", () => {
+  const request = {
+    tabId: "browser:web-setup:synthetic",
+    threadId: "web-setup:synthetic",
+    url: "https://chat.qwen.ai/auth",
+    bounds: { x: 0, y: 0, width: 800, height: 600 },
+    visible: false,
+  };
+  const target = {
+    hostId: "host",
+    instanceId: "profile",
+    generation: "generation",
+  };
+  it("preserves legacy unscoped shape without inventing target defaults", () => {
+    expect(bbDesktopBrowserAttachRequestSchema.parse(request)).toEqual(request);
+    expect(
+      bbDesktopBrowserAttachRequestSchema.parse(request),
+    ).not.toHaveProperty("expectedTarget");
+  });
+  it("retains an explicit exact target, separate from the ephemeral native owner ID", () => {
+    expect(
+      bbDesktopBrowserAttachRequestSchema.parse({
+        ...request,
+        expectedTarget: target,
+      }),
+    ).toEqual({ ...request, expectedTarget: target });
+  });
+  it.each([
+    null,
+    {},
+    { hostId: "host", instanceId: "profile" },
+    { ...target, generation: "" },
+    { ...target, extra: true },
+  ])("rejects malformed or unknown target data %j", (expectedTarget) => {
+    expect(
+      bbDesktopBrowserAttachRequestSchema.safeParse({
+        ...request,
+        expectedTarget,
+      }).success,
+    ).toBe(false);
+  });
+});

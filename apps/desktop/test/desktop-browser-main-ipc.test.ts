@@ -9,6 +9,7 @@ import {
   type BbDesktopBrowserStopFindInPageRequest,
   type BbDesktopBrowserEvaluateRequest,
   type BbDesktopBrowserEvaluateResult,
+  type BbDesktopBrowserTarget,
 } from "@bb/desktop-contract";
 import {
   BB_DESKTOP_BROWSER_ATTACH_CHANNEL,
@@ -29,6 +30,7 @@ import {
   BB_DESKTOP_BROWSER_STOP_FIND_IN_PAGE_CHANNEL,
 } from "../src/desktop-browser-ipc.js";
 import { registerDesktopBrowserIpc } from "../src/desktop-browser-main-ipc.js";
+import { createDesktopBrowserBroker } from "../src/desktop-browser-broker.js";
 import type {
   DesktopBrowserNativeTab,
   DesktopBrowserViewManager,
@@ -80,6 +82,7 @@ const electronMock = vi.hoisted(() => {
 vi.mock("electron", () => ({
   BrowserWindow: electronMock.BrowserWindow,
   ipcMain: electronMock.ipcMain,
+  nativeImage: { createFromBuffer: vi.fn() },
 }));
 
 type AttachCall = Parameters<DesktopBrowserViewManager["attach"]>[0];
@@ -285,7 +288,7 @@ function oversizedBrowserUrl(): string {
 describe("registerDesktopBrowserIpc", () => {
   it("evaluates page expressions only for valid requests from BrowserWindow-owned senders", async () => {
     const manager = new RecordingDesktopBrowserViewManager();
-    registerDesktopBrowserIpc(manager);
+    registerDesktopBrowserIpc(manager, () => null);
     const renderer = createTrustedRenderer("main-window");
     const handler = electronMock.handlers.get(
       BB_DESKTOP_BROWSER_EVALUATE_CHANNEL,
@@ -322,7 +325,7 @@ describe("registerDesktopBrowserIpc", () => {
 
   it("dispatches valid browser commands only from BrowserWindow-owned senders", () => {
     const manager = new RecordingDesktopBrowserViewManager();
-    registerDesktopBrowserIpc(manager);
+    registerDesktopBrowserIpc(manager, () => null);
     const renderer = createTrustedRenderer("main-window");
     const untrustedSender = createUntrustedSender();
     const attachRequest: BbDesktopBrowserAttachRequest = {
@@ -379,7 +382,7 @@ describe("registerDesktopBrowserIpc", () => {
 
   it("dispatches thread discarding only for valid requests from BrowserWindow-owned senders", () => {
     const manager = new RecordingDesktopBrowserViewManager();
-    registerDesktopBrowserIpc(manager);
+    registerDesktopBrowserIpc(manager, () => null);
     const renderer = createTrustedRenderer("main-window");
     const channel = BB_DESKTOP_BROWSER_SET_THREAD_DISCARDED_CHANNEL;
     for (const payload of [
@@ -411,7 +414,7 @@ describe("registerDesktopBrowserIpc", () => {
 
   it("lists the distinct threads with pages in the calling window only", async () => {
     const manager = new RecordingDesktopBrowserViewManager();
-    registerDesktopBrowserIpc(manager);
+    registerDesktopBrowserIpc(manager, () => null);
     const renderer = createTrustedRenderer("main-window");
     const otherRenderer = createTrustedRenderer("other-window");
     const tab = (tabId: string, threadId: string): DesktopBrowserNativeTab => ({
@@ -452,7 +455,7 @@ describe("registerDesktopBrowserIpc", () => {
 
   it("dispatches validated find-in-page requests and rejects malformed ones", () => {
     const manager = new RecordingDesktopBrowserViewManager();
-    registerDesktopBrowserIpc(manager);
+    registerDesktopBrowserIpc(manager, () => null);
     const renderer = createTrustedRenderer("main-window");
     const untrustedSender = createUntrustedSender();
     const findRequest: BbDesktopBrowserFindInPageRequest = {
@@ -510,7 +513,7 @@ describe("registerDesktopBrowserIpc", () => {
 
   it("rejects malformed attach and navigate payloads before manager dispatch", () => {
     const manager = new RecordingDesktopBrowserViewManager();
-    registerDesktopBrowserIpc(manager);
+    registerDesktopBrowserIpc(manager, () => null);
     const renderer = createTrustedRenderer("main-window");
     const validAttachRequest: BbDesktopBrowserAttachRequest = {
       threadId: "thread-1",
@@ -551,7 +554,7 @@ describe("registerDesktopBrowserIpc", () => {
 
   it("rejects malformed bounds, visibility, and tab-command payloads", () => {
     const manager = new RecordingDesktopBrowserViewManager();
-    registerDesktopBrowserIpc(manager);
+    registerDesktopBrowserIpc(manager, () => null);
     const renderer = createTrustedRenderer("main-window");
     const boundsRequest: BbDesktopBrowserSetBoundsRequest = {
       tabId: "browser:a",
@@ -649,4 +652,149 @@ describe("registerDesktopBrowserIpc", () => {
       { hostWindow: renderer.hostWindow, tabId: "browser:a" },
     ]);
   });
+});
+
+describe("scoped native browser attachment", () => {
+  const expectedTarget = {
+    hostId: "selected-host",
+    instanceId: "selected-profile",
+    generation: "selected-generation",
+  };
+  function request(): BbDesktopBrowserAttachRequest {
+    return {
+      tabId: "browser:web-setup:synthetic",
+      threadId: "web-setup:synthetic",
+      url: "https://chat.qwen.ai/auth",
+      bounds: { x: 0, y: 0, width: 800, height: 600 },
+      visible: false,
+      expectedTarget,
+    };
+  }
+  it("resolves the trusted sender target synchronously and forwards a matching scope unchanged", () => {
+    const manager = new RecordingDesktopBrowserViewManager();
+    const renderer = createTrustedRenderer("selected-window");
+    const getTarget = vi.fn((senderId: number) =>
+      senderId === renderer.sender.id ? expectedTarget : null,
+    );
+    registerDesktopBrowserIpc(manager, getTarget);
+    const payload = request();
+    sendBrowserIpc({
+      channel: BB_DESKTOP_BROWSER_ATTACH_CHANNEL,
+      payload,
+      sender: renderer.sender,
+    });
+    expect(getTarget).toHaveBeenCalledExactlyOnceWith(renderer.sender.id);
+    expect(manager.attachCalls).toEqual([
+      { hostWindow: renderer.hostWindow, request: payload },
+    ]);
+  });
+  it.each(["hostId", "instanceId", "generation"] as const)(
+    "rejects a stale captured %s before native attach",
+    (field) => {
+      const manager = new RecordingDesktopBrowserViewManager();
+      const renderer = createTrustedRenderer("selected-window");
+      let current: BbDesktopBrowserTarget = expectedTarget;
+      registerDesktopBrowserIpc(manager, () => current);
+      const captured = request();
+      current = {
+        ...expectedTarget,
+        [field]: "rotated-after-renderer-capture",
+      };
+      sendBrowserIpc({
+        channel: BB_DESKTOP_BROWSER_ATTACH_CHANNEL,
+        payload: captured,
+        sender: renderer.sender,
+      });
+      expect(manager.attachCalls).toEqual([]);
+    },
+  );
+  it("fails closed on a disconnected or unregistered target without an unscoped retry", () => {
+    const manager = new RecordingDesktopBrowserViewManager();
+    const renderer = createTrustedRenderer("selected-window");
+    const getTarget = vi.fn(() => null);
+    registerDesktopBrowserIpc(manager, getTarget);
+    sendBrowserIpc({
+      channel: BB_DESKTOP_BROWSER_ATTACH_CHANNEL,
+      payload: request(),
+      sender: renderer.sender,
+    });
+    expect(getTarget).toHaveBeenCalledExactlyOnceWith(renderer.sender.id);
+    expect(manager.attachCalls).toEqual([]);
+  });
+  it("does not borrow another sender's native profile", () => {
+    const manager = new RecordingDesktopBrowserViewManager();
+    const owner = createTrustedRenderer("selected-window");
+    const other = createTrustedRenderer("other-window");
+    registerDesktopBrowserIpc(manager, (senderId) =>
+      senderId === owner.sender.id ? expectedTarget : null,
+    );
+    sendBrowserIpc({
+      channel: BB_DESKTOP_BROWSER_ATTACH_CHANNEL,
+      payload: request(),
+      sender: other.sender,
+    });
+    expect(manager.attachCalls).toEqual([]);
+    sendBrowserIpc({
+      channel: BB_DESKTOP_BROWSER_ATTACH_CHANNEL,
+      payload: request(),
+      sender: owner.sender,
+    });
+    expect(manager.attachCalls).toHaveLength(1);
+  });
+  it.each(["disconnect", "reconnect", "server-origin"])(
+    "rejects a captured target after actual broker %s rotation",
+    (change) => {
+      const manager = new RecordingDesktopBrowserViewManager();
+      const renderer = createTrustedRenderer("selected-window");
+      const window = {
+        label: renderer.hostWindow.label,
+        webContents: {
+          ...renderer.sender,
+          isDestroyed: () => false,
+          send: vi.fn(),
+        },
+        isDestroyed: () => false,
+        isFocused: () => true,
+        once: () => undefined,
+        getContentBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }),
+        contentView: {
+          addChildView: () => undefined,
+          removeChildView: () => undefined,
+        },
+      };
+      electronMock.windowsBySender.set(renderer.sender, window);
+      const broker = createDesktopBrowserBroker({
+        manager,
+        product: "Synthetic/1",
+      });
+      broker.registerWindow(window);
+      broker.setHostId("selected-host");
+      const captured = broker.getTarget(renderer.sender.id);
+      expect(captured).not.toBeNull();
+      registerDesktopBrowserIpc(manager, (senderId) =>
+        broker.getTarget(senderId),
+      );
+      if (change === "server-origin")
+        broker.setServerOrigin("https://different-server.example.test");
+      else broker.setHostId(null);
+      if (change !== "disconnect") broker.setHostId("selected-host");
+      expect(broker.getTarget(renderer.sender.id)).not.toEqual(captured);
+      sendBrowserIpc({
+        channel: BB_DESKTOP_BROWSER_ATTACH_CHANNEL,
+        payload: { ...request(), expectedTarget: captured },
+        sender: renderer.sender,
+      });
+      expect(manager.attachCalls).toEqual([]);
+      const fresh = broker.getTarget(renderer.sender.id);
+      if (fresh !== null) {
+        sendBrowserIpc({
+          channel: BB_DESKTOP_BROWSER_ATTACH_CHANNEL,
+          payload: { ...request(), expectedTarget: fresh },
+          sender: renderer.sender,
+        });
+        expect(manager.attachCalls).toHaveLength(1);
+      }
+      broker.dispose();
+    },
+  );
 });

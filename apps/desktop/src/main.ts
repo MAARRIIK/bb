@@ -3348,7 +3348,11 @@ async function runDesktopApp(): Promise<void> {
       });
     },
   });
-  registerDesktopBrowserIpc(desktopBrowserViewManager);
+  registerDesktopBrowserIpc(desktopBrowserViewManager, (senderWebContentsId) =>
+    applicationWindowWebContentsIds.has(senderWebContentsId)
+      ? (desktopBrowserBroker?.getTarget(senderWebContentsId) ?? null)
+      : null,
+  );
   const browserImportService = createBrowserImportService({
     context: {
       platform: process.platform,

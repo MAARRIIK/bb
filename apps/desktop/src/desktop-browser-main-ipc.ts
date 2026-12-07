@@ -11,6 +11,7 @@ import {
   bbDesktopBrowserStopFindInPageRequestSchema,
   bbDesktopBrowserTabRefSchema,
   type BbDesktopBrowserEvaluateResult,
+  type BbDesktopBrowserTarget,
 } from "@bb/desktop-contract";
 import {
   BB_DESKTOP_BROWSER_ATTACH_CHANNEL,
@@ -42,6 +43,7 @@ function registerRequestCommand<T>(
   channel: string,
   schema: z.ZodType<T>,
   run: (args: { hostWindow: BrowserWindow; request: T }) => void,
+  authorize?: (event: IpcMainEvent, request: T) => boolean,
 ): void {
   ipcMain.on(channel, (event, payload: unknown) => {
     const hostWindow = hostWindowFromBrowserIpcEvent(event);
@@ -52,17 +54,30 @@ function registerRequestCommand<T>(
     if (!parsed.success) {
       return;
     }
+    if (authorize !== undefined && !authorize(event, parsed.data)) return;
     run({ hostWindow, request: parsed.data });
   });
 }
 
 export function registerDesktopBrowserIpc(
   manager: DesktopBrowserViewManager,
+  getTarget: (senderWebContentsId: number) => BbDesktopBrowserTarget | null,
 ): void {
   registerRequestCommand(
     BB_DESKTOP_BROWSER_ATTACH_CHANNEL,
     bbDesktopBrowserAttachRequestSchema,
     (args) => manager.attach(args),
+    (event, request) => {
+      const expected = request.expectedTarget;
+      if (expected === undefined) return true;
+      const current = getTarget(event.sender.id);
+      return (
+        current !== null &&
+        current.hostId === expected.hostId &&
+        current.instanceId === expected.instanceId &&
+        current.generation === expected.generation
+      );
+    },
   );
   registerRequestCommand(
     BB_DESKTOP_BROWSER_NAVIGATE_CHANNEL,

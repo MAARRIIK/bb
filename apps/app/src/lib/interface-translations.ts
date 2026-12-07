@@ -222,6 +222,25 @@ const russian = new Map<string, string>(
     Settings: "Настройки",
     General: "Основные",
     Providers: "Провайдеры",
+    "WEB (priority for free models)": "WEB (приоритет для бесплатных моделей)",
+    "AI IDE window": "Окно AI IDE",
+    "Choose an AI IDE window": "Выберите окно AI IDE",
+    "Sign in on the website": "Войти на сайте",
+    "Finish web sign-in": "Завершить WEB-вход",
+    "Cancel web sign-in": "Отменить WEB-вход",
+    "Could not load AI IDE windows.": "Не удалось загрузить окна AI IDE.",
+    "Could not open the selected window.": "Не удалось открыть выбранное окно.",
+    "Open setup in the selected AI IDE window to sign in there.":
+      "Откройте настройки в выбранном окне AI IDE, чтобы войти на сайте.",
+    "Set up website sign-in independently from CLI. Sign in manually in the selected AI IDE window. AI IDE windows share website sessions; access and free quota are not verified.":
+      "Вход на сайты настраивается отдельно от CLI. Войдите вручную в выбранном окне AI IDE. Окна используют общие сеансы сайтов; доступ и бесплатная квота не проверены.",
+    "Complete CAPTCHA, MFA or email verification yourself. This setup tab is never an agent conversation.":
+      "Пройдите CAPTCHA, MFA или проверку почты самостоятельно. Эта вкладка настройки не является диалогом агента.",
+    "Connect the selected computer to set up WEB.":
+      "Подключите выбранный компьютер для настройки WEB.",
+    "Loading AI IDE windows…": "Загрузка окон AI IDE…",
+    "No AI IDE windows are available on this computer.":
+      "На этом компьютере нет доступных окон AI IDE.",
     "AI services": "Сервисы ИИ",
     Appearance: "Оформление",
     Keyboard: "Клавиатура",

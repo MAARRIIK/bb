@@ -71,6 +71,7 @@ import { isImeComposing, isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
 import { sliceUtf16Head } from "@bb/text-utils";
 
 interface BrowserTabContentProps {
+  persistHistory?: boolean;
   tabId: string;
   desktopTarget?: BbDesktopBrowserTarget;
   existingOnly?: true;
@@ -441,6 +442,7 @@ function BrowserPageLoadError({
 }
 
 export function BrowserTabContent({
+  persistHistory = true,
   tabId,
   desktopTarget,
   existingOnly,
@@ -470,9 +472,15 @@ export function BrowserTabContent({
   const isCompactViewport = useIsCompactViewport();
   const {
     entries: recent,
-    recordVisit,
+    recordVisit: saveVisit,
     clear: clearRecent,
-  } = useBrowserHistory(threadId);
+  } = useBrowserHistory(persistHistory ? threadId : null);
+  const recordVisit = useCallback(
+    (visit: Parameters<typeof saveVisit>[0]) => {
+      if (persistHistory) saveVisit(visit);
+    },
+    [persistHistory, saveVisit],
+  );
 
   const [state, setState] = useState<BbDesktopBrowserState | null>(null);
   const [controlState, setControlState] = useState<BrowserControlState>({
@@ -627,6 +635,7 @@ export function BrowserTabContent({
       tabId,
       threadId,
       ...(attachExistingOnly ? { existingOnly: true } : {}),
+      ...(target === undefined ? {} : { expectedTarget: target }),
       url: mountUrl,
       bounds: initialBounds,
       visible: false,
