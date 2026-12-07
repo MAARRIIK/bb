@@ -14,7 +14,9 @@ import {
   queuedTaskRuns,
   threadRunStates,
   getAgentTeamGraphScopeByRequest,
+  getAgentTeamExecutionStop,
   agentTeamManagedInputs,
+  agentTeamOriginDeliveries,
   agentTeamTaskExecutions,
   agentTeamTaskResults,
   agentTeamTasks,
@@ -38,6 +40,8 @@ import { groupHostDaemonEvents } from "@bb/host-daemon-contract";
 import { bootstrapAgentTeamControllerGraph } from "../../src/services/teams/agent-team-graph-launch.js";
 import { agentTeamGraphMaterializationRecoverySweep } from "../../src/services/teams/agent-team-graph-materialize.js";
 import { agentTeamResultRecoverySweep } from "../../src/services/teams/agent-team-results.js";
+import { agentTeamStopRecoverySweep } from "../../src/services/teams/agent-team-stop.js";
+import { HostOnlineRpcTimeoutError } from "../../src/ws/hub.js";
 import { listRunningThreadsWithIntendedHosts } from "../../src/services/threads/dispatch-attempt.js";
 import {
   EMPTY_WORKSPACE_AGENT_CONTEXT,
@@ -532,6 +536,239 @@ async function wakeConnected(harness: TestAppHarness, threadId: string) {
   });
 }
 
+async function stopActiveChiefPhase(
+  harness: TestAppHarness,
+  data: Fixture,
+  rpc: ReturnType<typeof rpcFor>,
+  chief: { threadId: string; executionId: string },
+  turnId: string,
+) {
+  const before = getAgentTeamGraphScopeByRequest(harness.db, {
+    requestId: data.accepted.request.id,
+    requestGeneration: data.accepted.request.generation,
+  });
+  if (!before?.currentControlInputId)
+    throw new Error("Expected exact current chief control input");
+  const input = harness.db
+    .select()
+    .from(agentTeamManagedInputs)
+    .where(eq(agentTeamManagedInputs.id, before.currentControlInputId))
+    .get();
+  if (!input) throw new Error("Expected admitted current chief input");
+  expect(input.executionId).toBe(chief.executionId);
+  const currentDecision = harness.db
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(eq(agentTeamGraphDecisions.targetInputId, input.id))
+    .get();
+  if (!currentDecision)
+    throw new Error("Expected current input compiler receipt");
+  expect(currentDecision).toMatchObject({
+    state: "bound",
+    capacityState: "held",
+    targetThreadId: chief.threadId,
+  });
+  const currentRun = harness.db
+    .select()
+    .from(queuedTaskRuns)
+    .where(eq(queuedTaskRuns.queuedMessageId, input.queuedMessageId))
+    .get();
+  expect(currentRun).toMatchObject({ state: "running", turnId });
+  if (!currentRun?.requestId)
+    throw new Error("Expected current native admission identity");
+  const rootRequestCount = requests(harness, chief.threadId).length;
+  const missing = vi
+    .spyOn(harness.hub, "requestHostOnlineRpc")
+    .mockRejectedValue(new HostOnlineRpcTimeoutError());
+  let response: Response;
+  try {
+    response = await harness.app.request(
+      `/api/v1/threads/${chief.threadId}/stop`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      },
+    );
+    const stopAttempt = missing.mock.calls
+      .map(([args]) => args.message.command)
+      .find(
+        (command) =>
+          command.type === "thread.stop" && command.threadId === chief.threadId,
+      );
+    expect(stopAttempt).toMatchObject({
+      type: "thread.stop",
+      threadId: chief.threadId,
+      aimedAt: { turnId, requestIds: [currentRun.requestId] },
+      source: { providerId: "codex", providerSessionId: null },
+    });
+  } finally {
+    missing.mockRestore();
+  }
+  expect(response.status, await response.clone().text()).toBe(200);
+  expect(await response.json()).toMatchObject({ progress: "in-progress" });
+  expect(
+    getAgentTeamExecutionStop(harness.db, chief.executionId),
+  ).toMatchObject({ stopSettledAt: null, stopOutcome: null });
+  expect(
+    getAgentTeamGraphScopeByRequest(harness.db, {
+      requestId: data.accepted.request.id,
+      requestGeneration: data.accepted.request.generation,
+    }),
+  ).toMatchObject({
+    phase: "cancel_pending",
+    cancelEpoch: before.cancelEpoch + 1,
+  });
+  const cancelledTask = harness.db
+    .select()
+    .from(agentTeamTasks)
+    .where(eq(agentTeamTasks.id, data.accepted.task.id))
+    .get();
+  expect(cancelledTask).toMatchObject({
+    status: "cancelled",
+    generation: input.taskGeneration + 1,
+  });
+  expect(
+    harness.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, currentDecision.id))
+      .get(),
+  ).toMatchObject({ state: "cancel_pending", capacityState: "held" });
+  expect(
+    harness.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .all()
+      .filter(
+        (entry) =>
+          entry.targetThreadId === chief.threadId &&
+          entry.id !== currentDecision.id,
+      )
+      .every((entry) => entry.capacityState === "released"),
+  ).toBe(true);
+  expect(
+    listRunningThreadsWithIntendedHosts(harness.deps).some(
+      (entry) => entry.id === chief.threadId,
+    ),
+  ).toBe(true);
+  noRootResult(harness, data);
+  await finish(
+    harness,
+    data,
+    chief.threadId,
+    turnId,
+    "Late cancelled chief output before native Stop ACK",
+  );
+  await agentTeamResultRecoverySweep(harness.deps).run(
+    harness.deps,
+    Date.now(),
+  );
+  await agentTeamGraphMaterializationRecoverySweep(harness.deps).run(
+    harness.deps,
+    Date.now(),
+  );
+  expect(
+    getAgentTeamExecutionStop(harness.db, chief.executionId),
+  ).toMatchObject({ stopSettledAt: null, stopOutcome: null });
+  expect(
+    harness.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, currentDecision.id))
+      .get(),
+  ).toMatchObject({ state: "cancel_pending", capacityState: "held" });
+  noRootResult(harness, data);
+  await agentTeamStopRecoverySweep(harness.deps).run(harness.deps, Date.now());
+  await agentTeamGraphMaterializationRecoverySweep(harness.deps).run(
+    harness.deps,
+    Date.now(),
+  );
+  expect(
+    rpc.requests.some(
+      ({ command }) =>
+        command.type === "thread.stop" && command.threadId === chief.threadId,
+    ),
+  ).toBe(true);
+  expect(
+    getAgentTeamExecutionStop(harness.db, chief.executionId),
+  ).toMatchObject({
+    stopOutcome: "runtime-ack",
+    stopSettledAt: expect.any(Number),
+  });
+  expect(
+    harness.db
+      .select()
+      .from(queuedTaskRuns)
+      .where(eq(queuedTaskRuns.queuedMessageId, input.queuedMessageId))
+      .get(),
+  ).toMatchObject({
+    state: "cancelled",
+    requestId: currentRun.requestId,
+    turnId,
+  });
+  expect(
+    getAgentTeamGraphScopeByRequest(harness.db, {
+      requestId: data.accepted.request.id,
+      requestGeneration: data.accepted.request.generation,
+    }),
+  ).toMatchObject({ phase: "closed" });
+  expect(
+    harness.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, currentDecision.id))
+      .get(),
+  ).toMatchObject({ state: "cancelled", capacityState: "released" });
+  await finish(
+    harness,
+    data,
+    chief.threadId,
+    turnId,
+    "Late cancelled chief output after native Stop ACK",
+  );
+  await agentTeamResultRecoverySweep(harness.deps).run(
+    harness.deps,
+    Date.now(),
+  );
+  await agentTeamStopRecoverySweep(harness.deps).run(harness.deps, Date.now());
+  await agentTeamGraphMaterializationRecoverySweep(harness.deps).run(
+    harness.deps,
+    Date.now(),
+  );
+  await wakeConnected(harness, chief.threadId);
+  expect(requests(harness, chief.threadId)).toHaveLength(rootRequestCount);
+  expect(harness.db.select().from(agentTeamTaskExecutions).all()).toHaveLength(
+    3,
+  );
+  expect(
+    harness.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .all()
+      .every((entry) => entry.capacityState === "released"),
+  ).toBe(true);
+  expect(listRunningThreadsWithIntendedHosts(harness.deps)).toEqual([]);
+  noRootResult(harness, data);
+  expect(
+    harness.db
+      .select()
+      .from(agentTeamOriginDeliveries)
+      .where(eq(agentTeamOriginDeliveries.requestId, data.accepted.request.id))
+      .all(),
+  ).toEqual([]);
+  const replay = await harness.app.request(
+    `/api/v1/threads/${chief.threadId}/stop`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    },
+  );
+  expect(replay.status).toBe(200);
+  expect(await replay.json()).toMatchObject({ progress: "complete" });
+}
+
 describe("same-chief connected review", () => {
   for (const mode of [
     "admission",
@@ -539,6 +776,8 @@ describe("same-chief connected review", () => {
     "final",
     "failure-success",
     "failure-failed",
+    "stop-review",
+    "stop-final",
   ] as const) {
     const verifyOutcome = mode !== "admission";
     const failureRoute =
@@ -548,7 +787,9 @@ describe("same-chief connected review", () => {
         ? "admits exact D review in the original chief execution after actual S"
         : mode === "verify"
           ? "atomically verifies exact D in the original chief review"
-          : `completes ${mode} through an explicit final input in the same chief execution and one origin receipt`,
+          : mode === "stop-review" || mode === "stop-final"
+            ? `public Stop fences active chief ${mode === "stop-review" ? "review" : "final"} until actual native ACK and suppresses late reports`
+            : `completes ${mode} through an explicit final input in the same chief execution and one origin receipt`,
       async () => {
         await withTestHarness(async (harness) => {
           const data = fixture(harness, identity, 1, failureRoute);
@@ -873,6 +1114,19 @@ describe("same-chief connected review", () => {
               "chief-review-D",
             );
             expect(forbidden.success).toBe(false);
+            if (mode === "stop-review") {
+              await stopActiveChiefPhase(
+                harness,
+                data,
+                rpc,
+                chief,
+                "chief-review-D",
+              );
+              expect(seen.every((entry) => entry.running.length <= 1)).toBe(
+                true,
+              );
+              return;
+            }
             if (verifyOutcome) {
               connectedToolResult(
                 await tool(
@@ -1118,6 +1372,19 @@ describe("same-chief connected review", () => {
                 targetTaskId: data.accepted.task.id,
                 targetThreadId: chief.threadId,
               });
+              if (mode === "stop-final") {
+                await stopActiveChiefPhase(
+                  harness,
+                  data,
+                  rpc,
+                  chief,
+                  "chief-final",
+                );
+                expect(seen.every((entry) => entry.running.length <= 1)).toBe(
+                  true,
+                );
+                return;
+              }
               await finish(
                 harness,
                 data,
