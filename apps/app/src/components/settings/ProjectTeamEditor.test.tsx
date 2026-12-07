@@ -88,12 +88,15 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
-function show() {
+function show(definition = team) {
   const { wrapper } = createQueryClientTestHarness();
   const onClose = vi.fn();
-  render(<ProjectTeamEditor team={team} open session={1} onClose={onClose} />, {
-    wrapper,
-  });
+  render(
+    <ProjectTeamEditor team={definition} open session={1} onClose={onClose} />,
+    {
+      wrapper,
+    },
+  );
   return { onClose };
 }
 it("saves with CAS and changes only the edited instruction revisions", async () => {
@@ -372,4 +375,288 @@ it("rejects changing two bound roles to different known machines", async () => {
   expect(
     screen.getByRole("button", { name: "Account binding" }).textContent,
   ).toContain("account-2");
+});
+
+it("adds a worker only after explicit routing, delegation and request limits", async () => {
+  routingFixture();
+  vi.mocked(sdk.experimental_agentTeams.save).mockResolvedValue(team);
+  const single = agentTeamDefinitionSchema.parse({
+    ...team,
+    roles: [team.roles[0]],
+    limits: { maxTasks: 1, maxDepth: 0, maxConcurrentExecutions: 1 },
+  });
+  const { onClose } = show(single);
+  fireEvent.click(await screen.findByRole("button", { name: "Add worker" }));
+  const workerName = screen.getByLabelText("Role name: New worker");
+  expect(document.activeElement).toBe(workerName);
+  expect(
+    screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.change(workerName, { target: { value: "Builder" } });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Edit role routing: Builder" }),
+  );
+  await selectRouting(
+    "Workspace for verification",
+    "My machine · Project checkout",
+  );
+  await selectRouting("Role provider", "Codex");
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("button", { name: "Account binding" })
+        .hasAttribute("disabled"),
+    ).toBe(false),
+  );
+  expect(
+    screen.getByRole("button", { name: "Account binding" }).textContent,
+  ).toContain("Choose");
+  expect(sdk.providers.models).not.toHaveBeenCalled();
+  await selectRouting("Account binding", "No account binding");
+  await selectRouting("Role model", "Replacement");
+  await selectRouting("Role reasoning", "High");
+  await selectRouting("Role permissions", "Accept Edits");
+  fireEvent.click(screen.getByRole("button", { name: "Apply to draft" }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+    ).toBe(false),
+  );
+  expect(
+    (screen.getByLabelText("Max tasks per request") as HTMLInputElement).value,
+  ).toBe("1");
+  expect(
+    (screen.getByLabelText("Max delegation depth") as HTMLInputElement).value,
+  ).toBe("0");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Configure delegation: Lead" }),
+  );
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Allow delegation to Builder" }),
+  );
+  fireEvent.change(screen.getByLabelText("Total child tasks: Lead"), {
+    target: { value: "1" },
+  });
+  fireEvent.change(screen.getByLabelText("Concurrent child executions: Lead"), {
+    target: { value: "1" },
+  });
+  expect(screen.getByRole("status").textContent).toContain(
+    "Limits are not raised automatically",
+  );
+  fireEvent.change(screen.getByLabelText("Max tasks per request"), {
+    target: { value: "2" },
+  });
+  fireEvent.change(screen.getByLabelText("Max delegation depth"), {
+    target: { value: "1" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  const request = vi.mocked(sdk.experimental_agentTeams.save).mock.calls[0]![0];
+  const definition = agentTeamDefinitionSchema.parse(request.definition);
+  expect(request.expectedRevision).toBe(3);
+  expect(definition.revision).toBe(4);
+  expect(definition.entryRoleId).toBe("lead");
+  expect(definition.roles).toHaveLength(2);
+  const worker = definition.roles[1]!;
+  expect(worker).toMatchObject({
+    name: "Builder",
+    kind: "worker",
+    providerId: "codex",
+    model: "replacement",
+    reasoningLevel: "high",
+    permissionMode: "accept-edits",
+    accountBindingId: null,
+    instructions: { systemPrompt: "", rules: "", revision: 0 },
+    delegation: {
+      enabled: false,
+      allowedRoleIds: [],
+      maxChildren: 0,
+      maxConcurrentChildren: 0,
+    },
+  });
+  expect(worker.id).not.toBe("lead");
+  expect(definition.roles[0]).toEqual({
+    ...single.roles[0],
+    delegation: {
+      enabled: true,
+      allowedRoleIds: [worker.id],
+      maxChildren: 1,
+      maxConcurrentChildren: 1,
+    },
+  });
+  expect(definition.limits).toEqual({
+    maxTasks: 2,
+    maxDepth: 1,
+    maxConcurrentExecutions: 1,
+  });
+  expect(single.roles).toHaveLength(1);
+  expect(single.limits.maxTasks).toBe(1);
+});
+it("renames a worker without changing its ID, instructions or routing", async () => {
+  vi.mocked(sdk.experimental_agentTeams.save).mockResolvedValue(team);
+  show();
+  fireEvent.change(await screen.findByLabelText("Role name: Worker"), {
+    target: { value: "Builder" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(sdk.experimental_agentTeams.save).toHaveBeenCalledOnce(),
+  );
+  expect(
+    vi.mocked(sdk.experimental_agentTeams.save).mock.calls[0]![0].definition
+      .roles,
+  ).toEqual([team.roles[0], { ...team.roles[1], name: "Builder" }]);
+  expect(sdk.providers.models).not.toHaveBeenCalled();
+});
+it("blocks referenced worker removal until the policy is explicitly cleared", async () => {
+  vi.mocked(sdk.experimental_agentTeams.save).mockResolvedValue(team);
+  const referenced = agentTeamDefinitionSchema.parse({
+    ...team,
+    roles: [
+      {
+        ...team.roles[0],
+        delegation: {
+          enabled: true,
+          allowedRoleIds: ["worker"],
+          maxChildren: 1,
+          maxConcurrentChildren: 1,
+        },
+      },
+      team.roles[1],
+    ],
+  });
+  show(referenced);
+  const remove = await screen.findByRole("button", {
+    name: "Remove worker: Worker",
+  });
+  expect(remove.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(remove);
+  expect(
+    screen
+      .getByRole("checkbox", { name: "Allow delegation to Worker" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Disable and clear delegation: Lead" }),
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove worker: Worker" }),
+  );
+  expect(screen.queryByLabelText("Role name: Worker")).toBeNull();
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Add worker" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(sdk.experimental_agentTeams.save).toHaveBeenCalledOnce(),
+  );
+  const saved = vi.mocked(sdk.experimental_agentTeams.save).mock.calls[0]![0]
+    .definition;
+  expect(saved.roles).toEqual([team.roles[0]]);
+  expect(saved.limits).toEqual(team.limits);
+  expect(saved.edges).toEqual([]);
+});
+it("preserves graph draft references and disables structure and policy controls", async () => {
+  vi.mocked(sdk.experimental_agentTeams.save).mockResolvedValue(team);
+  const graph = agentTeamDefinitionSchema.parse({
+    ...team,
+    edges: [
+      {
+        id: "edge",
+        fromRoleId: "lead",
+        toRoleId: "worker",
+        trigger: "success",
+      },
+    ],
+  });
+  show(graph);
+  await screen.findByLabelText("Team rules");
+  expect(
+    screen.getByRole("button", { name: "Add worker" }).hasAttribute("disabled"),
+  ).toBe(true);
+  expect(
+    screen
+      .getByRole("button", { name: "Remove worker: Worker" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  expect(
+    screen.getByLabelText("Max tasks per request").matches(":disabled"),
+  ).toBe(true);
+  fireEvent.change(screen.getByLabelText("Team rules"), {
+    target: { value: "New graph rules" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(sdk.experimental_agentTeams.save).toHaveBeenCalledOnce(),
+  );
+  expect(
+    vi.mocked(sdk.experimental_agentTeams.save).mock.calls[0]![0].definition
+      .edges,
+  ).toEqual(graph.edges);
+});
+it("rejects fractional limits without changing other values or saving", async () => {
+  show();
+  fireEvent.change(await screen.findByLabelText("Max tasks per request"), {
+    target: { value: "2.5" },
+  });
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Max tasks per request must be an integer",
+  );
+  expect(
+    screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+  ).toBe(true);
+  expect(
+    (screen.getByLabelText("Max concurrent executions") as HTMLInputElement)
+      .value,
+  ).toBe("1");
+  expect(sdk.experimental_agentTeams.save).not.toHaveBeenCalled();
+});
+
+it("returns focus after deleting a worker at the 64-role limit", async () => {
+  const many = agentTeamDefinitionSchema.parse({
+    ...team,
+    roles: [
+      team.roles[0],
+      ...Array.from({ length: 63 }, (_, index) => ({
+        ...team.roles[1],
+        id: `worker-${index}`,
+        name: `Worker ${index}`,
+      })),
+    ],
+  });
+  show(many);
+  const add = await screen.findByRole("button", { name: "Add worker" });
+  expect(add.hasAttribute("disabled")).toBe(true);
+  const remove = screen.getByRole("button", {
+    name: "Remove worker: Worker 62",
+  });
+  remove.focus();
+  fireEvent.click(remove);
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Add worker" }),
+    ),
+  );
+  expect(
+    screen.getByRole("button", { name: "Add worker" }).hasAttribute("disabled"),
+  ).toBe(false);
+});
+it("distinguishes duplicate role names using immutable IDs", async () => {
+  const duplicate = agentTeamDefinitionSchema.parse({
+    ...team,
+    roles: team.roles.map((role) => ({ ...role, name: "Same" })),
+  });
+  show(duplicate);
+  await screen.findByLabelText("Team rules");
+  expect(screen.getByLabelText("Role name: Same · lead")).toBeTruthy();
+  expect(screen.getByLabelText("Role name: Same · worker")).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Edit role routing: Same · lead" }),
+  ).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Configure delegation: Same · lead" }),
+  );
+  expect(
+    screen.getByRole("checkbox", { name: "Allow delegation to Same · worker" }),
+  ).toBeTruthy();
 });

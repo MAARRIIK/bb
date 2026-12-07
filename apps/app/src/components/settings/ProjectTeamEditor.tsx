@@ -1,15 +1,27 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  agentTeamDefinitionSchema,
-  type AgentTeamDefinition,
-} from "@bb/domain";
+import type { AgentTeamDefinition } from "@bb/domain";
 import {
   ProjectTeamRoleRouting,
   validateTeamRoleRoutingChange,
   getTeamRoleRoutingErrorMessage,
-  type TeamRoleRoutingChange,
 } from "./ProjectTeamRoleRouting";
+import {
+  ProjectTeamLimitsEditor,
+  ProjectTeamRolePolicy,
+} from "./ProjectTeamRolePolicy";
+import {
+  addProjectTeamWorker,
+  buildProjectTeamDefinition,
+  createProjectTeamDraft,
+  getProjectTeamDraftIssues,
+  getProjectTeamRemovalBlockers,
+  isProjectTeamPolicyEditable,
+  ProjectTeamDraftError,
+  projectTeamDraftIssueMessage,
+  removeProjectTeamWorker,
+  type TeamRoleDraft,
+} from "./project-team-draft";
 import { Button } from "@bb/shared-ui/button";
 import { Input } from "@bb/shared-ui/input";
 import { Textarea } from "@bb/shared-ui/textarea";
@@ -35,7 +47,6 @@ export function ProjectTeamEditor({
   const ru = useResolvedInterfaceLanguage() === "ru";
   const { isContentRealized } = useResponsiveDrawerRealization({ open });
   const [pending, setPending] = useState(false);
-  const title = ru ? "Редактировать команду" : "Edit team";
   return (
     <PersistentResponsiveDrawerShell
       desktopCentered
@@ -43,7 +54,7 @@ export function ProjectTeamEditor({
       onOpenChange={(next) => {
         if (!next && !pending) onClose();
       }}
-      srLabel={title}
+      srLabel={ru ? "Редактировать команду" : "Edit team"}
       contentClassName="mx-auto max-w-3xl"
     >
       {isContentRealized ? (
@@ -69,29 +80,37 @@ function ProjectTeamEditorForm({
 }) {
   const ru = useResolvedInterfaceLanguage() === "ru";
   const queryClient = useQueryClient();
-  const [name, setName] = useState(team.name);
-  const [rules, setRules] = useState(team.instructions.rules);
-  const [roles, setRoles] = useState(() =>
-    team.roles.map((role) => ({
-      id: role.id,
-      systemPrompt: role.instructions.systemPrompt,
-      rules: role.instructions.rules,
-    })),
-  );
-  const [routingChanges, setRoutingChanges] = useState<
-    Record<string, TeamRoleRoutingChange>
-  >({});
+  const [draft, setDraft] = useState(() => createProjectTeamDraft(team));
   const [editingRouting, setEditingRouting] = useState<string | null>(null);
   const [routingPending, setRoutingPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const focusAddAfterRemoval = useRef(false);
+  const roles = draft.roleOrder.flatMap((id) =>
+    draft.roles[id] ? [draft.roles[id]!] : [],
+  );
+  const issues = getProjectTeamDraftIssues(team, draft);
+  const policyEditable = isProjectTeamPolicyEditable(team);
+  const updateRole = (
+    id: string,
+    update: (role: TeamRoleDraft) => TeamRoleDraft,
+  ) =>
+    setDraft((current) => {
+      const role = current.roles[id];
+      return role
+        ? { ...current, roles: { ...current.roles, [id]: update(role) } }
+        : current;
+    });
   const save = useMutation({
     onMutate: () => onPendingChange(true),
     onSettled: () => onPendingChange(false),
     mutationFn: async () => {
       if (editingRouting !== null)
         throw new Error("Apply or cancel the role changes before saving.");
+      const definition = buildProjectTeamDefinition(team, draft);
       const changes = await Promise.all(
-        Object.values(routingChanges).map(validateTeamRoleRoutingChange),
+        roles
+          .flatMap((role) => (role.routingChange ? [role.routingChange] : []))
+          .map(validateTeamRoleRoutingChange),
       );
       if (
         new Set(
@@ -101,38 +120,9 @@ function ProjectTeamEditorForm({
         ).size > 1
       )
         throw new Error("All bound roles must use the same machine.");
-      const definition: AgentTeamDefinition = {
-        ...team,
-        name: name.trim(),
-        revision: team.revision + 1,
-        instructions: {
-          ...team.instructions,
-          rules,
-          revision:
-            team.instructions.revision +
-            Number(rules !== team.instructions.rules),
-        },
-        roles: team.roles.map((role) => {
-          const draft = roles.find((item) => item.id === role.id);
-          if (!draft) throw new Error("Missing role draft");
-          const changed =
-            draft.systemPrompt !== role.instructions.systemPrompt ||
-            draft.rules !== role.instructions.rules;
-          return {
-            ...role,
-            ...routingChanges[role.id]?.routing,
-            instructions: {
-              ...role.instructions,
-              systemPrompt: draft.systemPrompt,
-              rules: draft.rules,
-              revision: role.instructions.revision + Number(changed),
-            },
-          };
-        }),
-      };
       return sdk.experimental_agentTeams.save({
         projectId: team.projectId,
-        definition: agentTeamDefinitionSchema.parse(definition),
+        definition,
         expectedRevision: team.revision,
       });
     },
@@ -142,136 +132,276 @@ function ProjectTeamEditorForm({
     },
     onError: (failure) => {
       setError(
-        getTeamRoleRoutingErrorMessage(
-          failure,
-          ru,
-          ru ? "Не удалось сохранить команду." : "Could not save the team.",
-        ),
+        failure instanceof ProjectTeamDraftError
+          ? failure.issues
+              .map((issue) => projectTeamDraftIssueMessage(issue, ru))
+              .join("\n")
+          : getTeamRoleRoutingErrorMessage(
+              failure,
+              ru,
+              ru ? "Не удалось сохранить команду." : "Could not save the team.",
+            ),
       );
       void invalidateProjectAgentTeamQueries(queryClient, team.projectId);
     },
     meta: { showErrorToast: false },
   });
-  const updateRole = (
-    id: string,
-    field: "systemPrompt" | "rules",
-    value: string,
-  ) =>
-    setRoles((current) =>
-      current.map((role) =>
-        role.id === id ? { ...role, [field]: value } : role,
-      ),
-    );
-  const title = ru ? "Редактировать команду" : "Edit team";
+  const busy = save.isPending || routingPending;
+  const policyBusy = busy || editingRouting !== null || !policyEditable;
   return (
     <div className="flex min-h-0 flex-col">
       <div className="min-h-0 space-y-4 overflow-y-auto p-6">
-        <h2 className="text-lg font-semibold">{title}</h2>
+        <h2 className="text-lg font-semibold">
+          {ru ? "Редактировать команду" : "Edit team"}
+        </h2>
         <p className="text-sm text-muted-foreground">
           {ru
-            ? "Сохранение меняет настройки команды, но не привязывает её к проекту. Уже принятые задания сохраняют прежние инструкции."
-            : "Saving updates the team but does not attach it to the project. Already accepted work keeps its original instructions."}
+            ? "Сохранение меняет настройки команды, но не привязывает её к проекту. Уже принятые задания сохраняют прежние роли, инструкции и лимиты."
+            : "Saving updates the team but does not attach it to the project. Already accepted work keeps its original roles, instructions and limits."}
         </p>
-        <fieldset
-          disabled={save.isPending || routingPending}
-          className="space-y-4"
-        >
+        <fieldset disabled={busy} className="space-y-4">
           <label className="block space-y-1 text-sm">
             <span>{ru ? "Название" : "Name"}</span>
             <Input
-              value={name}
-              onChange={(event) => setName(event.target.value)}
+              value={draft.name}
+              onChange={(event) =>
+                setDraft((current) => ({
+                  ...current,
+                  name: event.target.value,
+                }))
+              }
               maxLength={200}
             />
           </label>
           <label className="block space-y-1 text-sm">
             <span>{ru ? "Правила команды" : "Team rules"}</span>
             <Textarea
-              value={rules}
-              onChange={(event) => setRules(event.target.value)}
+              value={draft.rules}
+              onChange={(event) =>
+                setDraft((current) => ({
+                  ...current,
+                  rules: event.target.value,
+                }))
+              }
               maxLength={10000}
             />
           </label>
-          {team.roles.map((role, index) => (
-            <fieldset key={role.id} className="space-y-3">
-              <legend className="text-sm font-medium">{role.name}</legend>
-              <p className="break-words text-sm text-muted-foreground">
-                {(routingChanges[role.id]?.routing ?? role).providerId} ·{" "}
-                {(routingChanges[role.id]?.routing ?? role).model}
-                {" · "}
-                {(routingChanges[role.id]?.routing ?? role).accountBindingId ??
-                  (ru ? "Без привязки аккаунта" : "No account binding")}
-              </p>
-              {editingRouting === role.id ? (
-                <ProjectTeamRoleRouting
-                  projectId={team.projectId}
-                  role={{ ...role, ...routingChanges[role.id]?.routing }}
-                  disabled={save.isPending}
-                  onPendingChange={(pending) => {
-                    setRoutingPending(pending);
-                    onPendingChange(pending);
-                  }}
-                  onCancel={() => setEditingRouting(null)}
-                  onApply={(change) => {
-                    const otherHosts = Object.values(routingChanges)
-                      .filter(
-                        (other) =>
-                          other.roleId !== role.id &&
-                          other.routing.accountBindingId !== null,
-                      )
-                      .map((other) => other.hostId);
-                    if (
-                      change.routing.accountBindingId !== null &&
-                      otherHosts.some((hostId) => hostId !== change.hostId)
-                    )
-                      throw new Error(
-                        "All bound roles must use the same machine.",
+          {!policyEditable ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {ru
+                ? "Состав ролей и политики графового черновика здесь не меняются. Публичный запуск графов пока недоступен. Инструкции и настройки исполнителей сохраняются без изменения графа."
+                : "Role structure and policies of graph drafts cannot be changed here. Public graph execution is unavailable. Instructions and routing can be saved without changing the graph."}
+            </p>
+          ) : null}
+          <ProjectTeamLimitsEditor
+            limits={draft.limits}
+            disabled={policyBusy}
+            onChange={(limits) =>
+              setDraft((current) => ({ ...current, limits }))
+            }
+          />
+          {policyEditable &&
+          roles.some((role) => role.delegation.enabled) &&
+          (Number(draft.limits.maxTasks) < 2 ||
+            Number(draft.limits.maxDepth) < 1) ? (
+            <p role="status" className="text-sm text-warning-text">
+              {ru
+                ? "С этими лимитами дочерние задачи не смогут запускаться: нужны хотя бы 2 задачи на запрос и глубина 1. Лимиты автоматически не повышаются."
+                : "These limits prevent child tasks: at least 2 tasks per request and depth 1 are needed. Limits are not raised automatically."}
+            </p>
+          ) : null}
+          {roles.map((role) => {
+            const baseName =
+              role.name || (ru ? "Новый работник" : "New worker");
+            const name =
+              roles.filter((other) => other.name === role.name).length > 1
+                ? `${baseName} · ${role.id}`
+                : baseName;
+            const blockers = getProjectTeamRemovalBlockers(
+              team,
+              draft,
+              role.id,
+            );
+            return (
+              <fieldset key={role.id} className="space-y-3">
+                <legend className="text-sm font-medium">{name}</legend>
+                <label className="block space-y-1 text-sm">
+                  <span>{ru ? "Название роли" : "Role name"}</span>
+                  <Input
+                    aria-label={`${ru ? "Название роли" : "Role name"}: ${name}`}
+                    autoFocus={role.baseline === null}
+                    disabled={!policyEditable}
+                    maxLength={200}
+                    value={role.name}
+                    onChange={(event) =>
+                      updateRole(role.id, (current) => ({
+                        ...current,
+                        name: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+                {role.kind === "orchestrator" ? (
+                  <p className="text-sm text-muted-foreground">
+                    {ru
+                      ? "Входная роль команды. Её ID и тип сохраняются."
+                      : "The team's entry role. Its ID and kind are preserved."}
+                  </p>
+                ) : null}
+                <p className="break-words text-sm text-muted-foreground">
+                  {role.routing
+                    ? `${role.routing.providerId} · ${role.routing.model} · ${role.routing.accountBindingId ?? (ru ? "Без привязки аккаунта" : "No account binding")}`
+                    : ru
+                      ? "Исполнитель ещё не выбран."
+                      : "Role routing is not configured."}
+                </p>
+                {editingRouting === role.id ? (
+                  <ProjectTeamRoleRouting
+                    projectId={team.projectId}
+                    roleId={role.id}
+                    initialRouting={role.routing}
+                    disabled={busy}
+                    onPendingChange={(pending) => {
+                      setRoutingPending(pending);
+                      onPendingChange(pending);
+                    }}
+                    onCancel={() => setEditingRouting(null)}
+                    onApply={(change) => {
+                      const otherHosts = roles.flatMap((other) =>
+                        other.id !== role.id &&
+                        other.routingChange?.routing.accountBindingId != null
+                          ? [other.routingChange.hostId]
+                          : [],
                       );
-                    setRoutingChanges((current) => ({
+                      if (
+                        change.routing.accountBindingId !== null &&
+                        otherHosts.some((hostId) => hostId !== change.hostId)
+                      )
+                        throw new Error(
+                          "All bound roles must use the same machine.",
+                        );
+                      updateRole(role.id, (current) => ({
+                        ...current,
+                        routing: change.routing,
+                        routingChange: change,
+                      }));
+                      setEditingRouting(null);
+                    }}
+                  />
+                ) : (
+                  <Button
+                    variant="outline"
+                    disabled={busy || editingRouting !== null}
+                    onClick={() => setEditingRouting(role.id)}
+                  >
+                    {ru
+                      ? `Изменить исполнителя: ${name}`
+                      : `Edit role routing: ${name}`}
+                  </Button>
+                )}
+                <label className="block space-y-1 text-sm">
+                  <span>{ru ? "Системная инструкция" : "System prompt"}</span>
+                  <Textarea
+                    value={role.systemPrompt}
+                    onChange={(event) =>
+                      updateRole(role.id, (current) => ({
+                        ...current,
+                        systemPrompt: event.target.value,
+                      }))
+                    }
+                    maxLength={20000}
+                  />
+                </label>
+                <label className="block space-y-1 text-sm">
+                  <span>{ru ? "Правила роли" : "Role rules"}</span>
+                  <Textarea
+                    value={role.rules}
+                    onChange={(event) =>
+                      updateRole(role.id, (current) => ({
+                        ...current,
+                        rules: event.target.value,
+                      }))
+                    }
+                    maxLength={10000}
+                  />
+                </label>
+                <ProjectTeamRolePolicy
+                  role={role}
+                  roles={roles}
+                  entryRoleId={team.entryRoleId}
+                  disabled={policyBusy}
+                  onChange={(delegation) =>
+                    updateRole(role.id, (current) => ({
                       ...current,
-                      [role.id]: change,
-                    }));
-                    setEditingRouting(null);
-                  }}
-                />
-              ) : (
-                <Button
-                  variant="outline"
-                  disabled={
-                    save.isPending || routingPending || editingRouting !== null
+                      delegation,
+                    }))
                   }
-                  onClick={() => setEditingRouting(role.id)}
-                >
-                  {ru
-                    ? `Изменить исполнителя: ${role.name}`
-                    : `Edit role routing: ${role.name}`}
-                </Button>
-              )}
-              <label className="block space-y-1 text-sm">
-                <span>{ru ? "Системная инструкция" : "System prompt"}</span>
-                <Textarea
-                  value={roles[index]?.systemPrompt ?? ""}
-                  onChange={(event) =>
-                    updateRole(role.id, "systemPrompt", event.target.value)
-                  }
-                  maxLength={20000}
                 />
-              </label>
-              <label className="block space-y-1 text-sm">
-                <span>{ru ? "Правила роли" : "Role rules"}</span>
-                <Textarea
-                  value={roles[index]?.rules ?? ""}
-                  onChange={(event) =>
-                    updateRole(role.id, "rules", event.target.value)
-                  }
-                  maxLength={10000}
-                />
-              </label>
-            </fieldset>
-          ))}
+                {role.kind === "worker" ? (
+                  <>
+                    {policyEditable && blockers.length > 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        {ru
+                          ? "Перед удалением явно очистите ссылки и делегирование"
+                          : "Explicitly clear references and delegation before removal"}
+                        : {blockers.join(", ")}
+                      </p>
+                    ) : null}
+                    <Button
+                      variant="outline"
+                      disabled={policyBusy || blockers.length > 0}
+                      onClick={() => {
+                        focusAddAfterRemoval.current = true;
+                        setDraft((current) =>
+                          removeProjectTeamWorker(team, current, role.id),
+                        );
+                      }}
+                    >
+                      {ru
+                        ? `Удалить работника: ${name}`
+                        : `Remove worker: ${name}`}
+                    </Button>
+                  </>
+                ) : null}
+              </fieldset>
+            );
+          })}
+          <Button
+            ref={(element) => {
+              if (
+                element &&
+                focusAddAfterRemoval.current &&
+                roles.length < 64
+              ) {
+                element.focus();
+                focusAddAfterRemoval.current = false;
+              }
+            }}
+            variant="outline"
+            disabled={policyBusy || roles.length >= 64}
+            onClick={() =>
+              setDraft((current) =>
+                addProjectTeamWorker(team, current, crypto.randomUUID()),
+              )
+            }
+          >
+            {ru ? "Добавить работника" : "Add worker"}
+          </Button>
         </fieldset>
+        {issues.length > 0 ? (
+          <div role="alert" className="space-y-1 text-sm text-destructive">
+            {issues.map((issue, index) => (
+              <p key={`${issue.code}-${issue.roleName ?? "team"}-${index}`}>
+                {projectTeamDraftIssueMessage(issue, ru)}
+              </p>
+            ))}
+          </div>
+        ) : null}
         {error === null ? null : (
-          <p role="alert" className="text-sm text-destructive">
+          <p
+            role="alert"
+            className="whitespace-pre-wrap text-sm text-destructive"
+          >
             {error}
           </p>
         )}
@@ -279,10 +409,10 @@ function ProjectTeamEditorForm({
       <div className="flex shrink-0 gap-2 border-t border-border px-6 py-4">
         <Button
           disabled={
-            save.isPending ||
-            routingPending ||
+            busy ||
             editingRouting !== null ||
-            !name.trim()
+            issues.length > 0 ||
+            !draft.name.trim()
           }
           onClick={() => {
             setError(null);
@@ -291,11 +421,7 @@ function ProjectTeamEditorForm({
         >
           {ru ? "Сохранить" : "Save"}
         </Button>
-        <Button
-          variant="outline"
-          disabled={save.isPending || routingPending}
-          onClick={onClose}
-        >
+        <Button variant="outline" disabled={busy} onClick={onClose}>
           {ru ? "Отмена" : "Cancel"}
         </Button>
       </div>

@@ -159,14 +159,16 @@ export async function validateTeamRoleRoutingChange(
 
 export function ProjectTeamRoleRouting({
   projectId,
-  role,
+  roleId,
+  initialRouting,
   disabled,
   onApply,
   onCancel,
   onPendingChange,
 }: {
   projectId: string;
-  role: AgentTeamRole;
+  roleId: string;
+  initialRouting: Routing | null;
   disabled: boolean;
   onApply: (change: TeamRoleRoutingChange) => void;
   onCancel: () => void;
@@ -175,10 +177,12 @@ export function ProjectTeamRoleRouting({
   const ru = useResolvedInterfaceLanguage() === "ru";
   const { t } = useInterfaceTranslation();
   const [environmentId, setEnvironmentId] = useState("");
-  const [providerId, setProviderId] = useState(role.providerId);
-  const [accountBindingId, setAccountBindingId] = useState<string | null>(
-    role.accountBindingId,
+  const [providerId, setProviderId] = useState(
+    initialRouting?.providerId ?? "",
   );
+  const [accountBindingId, setAccountBindingId] = useState<
+    string | null | undefined
+  >(initialRouting?.accountBindingId);
   const [model, setModel] = useState("");
   const [reasoning, setReasoning] = useState("");
   const [permission, setPermission] = useState<PermissionMode | "">("");
@@ -250,11 +254,12 @@ export function ProjectTeamRoleRouting({
     (item) => item.bindingId === accountBindingId,
   );
   const accountReady =
-    accountBindingId === null ||
-    (accountSupported &&
-      binding !== undefined &&
-      bindings.isSuccess &&
-      !bindings.isFetching);
+    accountBindingId !== undefined &&
+    (accountBindingId === null ||
+      (accountSupported &&
+        binding !== undefined &&
+        bindings.isSuccess &&
+        !bindings.isFetching));
   const catalog = useQuery({
     queryKey: [
       "teamRoleModels",
@@ -262,17 +267,23 @@ export function ProjectTeamRoleRouting({
       environmentId,
       environment?.hostId ?? null,
       providerId,
-      accountBindingId,
+      accountBindingId === undefined
+        ? ["unselected"]
+        : accountBindingId === null
+          ? ["unbound"]
+          : ["binding", accountBindingId],
       binding?.revision ?? null,
-      model || role.model,
+      model || initialRouting?.model,
     ],
-    queryFn: ({ signal }) =>
-      sdk.providers.models(
+    queryFn: ({ signal }) => {
+      if (accountBindingId === undefined)
+        throw new Error("Review the role settings.");
+      return sdk.providers.models(
         accountBindingId === null
           ? {
               environmentId,
               providerId,
-              selectedModel: model || role.model,
+              selectedModel: model || initialRouting?.model,
               preferCached: false,
               signal,
             }
@@ -280,11 +291,12 @@ export function ProjectTeamRoleRouting({
               environmentId,
               providerId,
               accountBindingId,
-              selectedModel: model || role.model,
+              selectedModel: model || initialRouting?.model,
               preferCached: false,
               signal,
             },
-      ),
+      );
+    },
     enabled:
       environment !== undefined &&
       online &&
@@ -329,10 +341,11 @@ export function ProjectTeamRoleRouting({
     onMutate: () => onPendingChange(true),
     onSettled: () => onPendingChange(false),
     mutationFn: async () => {
-      if (!valid || !environment) throw new Error("Review the role settings.");
+      if (!valid || !environment || accountBindingId === undefined)
+        throw new Error("Review the role settings.");
       const change = await validateTeamRoleRoutingChange({
         projectId,
-        roleId: role.id,
+        roleId,
         environmentId,
         hostId: environment.hostId,
         bindingRevision: binding?.revision ?? null,
@@ -356,7 +369,7 @@ export function ProjectTeamRoleRouting({
             : "Could not verify the role settings.",
         ),
       );
-      if (accountBindingId !== null) void bindings.refetch();
+      if (typeof accountBindingId === "string") void bindings.refetch();
     },
     meta: { showErrorToast: false },
   });
@@ -368,7 +381,8 @@ export function ProjectTeamRoleRouting({
     setError(null);
   };
   const choose = ru ? "Выберите" : "Choose";
-  const unavailableAccount = accountBindingId !== null && binding === undefined;
+  const unavailableAccount =
+    typeof accountBindingId === "string" && binding === undefined;
   return (
     <fieldset
       disabled={busy}
@@ -425,21 +439,28 @@ export function ProjectTeamRoleRouting({
         />
         <OptionPicker
           label={ru ? "Привязка аккаунта" : "Account binding"}
-          value={accountBindingId ?? ""}
+          value={
+            accountBindingId === undefined
+              ? ""
+              : accountBindingId === null
+                ? "unbound"
+                : `binding:${accountBindingId}`
+          }
           options={[
+            { value: "", label: choose, disabled: true },
             {
-              value: "",
+              value: "unbound",
               label: ru ? "Без привязки аккаунта" : "No account binding",
             },
             ...compatibleBindings.map((item) => ({
-              value: item.bindingId,
+              value: `binding:${item.bindingId}`,
               label: `${item.profileId ?? (ru ? "Сохранённая привязка" : "Captured binding")} · ${item.bindingId}`,
               description: `${item.profileKind} · ${ru ? "Ревизия" : "Revision"} ${item.revision}`,
             })),
             ...(unavailableAccount
               ? [
                   {
-                    value: accountBindingId,
+                    value: `binding:${accountBindingId}`,
                     label: `${ru ? "Недоступная привязка" : "Unavailable binding"} · ${accountBindingId}`,
                     disabled: true,
                   },
@@ -450,7 +471,14 @@ export function ProjectTeamRoleRouting({
             busy || !environment || (!provider && online) || bindings.isPending
           }
           onChange={(value) => {
-            setAccountBindingId(value || null);
+            if (value === "unbound") setAccountBindingId(null);
+            else {
+              const selected = compatibleBindings.find(
+                (item) => `binding:${item.bindingId}` === value,
+              );
+              if (!selected) return;
+              setAccountBindingId(selected.bindingId);
+            }
             resetModel();
           }}
         />
@@ -543,7 +571,7 @@ export function ProjectTeamRoleRouting({
       ) : null}
       {environment &&
       provider &&
-      accountBindingId !== null &&
+      typeof accountBindingId === "string" &&
       (!accountSupported || (!bindings.isPending && !binding)) ? (
         <p role="alert" className="text-sm text-destructive">
           {ru

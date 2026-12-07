@@ -137,7 +137,14 @@ function show(accountBindingId: string | null = null) {
   render(
     <ProjectTeamRoleRouting
       projectId="project"
-      role={{ ...role, accountBindingId }}
+      roleId={role.id}
+      initialRouting={{
+        providerId: role.providerId,
+        model: role.model,
+        reasoningLevel: role.reasoningLevel,
+        permissionMode: role.permissionMode,
+        accountBindingId,
+      }}
       disabled={false}
       onApply={onApply}
       onCancel={onCancel}
@@ -508,4 +515,36 @@ it("localizes new routing validation errors without altering unknown server erro
       "fallback",
     ),
   ).toBe("Team revision changed");
+});
+
+it("requires explicit routing and an explicit account decision for a new worker", async () => {
+  const { wrapper } = createQueryClientTestHarness();
+  const onApply = vi.fn();
+  render(
+    <ProjectTeamRoleRouting
+      projectId="project"
+      roleId="new-worker"
+      initialRouting={null}
+      disabled={false}
+      onApply={onApply}
+      onCancel={vi.fn()}
+      onPendingChange={vi.fn()}
+    />,
+    { wrapper },
+  );
+  await pick("Workspace for verification", "My machine · Project checkout");
+  expect(sdk.providers.accountBindings).not.toHaveBeenCalled();
+  expect(sdk.providers.models).not.toHaveBeenCalled();
+  await pick("Role provider", "Codex");
+  await waitFor(() => expect(sdk.providers.accountBindings).toHaveBeenCalled());
+  expect(
+    screen.getByRole("button", { name: "Account binding" }).textContent,
+  ).toContain("Choose");
+  expect(sdk.providers.models).not.toHaveBeenCalled();
+  await pick("Account binding", "Captured binding · account-a");
+  await options();
+  fireEvent.click(screen.getByRole("button", { name: "Apply to draft" }));
+  await waitFor(() =>
+    expect(onApply).toHaveBeenCalledWith({ ...change(), roleId: "new-worker" }),
+  );
 });
