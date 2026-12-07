@@ -8,6 +8,7 @@ import {
   getProject,
   getThread,
   getAgentTeamRuntimeContext,
+  getAgentTeamGraphRuntimeInputDisposition,
 } from "@bb/db";
 import { PLUGIN_DYNAMIC_INSTRUCTIONS_MAX_CHARS } from "@get-bb/plugin-sdk/internal/host-policy";
 import type {
@@ -324,6 +325,9 @@ export async function resolveThreadRuntimeCommandConfig(
       ...buildAgentTeamTools(
         teamContext.request.snapshot,
         teamContext.task.roleId,
+        getAgentTeamGraphRuntimeInputDisposition(deps.db, {
+          executionId: teamContext.execution.id,
+        })?.kind ?? null,
       ),
     );
   markTurnTraceSpan("runtimeConfig.built");

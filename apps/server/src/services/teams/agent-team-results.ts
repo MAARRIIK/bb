@@ -10,6 +10,8 @@ import {
   getAgentTeamGraphInputDisposition,
   getAgentTeamTurnFinalMessage,
   listAgentTeamInputsNeedingReconciliation,
+  listAgentTeamControllerResultsNeedingReview,
+  reserveAgentTeamControllerReviewInTransaction,
   listAgentTeamResultsNeedingOriginDelivery,
   listAgentTeamTerminalInputsForThread,
   normalizeAgentTeamResultOutput,
@@ -165,8 +167,15 @@ function reconcileInput(
     deliverOriginResult(tx, recorded.result.id, originNotifier);
     closeReportedLaunch(tx, entry.task.requestId, deps);
   }
-  if (getAgentTeamGraphInputDisposition(tx, input.id)?.kind === "stage")
-    return [];
+  if (getAgentTeamGraphInputDisposition(tx, input.id)?.kind === "stage") {
+    const controller = reconcileAgentTeamControllerInputInTransaction(tx, {
+      inputId: input.id,
+      now: Date.now(),
+    });
+    if (deps !== undefined && controller.decisionIds.length > 0)
+      afterCommit(tx, () => requestAgentTeamGraphMaterialization(deps));
+    return controller.wakeThreadIds;
+  }
   return reconcileAgentTeamYieldsInTransaction(
     tx,
     recorded.affectedYieldInputIds,
@@ -215,13 +224,39 @@ export function agentTeamResultRecoverySweep(
   return defineItemSweep({
     name: "agent-team-result-recovery",
     concurrency: 1,
-    list: ({ excludedKeys }) =>
-      listAgentTeamInputsNeedingReconciliation(deps.db, {
+    list: ({ excludedKeys }) => [
+      ...listAgentTeamInputsNeedingReconciliation(deps.db, {
         limit: 128,
-        excludeInputIds: [...excludedKeys],
-      }),
-    key: (entry) => entry.input.id,
-    process: (entry) => {
+        excludeInputIds: [...excludedKeys]
+          .filter((key) => key.startsWith("input:"))
+          .map((key) => key.slice(6)),
+      }).map((entry) => ({ kind: "input" as const, entry })),
+      ...listAgentTeamControllerResultsNeedingReview(deps.db, {
+        limit: 128,
+        excludeResultIds: [...excludedKeys]
+          .filter((key) => key.startsWith("result:"))
+          .map((key) => key.slice(7)),
+      }).map((entry) => ({ kind: "review" as const, entry })),
+    ],
+    key: (item) =>
+      item.kind === "input"
+        ? "input:" + item.entry.input.id
+        : "result:" + item.entry.resultId,
+    process: (item) => {
+      if (item.kind === "review") {
+        deps.db.transaction(
+          (tx) => {
+            reserveAgentTeamControllerReviewInTransaction(tx, {
+              resultId: item.entry.resultId,
+              now: Date.now(),
+            });
+            afterCommit(tx, () => requestAgentTeamGraphMaterialization(deps));
+          },
+          { behavior: "immediate" },
+        );
+        return;
+      }
+      const entry = item.entry;
       const wake = deps.db.transaction(
         (tx) => {
           const wake = reconcileInput(tx, entry, "recovery", deps.hub, deps);

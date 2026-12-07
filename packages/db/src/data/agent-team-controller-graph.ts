@@ -60,11 +60,16 @@ import {
   hashAgentTeamQueuedExecution,
   requireAgentTeamRoleAccountBinding,
   getAgentTeamReadyYieldOutcomes,
+  verifyAgentTeamResultInTransaction,
+  getAgentTeamResultByInput,
   listReadyCancellationsForTasks,
   enqueueAgentTeamContinuationInTransaction,
 } from "./agent-teams.js";
 import { hashAgentTeamGraphPayload } from "./agent-team-graph.js";
-import { bindThreadProviderAccountInTransaction } from "./provider-account-bindings.js";
+import {
+  bindThreadProviderAccountInTransaction,
+  getThreadProviderAccountBinding,
+} from "./provider-account-bindings.js";
 import {
   createQueuedThreadMessageInTransaction,
   getQueuedThreadMessage,
@@ -189,13 +194,19 @@ export function requireAgentTeamControllerScopeContext(
     );
   return { ...context, scope };
 }
-function requireScopeWork(db: DbQueryConnection, scopeId: string, now: number) {
+function requireScopeWork(
+  db: DbQueryConnection,
+  scopeId: string,
+  now: number,
+  allowFinalizing = false,
+) {
   requireNow(now);
   const context = requireAgentTeamControllerScopeContext(db, scopeId);
   const { scope, request, task, role } = context;
   if (
     scope.closedAt !== null ||
-    ["closed", "cancel_pending", "finalizing"].includes(scope.phase) ||
+    ["closed", "cancel_pending"].includes(scope.phase) ||
+    (scope.phase === "finalizing" && !allowFinalizing) ||
     scope.requestGeneration !== request.generation ||
     scope.ownerGeneration !== task.generation ||
     scope.deadlineAt <= now ||
@@ -447,7 +458,12 @@ export function getAgentTeamGraphRuntimeInstructions(
       "invalid",
       "Graph runtime instructions require their compiled controller scope",
     );
-  const context = requireScopeWork(db, scope.id, Date.now());
+  const context = requireScopeWork(
+    db,
+    scope.id,
+    Date.now(),
+    task.id === scope.ownerTaskId,
+  );
   if (
     execution.taskGeneration !== task.generation ||
     execution.requestGeneration !== request.generation ||
@@ -828,15 +844,78 @@ export function recordAgentTeamControllerDispatchInTransaction(
   };
 }
 
+function exactFailedManagedInput(
+  db: DbQueryConnection,
+  threadId: string,
+  inputId: string,
+): boolean {
+  return (
+    db
+      .select({ id: agentTeamManagedInputs.id })
+      .from(agentTeamManagedInputs)
+      .innerJoin(
+        agentTeamTaskExecutions,
+        eq(agentTeamTaskExecutions.id, agentTeamManagedInputs.executionId),
+      )
+      .innerJoin(
+        agentTeamTasks,
+        eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+      )
+      .innerJoin(
+        agentTeamRequests,
+        eq(agentTeamRequests.id, agentTeamTasks.requestId),
+      )
+      .innerJoin(threads, eq(threads.id, agentTeamTaskExecutions.threadId))
+      .innerJoin(
+        queuedTaskRuns,
+        eq(
+          queuedTaskRuns.queuedMessageId,
+          agentTeamManagedInputs.queuedMessageId,
+        ),
+      )
+      .where(
+        and(
+          eq(agentTeamManagedInputs.id, inputId),
+          eq(agentTeamTaskExecutions.threadId, threadId),
+          eq(queuedTaskRuns.threadId, threadId),
+          eq(queuedTaskRuns.state, "failed"),
+          sql`${queuedTaskRuns.requestId} IS NOT NULL AND ${queuedTaskRuns.providerId} IS NOT NULL AND ${queuedTaskRuns.turnId} IS NOT NULL`,
+          eq(queuedTaskRuns.providerId, threads.providerId),
+          sql`${queuedTaskRuns.providerSessionId} IS ${threads.providerSessionId}`,
+          isNull(threads.deletedAt),
+          isNull(threads.archivedAt),
+          eq(agentTeamManagedInputs.taskGeneration, agentTeamTasks.generation),
+          eq(
+            agentTeamManagedInputs.requestGeneration,
+            agentTeamRequests.generation,
+          ),
+          eq(
+            agentTeamTaskExecutions.taskGeneration,
+            agentTeamManagedInputs.taskGeneration,
+          ),
+          eq(
+            agentTeamTaskExecutions.requestGeneration,
+            agentTeamManagedInputs.requestGeneration,
+          ),
+          isNull(agentTeamTaskExecutions.stopRequestedAt),
+        ),
+      )
+      .get() !== undefined
+  );
+}
 function threadQuiescent(
   db: DbQueryConnection,
   threadId: string,
   admittedQueueId?: string,
+  terminalFailureInputId?: string,
 ): boolean {
   const thread = getThread(db, threadId);
   return (
     thread !== null &&
-    ["idle", "pending"].includes(thread.status) &&
+    (["idle", "pending"].includes(thread.status) ||
+      (thread.status === "error" &&
+        terminalFailureInputId !== undefined &&
+        exactFailedManagedInput(db, threadId, terminalFailureInputId))) &&
     db
       .select({ id: queuedThreadMessages.id })
       .from(queuedThreadMessages)
@@ -1029,6 +1108,10 @@ export function requireAgentTeamControllerDecisionForMaterialization(
   args: { decisionId: string; now: number },
 ) {
   const decision = getDecision(db, args.decisionId);
+  if (decision.kind === "review")
+    return requireControllerReviewDecision(db, decision, args.now);
+  if (decision.kind === "result-edge" || decision.kind === "finalize")
+    return requireControllerOutcomeDecision(db, decision, args.now);
   const context = requireScopeWork(db, decision.scopeId, args.now);
   const { scope, request, compiled, definition } = context;
   const task = getAgentTeamTask(db, decision.targetTaskId);
@@ -1305,7 +1388,10 @@ export function assertAgentTeamGraphQueuedInputInTransaction(
     input.threadId !== decision.targetThreadId ||
     input.target !== undefined ||
     input.providerId !== role.providerId ||
-    input.providerSessionId !== null ||
+    input.providerSessionId !==
+      (decision.targetKind === "control" && decision.kind !== "bootstrap"
+        ? getThread(tx, decision.targetThreadId)?.providerSessionId
+        : null) ||
     input.providerSwitchPolicy !== "manual" ||
     input.model !== role.model ||
     input.reasoningLevel !== role.reasoningLevel ||
@@ -2191,7 +2277,10 @@ export function assertAgentTeamControllerManagedInputInTransaction(
     (context.decision.targetKind === "control" &&
       (context.scope.currentControlInputId !== input.id ||
         context.scope.waitEpoch !== context.decision.waitEpoch ||
-        context.scope.phase !== "active"))
+        context.scope.phase !==
+          (disposition.kind === "controller-finalize"
+            ? "finalizing"
+            : "active")))
   )
     throw new AgentTeamStateError(
       "stopped",
@@ -2270,7 +2359,7 @@ export function settleAgentTeamControllerStageTransportInTransaction(
     run.requestId === null ||
     run.providerId === null ||
     !["succeeded", "failed", "cancelled"].includes(run.state) ||
-    !threadQuiescent(tx, execution.threadId)
+    !threadQuiescent(tx, execution.threadId, undefined, input.id)
   )
     return false;
   const chain = requireAgentTeamControllerManagedInputChain(tx, input.id);
@@ -2352,6 +2441,16 @@ export function reconcileAgentTeamControllerInputInTransaction(
 ): { handled: boolean; decisionIds: string[]; wakeThreadIds: string[] } {
   requireNow(args.now);
   const disposition = getAgentTeamGraphInputDisposition(tx, args.inputId);
+  if (
+    disposition?.kind === "controller-review" ||
+    disposition?.kind === "controller-finalize"
+  )
+    return reconcileControllerReviewOrFinalize(
+      tx,
+      args.inputId,
+      disposition,
+      args.now,
+    );
   if (disposition?.kind === "stage") {
     settleAgentTeamControllerStageTransportInTransaction(tx, args);
     const stageInput = getAgentTeamManagedInput(tx, args.inputId)!;
@@ -2373,6 +2472,30 @@ export function reconcileAgentTeamControllerInputInTransaction(
         }
       }
       return { handled: true, decisionIds: [], wakeThreadIds };
+    }
+  }
+  if (disposition?.kind === "stage") {
+    const result = getAgentTeamResultByInput(tx, args.inputId);
+    if (
+      result !== null &&
+      ["succeeded", "failed"].includes(result.terminalState)
+    ) {
+      try {
+        const review = reserveAgentTeamControllerReviewInTransaction(tx, {
+          resultId: result.id,
+          now: args.now,
+        });
+        return {
+          handled: true,
+          decisionIds:
+            review.decision.state === "reserved" ? [review.decision.id] : [],
+          wakeThreadIds: [],
+        };
+      } catch (error) {
+        if (!(error instanceof AgentTeamStateError) || error.code !== "stopped")
+          throw error;
+        return { handled: true, decisionIds: [], wakeThreadIds: [] };
+      }
     }
   }
   if (
@@ -2492,12 +2615,11 @@ export function listAgentTeamGraphDecisionsReady(
           inArray(agentTeamGraphDecisions.kind, [
             "bootstrap",
             "controller-dispatch",
+            "review",
+            "result-edge",
+            "finalize",
           ]),
-          notInArray(agentTeamGraphScopes.phase, [
-            "closed",
-            "cancel_pending",
-            "finalizing",
-          ]),
+          sql`(${agentTeamGraphScopes.phase} NOT IN ('closed','cancel_pending','finalizing') OR (${agentTeamGraphScopes.phase} = 'finalizing' AND ${agentTeamGraphDecisions.kind} = 'finalize'))`,
           eq(
             agentTeamGraphScopes.requestGeneration,
             agentTeamRequests.generation,
@@ -2649,7 +2771,7 @@ export function fenceAgentTeamControllerScopeCancelledInTransaction(
   tx.update(agentTeamGraphDecisions)
     .set({
       state: "cancel_pending",
-      capacityState: sql`CASE WHEN EXISTS (SELECT 1 FROM agent_team_managed_inputs input JOIN queued_task_runs run ON run.queued_message_id = input.queued_message_id JOIN agent_team_task_executions execution ON execution.id = input.execution_id WHERE input.id = ${agentTeamGraphDecisions.targetInputId} AND run.request_id IS NOT NULL AND execution.stop_requested_at IS NOT NULL AND execution.stop_settled_at IS NULL) THEN 'held' ELSE ${agentTeamGraphDecisions.capacityState} END`,
+      capacityState: sql`CASE WHEN EXISTS (SELECT 1 FROM agent_team_managed_inputs input JOIN queued_task_runs run ON run.queued_message_id = input.queued_message_id JOIN agent_team_task_executions execution ON execution.id = input.execution_id WHERE input.id = ${agentTeamGraphDecisions.targetInputId} AND (${agentTeamGraphDecisions.targetKind} = 'stage' OR input.id = ${scope.currentControlInputId}) AND run.request_id IS NOT NULL AND execution.stop_requested_at IS NOT NULL AND execution.stop_settled_at IS NULL) THEN 'held' ELSE ${agentTeamGraphDecisions.capacityState} END`,
       updatedAt: args.now,
     })
     .where(
@@ -2711,7 +2833,7 @@ export function listAgentTeamControllerCapacityReservations(
         ),
         eq(agentTeamGraphDecisions.graphHash, agentTeamGraphScopes.graphHash),
         sql`(
-      (${agentTeamGraphDecisions.state} = 'reserved' AND ${agentTeamGraphDecisions.targetInputId} IS NULL AND ${agentTeamGraphScopes.phase} NOT IN ('cancel_pending','closed','finalizing') AND ${agentTeamGraphDecisions.cancelEpoch} = ${agentTeamGraphScopes.cancelEpoch} AND ${agentTeamGraphDecisions.waitEpoch} = ${agentTeamGraphScopes.waitEpoch} AND ${agentTeamGraphScopes.requestGeneration} = ${agentTeamRequests.generation} AND ${agentTeamGraphDecisions.targetTaskGeneration} = ${agentTeamTasks.generation})
+      (${agentTeamGraphDecisions.state} = 'reserved' AND ${agentTeamGraphDecisions.targetInputId} IS NULL AND (${agentTeamGraphScopes.phase} NOT IN ('cancel_pending','closed','finalizing') OR (${agentTeamGraphScopes.phase} = 'finalizing' AND ${agentTeamGraphDecisions.kind} = 'finalize')) AND ${agentTeamGraphDecisions.cancelEpoch} = ${agentTeamGraphScopes.cancelEpoch} AND ${agentTeamGraphDecisions.waitEpoch} = ${agentTeamGraphScopes.waitEpoch} AND ${agentTeamGraphScopes.requestGeneration} = ${agentTeamRequests.generation} AND ${agentTeamGraphDecisions.targetTaskGeneration} = ${agentTeamTasks.generation})
       OR (${agentTeamGraphDecisions.state} IN ('bound','cancel_pending') AND ${agentTeamManagedInputs.queuedMessageId} = ${agentTeamGraphDecisions.targetQueuedMessageId} AND ${agentTeamTaskExecutions.taskId} = ${agentTeamGraphDecisions.targetTaskId} AND ${agentTeamTaskExecutions.threadId} = ${agentTeamGraphDecisions.targetThreadId} AND ${agentTeamTaskExecutions.taskGeneration} = ${agentTeamGraphDecisions.targetTaskGeneration} AND ${agentTeamTaskExecutions.requestGeneration} = ${agentTeamGraphDecisions.requestGeneration} AND ${agentTeamManagedInputs.taskGeneration} = ${agentTeamGraphDecisions.targetTaskGeneration} AND ${agentTeamManagedInputs.requestGeneration} = ${agentTeamGraphDecisions.requestGeneration})
     )`,
       ),
@@ -2729,4 +2851,1868 @@ export function getAgentTeamControllerStageConcurrencyLimit(
   assertAgentTeamControllerManagedInputInTransaction(tx, inputId);
   return requireAgentTeamControllerScopeContext(tx, disposition.scopeId)
     .definition.execution.graph.limits.maxConcurrentStages;
+}
+
+function requireControllerRawStageResult(
+  db: DbQueryConnection,
+  resultId: string,
+  now: number,
+  allowFinalizing = false,
+) {
+  const result = db
+    .select()
+    .from(agentTeamTaskResults)
+    .where(eq(agentTeamTaskResults.id, resultId))
+    .get();
+  if (result === undefined)
+    throw new AgentTeamStateError(
+      "not_found",
+      "Graph raw result is unavailable",
+    );
+  const input = getAgentTeamManagedInput(db, result.inputId);
+  if (input === null)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph raw result input is unavailable",
+    );
+  const chain = requireAgentTeamControllerManagedInputChain(db, input.id);
+  const decision = db
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.targetTaskId, result.taskId),
+        eq(agentTeamGraphDecisions.targetKind, "stage"),
+      ),
+    )
+    .get();
+  if (decision === undefined)
+    throw new AgentTeamStateError(
+      "invalid",
+      "Only a compiled top-level stage raw result can produce a controller review",
+    );
+  const context = requireScopeWork(db, decision.scopeId, now, allowFinalizing);
+  const { scope } = context;
+  const task = getAgentTeamTask(db, result.taskId);
+  const run = db
+    .select()
+    .from(queuedTaskRuns)
+    .where(eq(queuedTaskRuns.queuedMessageId, input.queuedMessageId))
+    .get();
+  if (
+    task === null ||
+    run === undefined ||
+    task.parentTaskId !== scope.ownerTaskId ||
+    task.requestId !== context.request.id ||
+    task.generation !== result.taskGeneration ||
+    result.requestGeneration !== scope.requestGeneration ||
+    chain.initial.id !== decision.targetInputId ||
+    chain.execution.taskId !== task.id ||
+    chain.execution.threadId !== decision.targetThreadId ||
+    decision.state !== "bound" ||
+    decision.requestGeneration !== scope.requestGeneration ||
+    decision.ownerGeneration !== scope.ownerGeneration ||
+    decision.cancelEpoch !== scope.cancelEpoch ||
+    decision.graphHash !== scope.graphHash ||
+    decision.targetTaskGeneration !== task.generation ||
+    decision.targetRoleHash !== targetRoleHash(context, task.roleId) ||
+    run.threadId !== chain.execution.threadId ||
+    run.requestId !== result.actualRequestId ||
+    run.turnId !== result.turnId ||
+    run.providerId !== result.providerId ||
+    run.providerSessionId !== result.providerSessionId ||
+    run.state !== result.terminalState ||
+    !["succeeded", "failed"].includes(result.terminalState) ||
+    chain.execution.stopRequestedAt !== null
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph raw result differs from its exact compiled stage and native transport",
+    );
+  requireGraphInputLeaf(db, input.id, chain.execution.id);
+  return {
+    ...context,
+    result,
+    input,
+    execution: chain.execution,
+    stage: task,
+    stageDecision: decision,
+    run,
+  };
+}
+function reviewKey(resultId: string, cancelEpoch: number): string {
+  return JSON.stringify(["review", resultId, cancelEpoch]);
+}
+function reviewSourceHash(
+  context: ReturnType<typeof requireControllerRawStageResult>,
+): string {
+  const { result, input, execution, stageDecision, scope } = context;
+  return hashAgentTeamGraphPayload({
+    kind: "review",
+    scopeId: scope.id,
+    compiledPlanHash: scope.compiledPlanHash,
+    resultId: result.id,
+    sourceInputId: input.id,
+    sourceInputHash: input.queuedContentHash,
+    sourceExecutionId: execution.id,
+    sourceDecisionId: stageDecision.id,
+    taskGeneration: result.taskGeneration,
+    requestGeneration: result.requestGeneration,
+    actualRequestId: result.actualRequestId,
+    turnId: result.turnId,
+    providerId: result.providerId,
+    providerSessionId: result.providerSessionId,
+    terminalState: result.terminalState,
+    output: result.output,
+    outputEventSequence: result.outputEventSequence,
+    outputTruncated: result.outputTruncated,
+    cancelEpoch: scope.cancelEpoch,
+  });
+}
+export function reserveAgentTeamControllerReviewInTransaction(
+  tx: DbTransaction,
+  args: { resultId: string; now: number },
+) {
+  requireNow(args.now);
+  const context = requireControllerRawStageResult(tx, args.resultId, args.now);
+  const { scope, result, stageDecision, task, compiled } = context;
+  const key = reviewKey(result.id, scope.cancelEpoch);
+  const previous = tx
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.scopeId, scope.id),
+        eq(agentTeamGraphDecisions.decisionKey, key),
+      ),
+    )
+    .get();
+  if (previous !== undefined) {
+    if (
+      previous.kind !== "review" ||
+      previous.sourceResultId !== result.id ||
+      previous.sourceHash !== reviewSourceHash(context) ||
+      previous.targetTaskId !== task.id ||
+      previous.targetThreadId !== scope.controlThreadId ||
+      previous.targetRoleHash !==
+        targetRoleHash(context, compiled.controller.roleId)
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Controller review producer has changed provenance",
+      );
+    return { scope, decision: previous, created: false };
+  }
+  if (
+    result.verdict !== "unverified" ||
+    scope.phase !== "blocked" ||
+    scope.waitEpoch !== stageDecision.waitEpoch ||
+    scope.currentControlInputId !== stageDecision.sourceInputId
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Graph raw result no longer owns the current controller wait",
+    );
+  if (
+    !threadQuiescent(
+      tx,
+      context.execution.threadId,
+      undefined,
+      context.input.id,
+    ) ||
+    !threadQuiescent(tx, scope.controlThreadId)
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Graph result transport must settle before controller review",
+    );
+  settleAgentTeamControllerStageTransportInTransaction(tx, {
+    inputId: context.input.id,
+    now: args.now,
+  });
+  if (getDecision(tx, stageDecision.id).capacityState !== "released")
+    throw new AgentTeamStateError(
+      "stopped",
+      "Graph stage still holds native inference capacity",
+    );
+  if (
+    scope.controlTurnCount >=
+    context.definition.execution.graph.limits.maxControlTurns
+  )
+    throw new AgentTeamStateError(
+      "limit",
+      "Controller inference input budget is exhausted",
+    );
+  const input = [
+    {
+      type: "text" as const,
+      text: `Review the exact raw stage result ${result.id} from task ${result.taskId} (${result.terminalState}). This report is unverified. Read its evidence and use managed_verify before selecting the compiled outcome.\n\n[Provider output is preserved in managed_results for this exact input; inspect it there.]`,
+      mentions: [],
+    },
+  ];
+  const decision = tx
+    .insert(agentTeamGraphDecisions)
+    .values({
+      id: "team_graph_decision_" + nanoid(),
+      scopeId: scope.id,
+      decisionKey: key,
+      kind: "review",
+      targetKind: "control",
+      state: "reserved",
+      capacityState: "dormant",
+      requestGeneration: scope.requestGeneration,
+      ownerGeneration: scope.ownerGeneration,
+      waitEpoch: scope.waitEpoch + 1,
+      cancelEpoch: scope.cancelEpoch,
+      graphHash: scope.graphHash,
+      sourceInputId: context.input.id,
+      sourceResultId: result.id,
+      verifierInputId: null,
+      edgeId: null,
+      sourceHash: reviewSourceHash(context),
+      targetNodeId: null,
+      targetRoleId: compiled.controller.roleId,
+      targetRoleHash: targetRoleHash(context, compiled.controller.roleId),
+      targetTaskId: task.id,
+      targetTaskGeneration: task.generation,
+      targetThreadId: scope.controlThreadId,
+      targetQueuedMessageId: createQueuedThreadMessageId(),
+      targetInputId: null,
+      input,
+      payloadHash: hashAgentTeamGraphPayload(input),
+      createdAt: args.now,
+      updatedAt: args.now,
+    })
+    .returning()
+    .get();
+  const updated = tx
+    .update(agentTeamGraphScopes)
+    .set({ waitEpoch: decision.waitEpoch, updatedAt: args.now })
+    .where(
+      and(
+        eq(agentTeamGraphScopes.id, scope.id),
+        eq(agentTeamGraphScopes.waitEpoch, scope.waitEpoch),
+        eq(agentTeamGraphScopes.cancelEpoch, scope.cancelEpoch),
+      ),
+    )
+    .run().changes;
+  if (updated !== 1)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Controller review wait epoch changed",
+    );
+  return {
+    scope: { ...scope, waitEpoch: decision.waitEpoch },
+    decision,
+    created: true,
+  };
+}
+function requireControllerReviewDecision(
+  db: DbQueryConnection,
+  decision: Decision,
+  now: number,
+) {
+  if (decision.sourceResultId === null)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Controller review requires its exact raw result",
+    );
+  const context = requireControllerRawStageResult(
+    db,
+    decision.sourceResultId,
+    now,
+  );
+  const { scope, compiled, role, request } = context;
+  if (
+    decision.kind !== "review" ||
+    decision.targetKind !== "control" ||
+    !["reserved", "bound"].includes(decision.state) ||
+    decision.targetTaskId !== scope.ownerTaskId ||
+    decision.targetThreadId !== scope.controlThreadId ||
+    decision.targetTaskGeneration !== scope.ownerGeneration ||
+    decision.requestGeneration !== scope.requestGeneration ||
+    decision.ownerGeneration !== scope.ownerGeneration ||
+    decision.cancelEpoch !== scope.cancelEpoch ||
+    decision.graphHash !== scope.graphHash ||
+    decision.targetRoleId !== compiled.controller.roleId ||
+    decision.targetNodeId !== null ||
+    decision.sourceInputId !== context.input.id ||
+    decision.sourceHash !== reviewSourceHash(context) ||
+    decision.targetRoleHash !== targetRoleHash(context, role.id) ||
+    decision.payloadHash !== hashAgentTeamGraphPayload(decision.input) ||
+    decision.targetQueuedMessageId === null ||
+    decision.waitEpoch !== scope.waitEpoch ||
+    (decision.state === "reserved" &&
+      scope.currentControlInputId !== context.stageDecision.sourceInputId) ||
+    (decision.state === "bound" &&
+      scope.currentControlInputId !== decision.targetInputId)
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Controller review differs from its frozen source and current input epoch",
+    );
+  if (
+    decision.state === "reserved" &&
+    (!threadQuiescent(db, scope.controlThreadId) ||
+      !threadQuiescent(
+        db,
+        context.execution.threadId,
+        undefined,
+        context.input.id,
+      ))
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Controller review source transport is not quiescent",
+    );
+  const execution = getAgentTeamExecutionByThread(db, scope.controlThreadId);
+  const bootstrap = db
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.scopeId, scope.id),
+        eq(agentTeamGraphDecisions.kind, "bootstrap"),
+      ),
+    )
+    .get();
+  const initial =
+    bootstrap?.targetInputId == null
+      ? null
+      : getAgentTeamManagedInput(db, bootstrap.targetInputId);
+  if (
+    execution === null ||
+    initial === null ||
+    initial.executionId !== execution.id ||
+    execution.taskId !== scope.ownerTaskId ||
+    execution.taskGeneration !== scope.ownerGeneration ||
+    execution.requestGeneration !== scope.requestGeneration ||
+    execution.stopRequestedAt !== null
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Controller review must resume the original chief execution",
+    );
+  const accountBinding = requireAgentTeamRoleAccountBinding(db, {
+    request,
+    roleId: role.id,
+    threadId: scope.controlThreadId,
+  });
+  if (accountBinding === null)
+    throw new AgentTeamStateError(
+      "stopped",
+      "Controller review accepted account is unavailable",
+    );
+  const launch = db
+    .select()
+    .from(agentTeamChatLaunches)
+    .where(eq(agentTeamChatLaunches.requestId, request.id))
+    .get();
+  return {
+    ...context,
+    decision,
+    execution,
+    role,
+    accountBinding,
+    queuedMessageId: decision.targetQueuedMessageId,
+    environmentId: scope.originEnvironmentId,
+    hostId: scope.originHostId,
+    serviceTier: launch?.entryServiceTier ?? "default",
+    clientLanguage: launch?.clientLanguage ?? null,
+    instructions: controlInstructions(context),
+    previousControlInputId: context.stageDecision.sourceInputId!,
+  };
+}
+export function bindAgentTeamControllerControlInputInTransaction(
+  tx: DbTransaction,
+  args: { decisionId: string; now: number },
+) {
+  const decision = getDecision(tx, args.decisionId);
+  const context =
+    decision.kind === "finalize"
+      ? requireControllerOutcomeDecision(tx, decision, args.now)
+      : requireControllerReviewDecision(tx, decision, args.now);
+  const { execution, scope, role, accountBinding } = context;
+  if (decision.targetInputId !== null) {
+    const input = getAgentTeamManagedInput(tx, decision.targetInputId);
+    if (
+      input === null ||
+      input.executionId !== execution.id ||
+      input.queuedMessageId !== decision.targetQueuedMessageId ||
+      input.kind !==
+        (decision.kind === "finalize" ? "initial" : "child-results") ||
+      (decision.kind === "finalize"
+        ? input.resultIds.length !== 0
+        : input.resultIds.length !== 1 ||
+          input.resultIds[0] !== decision.sourceResultId) ||
+      input.cancellationIds.length !== 0 ||
+      input.taskGeneration !== scope.ownerGeneration ||
+      input.requestGeneration !== scope.requestGeneration
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Controller review binding receipt changed",
+      );
+    return {
+      execution,
+      input,
+      queue: getQueuedThreadMessage(tx, input.queuedMessageId),
+      decision,
+      created: false,
+    };
+  }
+  holdAgentTeamControllerDecisionCapacityInTransaction(tx, args);
+  const thread = getThread(tx, scope.controlThreadId)!;
+  bindThreadProviderAccountInTransaction(tx, {
+    threadId: thread.id,
+    snapshot: accountBinding,
+  });
+  const payload = {
+    providerId: role.providerId,
+    providerSessionId: thread.providerSessionId,
+    model: role.model,
+    reasoningLevel: role.reasoningLevel,
+    permissionMode: role.permissionMode,
+    serviceTier: context.serviceTier,
+    providerSwitchPolicy: "manual" as const,
+    content: decision.input,
+  };
+  const queue = createQueuedThreadMessageInTransaction(tx, {
+    ...payload,
+    id: context.queuedMessageId,
+    agentTeamGraphDecisionId: decision.id,
+    threadId: thread.id,
+    dependsOnQueuedMessageIds: [],
+    waitingOn: null,
+    sendAt: null,
+    payload: {
+      kind: "inline",
+      ...(context.clientLanguage === null
+        ? {}
+        : { clientLanguage: context.clientLanguage }),
+    },
+    systemNotice: null,
+    deliveryMode: "queue",
+  });
+  const input = tx
+    .insert(agentTeamManagedInputs)
+    .values({
+      id: "team_input_" + nanoid(),
+      executionId: execution.id,
+      queuedMessageId: queue.id,
+      kind: decision.kind === "finalize" ? "initial" : "child-results",
+      idempotencyKey: "graph:" + decision.decisionKey,
+      taskGeneration: scope.ownerGeneration,
+      requestGeneration: scope.requestGeneration,
+      queuedContentHash: hashAgentTeamQueuedExecution(payload),
+      awaitedTaskIds: [],
+      resultIds: decision.kind === "finalize" ? [] : [context.result.id],
+      cancellationIds: [],
+      yieldRequestedAt: null,
+      createdAt: args.now,
+    })
+    .returning()
+    .get();
+  const bound = tx
+    .update(agentTeamGraphDecisions)
+    .set({
+      state: "bound",
+      targetInputId: input.id,
+      capacityState: "held",
+      updatedAt: args.now,
+    })
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.id, decision.id),
+        eq(agentTeamGraphDecisions.state, "reserved"),
+        isNull(agentTeamGraphDecisions.targetInputId),
+      ),
+    )
+    .run().changes;
+  if (bound !== 1)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Controller review was bound concurrently",
+    );
+  const advanced = tx
+    .update(agentTeamGraphScopes)
+    .set({
+      currentControlInputId: input.id,
+      controlTurnCount: scope.controlTurnCount + 1,
+      phase: decision.kind === "finalize" ? "finalizing" : "active",
+      updatedAt: args.now,
+    })
+    .where(
+      and(
+        eq(agentTeamGraphScopes.id, scope.id),
+        eq(agentTeamGraphScopes.waitEpoch, decision.waitEpoch),
+        eq(agentTeamGraphScopes.cancelEpoch, decision.cancelEpoch),
+        eq(
+          agentTeamGraphScopes.currentControlInputId,
+          context.previousControlInputId,
+        ),
+        eq(
+          agentTeamGraphScopes.phase,
+          decision.kind === "finalize" ? "finalizing" : "blocked",
+        ),
+      ),
+    )
+    .run().changes;
+  if (advanced !== 1)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Controller current review ownership changed during binding",
+    );
+  tx.update(agentTeamTasks)
+    .set({ status: "queued", updatedAt: args.now })
+    .where(eq(agentTeamTasks.id, scope.ownerTaskId))
+    .run();
+  return {
+    execution,
+    input,
+    queue,
+    decision: getDecision(tx, decision.id),
+    created: true,
+  };
+}
+type ControllerReviewPosition = { at: number; id: string };
+const controllerReviewScans = new WeakMap<
+  DbQueryConnection,
+  { after: ControllerReviewPosition | null; through: ControllerReviewPosition }
+>();
+export function listAgentTeamControllerResultsNeedingReview(
+  db: DbQueryConnection,
+  args: { limit: number; excludeResultIds?: readonly string[] },
+) {
+  limit(args.limit);
+  const connection = rootConnectionOf(db) ?? db;
+  let range = controllerReviewScans.get(connection);
+  const load = (
+    after: ControllerReviewPosition | null,
+    through: ControllerReviewPosition | null,
+    last: boolean,
+  ) =>
+    db
+      .select({ result: agentTeamTaskResults })
+      .from(agentTeamTaskResults)
+      .innerJoin(
+        agentTeamTasks,
+        eq(agentTeamTasks.id, agentTeamTaskResults.taskId),
+      )
+      .innerJoin(
+        agentTeamGraphDecisions,
+        and(
+          eq(agentTeamGraphDecisions.targetTaskId, agentTeamTasks.id),
+          eq(agentTeamGraphDecisions.targetKind, "stage"),
+        ),
+      )
+      .innerJoin(
+        agentTeamGraphScopes,
+        eq(agentTeamGraphScopes.id, agentTeamGraphDecisions.scopeId),
+      )
+      .where(
+        and(
+          eq(agentTeamGraphScopes.graphVersion, 2),
+          eq(agentTeamTaskResults.verdict, "unverified"),
+          inArray(agentTeamTaskResults.terminalState, ["succeeded", "failed"]),
+          eq(agentTeamTaskResults.taskGeneration, agentTeamTasks.generation),
+          eq(
+            agentTeamTaskResults.requestGeneration,
+            agentTeamGraphScopes.requestGeneration,
+          ),
+          notInArray(agentTeamGraphScopes.phase, [
+            "closed",
+            "cancel_pending",
+            "finalizing",
+          ]),
+          sql`NOT EXISTS (SELECT 1 FROM agent_team_graph_decisions review WHERE review.scope_id = ${agentTeamGraphScopes.id} AND review.kind = 'review' AND review.source_result_id = ${agentTeamTaskResults.id})`,
+          after === null
+            ? undefined
+            : sql`(${agentTeamTaskResults.createdAt} > ${after.at} OR (${agentTeamTaskResults.createdAt} = ${after.at} AND ${agentTeamTaskResults.id} > ${after.id}))`,
+          through === null
+            ? undefined
+            : sql`(${agentTeamTaskResults.createdAt} < ${through.at} OR (${agentTeamTaskResults.createdAt} = ${through.at} AND ${agentTeamTaskResults.id} <= ${through.id}))`,
+          args.excludeResultIds?.length
+            ? notInArray(agentTeamTaskResults.id, [...args.excludeResultIds])
+            : undefined,
+        ),
+      )
+      .orderBy(
+        last
+          ? desc(agentTeamTaskResults.createdAt)
+          : agentTeamTaskResults.createdAt,
+        last ? desc(agentTeamTaskResults.id) : agentTeamTaskResults.id,
+      )
+      .limit(last ? 1 : args.limit)
+      .all();
+  const begin = () => {
+    const last = load(null, null, true)[0]?.result;
+    return last === undefined
+      ? undefined
+      : { after: null, through: { at: last.createdAt, id: last.id } };
+  };
+  range ??= begin();
+  if (range === undefined) {
+    controllerReviewScans.delete(connection);
+    return [];
+  }
+  let rows = load(range.after, range.through, false);
+  if (rows.length === 0 && range.after !== null) {
+    range = begin();
+    if (range === undefined) {
+      controllerReviewScans.delete(connection);
+      return [];
+    }
+    rows = load(null, range.through, false);
+  }
+  const last = rows.at(-1)?.result;
+  if (
+    last === undefined ||
+    rows.length < args.limit ||
+    (last.createdAt === range.through.at && last.id === range.through.id)
+  )
+    controllerReviewScans.delete(connection);
+  else
+    controllerReviewScans.set(connection, {
+      after: { at: last.createdAt, id: last.id },
+      through: range.through,
+    });
+  return rows.flatMap(({ result }) => {
+    try {
+      const context = requireControllerRawStageResult(
+        db,
+        result.id,
+        Date.now(),
+      );
+      return context.scope.phase === "blocked" &&
+        context.scope.waitEpoch === context.stageDecision.waitEpoch &&
+        context.scope.currentControlInputId ===
+          context.stageDecision.sourceInputId &&
+        threadQuiescent(
+          db,
+          context.execution.threadId,
+          undefined,
+          context.input.id,
+        ) &&
+        threadQuiescent(db, context.scope.controlThreadId)
+        ? [{ resultId: result.id }]
+        : [];
+    } catch (error) {
+      if (error instanceof AgentTeamStateError) return [];
+      throw error;
+    }
+  });
+}
+
+export function getAgentTeamGraphRuntimeInputDisposition(
+  db: DbQueryConnection,
+  args: { executionId: string },
+) {
+  const execution = db
+    .select()
+    .from(agentTeamTaskExecutions)
+    .where(eq(agentTeamTaskExecutions.id, args.executionId))
+    .get();
+  const task =
+    execution === undefined ? null : getAgentTeamTask(db, execution.taskId);
+  const request =
+    task === null ? null : getAgentTeamRequest(db, task.requestId);
+  if (execution === undefined || task === null || request === null)
+    throw new AgentTeamStateError(
+      "not_found",
+      "Managed graph runtime input ownership is unavailable",
+    );
+  if (!isAgentTeamControllerGraphDefinition(request.snapshot)) return null;
+  const scope = db
+    .select()
+    .from(agentTeamGraphScopes)
+    .where(
+      and(
+        eq(agentTeamGraphScopes.requestId, request.id),
+        eq(agentTeamGraphScopes.requestGeneration, execution.requestGeneration),
+        isNull(agentTeamGraphScopes.parentScopeId),
+      ),
+    )
+    .get();
+  if (scope === undefined)
+    throw new AgentTeamStateError(
+      "stopped",
+      "Graph runtime input has no current scope",
+    );
+  if (task.id !== scope.ownerTaskId) {
+    const input = db
+      .select()
+      .from(agentTeamManagedInputs)
+      .where(
+        and(
+          eq(agentTeamManagedInputs.executionId, execution.id),
+          eq(agentTeamManagedInputs.idempotencyKey, "initial"),
+        ),
+      )
+      .get();
+    if (input === undefined)
+      throw new AgentTeamStateError(
+        "conflict",
+        "Graph runtime stage has no initial input",
+      );
+    return getAgentTeamGraphInputDisposition(db, input.id);
+  }
+  const input =
+    scope.currentControlInputId === null
+      ? null
+      : getAgentTeamManagedInput(db, scope.currentControlInputId);
+  if (
+    input === null ||
+    input.executionId !== execution.id ||
+    execution.threadId !== scope.controlThreadId ||
+    input.taskGeneration !== scope.ownerGeneration ||
+    input.requestGeneration !== scope.requestGeneration
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph runtime controller input differs from its authoritative scope binding",
+    );
+  return getAgentTeamGraphInputDisposition(db, input.id);
+}
+
+type ControllerVerificationArgs = {
+  resultId: string;
+  verdict: "accepted" | "rejected";
+  evidence: { summary: string; references: string[] };
+  verifier: { kind: "owner" } | { kind: "managed-input"; inputId: string };
+};
+function controllerOutcomeEdge(
+  context: ReturnType<typeof requireAgentTeamControllerScopeContext>,
+  result: typeof agentTeamTaskResults.$inferSelect,
+  stage: Decision,
+) {
+  const trigger =
+    result.terminalState === "succeeded"
+      ? "success"
+      : result.terminalState === "failed"
+        ? "failure"
+        : null;
+  const edge = context.definition.execution.graph.edges.find(
+    (candidate) =>
+      candidate.producer === "stage-outcome" &&
+      candidate.from.nodeId === stage.targetNodeId &&
+      candidate.trigger === trigger,
+  );
+  if (edge === undefined || edge.producer !== "stage-outcome")
+    throw new AgentTeamStateError(
+      "invalid",
+      "Only an exact succeeded or failed raw stage report has a compiled business outcome",
+    );
+  return edge;
+}
+function controllerVerificationSourceHash(
+  context: ReturnType<typeof requireAgentTeamControllerScopeContext>,
+  result: typeof agentTeamTaskResults.$inferSelect,
+  review: typeof agentTeamManagedInputs.$inferSelect,
+  run: typeof queuedTaskRuns.$inferSelect,
+  edgeId: string,
+  evidence: ControllerVerificationArgs["evidence"],
+) {
+  return hashAgentTeamGraphPayload({
+    kind: "controller-verification",
+    scopeId: context.scope.id,
+    compiledPlanHash: context.scope.compiledPlanHash,
+    resultId: result.id,
+    sourceInputId: result.inputId,
+    taskGeneration: result.taskGeneration,
+    requestGeneration: result.requestGeneration,
+    actualRequestId: result.actualRequestId,
+    turnId: result.turnId,
+    providerId: result.providerId,
+    providerSessionId: result.providerSessionId,
+    terminalState: result.terminalState,
+    output: result.output,
+    outputEventSequence: result.outputEventSequence,
+    outputTruncated: result.outputTruncated,
+    verifierInputId: review.id,
+    verifierInputHash: review.queuedContentHash,
+    verifierRequestId: run.requestId,
+    verifierTurnId: run.turnId,
+    verifierProviderId: run.providerId,
+    verifierProviderSessionId: run.providerSessionId,
+    edgeId,
+    evidence,
+  });
+}
+function controllerVerificationOwnership(
+  db: DbQueryConnection,
+  args: ControllerVerificationArgs,
+) {
+  const result = db
+    .select()
+    .from(agentTeamTaskResults)
+    .where(eq(agentTeamTaskResults.id, args.resultId))
+    .get();
+  const task =
+    result === undefined ? null : getAgentTeamTask(db, result.taskId);
+  const request =
+    task === null ? null : getAgentTeamRequest(db, task.requestId);
+  if (result === undefined || task === null || request === null)
+    throw new AgentTeamStateError(
+      "not_found",
+      "Graph verification result ownership is unavailable",
+    );
+  if (!isAgentTeamControllerGraphDefinition(request.snapshot)) return null;
+  if (task.parentTaskId === null) {
+    if (
+      args.verifier.kind !== "owner" ||
+      getAgentTeamGraphInputDisposition(db, result.inputId)?.kind !==
+        "controller-finalize"
+    )
+      throw new AgentTeamStateError(
+        "invalid",
+        "Only the genuine final chief report may receive owner verification",
+      );
+    return null;
+  }
+  if (args.verifier.kind === "owner")
+    throw new AgentTeamStateError(
+      "invalid",
+      "Graph child reports require their admitted immediate parent verification",
+    );
+  const disposition = getAgentTeamGraphInputDisposition(
+    db,
+    args.verifier.inputId,
+  );
+  const stage = db
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.targetTaskId, task.id),
+        eq(agentTeamGraphDecisions.targetKind, "stage"),
+      ),
+    )
+    .get();
+  if (stage === undefined) {
+    if (
+      disposition?.kind !== "stage" &&
+      disposition?.kind !== "manual-descendant"
+    )
+      throw new AgentTeamStateError(
+        "invalid",
+        "Graph descendant result requires its immediate worker parent",
+      );
+    return null;
+  }
+  if (disposition?.kind !== "controller-review")
+    throw new AgentTeamStateError(
+      "invalid",
+      "Top-level graph reports require their exact controller review input",
+    );
+  const decision = getDecision(db, disposition.decisionId);
+  const context = requireAgentTeamControllerScopeContext(db, stage.scopeId);
+  const review = getAgentTeamManagedInput(db, args.verifier.inputId);
+  const execution =
+    review === null
+      ? undefined
+      : db
+          .select()
+          .from(agentTeamTaskExecutions)
+          .where(eq(agentTeamTaskExecutions.id, review.executionId))
+          .get();
+  const run =
+    review === null
+      ? undefined
+      : db
+          .select()
+          .from(queuedTaskRuns)
+          .where(eq(queuedTaskRuns.queuedMessageId, review.queuedMessageId))
+          .get();
+  if (
+    review === null ||
+    execution === undefined ||
+    run === undefined ||
+    decision.scopeId !== stage.scopeId ||
+    decision.sourceResultId !== result.id ||
+    decision.sourceInputId !== result.inputId ||
+    decision.targetInputId !== review.id ||
+    decision.targetTaskId !== context.scope.ownerTaskId ||
+    execution.taskId !== context.scope.ownerTaskId ||
+    execution.threadId !== context.scope.controlThreadId ||
+    review.kind !== "child-results" ||
+    review.resultIds.length !== 1 ||
+    review.resultIds[0] !== result.id ||
+    review.cancellationIds.length !== 0 ||
+    run.threadId !== execution.threadId ||
+    run.requestId === null ||
+    run.turnId === null ||
+    run.providerId === null
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph result verification has no exact parent input and native source",
+    );
+  if (args.verdict === "rejected")
+    throw new AgentTeamStateError(
+      "invalid",
+      "Rejected graph reports require explicit rework which is not enabled in this sequential subset",
+    );
+  const edge = controllerOutcomeEdge(context, result, stage);
+  const sourceHash = controllerVerificationSourceHash(
+    context,
+    result,
+    review,
+    run,
+    edge.id,
+    args.evidence,
+  );
+  return {
+    ...context,
+    result,
+    stage,
+    reviewDecision: decision,
+    review,
+    execution,
+    run,
+    edge,
+    sourceHash,
+  };
+}
+export function assertAgentTeamControllerVerificationAuthority(
+  db: DbQueryConnection,
+  args: ControllerVerificationArgs,
+): void {
+  const context = controllerVerificationOwnership(db, args);
+  if (context === null || context.result.verdict === "unverified") return;
+  const effect = db
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.scopeId, context.scope.id),
+        eq(agentTeamGraphDecisions.sourceResultId, context.result.id),
+        eq(agentTeamGraphDecisions.verifierInputId, context.review.id),
+        inArray(agentTeamGraphDecisions.kind, ["result-edge", "finalize"]),
+      ),
+    )
+    .get();
+  if (
+    effect === undefined ||
+    effect.sourceHash !== context.sourceHash ||
+    context.result.verifierKind !== "managed-input" ||
+    context.result.verifierInputId !== context.review.id
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Verified graph result has no immutable atomic outcome producer",
+    );
+}
+export function recordAgentTeamControllerVerificationInTransaction(
+  tx: DbTransaction,
+  args: ControllerVerificationArgs,
+): void {
+  const ownership = controllerVerificationOwnership(tx, args);
+  if (ownership === null) return;
+  const context = requireControllerReviewDecision(
+    tx,
+    ownership.reviewDecision,
+    Date.now(),
+  );
+  const { scope, definition, request, compiled, role } = context;
+  const { edge, result, review, run, sourceHash } = ownership;
+  if (
+    scope.phase !== "active" ||
+    scope.currentControlInputId !== review.id ||
+    ownership.reviewDecision.waitEpoch !== scope.waitEpoch ||
+    ownership.reviewDecision.cancelEpoch !== scope.cancelEpoch ||
+    review.yieldRequestedAt !== null ||
+    result.verdict !== "unverified" ||
+    run.state !== "running" ||
+    !["succeeded", "failed"].includes(result.terminalState)
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Only the current admitted controller review may choose an outcome",
+    );
+  const traversals = tx
+    .select({ count: count() })
+    .from(agentTeamGraphDecisions)
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.scopeId, scope.id),
+        eq(agentTeamGraphDecisions.edgeId, edge.id),
+      ),
+    )
+    .get()!.count;
+  if (
+    scope.transitionCount >= definition.execution.graph.limits.maxTransitions ||
+    traversals >= definition.execution.graph.limits.maxTraversalsPerEdge ||
+    scope.controlTurnCount >= definition.execution.graph.limits.maxControlTurns
+  )
+    throw new AgentTeamStateError(
+      "limit",
+      "Graph verification exceeds accepted transition or control budgets",
+    );
+  const now = Date.now();
+  const toStage = edge.to.kind === "stage";
+  const targetNode =
+    edge.to.kind === "stage"
+      ? definition.execution.graph.nodes.find(
+          (node) => node.id === edge.to.nodeId,
+        )
+      : null;
+  const targetRole =
+    targetNode === null || targetNode === undefined
+      ? role
+      : definition.roles.find(
+          (candidate) => candidate.id === targetNode.roleId,
+        );
+  if (
+    targetRole === undefined ||
+    (toStage &&
+      (compiled.recovery === null ||
+        edge.id !== compiled.recovery.edgeId ||
+        targetNode?.id !== compiled.recovery.targetNodeId))
+  )
+    throw new AgentTeamStateError(
+      "invalid",
+      "Graph verification target is outside the compiled sequential subset",
+    );
+  let targetTask = context.task;
+  let targetThreadId = scope.controlThreadId;
+  let input: Decision["input"];
+  const decisionKey = JSON.stringify([
+    toStage ? "result-edge" : "finalize",
+    result.id,
+    edge.id,
+    scope.cancelEpoch,
+  ]);
+  if (toStage) {
+    const tasks = tx
+      .select({ count: count() })
+      .from(agentTeamTasks)
+      .where(eq(agentTeamTasks.requestId, request.id))
+      .get()!.count;
+    const visits = tx
+      .select({ count: count() })
+      .from(agentTeamGraphDecisions)
+      .where(
+        and(
+          eq(agentTeamGraphDecisions.scopeId, scope.id),
+          eq(agentTeamGraphDecisions.targetNodeId, targetNode!.id),
+          eq(agentTeamGraphDecisions.targetKind, "stage"),
+        ),
+      )
+      .get()!.count;
+    if (
+      tasks >= definition.limits.maxTasks ||
+      visits >= definition.execution.graph.limits.maxVisitsPerNode
+    )
+      throw new AgentTeamStateError(
+        "limit",
+        "Graph recovery exceeds accepted task or visit budgets",
+      );
+    requireAgentTeamRoleAccountBinding(tx, { request, roleId: targetRole.id });
+    const prompt = `Recover from the accepted failed stage report ${result.id} of task ${result.taskId}.\nComplete recorded controller verification evidence:\n${JSON.stringify(args.evidence)}\n[Exact stored raw report; original provider output truncated: ${result.outputTruncated}]\n${result.output}\n[End exact stored raw report]`;
+    if (prompt.length > 100_000)
+      throw new AgentTeamStateError(
+        "limit",
+        "Complete recovery source and verification evidence exceed the accepted worker prompt budget",
+      );
+    targetTask = tx
+      .insert(agentTeamTasks)
+      .values({
+        id: "team_task_" + nanoid(),
+        requestId: request.id,
+        parentTaskId: scope.ownerTaskId,
+        roleId: targetRole.id,
+        delegationKey: JSON.stringify([
+          scope.ownerTaskId,
+          "graph-result:" + scope.id + ":" + decisionKey,
+        ]),
+        prompt,
+        depth: 1,
+        permissionCeiling: targetRole.permissionMode,
+        status: "accepted",
+        generation: 0,
+        result: null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning()
+      .get();
+    targetThreadId = createThreadId();
+    input = [{ type: "text", text: prompt, mentions: [] }];
+  } else {
+    if (edge.to.nodeId !== compiled.controller.nodeId)
+      throw new AgentTeamStateError(
+        "invalid",
+        "Graph return must attach to this controller review",
+      );
+    input = [
+      {
+        type: "text",
+        text: `Finalize the accepted request after the verified ${result.terminalState} stage report ${result.id}. This is the explicit final report input in the same chief conversation. Summarize the checked outcome and evidence for the original user; do not dispatch or delegate new work.`,
+        mentions: [],
+      },
+    ];
+  }
+  tx.insert(agentTeamGraphDecisions)
+    .values({
+      id: "team_graph_decision_" + nanoid(),
+      scopeId: scope.id,
+      decisionKey,
+      kind: toStage ? "result-edge" : "finalize",
+      targetKind: toStage ? "stage" : "control",
+      state: "reserved",
+      capacityState: "dormant",
+      requestGeneration: scope.requestGeneration,
+      ownerGeneration: scope.ownerGeneration,
+      waitEpoch: scope.waitEpoch + 1,
+      cancelEpoch: scope.cancelEpoch,
+      graphHash: scope.graphHash,
+      sourceInputId: review.id,
+      sourceResultId: result.id,
+      verifierInputId: review.id,
+      edgeId: toStage ? edge.id : null,
+      sourceHash,
+      targetNodeId: toStage ? targetNode!.id : null,
+      targetRoleId: targetRole.id,
+      targetRoleHash: targetRoleHash(context, targetRole.id),
+      targetTaskId: targetTask.id,
+      targetTaskGeneration: targetTask.generation,
+      targetThreadId,
+      targetQueuedMessageId: createQueuedThreadMessageId(),
+      targetInputId: null,
+      input,
+      payloadHash: hashAgentTeamGraphPayload(input),
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  if (toStage) {
+    const yielded = tx
+      .update(agentTeamManagedInputs)
+      .set({ awaitedTaskIds: [targetTask.id], yieldRequestedAt: now })
+      .where(
+        and(
+          eq(agentTeamManagedInputs.id, review.id),
+          isNull(agentTeamManagedInputs.yieldRequestedAt),
+        ),
+      )
+      .run().changes;
+    if (yielded !== 1)
+      throw new AgentTeamStateError(
+        "conflict",
+        "Controller recovery yield changed concurrently",
+      );
+  }
+  const advanced = tx
+    .update(agentTeamGraphScopes)
+    .set({
+      phase: toStage ? "blocked" : "finalizing",
+      waitEpoch: scope.waitEpoch + 1,
+      transitionCount: scope.transitionCount + 1,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(agentTeamGraphScopes.id, scope.id),
+        eq(agentTeamGraphScopes.currentControlInputId, review.id),
+        eq(agentTeamGraphScopes.waitEpoch, scope.waitEpoch),
+        eq(agentTeamGraphScopes.cancelEpoch, scope.cancelEpoch),
+        eq(agentTeamGraphScopes.phase, "active"),
+      ),
+    )
+    .run().changes;
+  if (advanced !== 1)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Controller verified outcome lost its current input epoch",
+    );
+}
+export function verifyAgentTeamControllerResultInTransaction(
+  tx: DbTransaction,
+  args: {
+    inputId: string;
+    requestId: ClientTurnRequestId;
+    turnId: string;
+    source: ProviderSessionSource;
+    resultId: string;
+    verdict: "accepted" | "rejected";
+    evidence: ControllerVerificationArgs["evidence"];
+    now: number;
+  },
+) {
+  requireNow(args.now);
+  const caller = requireAgentTeamManagedInputRunInTransaction(tx, args);
+  if (
+    getAgentTeamGraphInputDisposition(tx, caller.input.id)?.kind !==
+    "controller-review"
+  )
+    throw new AgentTeamStateError(
+      "invalid",
+      "Graph verification requires its persisted review input purpose",
+    );
+  const result = verifyAgentTeamResultInTransaction(tx, {
+    resultId: args.resultId,
+    verdict: args.verdict,
+    evidence: args.evidence,
+    verifier: { kind: "managed-input", inputId: caller.input.id },
+  });
+  const decisions = tx
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.sourceResultId, result.id),
+        eq(agentTeamGraphDecisions.verifierInputId, caller.input.id),
+        inArray(agentTeamGraphDecisions.kind, ["result-edge", "finalize"]),
+      ),
+    )
+    .all();
+  if (decisions.length !== 1)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph verification requires one atomic compiled outcome receipt",
+    );
+  const wakeThreadIds: string[] = [];
+  return {
+    result,
+    decisionIds: decisions
+      .filter((decision) => decision.state === "reserved")
+      .map((decision) => decision.id),
+    wakeThreadIds,
+  };
+}
+
+function requireControllerOutcomeDecision(
+  db: DbQueryConnection,
+  decision: Decision,
+  now: number,
+) {
+  const context = requireScopeWork(
+    db,
+    decision.scopeId,
+    now,
+    decision.kind === "finalize",
+  );
+  const { scope, request, compiled, definition } = context;
+  const result =
+    decision.sourceResultId === null
+      ? undefined
+      : db
+          .select()
+          .from(agentTeamTaskResults)
+          .where(eq(agentTeamTaskResults.id, decision.sourceResultId))
+          .get();
+  const review =
+    decision.verifierInputId === null
+      ? null
+      : getAgentTeamManagedInput(db, decision.verifierInputId);
+  const execution = getAgentTeamExecutionByThread(db, scope.controlThreadId);
+  const stage =
+    result === undefined
+      ? undefined
+      : db
+          .select()
+          .from(agentTeamGraphDecisions)
+          .where(
+            and(
+              eq(agentTeamGraphDecisions.scopeId, scope.id),
+              eq(agentTeamGraphDecisions.targetTaskId, result.taskId),
+              eq(agentTeamGraphDecisions.targetKind, "stage"),
+            ),
+          )
+          .get();
+  const sourceTask =
+    result === undefined ? null : getAgentTeamTask(db, result.taskId);
+  const reviewDecision =
+    review === null
+      ? undefined
+      : db
+          .select()
+          .from(agentTeamGraphDecisions)
+          .where(
+            and(
+              eq(agentTeamGraphDecisions.scopeId, scope.id),
+              eq(agentTeamGraphDecisions.targetInputId, review.id),
+              eq(agentTeamGraphDecisions.kind, "review"),
+            ),
+          )
+          .get();
+  const run =
+    review === null
+      ? undefined
+      : db
+          .select()
+          .from(queuedTaskRuns)
+          .where(eq(queuedTaskRuns.queuedMessageId, review.queuedMessageId))
+          .get();
+  if (
+    result === undefined ||
+    review === null ||
+    execution === null ||
+    stage === undefined ||
+    sourceTask === null ||
+    reviewDecision === undefined ||
+    run === undefined ||
+    result.verdict !== "accepted" ||
+    result.evidence === null ||
+    result.verifierKind !== "managed-input" ||
+    result.verifierInputId !== review.id ||
+    result.taskGeneration !== sourceTask.generation ||
+    result.requestGeneration !== scope.requestGeneration ||
+    sourceTask.parentTaskId !== scope.ownerTaskId ||
+    review.executionId !== execution.id ||
+    execution.taskId !== scope.ownerTaskId ||
+    execution.taskGeneration !== scope.ownerGeneration ||
+    execution.requestGeneration !== scope.requestGeneration ||
+    execution.stopRequestedAt !== null ||
+    reviewDecision.sourceResultId !== result.id ||
+    reviewDecision.sourceInputId !== result.inputId ||
+    reviewDecision.targetTaskId !== scope.ownerTaskId ||
+    reviewDecision.targetThreadId !== scope.controlThreadId ||
+    reviewDecision.targetQueuedMessageId !== review.queuedMessageId ||
+    review.kind !== "child-results" ||
+    review.resultIds.length !== 1 ||
+    review.resultIds[0] !== result.id ||
+    review.cancellationIds.length !== 0 ||
+    run.threadId !== scope.controlThreadId ||
+    run.requestId === null ||
+    run.turnId === null ||
+    run.providerId === null ||
+    decision.sourceInputId !== review.id ||
+    !["reserved", "bound"].includes(decision.state) ||
+    decision.requestGeneration !== scope.requestGeneration ||
+    decision.ownerGeneration !== scope.ownerGeneration ||
+    decision.cancelEpoch !== scope.cancelEpoch ||
+    decision.graphHash !== scope.graphHash ||
+    decision.waitEpoch !== scope.waitEpoch ||
+    decision.waitEpoch !== reviewDecision.waitEpoch + 1 ||
+    decision.payloadHash !== hashAgentTeamGraphPayload(decision.input) ||
+    decision.targetQueuedMessageId === null
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph outcome decision differs from its accepted exact review producer",
+    );
+  const raw = requireControllerRawStageResult(
+    db,
+    result.id,
+    now,
+    decision.kind === "finalize",
+  );
+  if (
+    !threadQuiescent(db, raw.execution.threadId, undefined, raw.input.id) ||
+    raw.stageDecision.capacityState !== "released"
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Graph outcome source stage has not retained exact native settlement",
+    );
+  const edge = controllerOutcomeEdge(context, result, stage);
+  if (
+    decision.sourceHash !==
+    controllerVerificationSourceHash(
+      context,
+      result,
+      review,
+      run,
+      edge.id,
+      result.evidence,
+    )
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph outcome verification provenance changed",
+    );
+  if (run.state !== "succeeded")
+    throw new AgentTeamStateError(
+      "stopped",
+      "Graph outcome waits for successful native review settlement",
+    );
+  const task = getAgentTeamTask(db, decision.targetTaskId);
+  const role = definition.roles.find(
+    (candidate) => candidate.id === decision.targetRoleId,
+  );
+  if (
+    task === null ||
+    role === undefined ||
+    task.requestId !== request.id ||
+    task.generation !== decision.targetTaskGeneration ||
+    task.roleId !== role.id ||
+    task.permissionCeiling !== role.permissionMode ||
+    decision.targetRoleHash !== targetRoleHash(context, role.id) ||
+    ["completed", "failed", "cancelled"].includes(task.status)
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph outcome target no longer matches its frozen role task",
+    );
+  if (decision.kind === "result-edge") {
+    if (
+      edge.to.kind !== "stage" ||
+      compiled.recovery === null ||
+      edge.id !== compiled.recovery.edgeId ||
+      decision.edgeId !== edge.id ||
+      decision.targetKind !== "stage" ||
+      decision.targetNodeId !== compiled.recovery.targetNodeId ||
+      decision.targetRoleId !== compiled.recovery.targetRoleId ||
+      task.parentTaskId !== scope.ownerTaskId ||
+      task.depth !== 1 ||
+      review.yieldRequestedAt === null ||
+      review.awaitedTaskIds.length !== 1 ||
+      review.awaitedTaskIds[0] !== task.id ||
+      scope.currentControlInputId !== review.id ||
+      scope.phase !== "blocked"
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Recovery stage has no exact compiled failure and chief wait",
+      );
+  } else if (decision.kind === "finalize") {
+    if (
+      edge.to.kind !== "controller" ||
+      edge.to.nodeId !== compiled.controller.nodeId ||
+      decision.targetKind !== "control" ||
+      decision.targetTaskId !== scope.ownerTaskId ||
+      decision.targetThreadId !== scope.controlThreadId ||
+      decision.targetNodeId !== null ||
+      decision.edgeId !== null ||
+      decision.targetRoleId !== compiled.controller.roleId ||
+      scope.phase !== "finalizing" ||
+      (decision.state === "reserved"
+        ? scope.currentControlInputId !== review.id
+        : scope.currentControlInputId !== decision.targetInputId)
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Finalization requires its exact controller return and current input",
+      );
+    requireControllerFinalQuiescence(db, scope, decision);
+  } else
+    throw new AgentTeamStateError(
+      "invalid",
+      "Unsupported graph outcome decision producer",
+    );
+  if (
+    !threadQuiescent(
+      db,
+      scope.controlThreadId,
+      decision.kind === "finalize" && decision.state === "bound"
+        ? decision.targetQueuedMessageId
+        : undefined,
+    )
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Graph outcome still waits for the source chief native transport",
+    );
+  const accountBinding = requireAgentTeamRoleAccountBinding(db, {
+    request,
+    roleId: role.id,
+    ...(decision.targetKind === "control"
+      ? { threadId: scope.controlThreadId }
+      : {}),
+  });
+  if (accountBinding === null)
+    throw new AgentTeamStateError(
+      "stopped",
+      "Graph outcome target accepted account is unavailable",
+    );
+  const target = getThread(db, decision.targetThreadId);
+  if (decision.targetKind === "stage" && target !== null) {
+    if (
+      target.projectId !== request.projectId ||
+      target.environmentId !== scope.originEnvironmentId ||
+      target.parentThreadId !== scope.controlThreadId ||
+      target.lifecycleOwnerThreadId !== scope.controlThreadId ||
+      target.providerId !== role.providerId ||
+      target.deletedAt !== null ||
+      target.archivedAt !== null ||
+      target.executionKind !== "provider" ||
+      target.sourceThreadId !== null ||
+      target.originKind !== null ||
+      !["pending", "idle", "active"].includes(target.status) ||
+      (decision.state === "bound"
+        ? target.modelOverride !== role.model ||
+          target.reasoningLevelOverride !== role.reasoningLevel
+        : (target.modelOverride !== null &&
+            target.modelOverride !== role.model) ||
+          (target.reasoningLevelOverride !== null &&
+            target.reasoningLevelOverride !== role.reasoningLevel)) ||
+      (decision.state === "reserved" &&
+        (target.status !== "pending" ||
+          target.providerSessionId !== null ||
+          getAgentTeamExecutionByThread(db, target.id) !== null ||
+          !pendingStartupMatches(
+            target.startupContext,
+            scope.originEnvironmentId,
+            decision.payloadHash,
+          )))
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Graph recovery target differs from its frozen thread lineage",
+      );
+  }
+  if (
+    target !== null &&
+    (decision.state === "bound" ||
+      getThreadProviderAccountBinding(db, target.id) !== null)
+  )
+    requireAgentTeamRoleAccountBinding(db, {
+      request,
+      roleId: role.id,
+      threadId: target.id,
+    });
+  const launch = db
+    .select()
+    .from(agentTeamChatLaunches)
+    .where(eq(agentTeamChatLaunches.requestId, request.id))
+    .get();
+  const instructions =
+    decision.targetKind === "control"
+      ? controlInstructions(context)
+      : buildAgentTeamControllerStageInstructions({
+          definition,
+          requestPermissionCeiling: compiled.requestPermissionCeiling,
+          stageNodeId: decision.targetNodeId!,
+          descendantRoleIds: [],
+        });
+  return {
+    ...context,
+    decision,
+    result,
+    stageDecision: stage,
+    review,
+    execution,
+    task,
+    role,
+    accountBinding,
+    previousControlInputId: review.id,
+    queuedMessageId: decision.targetQueuedMessageId,
+    environmentId: scope.originEnvironmentId,
+    hostId: scope.originHostId,
+    serviceTier: launch?.entryServiceTier ?? "default",
+    clientLanguage: launch?.clientLanguage ?? null,
+    instructions,
+  };
+}
+function requireControllerFinalQuiescence(
+  db: DbQueryConnection,
+  scope: Scope,
+  decision: Decision,
+): void {
+  const unfinished = db
+    .select({ id: agentTeamTasks.id })
+    .from(agentTeamTasks)
+    .where(
+      and(
+        eq(agentTeamTasks.requestId, scope.requestId),
+        sql`${agentTeamTasks.id} <> ${scope.ownerTaskId}`,
+        notInArray(agentTeamTasks.status, ["completed", "failed", "cancelled"]),
+      ),
+    )
+    .get();
+  const unverified = db
+    .select({ id: agentTeamTaskResults.id })
+    .from(agentTeamTaskResults)
+    .innerJoin(
+      agentTeamTasks,
+      eq(agentTeamTasks.id, agentTeamTaskResults.taskId),
+    )
+    .where(
+      and(
+        eq(agentTeamTasks.requestId, scope.requestId),
+        sql`${agentTeamTasks.id} <> ${scope.ownerTaskId}`,
+        eq(agentTeamTaskResults.verdict, "unverified"),
+      ),
+    )
+    .get();
+  const pending = db
+    .select({ id: agentTeamGraphDecisions.id })
+    .from(agentTeamGraphDecisions)
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.scopeId, scope.id),
+        sql`${agentTeamGraphDecisions.id} <> ${decision.id}`,
+        sql`(${agentTeamGraphDecisions.state} IN ('pending','reserved','cancel_pending') OR ${agentTeamGraphDecisions.capacityState} = 'held')`,
+      ),
+    )
+    .get();
+  const uncertain = db
+    .select({ id: threadRunDispatches.requestId })
+    .from(threadRunDispatches)
+    .innerJoin(
+      agentTeamTaskExecutions,
+      eq(agentTeamTaskExecutions.threadId, threadRunDispatches.threadId),
+    )
+    .innerJoin(
+      agentTeamTasks,
+      eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+    )
+    .where(
+      and(
+        eq(agentTeamTasks.requestId, scope.requestId),
+        eq(threadRunDispatches.state, "uncertain"),
+      ),
+    )
+    .get();
+  const active = db
+    .select({ id: queuedTaskRuns.queuedMessageId })
+    .from(queuedTaskRuns)
+    .innerJoin(
+      agentTeamTaskExecutions,
+      eq(agentTeamTaskExecutions.threadId, queuedTaskRuns.threadId),
+    )
+    .innerJoin(
+      agentTeamTasks,
+      eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId),
+    )
+    .where(
+      and(
+        eq(agentTeamTasks.requestId, scope.requestId),
+        sql`${queuedTaskRuns.queuedMessageId} <> ${decision.targetQueuedMessageId}`,
+        notInArray(queuedTaskRuns.state, ["succeeded", "failed", "cancelled"]),
+      ),
+    )
+    .get();
+  if (
+    unfinished !== undefined ||
+    unverified !== undefined ||
+    pending !== undefined ||
+    uncertain !== undefined ||
+    active !== undefined
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Finalization requires verified members and no unfinished graph or native work",
+    );
+}
+function reconcileControllerReviewOrFinalize(
+  tx: DbTransaction,
+  inputId: string,
+  disposition: NonNullable<
+    ReturnType<typeof getAgentTeamGraphInputDisposition>
+  >,
+  now: number,
+) {
+  const input = getAgentTeamManagedInput(tx, inputId)!;
+  const context = requireAgentTeamControllerScopeContext(
+    tx,
+    disposition.scopeId,
+  );
+  const { scope } = context;
+  const decision = getDecision(tx, disposition.decisionId);
+  if (
+    disposition.kind === "controller-finalize" &&
+    getAgentTeamResultByInput(tx, input.id) !== null
+  )
+    return { handled: false, decisionIds: [], wakeThreadIds: [] };
+  if (
+    scope.phase === "closed" ||
+    scope.phase === "cancel_pending" ||
+    scope.requestGeneration !== context.request.generation ||
+    scope.ownerGeneration !== context.task.generation ||
+    scope.currentControlInputId !== input.id ||
+    decision.cancelEpoch !== scope.cancelEpoch ||
+    decision.targetInputId !== input.id ||
+    decision.targetQueuedMessageId !== input.queuedMessageId ||
+    decision.targetTaskId !== scope.ownerTaskId ||
+    decision.targetThreadId !== scope.controlThreadId ||
+    decision.targetTaskGeneration !== scope.ownerGeneration ||
+    decision.requestGeneration !== scope.requestGeneration ||
+    input.taskGeneration !== scope.ownerGeneration ||
+    input.requestGeneration !== scope.requestGeneration
+  )
+    return { handled: true, decisionIds: [], wakeThreadIds: [] };
+  const run = tx
+    .select()
+    .from(queuedTaskRuns)
+    .where(eq(queuedTaskRuns.queuedMessageId, input.queuedMessageId))
+    .get();
+  const execution = tx
+    .select()
+    .from(agentTeamTaskExecutions)
+    .where(eq(agentTeamTaskExecutions.id, input.executionId))
+    .get();
+  const control = getThread(tx, scope.controlThreadId);
+  if (
+    run === undefined ||
+    execution === undefined ||
+    control === null ||
+    run.threadId !== scope.controlThreadId ||
+    run.requestId === null ||
+    run.turnId === null ||
+    run.providerId === null ||
+    execution.taskId !== scope.ownerTaskId ||
+    execution.threadId !== scope.controlThreadId ||
+    execution.taskGeneration !== scope.ownerGeneration ||
+    execution.requestGeneration !== scope.requestGeneration ||
+    control.providerId !== run.providerId ||
+    control.providerSessionId !== run.providerSessionId ||
+    !["succeeded", "failed", "cancelled"].includes(run.state) ||
+    !threadQuiescent(tx, scope.controlThreadId, undefined, input.id) ||
+    execution.stopRequestedAt !== null ||
+    run.state === "cancelled"
+  )
+    return { handled: true, decisionIds: [], wakeThreadIds: [] };
+  const release = () =>
+    tx
+      .update(agentTeamGraphDecisions)
+      .set({ capacityState: "released", updatedAt: now })
+      .where(
+        and(
+          eq(agentTeamGraphDecisions.id, decision.id),
+          eq(agentTeamGraphDecisions.targetInputId, input.id),
+          eq(agentTeamGraphDecisions.cancelEpoch, scope.cancelEpoch),
+          eq(agentTeamGraphDecisions.capacityState, "held"),
+        ),
+      )
+      .run();
+  const block = () => {
+    const changed = tx
+      .update(agentTeamGraphScopes)
+      .set({ phase: "blocked", updatedAt: now })
+      .where(
+        and(
+          eq(agentTeamGraphScopes.id, scope.id),
+          eq(agentTeamGraphScopes.currentControlInputId, input.id),
+          eq(agentTeamGraphScopes.waitEpoch, scope.waitEpoch),
+          eq(agentTeamGraphScopes.cancelEpoch, scope.cancelEpoch),
+          eq(agentTeamGraphScopes.requestGeneration, scope.requestGeneration),
+          eq(agentTeamGraphScopes.ownerGeneration, scope.ownerGeneration),
+        ),
+      )
+      .run().changes;
+    if (changed !== 1)
+      throw new AgentTeamStateError(
+        "conflict",
+        "Controller settlement lost exact current input epoch",
+      );
+  };
+  if (disposition.kind === "controller-finalize") {
+    if (scope.waitEpoch !== decision.waitEpoch || scope.phase !== "finalizing")
+      return { handled: true, decisionIds: [], wakeThreadIds: [] };
+    if (run.state !== "succeeded") {
+      release();
+      block();
+      return { handled: true, decisionIds: [], wakeThreadIds: [] };
+    }
+    requireControllerOutcomeDecision(tx, decision, now);
+    release();
+    return { handled: false, decisionIds: [], wakeThreadIds: [] };
+  }
+  const effects = tx
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.scopeId, scope.id),
+        eq(agentTeamGraphDecisions.verifierInputId, input.id),
+        inArray(agentTeamGraphDecisions.kind, ["result-edge", "finalize"]),
+      ),
+    )
+    .all();
+  if (effects.length > 1)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Controller review must settle one immutable business effect",
+    );
+  const effect = effects[0];
+  if (effect === undefined) {
+    if (
+      scope.waitEpoch !== decision.waitEpoch ||
+      !["active", "blocked"].includes(scope.phase)
+    )
+      return { handled: true, decisionIds: [], wakeThreadIds: [] };
+    release();
+    block();
+    return { handled: true, decisionIds: [], wakeThreadIds: [] };
+  }
+  if (
+    effect.waitEpoch !== scope.waitEpoch ||
+    effect.waitEpoch !== decision.waitEpoch + 1 ||
+    effect.cancelEpoch !== scope.cancelEpoch ||
+    effect.sourceInputId !== input.id ||
+    effect.sourceResultId === null ||
+    effect.sourceResultId !== decision.sourceResultId ||
+    scope.phase !== (effect.kind === "finalize" ? "finalizing" : "blocked")
+  )
+    return { handled: true, decisionIds: [], wakeThreadIds: [] };
+  const result = tx
+    .select()
+    .from(agentTeamTaskResults)
+    .where(eq(agentTeamTaskResults.id, effect.sourceResultId))
+    .get();
+  if (
+    result === undefined ||
+    result.evidence === null ||
+    result.verdict !== "accepted"
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Controller settlement has no accepted exact raw member",
+    );
+  assertAgentTeamControllerVerificationAuthority(tx, {
+    resultId: result.id,
+    verdict: "accepted",
+    evidence: result.evidence,
+    verifier: { kind: "managed-input", inputId: input.id },
+  });
+  release();
+  if (run.state !== "succeeded") {
+    block();
+    return { handled: true, decisionIds: [], wakeThreadIds: [] };
+  }
+  return {
+    handled: true,
+    decisionIds: effect.state === "reserved" ? [effect.id] : [],
+    wakeThreadIds: [],
+  };
+}
+export function closeAgentTeamControllerFinalResultInTransaction(
+  tx: DbTransaction,
+  inputId: string,
+  now: number,
+): void {
+  const disposition = getAgentTeamGraphInputDisposition(tx, inputId);
+  if (disposition?.kind !== "controller-finalize") return;
+  const scope = requireAgentTeamControllerScopeContext(
+    tx,
+    disposition.scopeId,
+  ).scope;
+  const result = getAgentTeamResultByInput(tx, inputId);
+  if (
+    result === null ||
+    result.taskId !== scope.ownerTaskId ||
+    result.terminalState !== "succeeded" ||
+    result.outputEventSequence === null
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Only the exact successful finalization input can close the graph",
+    );
+  if (scope.phase === "closed") return;
+  requireControllerOutcomeDecision(
+    tx,
+    getDecision(tx, disposition.decisionId),
+    now,
+  );
+  const closed = tx
+    .update(agentTeamGraphScopes)
+    .set({ phase: "closed", closedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(agentTeamGraphScopes.id, scope.id),
+        eq(agentTeamGraphScopes.phase, "finalizing"),
+        eq(agentTeamGraphScopes.currentControlInputId, inputId),
+        eq(agentTeamGraphScopes.cancelEpoch, scope.cancelEpoch),
+        eq(agentTeamGraphScopes.waitEpoch, scope.waitEpoch),
+      ),
+    )
+    .run().changes;
+  if (closed !== 1)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Final graph scope closure lost exact current input ownership",
+    );
 }

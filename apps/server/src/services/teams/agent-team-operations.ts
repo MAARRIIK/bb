@@ -4,10 +4,11 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   AgentTeamStateError,
+  afterCommit,
+  verifyAgentTeamControllerResultInTransaction,
   agentTeamTaskResults,
   getAgentTeamTask,
   getAgentTeamGraphInputDisposition,
-  type DbNotifier,
   getAgentTeamExecutionByTask,
   getThread,
   listAgentTeamCancellationsForInput,
@@ -47,6 +48,8 @@ export {
 };
 
 import { projectAgentTeamChatRequestStatus } from "./agent-team-chat-status.js";
+import { requestAgentTeamGraphMaterialization } from "./agent-team-graph-materialize.js";
+import { dispatchAgentTeamContinuations } from "./agent-team-continuations.js";
 
 export type AgentTeamOperation = keyof typeof AGENT_TEAM_TOOL_NAMES;
 type OperationDeps = LoggedPendingInteractionWorkSessionDeps;
@@ -311,7 +314,7 @@ function yieldOperation(
 
 function verifyOperation(
   tx: DbTransaction,
-  notifier: DbNotifier,
+  deps: OperationDeps,
   callerArgs: CallerArgs,
   input: z.infer<typeof agentTeamVerifyInputSchema>,
 ) {
@@ -325,14 +328,35 @@ function verifyOperation(
       "invalid",
       "A controller planning input cannot verify a stage report",
     );
-  if (
-    disposition?.kind === "controller-review" ||
-    disposition?.kind === "controller-finalize"
-  )
+  if (disposition?.kind === "controller-finalize")
     throw new AgentTeamStateError(
       "invalid",
-      "Controller review requires its atomic graph verification producer",
+      "A controller final input cannot verify reports",
     );
+  if (disposition?.kind === "controller-review") {
+    const verified = verifyAgentTeamControllerResultInTransaction(tx, {
+      ...input,
+      inputId: caller.input.id,
+      requestId: caller.actualRequestId,
+      turnId: caller.turnId,
+      source: caller.source,
+      now: Date.now(),
+    });
+    projectAgentTeamChatRequestStatus(tx, deps.hub, caller.context.request.id);
+    afterCommit(tx, () => {
+      if (verified.decisionIds.length > 0)
+        requestAgentTeamGraphMaterialization(deps);
+      dispatchAgentTeamContinuations(deps, verified.wakeThreadIds);
+    });
+    return {
+      operation: "verify" as const,
+      taskId: verified.result.taskId,
+      resultId: verified.result.id,
+      verdict: verified.result.verdict,
+      terminalState: verified.result.terminalState,
+      verifiedAt: verified.result.verifiedAt,
+    };
+  }
   if (
     caller.input.kind !== "child-results" ||
     !caller.input.resultIds.includes(input.resultId)
@@ -350,7 +374,7 @@ function verifyOperation(
       "conflict",
       "The result verdict was not recorded",
     );
-  projectAgentTeamChatRequestStatus(tx, notifier, caller.context.request.id);
+  projectAgentTeamChatRequestStatus(tx, deps.hub, caller.context.request.id);
   return {
     operation: "verify" as const,
     taskId: result.taskId,
@@ -520,7 +544,7 @@ export async function executeAgentTeamOperation(
     case "verify": {
       const input = agentTeamVerifyInputSchema.parse(args.input);
       return deps.db.transaction(
-        (tx) => verifyOperation(tx, deps.hub, args.callerArgs, input),
+        (tx) => verifyOperation(tx, deps, args.callerArgs, input),
         { behavior: "immediate" },
       );
     }

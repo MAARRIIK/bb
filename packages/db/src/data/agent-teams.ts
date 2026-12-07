@@ -1,5 +1,9 @@
 import {
   assertAgentTeamControllerManagedInputInTransaction,
+  assertAgentTeamControllerVerificationAuthority,
+  recordAgentTeamControllerVerificationInTransaction,
+  closeAgentTeamControllerFinalResultInTransaction,
+  getAgentTeamGraphInputDisposition,
   getAgentTeamControllerStageConcurrencyLimit,
   settleAgentTeamControllerStageTransportInTransaction,
   requireAgentTeamControllerStageTaskContext,
@@ -2184,6 +2188,7 @@ export function recordAgentTeamResultInTransaction(
         "conflict",
         "Managed result cannot be replaced",
       );
+    closeAgentTeamControllerFinalResultInTransaction(tx, input.id, Date.now());
     settleAgentTeamControllerStageTransportInTransaction(tx, {
       inputId: input.id,
       now: Date.now(),
@@ -2198,6 +2203,16 @@ export function recordAgentTeamResultInTransaction(
     };
   }
   const { task, execution } = requireManagedInputLive(tx, input);
+  const disposition = getAgentTeamGraphInputDisposition(tx, input.id);
+  if (
+    disposition?.kind === "controller-bootstrap" ||
+    disposition?.kind === "controller-wait" ||
+    disposition?.kind === "controller-review"
+  )
+    throw new AgentTeamStateError(
+      "invalid",
+      "Controller planning and review inputs cannot produce the root report",
+    );
   const run = exactManagedRun(tx, input, args);
   if (run.state !== args.terminalState)
     throw new AgentTeamStateError(
@@ -2287,6 +2302,7 @@ export function recordAgentTeamResultInTransaction(
     })
     .where(eq(agentTeamTasks.id, task.id))
     .run();
+  closeAgentTeamControllerFinalResultInTransaction(tx, input.id, Date.now());
   settleAgentTeamControllerStageTransportInTransaction(tx, {
     inputId: input.id,
     now: Date.now(),
@@ -2809,6 +2825,7 @@ export function verifyAgentTeamResultInTransaction(
     .get();
   if (!result)
     throw new AgentTeamStateError("not_found", "Managed result not found");
+  assertAgentTeamControllerVerificationAuthority(tx, args);
   if (result.verdict !== "unverified") {
     if (
       result.verdict !== args.verdict ||
@@ -2863,6 +2880,7 @@ export function verifyAgentTeamResultInTransaction(
         "Verifier provider session is no longer current",
       );
   }
+  recordAgentTeamControllerVerificationInTransaction(tx, args);
   const updated = tx
     .update(agentTeamTaskResults)
     .set({
@@ -3014,7 +3032,7 @@ export function listAgentTeamInputsNeedingReconciliation(
           through === null
             ? undefined
             : sql`(${agentTeamManagedInputs.createdAt} < ${through.at} OR (${agentTeamManagedInputs.createdAt} = ${through.at} AND ${agentTeamManagedInputs.id} <= ${through.id}))`,
-          sql`NOT EXISTS (SELECT 1 FROM agent_team_graph_decisions handled JOIN agent_team_graph_scopes scope ON scope.id = handled.scope_id WHERE scope.graph_version = 2 AND handled.target_kind = 'control' AND handled.state = 'bound' AND handled.capacity_state = 'released' AND handled.target_input_id = ${agentTeamManagedInputs.id} AND handled.target_task_id = ${agentTeamTasks.id} AND handled.target_task_generation = ${agentTeamManagedInputs.taskGeneration} AND handled.request_generation = ${agentTeamManagedInputs.requestGeneration} AND handled.target_thread_id = ${agentTeamTaskExecutions.threadId} AND handled.target_queued_message_id = ${agentTeamManagedInputs.queuedMessageId})`,
+          sql`NOT EXISTS (SELECT 1 FROM agent_team_graph_decisions handled JOIN agent_team_graph_scopes scope ON scope.id = handled.scope_id WHERE scope.graph_version = 2 AND handled.target_kind = 'control' AND handled.kind <> 'finalize' AND handled.state = 'bound' AND handled.capacity_state = 'released' AND handled.target_input_id = ${agentTeamManagedInputs.id} AND handled.target_task_id = ${agentTeamTasks.id} AND handled.target_task_generation = ${agentTeamManagedInputs.taskGeneration} AND handled.request_generation = ${agentTeamManagedInputs.requestGeneration} AND handled.target_thread_id = ${agentTeamTaskExecutions.threadId} AND handled.target_queued_message_id = ${agentTeamManagedInputs.queuedMessageId})`,
           notInArray(agentTeamTasks.status, [
             "completed",
             "failed",
@@ -3030,7 +3048,7 @@ export function listAgentTeamInputsNeedingReconciliation(
             ? undefined
             : notInArray(agentTeamManagedInputs.id, [...args.excludeInputIds]),
           or(
-            sql`EXISTS (SELECT 1 FROM agent_team_graph_decisions held JOIN agent_team_graph_scopes scope ON scope.id = held.scope_id LEFT JOIN agent_team_task_results result ON result.input_id = ${agentTeamManagedInputs.id} JOIN threads quiet ON quiet.id = held.target_thread_id WHERE scope.graph_version = 2 AND ((held.target_kind = 'control' AND held.kind = 'bootstrap') OR (held.target_kind = 'stage' AND (result.input_id IS NOT NULL OR ${agentTeamManagedInputs.yieldRequestedAt} IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM agent_team_managed_inputs next WHERE next.execution_id = ${agentTeamManagedInputs.executionId} AND next.idempotency_key = 'yield:' || ${agentTeamManagedInputs.id}))) AND held.state = 'bound' AND held.capacity_state = 'held' AND ((held.target_kind = 'control' AND held.target_input_id = ${agentTeamManagedInputs.id}) OR (held.target_kind = 'stage' AND held.target_task_id = ${agentTeamTaskExecutions.taskId} AND held.target_thread_id = ${agentTeamTaskExecutions.threadId})) AND quiet.status IN ('idle','pending') AND NOT EXISTS (SELECT 1 FROM queued_thread_messages queued WHERE queued.thread_id = quiet.id) AND NOT EXISTS (SELECT 1 FROM thread_turn_requests request WHERE request.thread_id = quiet.id) AND NOT EXISTS (SELECT 1 FROM thread_run_dispatches dispatch WHERE dispatch.thread_id = quiet.id AND dispatch.state = 'uncertain') AND NOT EXISTS (SELECT 1 FROM thread_run_states state WHERE state.thread_id = quiet.id AND (state.held_turn_id IS NOT NULL OR (state.stop_requested_at IS NOT NULL AND state.stop_acked_at IS NULL))) AND NOT EXISTS (SELECT 1 FROM queued_task_runs active WHERE active.thread_id = quiet.id AND active.state NOT IN ('succeeded','failed','cancelled')))`,
+            sql`EXISTS (SELECT 1 FROM agent_team_graph_decisions held JOIN agent_team_graph_scopes scope ON scope.id = held.scope_id LEFT JOIN agent_team_task_results result ON result.input_id = ${agentTeamManagedInputs.id} JOIN threads quiet ON quiet.id = held.target_thread_id WHERE scope.graph_version = 2 AND ((held.target_kind = 'control' AND held.kind IN ('bootstrap','review','finalize')) OR (held.target_kind = 'stage' AND (result.input_id IS NOT NULL OR ${agentTeamManagedInputs.yieldRequestedAt} IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM agent_team_managed_inputs next WHERE next.execution_id = ${agentTeamManagedInputs.executionId} AND next.idempotency_key = 'yield:' || ${agentTeamManagedInputs.id}))) AND held.state = 'bound' AND held.capacity_state = 'held' AND ((held.target_kind = 'control' AND held.target_input_id = ${agentTeamManagedInputs.id}) OR (held.target_kind = 'stage' AND held.target_task_id = ${agentTeamTaskExecutions.taskId} AND held.target_thread_id = ${agentTeamTaskExecutions.threadId})) AND quiet.status IN ('idle','pending') AND NOT EXISTS (SELECT 1 FROM queued_thread_messages queued WHERE queued.thread_id = quiet.id) AND NOT EXISTS (SELECT 1 FROM thread_turn_requests request WHERE request.thread_id = quiet.id) AND NOT EXISTS (SELECT 1 FROM thread_run_dispatches dispatch WHERE dispatch.thread_id = quiet.id AND dispatch.state = 'uncertain') AND NOT EXISTS (SELECT 1 FROM thread_run_states state WHERE state.thread_id = quiet.id AND (state.held_turn_id IS NOT NULL OR (state.stop_requested_at IS NOT NULL AND state.stop_acked_at IS NULL))) AND NOT EXISTS (SELECT 1 FROM queued_task_runs active WHERE active.thread_id = quiet.id AND active.state NOT IN ('succeeded','failed','cancelled')))`,
             and(
               or(
                 isNull(agentTeamManagedInputs.yieldRequestedAt),

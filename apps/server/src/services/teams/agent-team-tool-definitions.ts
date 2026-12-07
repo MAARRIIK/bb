@@ -142,6 +142,14 @@ export const AGENT_TEAM_TOOLS: DynamicTool[] = [
 export function buildAgentTeamTools(
   definition: AgentTeamDefinition,
   roleId: string,
+  graphInputPurpose?:
+    | "controller-bootstrap"
+    | "controller-wait"
+    | "controller-review"
+    | "controller-finalize"
+    | "stage"
+    | "manual-descendant"
+    | null,
 ): DynamicTool[] {
   const role = definition.roles.find((entry) => entry.id === roleId);
   if (role === undefined) throw new Error("Accepted team role is unavailable");
@@ -149,8 +157,14 @@ export function buildAgentTeamTools(
     isAgentTeamControllerGraphDefinition(definition) &&
     roleId === definition.entryRoleId
   )
-    return AGENT_TEAM_TOOLS.filter(
-      (tool) => tool.name === AGENT_TEAM_TOOL_NAMES.graphDispatch,
+    return AGENT_TEAM_TOOLS.filter((tool) =>
+      graphInputPurpose === "controller-review"
+        ? tool.name === AGENT_TEAM_TOOL_NAMES.results ||
+          tool.name === AGENT_TEAM_TOOL_NAMES.verify
+        : graphInputPurpose === "controller-bootstrap" ||
+            graphInputPurpose === "controller-wait"
+          ? tool.name === AGENT_TEAM_TOOL_NAMES.graphDispatch
+          : false,
     );
   const allowedRoles = role.delegation.enabled
     ? definition.roles.filter((entry) =>

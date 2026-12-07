@@ -927,7 +927,30 @@ it("releases a natural D only after its exact immutable raw result and quiescent
         now: Date.now(),
       }),
     ),
-  ).toEqual({ handled: false, decisionIds: [], wakeThreadIds: [] });
+  ).toEqual({
+    handled: true,
+    decisionIds: [
+      f.db
+        .select()
+        .from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.kind, "review"))
+        .get()!.id,
+    ],
+    wakeThreadIds: [],
+  });
+  expect(
+    f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.kind, "review"))
+      .get(),
+  ).toMatchObject({
+    sourceResultId: raw!.id,
+    targetTaskId: f.accepted.task.id,
+    targetThreadId: chief.control.id,
+    state: "reserved",
+    capacityState: "dormant",
+  });
   expect(listAgentTeamChatCapacityReservations(f.db)).toEqual([]);
   expect(
     listAgentTeamInputsNeedingReconciliation(f.db, { limit: 128 }),

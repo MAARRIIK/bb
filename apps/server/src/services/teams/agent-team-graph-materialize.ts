@@ -1,6 +1,7 @@
 import {
   AgentTeamStateError,
   bindAgentTeamGraphDecisionInTransaction,
+  bindAgentTeamControllerControlInputInTransaction,
   closeCancelledAgentTeamGraphScopeInTransaction,
   getThread,
   holdAgentTeamGraphDecisionCapacityInTransaction,
@@ -30,10 +31,7 @@ export async function materializeAgentTeamGraphDecision(
           decisionId,
           now: Date.now(),
         });
-      if (
-        context.decision.targetKind !== "stage" ||
-        context.accountBinding === null
-      )
+      if (context.accountBinding === null)
         throw new AgentTeamStateError(
           "invalid",
           "Graph stage materialization requires its bound stage account authority",
@@ -42,6 +40,29 @@ export async function materializeAgentTeamGraphDecision(
     },
     { behavior: "immediate" },
   );
+  if (prepared.decision.targetKind === "control") {
+    const bound = deps.db.transaction(
+      (tx) =>
+        bindAgentTeamControllerControlInputInTransaction(tx, {
+          decisionId,
+          now: Date.now(),
+        }),
+      { behavior: "immediate" },
+    );
+    deps.hub.notifyThread(bound.execution.threadId, ["queue-changed"]);
+    requestQueuedMessageDispatch(deps, {
+      kind: "thread-ready",
+      threadId: bound.execution.threadId,
+    });
+    return {
+      decisionId: bound.decision.id,
+      taskId: bound.execution.taskId,
+      executionId: bound.execution.id,
+      threadId: bound.execution.threadId,
+      queuedMessageId: bound.input.queuedMessageId,
+      replayed: !bound.created,
+    };
+  }
   let replayed = getThread(deps.db, prepared.decision.targetThreadId) !== null;
   if (!replayed) {
     try {
