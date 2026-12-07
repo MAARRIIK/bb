@@ -580,7 +580,15 @@
       "sourceCheckpoint": {
         "commit": "767007d55845db843484bee494e88993c228861c",
         "verifiedScope": "Duration/kind usage transport and version/account-gated Codex banked-reset adapter with fake-only tests; other-provider capability research.",
-        "remaining": "Shared durable manual/auto ledger, scheduler and UI/SDK/CLI. Agents must not redeem real grants or enable user autoreset, including QA/M8."
+        "remaining": "Exact account-quota observation/cache reader source proof added in 9399895f; M6 UI/consumer resourceRefs account filtering plan/test freeze remains in progress. Common durable manual/auto operation/ledger, scheduler and UI/SDK/CLI remain open. Agents must not redeem real grants or enable user autoreset, including QA/M8.",
+        "additionalSourceCheckpoints": [
+          {
+            "commit": "9399895f",
+            "verifiedScope": "Exact quota observations and cached account reader. Full account-pool suite 440/440, parity 1/1, six types/lint tasks passed.",
+            "evidence": "team-implementation/m6-source-account-pool-tests.json; team-implementation/m6-source-parity-tests.json; team-implementation/m6-source-types-lint.log",
+            "limits": "Backend read/source proof only. M6 UI/consumer resourceRefs exact account filtering plan/test freeze remains open; no manual reset UI/SDK/CLI or auto-reset acceptance. No real reset/autoreset was performed or enabled."
+          }
+        ]
       }
     },
     {
@@ -593,6 +601,7 @@
       "features": ["F21", "F40"],
       "taskKey": "AIDE-17",
       "sourceCheckpoint": {
+        "commit": "d32360de",
         "verifiedScope": "MW1 final14 exact source files archived in team-implementation/mw1-final-source-evidence/final-manifest.json and team-implementation/mw1-final-source-evidence/independent-review.json (manifest ac74…, patch f558…, review 89d47a18…) found no blocking findings. Repo checks app56/56, contract17/17, types3 tasks, lint1958 files 0 errors/0 warnings, build exit0 compiler enabled (cache EPERM and chunk warnings only). Native IPC24 reused exact-identical files plus isolated test from /tmp/mw1-atomic-exec-r1; Electron mocked. UI exposes manual entries for Claude Web/Kimi Web/Qwen Web/DeepSeek Web.",
         "evidence": "team-implementation/mw1-source-tests.json; team-implementation/mw1-source-contract-tests.json; team-implementation/mw1-source-types.log; team-implementation/mw1-source-lint.log; team-implementation/mw1-source-build.log",
         "limits": "MW1 is a manual-entry UI slice only: no routable provider catalog, private profile, proven account/session isolation, installed native/browser proof, or completed login. MW remains planned/incomplete; M5 remains in_progress. Next MW2/UI needs routing contracts/catalog, private profile and account/host/session isolation plus manual login/cancel/status/logout. M2b V2/session contract remains pending where required. No password automation."
@@ -711,6 +720,10 @@
         {
           "path": "bb-ide-design/apps/server/src/routes/projects.ts",
           "line": 508
+        },
+        {
+          "path": "bb-ide-design/apps/app/src/components/pickers/ProjectSelector.tsx",
+          "line": 1
         },
         {
           "path": "bb-ide-design/apps/cli/src/commands/project.ts",
@@ -1689,6 +1702,18 @@
         {
           "path": "bb-ide-design/packages/sdk/src/areas/system.ts",
           "line": 442
+        },
+        {
+          "path": "bb-ide-design/plugins/account-pool/src/quota-observation.ts",
+          "line": 76
+        },
+        {
+          "path": "bb-ide-design/plugins/account-pool/src/hub.ts",
+          "line": 429
+        },
+        {
+          "path": "bb-ide-design/plugins/account-pool/src/usage-source.ts",
+          "line": 58
         }
       ],
       "implementationStatus": "planned"
@@ -2000,6 +2025,14 @@
         {
           "path": "bb-ide-design/packages/plugin-sdk/src/app-contract.ts",
           "line": 4481
+        },
+        {
+          "path": "bb-ide-design/apps/server/src/routes/plugins.ts",
+          "line": 525
+        },
+        {
+          "path": "bb-ide-design/packages/plugin-sdk/src/backend-contract.ts",
+          "line": 1
         },
         {
           "path": "bb-ide-design/packages/plugin-sdk/src/backend-contract.ts",
