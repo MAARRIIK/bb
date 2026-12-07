@@ -119,6 +119,7 @@ export function seedSession(
   options: { instanceId?: string; platform?: HostPlatform } = {},
 ) {
   const session = openSession(deps.db, {
+    credentialEnrollmentId: `test:${hostId}`,
     hostId,
     instanceId: options.instanceId ?? "instance-1",
     hostName: "Test Host",

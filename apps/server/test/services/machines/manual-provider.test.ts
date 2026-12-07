@@ -52,6 +52,7 @@ it("creates, enrolls, and removes a manual machine by host id", async () => {
     });
     expect(enrolled).not.toBeNull();
     openSession(harness.db, {
+      credentialEnrollmentId: null,
       hostId: created.id,
       instanceId: "manual-instance",
       hostName: "Studio Mac",

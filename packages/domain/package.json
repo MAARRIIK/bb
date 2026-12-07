@@ -113,6 +113,11 @@
       "source": "./src/application-link-approvals.ts",
       "types": "./src/application-link-approvals.ts",
       "default": "./src/application-link-approvals.ts"
+    },
+    "./internal-provider-auth-keeper": {
+      "source": "./src/internal-provider-auth-keeper.ts",
+      "types": "./src/internal-provider-auth-keeper.ts",
+      "default": "./src/internal-provider-auth-keeper.ts"
     }
   },
   "types": "./src/index.ts",

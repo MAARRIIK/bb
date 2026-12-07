@@ -18,6 +18,8 @@ vi.mock("node:fs", async (importOriginal) => {
     "bb",
     "bb-provider-bridge-worker.mjs",
     "bb-provider-auth-bridge-worker.mjs",
+    "bb-runtime-auth-keeper.mjs",
+    "bb-runtime-auth-keeper-anchor.mjs",
     "bb-parcel-watcher-child.mjs",
     "bb-plugin-host-worker.mjs",
     "index.js",

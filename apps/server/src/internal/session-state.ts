@@ -10,6 +10,10 @@ interface RequireAuthorizedActiveSessionArgs {
   sessionId: string;
 }
 
+interface RequireAuthorizedCredentialSessionArgs extends RequireAuthorizedActiveSessionArgs {
+  credentialEnrollmentId: string;
+}
+
 interface RequireAuthenticatedDaemonSessionArgs {
   context: AuthenticatedDaemonContext;
   db: DbConnection;
@@ -55,12 +59,33 @@ export function requireAuthorizedOpenSession(
   return session;
 }
 
+export function requireAuthorizedCredentialSession(
+  db: DbConnection,
+  args: RequireAuthorizedCredentialSessionArgs,
+): HostDaemonSessionRow {
+  const session = requireAuthorizedOpenSession(db, args);
+  if (session.credentialEnrollmentId === null)
+    throw new ApiError(
+      401,
+      "inactive_session",
+      "Session requires a fresh authenticated handshake",
+    );
+  if (session.credentialEnrollmentId !== args.credentialEnrollmentId)
+    throw new ApiError(
+      403,
+      "invalid_request",
+      "Session does not belong to the authenticated credential",
+    );
+  return session;
+}
+
 export function requireAuthenticatedDaemonSession(
   args: RequireAuthenticatedDaemonSessionArgs,
 ): HostDaemonSessionRow {
   const daemon = getAuthenticatedDaemon(args.context);
-  return requireAuthorizedOpenSession(args.db, {
+  return requireAuthorizedCredentialSession(args.db, {
     hostId: daemon.hostId,
+    credentialEnrollmentId: daemon.keyId,
     sessionId: args.sessionId,
   });
 }

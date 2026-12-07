@@ -2137,6 +2137,12 @@ describe("bb-app launcher", () => {
     expect(metadata.files).toContain(
       "host-daemon/dist/bb-provider-auth-bridge-worker.mjs",
     );
+    expect(metadata.files).toContain(
+      "host-daemon/dist/bb-runtime-auth-keeper.mjs",
+    );
+    expect(metadata.files).toContain(
+      "host-daemon/dist/bb-runtime-auth-keeper-anchor.mjs",
+    );
     expect(metadata.files).toContain("host-daemon/dist/bb");
     expect(metadata.files).toContain("host-daemon/dist/bb.cmd");
     expect(metadata.files).toContain("host-daemon/dist/bb-chunks");
@@ -2157,6 +2163,8 @@ describe("bb-app launcher", () => {
         join(context.daemonBundleDir, "bb"),
         join(context.daemonBundleDir, "bb-provider-bridge-worker.mjs"),
         join(context.daemonBundleDir, "bb-provider-auth-bridge-worker.mjs"),
+        join(context.daemonBundleDir, "bb-runtime-auth-keeper.mjs"),
+        join(context.daemonBundleDir, "bb-runtime-auth-keeper-anchor.mjs"),
         join(context.daemonBundleDir, "bb-parcel-watcher-child.mjs"),
         join(context.daemonBundleDir, "bb-plugin-host-worker.mjs"),
         join(context.appDistDir, "index.html"),
@@ -2186,6 +2194,21 @@ describe("bb-app launcher", () => {
         /^Missing provider auth bridge worker/u,
       );
       writeFileSync(authWorker, "");
+
+      for (const [name, label] of [
+        ["bb-runtime-auth-keeper.mjs", "runtime auth keeper"],
+        ["bb-runtime-auth-keeper-anchor.mjs", "runtime auth keeper anchor"],
+      ]) {
+        const artifact = join(context.daemonBundleDir, name);
+        rmSync(artifact);
+        expect(() => assertBbHostArtifacts(context)).toThrow(
+          `Missing ${label}`,
+        );
+        expect(() => assertBbAppArtifacts(context)).toThrow(
+          `Missing ${label}`,
+        );
+        writeFileSync(artifact, "");
+      }
 
       rmSync(context.serverEntry);
       rmSync(join(context.appDistDir, "index.html"));

@@ -1,4 +1,7 @@
-import { rmSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream, rmSync } from "node:fs";
+import { Socket } from "node:net";
+import { isDeepStrictEqual } from "node:util";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createPluginProcessTempDir } from "@bb/process-utils";
@@ -14,7 +17,20 @@ import {
   type ProviderBridgeEntry,
 } from "./bridge-kit/provider-bridge-entry.js";
 
-import { providerProfileSignInAdmissionSchema } from "./profile-sign-in.js";
+import {
+  providerProfileSignInAdmissionSchema,
+  providerProfileSignInContextParamsSchema,
+} from "./profile-sign-in.js";
+import {
+  INTERNAL_PROVIDER_AUTH_KEEPER_WORKER_MODE_ENV,
+  INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS,
+  internalProviderAuthKeeperHashInput,
+  internalProviderAuthKeeperPrivateWorkerConfigSchema,
+  internalProviderAuthKeeperPrivateWorkerReadySchema,
+  internalProviderAuthKeeperPrivateWorkerPermitSchema,
+  internalProviderAuthKeeperSpawnFenceSchema,
+  type InternalProviderAuthKeeperPrivateWorkerConfig,
+} from "@bb/domain/internal-provider-auth-keeper";
 
 import {
   isAuthBridgeRequestMethod,
@@ -104,6 +120,266 @@ function createAuthStartAdmissionGuard(
     )
       return false;
     return true;
+  };
+}
+
+type PrivateKeeperWorkerGuard = {
+  assertImportAllowed(): void;
+  assertStartAllowed(value: unknown): void;
+  assertContextAllowed(value: unknown): void;
+};
+async function preparePrivateKeeperWorker(
+  host: ProviderAuthHost,
+  bridgeModulePath: string,
+): Promise<PrivateKeeperWorkerGuard | null> {
+  const mode = process.env[INTERNAL_PROVIDER_AUTH_KEEPER_WORKER_MODE_ENV];
+  if (mode === undefined) return null;
+  delete process.env[INTERNAL_PROVIDER_AUTH_KEEPER_WORKER_MODE_ENV];
+  delete process.env.NODE_CHANNEL_FD;
+  delete process.env.NODE_CHANNEL_SERIALIZATION_MODE;
+  if (
+    mode !== "2" ||
+    process.send !== undefined ||
+    process.channel !== undefined
+  )
+    throw new Error("Private auth worker permit unavailable");
+  const wallNow = Date.now.bind(Date);
+  const monotonicNow = performance.now.bind(performance);
+  const initialWall = wallNow();
+  const initialMonotonic = monotonicNow();
+  let wallFloor = initialWall;
+  let monotonicFloor = initialMonotonic;
+  let invalidClock =
+    !Number.isSafeInteger(initialWall) ||
+    initialWall < 0 ||
+    !Number.isFinite(initialMonotonic) ||
+    initialMonotonic < 0;
+  const epoch = () => {
+    const wall = wallNow();
+    const monotonic = monotonicNow();
+    const effective = Math.max(
+      wall,
+      Math.ceil(initialWall + monotonic - initialMonotonic),
+      wallFloor,
+    );
+    if (
+      invalidClock ||
+      !Number.isSafeInteger(wall) ||
+      wall < 0 ||
+      !Number.isFinite(monotonic) ||
+      monotonic < monotonicFloor ||
+      !Number.isSafeInteger(effective)
+    ) {
+      invalidClock = true;
+      throw new Error("Private auth worker clock unavailable");
+    }
+    wallFloor = effective;
+    monotonicFloor = monotonic;
+    return effective;
+  };
+  const sha = (input: string) =>
+    createHash("sha256").update(input, "utf8").digest("hex");
+  const input = new Socket({ fd: 3, readable: true, writable: false });
+  const output = new Socket({ fd: 4, readable: false, writable: true });
+  const inputClosed = new Promise<void>((resolve) =>
+    input.once("close", () => resolve()),
+  );
+  const outputClosed = new Promise<void>((resolve) =>
+    output.once("close", () => resolve()),
+  );
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let nonce = "";
+  let protocolViolation = false;
+  let config: InternalProviderAuthKeeperPrivateWorkerConfig;
+  try {
+    config = await new Promise<InternalProviderAuthKeeperPrivateWorkerConfig>(
+      (resolve, reject) => {
+        let prepared: InternalProviderAuthKeeperPrivateWorkerConfig | null =
+          null;
+        let settled = false;
+        const fail = () => {
+          if (settled) return;
+          settled = true;
+          reject(new Error("Private auth worker permit unavailable"));
+        };
+        timer = setTimeout(fail, 120_000);
+        input.on("error", fail);
+        output.on("error", fail);
+        readBoundedLines({
+          input,
+          maxLineBytes: 16_384,
+          onOverflow: fail,
+          onClose: () => {
+            if (!settled) fail();
+          },
+          onLine: (line) => {
+            if (settled) {
+              protocolViolation = true;
+              return;
+            }
+            try {
+              const value: unknown = JSON.parse(line);
+              if (prepared === null) {
+                const next =
+                  internalProviderAuthKeeperPrivateWorkerConfigSchema.parse(
+                    value,
+                  );
+                const current = epoch();
+                if (
+                  next.attemptPin.hostId !== host.hostId ||
+                  next.attemptPin.originalHostSessionId !==
+                    host.hostSessionId ||
+                  sha(
+                    internalProviderAuthKeeperHashInput(
+                      INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.attempt,
+                      next.attemptPin,
+                    ),
+                  ) !== next.leasePin.attemptPinHash ||
+                  sha(
+                    internalProviderAuthKeeperHashInput(
+                      INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.leasePin,
+                      next.leasePin,
+                    ),
+                  ) !== next.leasePinHash ||
+                  next.contextDeadlineAt <= current ||
+                  next.contextDeadlineAt >
+                    initialWall + next.timing.contextMs ||
+                  next.attemptPin.deadlineAt <= current
+                )
+                  throw new Error("Private auth worker scope unavailable");
+                prepared = next;
+                nonce = randomBytes(32).toString("hex");
+                const ready =
+                  internalProviderAuthKeeperPrivateWorkerReadySchema.parse({
+                    protocolVersion: 2,
+                    kind: "worker-ready",
+                    leasePinHash: next.leasePinHash,
+                    attemptPinHash: next.leasePin.attemptPinHash,
+                    leaseId: next.leasePin.leaseId,
+                    keeperIncarnation: next.leasePin.keeperIncarnation,
+                    anchorIncarnation: next.leasePin.anchorIncarnation,
+                    workerIncarnation: next.leasePin.workerIncarnation,
+                    nonce,
+                  });
+                if (timer !== null) clearTimeout(timer);
+                timer = setTimeout(
+                  fail,
+                  Math.max(0, next.contextDeadlineAt - current),
+                );
+                output.write(JSON.stringify(ready) + "\n", (error) => {
+                  if (error !== undefined && error !== null) fail();
+                });
+                return;
+              }
+              const permit =
+                internalProviderAuthKeeperPrivateWorkerPermitSchema.parse(
+                  value,
+                );
+              const current = epoch();
+              const spawn = internalProviderAuthKeeperSpawnFenceSchema.parse({
+                version: 2,
+                kind: "spawn-admitted",
+                attemptPinHash: prepared.leasePin.attemptPinHash,
+                leasePinHash: prepared.leasePinHash,
+                keeperIncarnation: prepared.leasePin.keeperIncarnation,
+                anchorIncarnation: prepared.leasePin.anchorIncarnation,
+                workerIncarnation: prepared.leasePin.workerIncarnation,
+                workerReadyAdmissionNonceDigest: sha(nonce),
+              });
+              if (
+                permit.nonce !== nonce ||
+                permit.attemptPinHash !== prepared.leasePin.attemptPinHash ||
+                permit.leasePinHash !== prepared.leasePinHash ||
+                !isDeepStrictEqual(permit.leasePin, prepared.leasePin) ||
+                !isDeepStrictEqual(permit.timing, prepared.timing) ||
+                permit.contextDeadlineAt !== prepared.contextDeadlineAt ||
+                permit.deadlineAt !== prepared.attemptPin.deadlineAt ||
+                permit.winnerCommitDigest !==
+                  sha(
+                    internalProviderAuthKeeperHashInput(
+                      INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.spawnFence,
+                      spawn,
+                    ),
+                  ) ||
+                current >= prepared.contextDeadlineAt ||
+                current >= prepared.attemptPin.deadlineAt
+              )
+                throw new Error("Private auth worker permit unavailable");
+              settled = true;
+              resolve(prepared);
+            } catch {
+              fail();
+            }
+          },
+        });
+      },
+    );
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+    nonce = "";
+    input.destroy();
+    output.destroy();
+    await Promise.all([inputClosed, outputClosed]);
+  }
+  if (protocolViolation)
+    throw new Error("Private auth worker framing unavailable");
+  const assertContextTime = () => {
+    const current = epoch();
+    if (
+      current >= config.contextDeadlineAt ||
+      current >= config.attemptPin.deadlineAt
+    )
+      throw new Error("Private auth worker context expired");
+  };
+  assertContextTime();
+  const artifactDigest = await new Promise<string>((resolve, reject) => {
+    const hasher = createHash("sha256");
+    const remaining = Math.max(0, config.contextDeadlineAt - epoch());
+    const stream = createReadStream(bridgeModulePath);
+    const deadline = setTimeout(
+      () => stream.destroy(new Error("Private auth worker context expired")),
+      remaining,
+    );
+    stream.on("data", (chunk: string | Buffer) => {
+      hasher.update(chunk);
+    });
+    stream.on("error", (error) => {
+      clearTimeout(deadline);
+      reject(error);
+    });
+    stream.on("end", () => {
+      clearTimeout(deadline);
+      resolve(hasher.digest("hex"));
+    });
+  });
+  if (artifactDigest !== config.artifactDigest)
+    throw new Error("Private auth worker artifact unavailable");
+  assertContextTime();
+  return {
+    assertImportAllowed: assertContextTime,
+    assertStartAllowed: (value) => {
+      const admission = providerProfileSignInAdmissionSchema.parse(value);
+      const pin = config.attemptPin;
+      if (
+        admission.hostId !== pin.hostId ||
+        admission.hostSessionId !== pin.originalHostSessionId ||
+        admission.providerId !== pin.providerId ||
+        admission.profileId !== pin.profileId ||
+        admission.runId !== pin.runId ||
+        admission.generation !== pin.generation ||
+        admission.deadlineAt !== pin.deadlineAt
+      )
+        throw new Error("Private auth worker attempt unavailable");
+    },
+    assertContextAllowed: (value) => {
+      const params = providerProfileSignInContextParamsSchema.parse(value);
+      if (
+        params.profileId !== config.attemptPin.profileId ||
+        params.providerId !== config.attemptPin.providerId
+      )
+        throw new Error("Private auth worker context unavailable");
+      assertContextTime();
+    },
   };
 }
 
@@ -233,6 +509,10 @@ async function runWorker(auth: boolean): Promise<void> {
   const authStartAdmissionGuard =
     authHost === null ? null : createAuthStartAdmissionGuard(authHost);
   const authTransport = auth ? installAuthTransport() : null;
+  const privateKeeperWorker =
+    authHost === null
+      ? null
+      : await preparePrivateKeeperWorker(authHost, bridgeModulePath);
 
   const tempDir = await createPluginProcessTempDir({
     pluginId,
@@ -273,6 +553,7 @@ async function runWorker(auth: boolean): Promise<void> {
 
   let entry: ProviderBridgeEntry;
   try {
+    privateKeeperWorker?.assertImportAllowed();
     const imported: unknown = await import(
       pathToFileURL(bridgeModulePath).href
     );
@@ -363,6 +644,10 @@ async function runWorker(auth: boolean): Promise<void> {
                 authTransport.reject(frame.id);
                 return;
               }
+              if (frame.method === "provider/account/profiles/sign-in/start")
+                privateKeeperWorker?.assertStartAllowed(frame.params);
+              if (frame.method === "provider/account/profiles/sign-in/context")
+                privateKeeperWorker?.assertContextAllowed(frame.params);
               entry.handleLine(line);
             } catch {
               authTransport.reject(frame.id);

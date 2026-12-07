@@ -1366,6 +1366,27 @@
       "when": 1796611770178,
       "tag": "0194_agent_team_accepted_outcomes",
       "breakpoints": true
+    },
+    {
+      "idx": 195,
+      "version": "6",
+      "when": 1796614462979,
+      "tag": "0195_large_sleepwalker",
+      "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "6",
+      "when": 1796620357460,
+      "tag": "0196_narrow_radioactive_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "6",
+      "when": 1796622552517,
+      "tag": "0197_massive_vermin",
+      "breakpoints": true
     }
   ]
 }

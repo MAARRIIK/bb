@@ -19,20 +19,14 @@ import {
   recordProjectAttachment,
 } from "../../src/data/project-attachments.js";
 import { upsertProjectExecutionDefaults } from "../../src/data/project-execution-defaults.js";
-import {
-  createProjectSource,
-  getProjectSourceByHost,
-} from "../../src/data/project-sources.js";
+import { createProjectSource, getProjectSourceByHost } from "../../src/data/project-sources.js";
 import {
   createProject,
   ensurePersonalProject,
   markProjectDeleted,
 } from "../../src/data/projects.js";
 import { closeSession, openSession } from "../../src/data/sessions.js";
-import {
-  createTerminalSession,
-  updateTerminalSession,
-} from "../../src/data/terminal-sessions.js";
+import { createTerminalSession, updateTerminalSession } from "../../src/data/terminal-sessions.js";
 import {
   archiveThread,
   createThread,
@@ -125,8 +119,7 @@ function pick<T>(items: readonly T[], index: number): T {
 
 function seedHosts(db: DbConnection, fixture: HistoryFixture, scale: number) {
   const now = Date.now();
-  const make = (name: string): string =>
-    upsertHost(db, noopNotifier, { name }).id;
+  const make = (name: string): string => upsertHost(db, noopNotifier, { name }).id;
   const machineHostId = make("modal-persistent-1");
   const machineLaunchKey = "launch-modal-persistent-1";
   updateHost(db, noopNotifier, machineHostId, {
@@ -272,14 +265,8 @@ function seedSessions(db: DbConnection, hosts: SeededHosts, scale: number) {
   const now = Date.now();
   const span = 180 * DAY_MS;
   const total = scaled(1_000, scale);
-  const recentHosts = [
-    ...hosts.manualHostIds,
-    ...hosts.remoteHostIds.slice(0, 2),
-  ];
-  const staleHosts = [
-    ...hosts.remoteHostIds.slice(2),
-    ...hosts.suspendedHostIds,
-  ];
+  const recentHosts = [...hosts.manualHostIds, ...hosts.remoteHostIds.slice(0, 2)];
+  const staleHosts = [...hosts.remoteHostIds.slice(2), ...hosts.suspendedHostIds];
   const assignments = Array.from({ length: total }, (_, index) => {
     const progress = index / total;
     const bucket = index % 20;
@@ -298,6 +285,7 @@ function seedSessions(db: DbConnection, hosts: SeededHosts, scale: number) {
     const openedAt = now - span + Math.floor((index / total) * span);
     const session = withClock(openedAt, () =>
       openSession(db, {
+        credentialEnrollmentId: null,
         hostId,
         instanceId: `instance-${hostId}-${Math.floor(index / 40)}`,
         hostName: hostId,
@@ -316,10 +304,7 @@ function seedSessions(db: DbConnection, hosts: SeededHosts, scale: number) {
   });
   const machineActiveSessionId = latestByHost.get(hosts.machineHostId);
   const busyLatestSessionId = latestByHost.get(hosts.busyHostId);
-  if (
-    machineActiveSessionId === undefined ||
-    busyLatestSessionId === undefined
-  ) {
+  if (machineActiveSessionId === undefined || busyLatestSessionId === undefined) {
     throw new Error("Expected daemon sessions for the busy and machine hosts");
   }
   return {
@@ -458,11 +443,7 @@ function planEnvironment(
   };
 }
 
-function finishThread(
-  db: DbConnection,
-  threadId: string,
-  kind: EnvironmentPlan["thread"],
-): void {
+function finishThread(db: DbConnection, threadId: string, kind: EnvironmentPlan["thread"]): void {
   if (kind === "archived" || kind === "deleted") {
     archiveThread(db, noopNotifier, threadId);
   }
@@ -519,8 +500,7 @@ function insertEnvironment(
   const environment = {
     ...created,
     ...fields,
-    environmentProviderInstanceKey:
-      plan.providerId === null ? null : created.id,
+    environmentProviderInstanceKey: plan.providerId === null ? null : created.id,
     createdAt: plan.createdAt,
   };
   updatePreparingEnvironment(db, environment);
@@ -540,16 +520,11 @@ function seedHookOperations(
   environment: EnvironmentRow,
   finishedAt: number,
 ): string | null {
-  if (
-    environment.path === null ||
-    environment.environmentProviderInstanceKey === null
-  ) {
+  if (environment.path === null || environment.environmentProviderInstanceKey === null) {
     return null;
   }
   const kinds =
-    environment.status === "destroyed"
-      ? (["setup", "teardown"] as const)
-      : (["setup"] as const);
+    environment.status === "destroyed" ? (["setup", "teardown"] as const) : (["setup"] as const);
   for (const kind of kinds) {
     const id = `environment:${environment.id}:${environment.environmentProviderInstanceKey}:${kind}`;
     insertEnvironmentHookOperation(db, {
@@ -595,16 +570,8 @@ function seedEnvironments(
         : hostBucket < 0.8
           ? { id: hosts.machineHostId, live: true, idle: true }
           : pick(hosts.otherHosts, index);
-    const createdAt =
-      now - Math.floor(((total - index) / total) * 180 * DAY_MS);
-    const plan = planEnvironment(
-      index,
-      roll(),
-      projectId,
-      host,
-      createdAt,
-      deleting,
-    );
+    const createdAt = now - Math.floor(((total - index) / total) * 180 * DAY_MS);
+    const plan = planEnvironment(index, roll(), projectId, host, createdAt, deleting);
     const { environment, threadId } = insertEnvironment(db, plan);
     const setupOperationId = seedHookOperations(db, environment, createdAt);
     if (threadId !== null) {
@@ -617,11 +584,7 @@ function seedEnvironments(
         loadedEnvironmentIds.push(environment.id);
       }
     }
-    if (
-      plan.owned &&
-      ownedEnvironmentThreadId === null &&
-      plan.thread === "live"
-    ) {
+    if (plan.owned && ownedEnvironmentThreadId === null && plan.thread === "live") {
       ownedEnvironmentThreadId = threadId;
     }
     if (
@@ -771,16 +734,10 @@ function seedTerminals(
   const total = scaled(15_000, scale);
   const threadIds = [
     fixture.threadId,
-    ...(environments.threadIdsByProject.get(fixture.projectId) ?? []).slice(
-      0,
-      200,
-    ),
+    ...(environments.threadIdsByProject.get(fixture.projectId) ?? []).slice(0, 200),
   ];
   const environmentIds = environments.loadedEnvironmentIds;
-  const cwds = Array.from(
-    { length: 30 },
-    (_, index) => `/Users/dev/code/dir-${index}`,
-  );
+  const cwds = Array.from({ length: 30 }, (_, index) => `/Users/dev/code/dir-${index}`);
   const otherHosts = [...hosts.manualHostIds, ...hosts.remoteHostIds];
   let exitedTerminalId = "";
   for (let index = 0; index < total; index += 1) {
@@ -793,15 +750,10 @@ function seedTerminals(
           ? hosts.machineHostId
           : pick(otherHosts, index);
     const threadId = scopeBucket < 8 ? pick(threadIds, index) : null;
-    const environmentId =
-      scopeBucket >= 8 && scopeBucket < 15 ? pick(environmentIds, index) : null;
+    const environmentId = scopeBucket >= 8 && scopeBucket < 15 ? pick(environmentIds, index) : null;
     const openBucket = index % 97;
     const status =
-      openBucket === 0
-        ? hostId === hosts.machineHostId
-          ? "running"
-          : "disconnected"
-        : "exited";
+      openBucket === 0 ? (hostId === hosts.machineHostId ? "running" : "disconnected") : "exited";
     const createdAt = now - Math.floor(((total - index) / total) * 30 * DAY_MS);
     const session = createTerminalSession(db, {
       cols: 120,
@@ -813,9 +765,7 @@ function seedTerminals(
             ? sessions.busyLatestSessionId
             : null,
       environmentId:
-        threadId === null &&
-        environmentId !== null &&
-        hostId === hosts.busyHostId
+        threadId === null && environmentId !== null && hostId === hosts.busyHostId
           ? environmentId
           : null,
       hostId,
@@ -847,13 +797,7 @@ export function seedHostsEnvironments(
       const hosts = seedHosts(db, fixture, scale);
       const projects = seedProjects(db, fixture, hosts, scale);
       const sessions = seedSessions(db, hosts, scale);
-      const environments = seedEnvironments(
-        db,
-        fixture,
-        hosts,
-        projects,
-        scale,
-      );
+      const environments = seedEnvironments(db, fixture, hosts, projects, scale);
       const attachments = seedAttachments(
         db,
         fixture,
@@ -862,18 +806,8 @@ export function seedHostsEnvironments(
         environments.threadIdsByProject,
         scale,
       );
-      const terminals = seedTerminals(
-        db,
-        fixture,
-        hosts,
-        sessions,
-        environments,
-        scale,
-      );
-      for (const projectId of [
-        ...projects.projectIds,
-        projects.deletingProjectId,
-      ]) {
+      const terminals = seedTerminals(db, fixture, hosts, sessions, environments, scale);
+      for (const projectId of [...projects.projectIds, projects.deletingProjectId]) {
         upsertProjectExecutionDefaults(db, {
           projectId,
           providerId: PROVIDER_ID,
@@ -896,11 +830,7 @@ export function seedHostsEnvironments(
       markProjectDeleted(db, noopNotifier, {
         projectId: projects.deletingProjectId,
       });
-      const busyDefaultSource = getProjectSourceByHost(
-        db,
-        fixture.projectId,
-        hosts.busyHostId,
-      );
+      const busyDefaultSource = getProjectSourceByHost(db, fixture.projectId, hosts.busyHostId);
       if (busyDefaultSource === null || !busyDefaultSource.isDefault) {
         throw new Error("Expected a default source for the busy project");
       }
@@ -926,8 +856,7 @@ export function seedHostsEnvironments(
         busySourcePath: busyDefaultSource.path,
         readyEnvironmentId: environments.readyEnvironmentId,
         readyEnvironmentPath: environments.readyEnvironmentPath,
-        readyEnvironmentSetupOperationId:
-          environments.readyEnvironmentSetupOperationId,
+        readyEnvironmentSetupOperationId: environments.readyEnvironmentSetupOperationId,
         bindTargetPath: environments.bindTargetPath,
         sharedEnvironmentId: environments.sharedEnvironmentId,
         ownedEnvironmentThreadId: environments.ownedEnvironmentThreadId,

@@ -27,6 +27,7 @@ describe("sessions", () => {
     expect(getHost(db, host.id)?.lastSeenAt).toBeNull();
 
     const session = openSession(db, {
+      credentialEnrollmentId: null,
       hostId: host.id,
       instanceId: "inst-1",
       hostName: "test-host",
@@ -52,6 +53,7 @@ describe("sessions", () => {
   it("rolls back the lease renewal if updating host liveness fails", () => {
     const { db, host } = setup();
     const session = openSession(db, {
+      credentialEnrollmentId: null,
       hostId: host.id,
       instanceId: "inst-1",
       hostName: "test-host",
@@ -62,9 +64,9 @@ describe("sessions", () => {
     });
     db.$client.exec(`CREATE TRIGGER reject_host_liveness BEFORE UPDATE ON hosts
       BEGIN SELECT RAISE(ABORT, 'host update failed'); END`);
-    expect(() =>
-      heartbeatSession(db, session.id, session.leaseExpiresAt + 10_000),
-    ).toThrow("host update failed");
+    expect(() => heartbeatSession(db, session.id, session.leaseExpiresAt + 10_000)).toThrow(
+      "host update failed",
+    );
     expect(getSessionById(db, { sessionId: session.id })).toEqual(session);
     db.$client.close();
   });
@@ -73,6 +75,7 @@ describe("sessions", () => {
     const { db, host } = setup();
 
     const session = openSession(db, {
+      credentialEnrollmentId: null,
       hostId: host.id,
       instanceId: "inst-1",
       hostName: "test-host",
@@ -87,15 +90,14 @@ describe("sessions", () => {
     expect(closed?.closeReason).toBe("user-requested");
     expect(closed?.closedAt).toBeTypeOf("number");
 
-    expect(getSessionById(db, { sessionId: session.id })?.status).toBe(
-      "closed",
-    );
+    expect(getSessionById(db, { sessionId: session.id })?.status).toBe("closed");
   });
 
   it("closes old session when opening new one for same host", () => {
     const { db, host } = setup();
 
     const session1 = openSession(db, {
+      credentialEnrollmentId: null,
       hostId: host.id,
       instanceId: "inst-1",
       hostName: "test-host",
@@ -106,6 +108,7 @@ describe("sessions", () => {
     });
 
     const session2 = openSession(db, {
+      credentialEnrollmentId: null,
       hostId: host.id,
       instanceId: "inst-2",
       hostName: "test-host",
@@ -117,9 +120,7 @@ describe("sessions", () => {
 
     expect(session2.id).not.toBe(session1.id);
 
-    expect(getLatestSessionForHost(db, { hostId: host.id })?.id).toBe(
-      session2.id,
-    );
+    expect(getLatestSessionForHost(db, { hostId: host.id })?.id).toBe(session2.id);
 
     const old = db
       .select()
@@ -137,6 +138,7 @@ describe("sessions", () => {
     });
     const openTestSession = (hostId: string, instanceId: string) =>
       openSession(db, {
+        credentialEnrollmentId: null,
         hostId,
         instanceId,
         hostName: "test-host",
@@ -180,6 +182,7 @@ describe("sessions", () => {
   it("prefers an active replacement session when latest timestamps tie", () => {
     const { db, host } = setup();
     const closedSession = openSession(db, {
+      credentialEnrollmentId: null,
       hostId: host.id,
       instanceId: "inst-1",
       hostName: "test-host",
@@ -189,6 +192,7 @@ describe("sessions", () => {
       leaseTimeoutMs: 30_000,
     });
     const activeSession = openSession(db, {
+      credentialEnrollmentId: null,
       hostId: host.id,
       instanceId: "inst-2",
       hostName: "test-host",
@@ -215,14 +219,13 @@ describe("sessions", () => {
       .where(eq(hostDaemonSessions.id, activeSession.id))
       .run();
 
-    expect(getLatestSessionForHost(db, { hostId: host.id })?.id).toBe(
-      "hses_a_active",
-    );
+    expect(getLatestSessionForHost(db, { hostId: host.id })?.id).toBe("hses_a_active");
   });
 
   it("does not overwrite an already closed session", () => {
     const { db, host } = setup();
     const session = openSession(db, {
+      credentialEnrollmentId: null,
       hostId: host.id,
       instanceId: "inst-1",
       hostName: "test-host",
@@ -233,12 +236,7 @@ describe("sessions", () => {
     });
 
     closeSession(db, noopNotifier, session.id, "replaced");
-    const closedAgain = closeSession(
-      db,
-      noopNotifier,
-      session.id,
-      "daemon-disconnect",
-    );
+    const closedAgain = closeSession(db, noopNotifier, session.id, "daemon-disconnect");
 
     expect(closedAgain?.closeReason).toBe("replaced");
   });

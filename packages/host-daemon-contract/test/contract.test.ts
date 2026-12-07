@@ -103,6 +103,30 @@ interface OnlineRpcResponseRoundTripCase {
   result: JsonObject;
 }
 
+const PROFILE_KEEPER_PINS = {
+  attemptPinHash: "a".repeat(64),
+  leasePinHash: "b".repeat(64),
+  leasePin: {
+    version: 1,
+    attemptPinHash: "a".repeat(64),
+    leaseId: "00000000-0000-4000-8000-000000000003",
+    keeperIncarnation: "00000000-0000-4000-8000-000000000004",
+    anchorIncarnation: "00000000-0000-4000-8000-000000000005",
+    workerIncarnation: "00000000-0000-4000-8000-000000000006",
+  },
+};
+function profileViewResult(view: Record<string, unknown>) {
+  return {
+    kind: "view",
+    view,
+    keeper: {
+      ...PROFILE_KEEPER_PINS,
+      bindingAck: null,
+      retirementEvidence: null,
+    },
+  };
+}
+
 const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
   "environment.hook.run": {},
   "environment.hook.cancel": { status: "terminated" },
@@ -350,10 +374,13 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
     sizeBytes: 12,
   },
   "provider.profile.signin.context": {
-    bridgeEpoch: "12345678-1234-4123-8123-123456789abc",
-    profileFingerprint: "a".repeat(64),
+    context: {
+      bridgeEpoch: "12345678-1234-4123-8123-123456789abc",
+      profileFingerprint: "a".repeat(64),
+    },
+    keeper: PROFILE_KEEPER_PINS,
   },
-  "provider.profile.signin.start": {
+  "provider.profile.signin.start": profileViewResult({
     runId: "signin_run",
     generation: 1,
     bridgeEpoch: "12345678-1234-4123-8123-123456789abc",
@@ -362,8 +389,8 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
     state: "cancelled",
     quiescent: true,
     reason: "cancelled",
-  },
-  "provider.profile.signin.status": {
+  }),
+  "provider.profile.signin.status": profileViewResult({
     runId: "signin_run",
     generation: 1,
     bridgeEpoch: "12345678-1234-4123-8123-123456789abc",
@@ -372,8 +399,8 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
     state: "cancelled",
     quiescent: true,
     reason: "cancelled",
-  },
-  "provider.profile.signin.cancel": {
+  }),
+  "provider.profile.signin.cancel": profileViewResult({
     runId: "signin_run",
     generation: 1,
     bridgeEpoch: "12345678-1234-4123-8123-123456789abc",
@@ -382,7 +409,11 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
     state: "cancelled",
     quiescent: true,
     reason: "cancelled",
-  },
+  }),
+  "provider.profile.signin.discover": { kind: "none" },
+  "provider.profile.signin.cleanup": { kind: "uncertain" },
+  "provider.profile.signin.retirement_ack": { kind: "uncertain" },
+  "provider.profile.signin.prepare_cleanup": { kind: "uncertain" },
   "provider.account.profiles.list": [],
   "provider.account.profiles.create": {
     profileId: "profile_12345678-1234-4123-8123-123456789abc",
@@ -1166,9 +1197,10 @@ describe("host-daemon command schemas", () => {
   });
 
   it("uses the current host-daemon protocol version", () => {
-    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(292);
+    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(293);
     expect(contract.isCompatibleHostDaemonProtocolVersion(291)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(292)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(292)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(293)).toBe(true);
     expect(HOST_ARTIFACT_MAX_BYTES).toBe(256 * 1024 * 1024);
   });
 
@@ -1257,7 +1289,8 @@ describe("host-daemon command schemas", () => {
     expect(contract.isCompatibleHostDaemonProtocolVersion(289)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(290)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(291)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(292)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(292)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(293)).toBe(true);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(247)).toBe(false);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(248)).toBe(true);
   });
@@ -3096,6 +3129,7 @@ describe("host-daemon session schemas", () => {
     expect(
       hostDaemonSessionOpenResponseSchema.parse({
         sessionId: "session_123",
+        credentialEnrollmentId: "verified_enrollment",
         machineEnvironment: { revision: 0, entries: [] },
         idleProviderSessionTimeoutMinutes: 30,
         agentCpuPriority: false,
@@ -3125,6 +3159,7 @@ describe("host-daemon session schemas", () => {
     expect(
       hostDaemonSessionOpenResponseSchema.parse({
         sessionId: "session_default_shares",
+        credentialEnrollmentId: "verified_enrollment",
         machineEnvironment: { revision: 0, entries: [] },
         idleProviderSessionTimeoutMinutes: 30,
         agentCpuPriority: false,

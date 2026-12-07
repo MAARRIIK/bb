@@ -36,6 +36,9 @@ const HOST_DAEMON_FILES = [
   "bb-parcel-watcher-child.mjs",
   "bb-plugin-host-worker.mjs",
   "bb-provider-bridge-worker.mjs",
+  "bb-provider-auth-bridge-worker.mjs",
+  "bb-runtime-auth-keeper.mjs",
+  "bb-runtime-auth-keeper-anchor.mjs",
   "daemon-bundle.mjs",
 ] as const;
 

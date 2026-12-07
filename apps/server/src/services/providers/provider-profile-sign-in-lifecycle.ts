@@ -4,10 +4,7 @@ import type { LoggedWorkSessionDeps } from "../../types.js";
 import { defineSingleItemSweep } from "../system/item-sweep.js";
 import { createProviderProfileSignInService } from "./provider-profile-sign-in.js";
 
-const lifetimes = new WeakMap<
-  LoggedWorkSessionDeps["hub"],
-  ProviderProfileSignInLifetime
->();
+const lifetimes = new WeakMap<LoggedWorkSessionDeps["hub"], ProviderProfileSignInLifetime>();
 export const PROVIDER_PROFILE_SIGN_IN_START_ENABLED = false;
 
 function createLifetime(deps: LoggedWorkSessionDeps) {
@@ -20,6 +17,8 @@ function createLifetime(deps: LoggedWorkSessionDeps) {
   });
   let recovered = false;
   let pending: Promise<void> | null = null;
+  let recoveryCursor: string | null = null;
+  let recoveryPending: Promise<void> | null = null;
   const quarantine = (): Promise<void> => {
     if (!active) return Promise.resolve();
     if (pending !== null) return pending;
@@ -52,11 +51,26 @@ function createLifetime(deps: LoggedWorkSessionDeps) {
       );
     if (!recovered) await quarantine();
   };
-  void quarantine().catch(() => undefined);
+  const recover = (): Promise<void> => {
+    if (!active) return Promise.resolve();
+    if (recoveryPending !== null) return recoveryPending;
+    recoveryPending = quarantine()
+      .then(async () => {
+        if (!active) return;
+        const page = await service.recoverPage({ afterRunId: recoveryCursor, limit: 128 });
+        recoveryCursor = page.nextAfterRunId;
+      })
+      .finally(() => {
+        recoveryPending = null;
+      });
+    return recoveryPending;
+  };
+  void recover().catch(() => undefined);
   return {
     service,
     ready,
     quarantine,
+    recover,
     dispose() {
       active = false;
     },
@@ -73,11 +87,9 @@ export function getProviderProfileSignInLifetime(
   }
   return lifetime;
 }
-export function providerProfileSignInRecoverySweep(
-  deps: LoggedWorkSessionDeps,
-) {
+export function providerProfileSignInRecoverySweep(deps: LoggedWorkSessionDeps) {
   return defineSingleItemSweep({
     name: "provider-profile-sign-in-recovery",
-    process: () => getProviderProfileSignInLifetime(deps).quarantine(),
+    process: () => getProviderProfileSignInLifetime(deps).recover(),
   });
 }

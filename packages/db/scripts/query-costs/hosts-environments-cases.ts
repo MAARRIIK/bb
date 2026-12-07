@@ -226,12 +226,9 @@ const ENVIRONMENT_CASES: readonly Case[] = [
   {
     name: `${ENVIRONMENT_LIFECYCLE}#recordEnvironmentCurrentBranch`,
     run: (db, _fixture, seed) =>
-      recordEnvironmentCurrentBranch(
-        db,
-        noopNotifier,
-        seed.readyEnvironmentId,
-        { branchName: "bb/fix-flaky-deploy" },
-      ),
+      recordEnvironmentCurrentBranch(db, noopNotifier, seed.readyEnvironmentId, {
+        branchName: "bb/fix-flaky-deploy",
+      }),
   },
   {
     name: `${ENVIRONMENT_LIFECYCLE}#recordProvisionedEnvironmentWorkspace`,
@@ -239,19 +236,14 @@ const ENVIRONMENT_CASES: readonly Case[] = [
       preparedEnvironment = reserveFixtureEnvironment(db, fixture, seed);
     },
     run: (db) =>
-      recordProvisionedEnvironmentWorkspace(
-        db,
-        noopNotifier,
-        requirePreparedEnvironment().id,
-        {
-          path: "/Users/dev/.bb/checkouts/provisioned",
-          isGitRepo: true,
-          isWorktree: false,
-          branchName: "main",
-          defaultBranch: "main",
-          baseBranch: "main",
-        },
-      ),
+      recordProvisionedEnvironmentWorkspace(db, noopNotifier, requirePreparedEnvironment().id, {
+        path: "/Users/dev/.bb/checkouts/provisioned",
+        isGitRepo: true,
+        isWorktree: false,
+        branchName: "main",
+        defaultBranch: "main",
+        baseBranch: "main",
+      }),
   },
   {
     name: `${ENVIRONMENT_LIFECYCLE}#applyEnvironmentLifecycleEvent`,
@@ -267,11 +259,7 @@ const ENVIRONMENT_CASES: readonly Case[] = [
       preparedEnvironment = reserveFixtureEnvironment(db, fixture, seed);
     },
     run: (db) =>
-      claimEnvironmentPath(
-        db,
-        requirePreparedEnvironment(),
-        "/Users/dev/.bb/checkouts/claimed",
-      ),
+      claimEnvironmentPath(db, requirePreparedEnvironment(), "/Users/dev/.bb/checkouts/claimed"),
   },
   {
     name: `${ENVIRONMENTS}#createEnvironment`,
@@ -301,10 +289,7 @@ const ENVIRONMENT_CASES: readonly Case[] = [
   {
     name: `${ENVIRONMENTS}#findProviderEnvironmentContainingPath`,
     run: (db) =>
-      findProviderEnvironmentContainingPath(
-        db,
-        "/Users/dev/.bb/plugins/github-pr-status",
-      ),
+      findProviderEnvironmentContainingPath(db, "/Users/dev/.bb/plugins/github-pr-status"),
   },
   {
     name: `${ENVIRONMENTS}#findForeignManagedEnvironmentAtHostPath`,
@@ -343,17 +328,14 @@ const ENVIRONMENT_CASES: readonly Case[] = [
   {
     name: `${ENVIRONMENTS}#listEnvironments`,
     growsWith: {
-      history:
-        "Lists every environment on the busy host, and the seed grows its environments",
+      history: "Lists every environment on the busy host, and the seed grows its environments",
     },
-    run: (db, _fixture, seed) =>
-      listEnvironments(db, { hostId: seed.busyHostId }),
+    run: (db, _fixture, seed) => listEnvironments(db, { hostId: seed.busyHostId }),
   },
   {
     name: `${ENVIRONMENTS}#markHostEnvironmentsDestroyed`,
     growsWith: {
-      history:
-        "Marks every environment on the host destroyed, and the seed grows its environments",
+      history: "Marks every environment on the host destroyed, and the seed grows its environments",
     },
     run: (db, _fixture, seed) =>
       markHostEnvironmentsDestroyed(db, noopNotifier, seed.machineHostId),
@@ -382,8 +364,7 @@ const ENVIRONMENT_CASES: readonly Case[] = [
   },
   {
     name: `${ENVIRONMENTS}#getPreparingEnvironment`,
-    run: (db, _fixture, seed) =>
-      getPreparingEnvironment(db, seed.ownedEnvironmentThreadId),
+    run: (db, _fixture, seed) => getPreparingEnvironment(db, seed.ownedEnvironmentThreadId),
   },
   {
     name: `${ENVIRONMENTS}#reserveEnvironment`,
@@ -392,10 +373,7 @@ const ENVIRONMENT_CASES: readonly Case[] = [
   {
     name: `${ENVIRONMENTS}#updatePreparingEnvironment`,
     prepare: (db, _fixture, seed) => {
-      preparedEnvironment = getPreparingEnvironment(
-        db,
-        seed.ownedEnvironmentThreadId,
-      );
+      preparedEnvironment = getPreparingEnvironment(db, seed.ownedEnvironmentThreadId);
     },
     run: (db) =>
       updatePreparingEnvironment(db, {
@@ -406,8 +384,7 @@ const ENVIRONMENT_CASES: readonly Case[] = [
   {
     name: `${ENVIRONMENTS}#listProviderLifecycleEnvironments`,
     growsWith: {
-      history:
-        "Returns every lifecycle environment of the provider, and the seed grows them",
+      history: "Returns every lifecycle environment of the provider, and the seed grows them",
     },
     run: (db) =>
       listProviderLifecycleEnvironments(db, "git-worktree", {
@@ -417,8 +394,7 @@ const ENVIRONMENT_CASES: readonly Case[] = [
   },
   {
     name: `${ENVIRONMENTS}#environmentHasLiveThreads`,
-    run: (db, _fixture, seed) =>
-      environmentHasLiveThreads(db, seed.sharedEnvironmentId),
+    run: (db, _fixture, seed) => environmentHasLiveThreads(db, seed.sharedEnvironmentId),
   },
   {
     name: `${ENVIRONMENTS}#releaseFinishedEnvironmentPreparationOwners`,
@@ -469,8 +445,7 @@ const ENVIRONMENT_CASES: readonly Case[] = [
   },
   {
     name: `${ENVIRONMENTS}#listProvisioningEnvironmentIdsOnHost`,
-    run: (db, _fixture, seed) =>
-      listProvisioningEnvironmentIdsOnHost(db, seed.busyHostId),
+    run: (db, _fixture, seed) => listProvisioningEnvironmentIdsOnHost(db, seed.busyHostId),
   },
   {
     name: `${ENVIRONMENTS}#listHostEnvironmentRemovalStates`,
@@ -478,33 +453,27 @@ const ENVIRONMENT_CASES: readonly Case[] = [
       history:
         "Lists every environment on the host while it is forgotten, and the seed grows the busy host's environments",
     },
-    run: (db, _fixture, seed) =>
-      listHostEnvironmentRemovalStates(db, seed.busyHostId),
+    run: (db, _fixture, seed) => listHostEnvironmentRemovalStates(db, seed.busyHostId),
   },
   {
     name: `${ENVIRONMENTS}#listUndeletedEnvironmentThreads`,
-    run: (db, _fixture, seed) =>
-      listUndeletedEnvironmentThreads(db, seed.readyEnvironmentId),
+    run: (db, _fixture, seed) => listUndeletedEnvironmentThreads(db, seed.readyEnvironmentId),
   },
   {
     name: `${ENVIRONMENTS}#listStoppingLiveEnvironmentThreads`,
-    run: (db, _fixture, seed) =>
-      listStoppingLiveEnvironmentThreads(db, seed.sharedEnvironmentId),
+    run: (db, _fixture, seed) => listStoppingLiveEnvironmentThreads(db, seed.sharedEnvironmentId),
   },
   {
     name: `${ENVIRONMENTS}#listEnvironmentThreads`,
-    run: (db, _fixture, seed) =>
-      listEnvironmentThreads(db, seed.readyEnvironmentId),
+    run: (db, _fixture, seed) => listEnvironmentThreads(db, seed.readyEnvironmentId),
   },
   {
     name: `${ENVIRONMENTS}#getStartingLiveEnvironmentThread`,
-    run: (db, _fixture, seed) =>
-      getStartingLiveEnvironmentThread(db, seed.sharedEnvironmentId),
+    run: (db, _fixture, seed) => getStartingLiveEnvironmentThread(db, seed.sharedEnvironmentId),
   },
   {
     name: `${ENVIRONMENTS}#listStartingLiveEnvironmentThreadIds`,
-    run: (db, _fixture, seed) =>
-      listStartingLiveEnvironmentThreadIds(db, seed.sharedEnvironmentId),
+    run: (db, _fixture, seed) => listStartingLiveEnvironmentThreadIds(db, seed.sharedEnvironmentId),
   },
   {
     name: `${ENVIRONMENTS}#environmentHasOtherStartingOrActiveThread`,
@@ -521,13 +490,11 @@ const ENVIRONMENT_CASES: readonly Case[] = [
   },
   {
     name: `${ENVIRONMENTS}#getFailedTeardownEnvironmentOnHost`,
-    run: (db, _fixture, seed) =>
-      getFailedTeardownEnvironmentOnHost(db, seed.machineHostId),
+    run: (db, _fixture, seed) => getFailedTeardownEnvironmentOnHost(db, seed.machineHostId),
   },
   {
     name: `${ENVIRONMENTS}#listReadyEnvironmentWatchTargets`,
-    run: (db, _fixture, seed) =>
-      listReadyEnvironmentWatchTargets(db, seed.loadedEnvironmentIds),
+    run: (db, _fixture, seed) => listReadyEnvironmentWatchTargets(db, seed.loadedEnvironmentIds),
   },
   {
     name: `${ENVIRONMENTS}#listLiveThreadHosts`,
@@ -565,23 +532,15 @@ const ENVIRONMENT_HOOK_CASES: readonly Case[] = [
   {
     name: `${ENVIRONMENT_HOOKS}#restartEnvironmentHookOperation`,
     run: (db, _fixture, seed) =>
-      restartEnvironmentHookOperation(
-        db,
-        seed.readyEnvironmentSetupOperationId,
-        Date.now(),
-      ),
+      restartEnvironmentHookOperation(db, seed.readyEnvironmentSetupOperationId, Date.now()),
   },
   {
     name: `${ENVIRONMENT_HOOKS}#finishEnvironmentHookOperation`,
     run: (db, _fixture, seed) =>
-      finishEnvironmentHookOperation(
-        db,
-        seed.readyEnvironmentSetupOperationId,
-        {
-          finishedAt: Date.now(),
-          error: "Environment hook cancelled",
-        },
-      ),
+      finishEnvironmentHookOperation(db, seed.readyEnvironmentSetupOperationId, {
+        finishedAt: Date.now(),
+        error: "Environment hook cancelled",
+      }),
   },
   {
     name: `${ENVIRONMENT_HOOKS}#acknowledgeInterruptedEnvironmentHookOperation`,
@@ -630,8 +589,7 @@ const HOST_CASES: readonly Case[] = [
   },
   {
     name: `${HOSTS}#getNonDestroyedHostByLaunchKey`,
-    run: (db, _fixture, seed) =>
-      getNonDestroyedHostByLaunchKey(db, seed.machineLaunchKey),
+    run: (db, _fixture, seed) => getNonDestroyedHostByLaunchKey(db, seed.machineLaunchKey),
   },
   {
     name: `${HOSTS}#listHosts`,
@@ -647,8 +605,7 @@ const HOST_CASES: readonly Case[] = [
   },
   {
     name: `${HOSTS}#listNonDestroyedHostsByIds`,
-    run: (db, _fixture, seed) =>
-      listNonDestroyedHostsByIds(db, seed.connectedHostIds),
+    run: (db, _fixture, seed) => listNonDestroyedHostsByIds(db, seed.connectedHostIds),
   },
   {
     name: `${HOSTS}#updateHost`,
@@ -672,8 +629,7 @@ const HOST_CASES: readonly Case[] = [
   },
   {
     name: `${HOSTS}#getLatestHostAttemptForLaunchKey`,
-    run: (db, _fixture, seed) =>
-      getLatestHostAttemptForLaunchKey(db, seed.machineLaunchKey),
+    run: (db, _fixture, seed) => getLatestHostAttemptForLaunchKey(db, seed.machineLaunchKey),
   },
   {
     name: `${HOSTS}#insertHost`,
@@ -700,13 +656,11 @@ const HOST_CASES: readonly Case[] = [
 const MACHINE_CASES: readonly Case[] = [
   {
     name: `${MACHINES}#machineHasLiveThreadLaunch`,
-    run: (db, _fixture, seed) =>
-      machineHasLiveThreadLaunch(db, seed.machineHostId),
+    run: (db, _fixture, seed) => machineHasLiveThreadLaunch(db, seed.machineHostId),
   },
   {
     name: `${MACHINES}#machineHasStartingThreadLaunch`,
-    run: (db, _fixture, seed) =>
-      machineHasStartingThreadLaunch(db, seed.machineHostId),
+    run: (db, _fixture, seed) => machineHasStartingThreadLaunch(db, seed.machineHostId),
   },
   {
     name: `${MACHINES}#listProviderMachines`,
@@ -718,36 +672,30 @@ const MACHINE_CASES: readonly Case[] = [
   },
   {
     name: `${MACHINES}#machineHasPendingThreads`,
-    run: (db, _fixture, seed) =>
-      machineHasPendingThreads(db, seed.machineHostId),
+    run: (db, _fixture, seed) => machineHasPendingThreads(db, seed.machineHostId),
   },
   {
     name: `${MACHINES}#machineHasProvisioningEnvironment`,
-    run: (db, _fixture, seed) =>
-      machineHasProvisioningEnvironment(db, seed.machineHostId),
+    run: (db, _fixture, seed) => machineHasProvisioningEnvironment(db, seed.machineHostId),
   },
   {
     name: `${MACHINES}#listRunningTurnThreadsOnHost`,
-    run: (db, _fixture, seed) =>
-      listRunningTurnThreadsOnHost(db, seed.machineHostId),
+    run: (db, _fixture, seed) => listRunningTurnThreadsOnHost(db, seed.machineHostId),
   },
   {
     name: `${MACHINES}#hostHasRunningTurnThread`,
-    run: (db, _fixture, seed) =>
-      hostHasRunningTurnThread(db, seed.machineHostId),
+    run: (db, _fixture, seed) => hostHasRunningTurnThread(db, seed.machineHostId),
   },
 ];
 
 const BACKFILL_CASES: readonly Case[] = [
   {
     name: `${BACKFILL}#ensureProjectAttachmentBackfill`,
-    run: (db, fixture) =>
-      ensureProjectAttachmentBackfill(db, fixture.projectId),
+    run: (db, fixture) => ensureProjectAttachmentBackfill(db, fixture.projectId),
   },
   {
     name: `${BACKFILL}#nextProjectAttachmentBackfill`,
-    run: (db) =>
-      nextProjectAttachmentBackfill(db, { excludedProjectIds: new Set() }),
+    run: (db) => nextProjectAttachmentBackfill(db, { excludedProjectIds: new Set() }),
   },
   {
     name: `${BACKFILL}#updateAttachmentBackfill`,
@@ -787,11 +735,7 @@ const ATTACHMENT_CASES: readonly Case[] = [
   {
     name: `${ATTACHMENTS}#getProjectAttachment`,
     run: (db, fixture, seed) =>
-      getProjectAttachment(
-        db,
-        fixture.projectId,
-        seed.fixtureAttachmentPaths[0] ?? "",
-      ),
+      getProjectAttachment(db, fixture.projectId, seed.fixtureAttachmentPaths[0] ?? ""),
   },
   {
     name: `${ATTACHMENTS}#recordProjectAttachment`,
@@ -820,24 +764,18 @@ const ATTACHMENT_CASES: readonly Case[] = [
   {
     name: `${ATTACHMENTS}#copyProjectAttachmentOwnership`,
     run: (db, fixture) =>
-      copyProjectAttachmentOwnership(
-        db,
-        fixture.threadId,
-        firstNeighborThreadId(fixture),
-      ),
+      copyProjectAttachmentOwnership(db, fixture.threadId, firstNeighborThreadId(fixture)),
   },
   {
     name: `${ATTACHMENTS}#claimProjectAttachments`,
-    run: (db, fixture) =>
-      claimProjectAttachments(db, fixture.projectId, Date.now()),
+    run: (db, fixture) => claimProjectAttachments(db, fixture.projectId, Date.now()),
   },
 ];
 
 const DEFAULTS_CASES: readonly Case[] = [
   {
     name: `${DEFAULTS}#getProjectExecutionDefaults`,
-    run: (db, fixture) =>
-      getProjectExecutionDefaults(db, { projectId: fixture.projectId }),
+    run: (db, fixture) => getProjectExecutionDefaults(db, { projectId: fixture.projectId }),
   },
   {
     name: `${DEFAULTS}#listProjectExecutionDefaultsByProjectIds`,
@@ -874,8 +812,7 @@ const SOURCE_CASES: readonly Case[] = [
   },
   {
     name: `${SOURCES}#listProjectSourcesByProjectIds`,
-    run: (db, _fixture, seed) =>
-      listProjectSourcesByProjectIds(db, seed.projectIds),
+    run: (db, _fixture, seed) => listProjectSourcesByProjectIds(db, seed.projectIds),
   },
   {
     name: `${SOURCES}#listProjectSourcesByHost`,
@@ -891,8 +828,7 @@ const SOURCE_CASES: readonly Case[] = [
   },
   {
     name: `${SOURCES}#countProjectSources`,
-    run: (db, fixture) =>
-      countProjectSources(db, { projectId: fixture.projectId }),
+    run: (db, fixture) => countProjectSources(db, { projectId: fixture.projectId }),
   },
   {
     name: `${SOURCES}#updateProjectSource`,
@@ -903,28 +839,20 @@ const SOURCE_CASES: readonly Case[] = [
   },
   {
     name: `${SOURCES}#getProjectSourceByHost`,
-    run: (db, fixture, seed) =>
-      getProjectSourceByHost(db, fixture.projectId, seed.busyHostId),
+    run: (db, fixture, seed) => getProjectSourceByHost(db, fixture.projectId, seed.busyHostId),
   },
   {
     name: `${SOURCES}#getProjectSourceOnPersistentHost`,
-    run: (db, fixture) =>
-      getProjectSourceOnPersistentHost(db, fixture.projectId),
+    run: (db, fixture) => getProjectSourceOnPersistentHost(db, fixture.projectId),
   },
   {
     name: `${SOURCES}#deleteProjectSource`,
-    run: (db, _fixture, seed) =>
-      deleteProjectSource(db, noopNotifier, seed.busyDefaultSourceId),
+    run: (db, _fixture, seed) => deleteProjectSource(db, noopNotifier, seed.busyDefaultSourceId),
   },
   {
     name: `${SOURCES}#projectSourceOwnsPath`,
     run: (db, fixture, seed) =>
-      projectSourceOwnsPath(
-        db,
-        fixture.projectId,
-        seed.busyHostId,
-        seed.busySourcePath,
-      ),
+      projectSourceOwnsPath(db, fixture.projectId, seed.busyHostId, seed.busySourcePath),
   },
 ];
 
@@ -990,8 +918,7 @@ const PROJECT_CASES: readonly Case[] = [
   },
   {
     name: `${PROJECTS}#updateProject`,
-    run: (db, fixture) =>
-      updateProject(db, noopNotifier, fixture.projectId, { name: "bb" }),
+    run: (db, fixture) => updateProject(db, noopNotifier, fixture.projectId, { name: "bb" }),
   },
   {
     name: `${PROJECTS}#markProjectDeleted`,
@@ -1028,8 +955,7 @@ const PROJECT_CASES: readonly Case[] = [
       history:
         "Deleting the project cascades to its threads and environments, and the seed grows them",
     },
-    run: (db, _fixture, seed) =>
-      deleteProject(db, noopNotifier, seed.deletingProjectId),
+    run: (db, _fixture, seed) => deleteProject(db, noopNotifier, seed.deletingProjectId),
   },
 ];
 
@@ -1062,6 +988,7 @@ const SESSION_CASES: readonly Case[] = [
     name: `${SESSIONS}#openSession`,
     run: (db, _fixture, seed) =>
       openSession(db, {
+        credentialEnrollmentId: null,
         hostId: seed.busyHostId,
         instanceId: "instance-reconnected",
         hostName: "query-costs",
@@ -1074,17 +1001,11 @@ const SESSION_CASES: readonly Case[] = [
   {
     name: `${SESSIONS}#closeSession`,
     run: (db, _fixture, seed) =>
-      closeSession(
-        db,
-        noopNotifier,
-        seed.machineActiveSessionId,
-        "daemon-disconnect",
-      ),
+      closeSession(db, noopNotifier, seed.machineActiveSessionId, "daemon-disconnect"),
   },
   {
     name: `${SESSIONS}#getLatestSessionForHost`,
-    run: (db, _fixture, seed) =>
-      getLatestSessionForHost(db, { hostId: seed.busyHostId }),
+    run: (db, _fixture, seed) => getLatestSessionForHost(db, { hostId: seed.busyHostId }),
   },
   {
     name: `${SESSIONS}#listLatestClosedSessionsForHosts`,
@@ -1095,8 +1016,7 @@ const SESSION_CASES: readonly Case[] = [
   },
   {
     name: `${SESSIONS}#getSessionById`,
-    run: (db, _fixture, seed) =>
-      getSessionById(db, { sessionId: seed.machineActiveSessionId }),
+    run: (db, _fixture, seed) => getSessionById(db, { sessionId: seed.machineActiveSessionId }),
   },
   {
     name: `${SESSIONS}#heartbeatSession`,
@@ -1105,8 +1025,7 @@ const SESSION_CASES: readonly Case[] = [
   },
   {
     name: `${SESSIONS}#listActiveSessionIdsForHost`,
-    run: (db, _fixture, seed) =>
-      listActiveSessionIdsForHost(db, seed.machineHostId),
+    run: (db, _fixture, seed) => listActiveSessionIdsForHost(db, seed.machineHostId),
   },
 ];
 
@@ -1128,8 +1047,7 @@ const TERMINAL_CASES: readonly Case[] = [
   },
   {
     name: `${TERMINALS}#listTerminalSessions`,
-    run: (db) =>
-      listTerminalSessions(db, { scope: { kind: "all" }, visible: true }),
+    run: (db) => listTerminalSessions(db, { scope: { kind: "all" }, visible: true }),
   },
   {
     name: `${TERMINALS}#countTerminalSessions`,
@@ -1185,8 +1103,7 @@ const TERMINAL_CASES: readonly Case[] = [
   },
   {
     name: `${TERMINALS}#listOpenTerminalSessionIdsOnHost`,
-    run: (db, _fixture, seed) =>
-      listOpenTerminalSessionIdsOnHost(db, seed.machineHostId),
+    run: (db, _fixture, seed) => listOpenTerminalSessionIdsOnHost(db, seed.machineHostId),
   },
 ];
 

@@ -49,6 +49,30 @@ export const bundleTargets = [
     outfile: resolve(packageRoot, "dist", "bb-provider-auth-bridge-worker.mjs"),
   },
   {
+    banner: NODE_ESM_REQUIRE_BANNER,
+    entryPoint: resolve(
+      workspaceRoot,
+      "packages",
+      "agent-runtime",
+      "src",
+      "runtime-auth-keeper-entry.ts",
+    ),
+    label: "runtime auth keeper",
+    outfile: resolve(packageRoot, "dist", "bb-runtime-auth-keeper.mjs"),
+  },
+  {
+    banner: NODE_ESM_REQUIRE_BANNER,
+    entryPoint: resolve(
+      workspaceRoot,
+      "packages",
+      "agent-runtime",
+      "src",
+      "runtime-auth-keeper-anchor-entry.ts",
+    ),
+    label: "runtime auth keeper anchor",
+    outfile: resolve(packageRoot, "dist", "bb-runtime-auth-keeper-anchor.mjs"),
+  },
+  {
     // Forked child that runs a plugin's `bb.host` entry (plugin-host-manager.ts).
     // Emitted next to the daemon bundle so defaultWorkerEntryPath resolves it as
     // a sibling in the packaged app.

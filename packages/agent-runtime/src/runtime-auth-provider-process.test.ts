@@ -1,12 +1,22 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { existsSync } from "node:fs";
 import { expect, it, onTestFinished } from "vitest";
-import { z } from "zod";
-import { PROVIDER_BRIDGE_PROTOCOL_VERSION } from "@bb/provider-bridge-protocol";
+import {
+  INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS,
+  internalProviderAuthKeeperCanonicalJson,
+  internalProviderAuthKeeperHashInput,
+  internalProviderAuthKeeperProofFactHashInput,
+} from "@bb/domain/internal-provider-auth-keeper";
+import {
+  PROVIDER_BRIDGE_PROTOCOL_VERSION,
+  providerProfileSignInContextResultSchema,
+  providerProfileSignInViewSchema,
+} from "@bb/provider-bridge-protocol";
 import { spawnManagedProcess } from "@bb/process-utils";
+import { RuntimeAuthKeeperPrivateRecoveryClient } from "./runtime-auth-keeper-endpoint.js";
 import {
   internal_DO_NOT_USE_authProviderProcessKey,
   RuntimeAuthProviderProcessManager,
@@ -19,11 +29,14 @@ import {
 } from "./shared/bridge-path.js";
 import type { AgentRuntimeBridgeLaunch } from "./types.js";
 
+function sha(value: string | Buffer): string {
+  return createHash("sha256").update(value).digest("hex");
+}
 async function allFiles(path: string): Promise<string> {
-  const entries = await readdir(path, { withFileTypes: true });
+  if (!existsSync(path)) return "";
   return (
     await Promise.all(
-      entries.map((entry) =>
+      (await readdir(path, { withFileTypes: true })).map((entry) =>
         entry.isDirectory()
           ? allFiles(join(path, entry.name))
           : readFile(join(path, entry.name), "utf8"),
@@ -31,18 +44,30 @@ async function allFiles(path: string): Promise<string> {
     )
   ).join("");
 }
-async function fixture(source: string) {
-  const root = await mkdtemp(join(tmpdir(), "bb-auth-process-"));
+async function fixture(
+  options: {
+    prefix?: string;
+    operation?: string;
+    env?: Record<string, string>;
+    context?: string;
+  } = {},
+) {
+  const root = await mkdtemp("/tmp/bb-auth-v2-");
   const artifact = join(root, "bridge.mjs");
-  await writeFile(artifact, source);
+  const source = `import {appendFileSync,writeFileSync} from 'node:fs';import {join} from 'node:path';import {randomUUID} from 'node:crypto';
+${options.prefix ?? ""}
+const epoch=randomUUID();let host;
+export const experimental_providerBridge={experimental_apiVersion:1,start(c){host=c.internal_DO_NOT_USE_authHost;appendFileSync(join(c.dataDir,'starts'),process.pid+'\\n');writeFileSync(join(c.dataDir,'trusted-host'),JSON.stringify(host??null));},handleLine(line){const r=JSON.parse(line);const reply=result=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result})+'\\n');appendFileSync(${JSON.stringify(join(root, "calls"))},r.method+'\\n');
+if(r.method==='initialize'){reply({protocolVersion:${PROVIDER_BRIDGE_PROTOCOL_VERSION}});return;}
+if(r.method.endsWith('/context')){${options.context ?? "reply({bridgeEpoch:epoch,profileFingerprint:'a'.repeat(64)});"}return;}
+const a=r.params;const view=(state,quiescent)=>({runId:a.runId,generation:a.generation,profileId:a.profileId,bridgeEpoch:a.bridgeEpoch,deadlineAt:a.deadlineAt,state,quiescent});
+${options.operation ?? "reply(view(r.method.endsWith('/cancel')?'cancelled':'waiting',r.method.endsWith('/cancel')));"}}};`;
+  const bytes = Buffer.from(source);
+  await writeFile(artifact, bytes);
   const launch: AgentRuntimeBridgeLaunch = {
     pluginId: "auth-test",
     dataDir: root,
-    source: {
-      kind: "artifact",
-      digest: "a".repeat(64),
-      artifactPath: artifact,
-    },
+    source: { kind: "artifact", digest: sha(bytes), artifactPath: artifact },
     providerOptions: {},
     envPassthrough: [],
     capabilities: {
@@ -54,48 +79,172 @@ async function fixture(source: string) {
       fork: "tip",
     },
   };
+  const admittedLaunch = {
+    pluginId: launch.pluginId,
+    source: {
+      kind: "artifact" as const,
+      digest: launch.source.digest,
+      byteLength: bytes.length,
+    },
+    providerOptions: launch.providerOptions,
+    envPassthrough: launch.envPassthrough,
+    capabilities: launch.capabilities,
+  };
+  const authority = {
+    hostId: "fixture-host",
+    currentHostSessionId: "fixture-session",
+    currentEnrollmentId: "actual-fixture-key-issuance",
+    currentDaemonIncarnation: randomUUID(),
+  };
+  const capturedAuthority = { ...authority };
+  const attemptPin = {
+    version: 1 as const,
+    hostId: authority.hostId,
+    providerId: "codex" as const,
+    profileId: `profile_${randomUUID()}`,
+    runId: randomUUID(),
+    generation: 1,
+    originalOwnerServerEpoch: randomUUID(),
+    originalHostSessionId: authority.currentHostSessionId,
+    originalEnrollmentId: authority.currentEnrollmentId,
+    originalDaemonIncarnation: authority.currentDaemonIncarnation,
+    deadlineAt: Date.now() + 60_000,
+    launchDigest: sha(internalProviderAuthKeeperCanonicalJson(admittedLaunch)),
+  };
+  const attemptPinHash = sha(
+    internalProviderAuthKeeperHashInput(
+      INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.attempt,
+      attemptPin,
+    ),
+  );
   const diagnostics: string[] = [];
   const manager = new RuntimeAuthProviderProcessManager({
     workspacePath: root,
-    authScope: { hostId: randomUUID(), hostSessionId: randomUUID() },
+    authScope: {
+      hostId: authority.hostId,
+      hostSessionId: authority.currentHostSessionId,
+    },
+    persistentOwner: {
+      inventoryRoot: join(root, "inventory"),
+      socketRoot: join(root, "sockets"),
+      currentAuthority: authority,
+    },
     bridgeNodeExecutablePath: process.execPath,
-    bridgeNodeEnv: { BB_PROVIDER_BRIDGE_RECORD_DIR: join(root, "record") },
-    onDiagnostic: (category) => diagnostics.push(category),
+    bridgeNodeEnv: {
+      HOME: root,
+      USERPROFILE: root,
+      BB_PROVIDER_BRIDGE_RECORD_DIR: join(root, "record"),
+      ...options.env,
+    },
+    onDiagnostic: (value) => diagnostics.push(value),
+  });
+  const scope = {
+    providerId: "codex" as const,
+    profileId: attemptPin.profileId,
+    attemptPin,
+    admittedLaunch,
+    bridgeLaunch: launch,
+    timing: { contextMs: 2000, maxNativeMs: 60000, cleanupMs: 1000 },
+    renewalAuthority: null,
+  };
+  const context = () =>
+    manager.request({
+      ...scope,
+      method: "provider/account/profiles/sign-in/context",
+      params: { providerId: scope.providerId, profileId: scope.profileId },
+      resultSchema: providerProfileSignInContextResultSchema,
+    });
+  const admission = async () => ({
+    hostId: attemptPin.hostId,
+    hostSessionId: attemptPin.originalHostSessionId,
+    providerId: scope.providerId,
+    profileId: scope.profileId,
+    ...(await context()),
+    runId: attemptPin.runId,
+    generation: attemptPin.generation,
+    deadlineAt: attemptPin.deadlineAt,
   });
   onTestFinished(async () => {
     try {
       await manager.shutdown();
-    } catch (error) {
-      expect(error).toMatchObject({ code: "quiescence_unknown" });
+      const metadata = manager.retirementEvidenceForAttempt(attemptPinHash);
+      const evidence = metadata?.retirementEvidence;
+      if (metadata !== null && evidence !== null && evidence !== undefined) {
+        const client = await RuntimeAuthKeeperPrivateRecoveryClient.open({
+          inventoryRoot: join(root, "inventory"),
+          socketRoot: join(root, "sockets"),
+          attemptPin,
+          attemptPinHash,
+          leasePin: metadata.leasePin,
+          leasePinHash: metadata.leasePinHash,
+          currentAuthority: capturedAuthority,
+        });
+        const fixtureResourceCas = {
+          retirementCasId: randomUUID(),
+          attemptPinHash,
+          leasePinHash: metadata.leasePinHash,
+          proofRef:
+            evidence.kind === "native-retired"
+              ? { kind: evidence.kind, id: evidence.terminalProofId }
+              : { kind: evidence.kind, id: evidence.decision.fenceDecisionId },
+          evidenceDigest: sha(
+            internalProviderAuthKeeperProofFactHashInput(evidence),
+          ),
+          cleanupClaimId: null,
+          appliedAt: Date.now(),
+        };
+        expect(
+          await client.acknowledgeRetirement(fixtureResourceCas),
+        ).toMatchObject({ acknowledged: true });
+      }
+    } finally {
+      await writeFile(
+        join(root, "test-resource-retention.json"),
+        JSON.stringify(
+          {
+            root,
+            observedAt: Date.now(),
+            testWorkerPid: process.pid,
+            attemptPin,
+            attemptPinHash,
+            currentAuthority: capturedAuthority,
+            reason:
+              "Native child handles belong to actual keeper; preserve private inventory until scoped actual child-exit verification. NOTnativeproof",
+          },
+          null,
+          2,
+        ) + "\n",
+        { mode: 0o600 },
+      );
+      console.info("Retained runtime test-only inventory", root);
     }
-    await rm(root, { recursive: true, force: true });
   });
   return {
     root,
     artifact,
     launch,
     manager,
+    scope,
+    authority,
+    capturedAuthority,
     diagnostics,
-    scope: { providerId: "codex", bridgeLaunch: launch },
+    context,
+    admission,
   };
 }
 
-it("uses a dedicated fixed entry and process namespace with one auth child across concurrent ensure calls", async () => {
-  const source = `import {appendFileSync} from 'node:fs'; import {join} from 'node:path'; let root; export const experimental_providerBridge={experimental_apiVersion:1,start(c){root=c.dataDir;appendFileSync(join(root,'starts'),process.pid+'\\n');},handleLine(line){const r=JSON.parse(line);process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result:r.method==='initialize'?{protocolVersion:${PROVIDER_BRIDGE_PROTOCOL_VERSION}}:{pid:process.pid}})+'\\n');}};`;
-  const f = await fixture(source);
+it("uses one fixed private auth bootstrap for exact concurrent preparation and a distinct ordinary worker", async () => {
+  const f = await fixture();
   await Promise.all([
     f.manager.ensureProvider(f.scope),
-    f.manager.ensureProvider(f.scope),
+    f.manager.ensureProvider(structuredClone(f.scope)),
   ]);
-  const result = await f.manager.request({
-    ...f.scope,
-    method: "provider/account/profiles/sign-in/context",
-    params: {},
-    resultSchema: z.object({ pid: z.number() }),
+  expect(await f.context()).toMatchObject({
+    profileFingerprint: "a".repeat(64),
   });
   expect(
     (await readFile(join(f.root, "starts"), "utf8")).trim().split("\n"),
-  ).toEqual([String(result.pid)]);
+  ).toHaveLength(1);
   const normal = createProviderForId("codex", {
     bridgeLaunch: f.launch,
     bridgeNodeExecutablePath: process.execPath,
@@ -122,259 +271,249 @@ it("uses a dedicated fixed entry and process namespace with one auth child acros
     env: {
       ...process.env,
       ...normal.process.env,
+      HOME: f.root,
+      USERPROFILE: f.root,
       BB_PROVIDER_BRIDGE_RECORD_DIR: "",
     },
   });
   onTestFinished(async () => {
     await ordinary.stop();
   });
-  const ordinaryResult = await new Promise<{ pid: number }>((resolve) => {
-    ordinary.child.stdout.once("data", (chunk) =>
-      resolve(JSON.parse(String(chunk)).result),
-    );
+  await new Promise<void>((resolve, reject) => {
+    ordinary.child.stdout.once("data", () => resolve());
+    ordinary.child.once("error", reject);
     ordinary.child.stdin.write(
       JSON.stringify({
         jsonrpc: "2.0",
         id: 1,
-        method: "provider/account/profiles/sign-in/context",
-        params: {},
+        method: "initialize",
+        params: {
+          protocolVersion: PROVIDER_BRIDGE_PROTOCOL_VERSION,
+          client: { name: "fixture", version: "1" },
+        },
       }) + "\n",
     );
   });
-  expect(ordinaryResult.pid).not.toBe(result.pid);
+  expect(
+    new Set((await readFile(join(f.root, "starts"), "utf8")).trim().split("\n"))
+      .size,
+  ).toBe(2);
 });
 
-it("keeps correlated auth results functional while stderr/errors/unknown/late frames and recorder output stay private", async () => {
-  const sentinel = randomUUID();
-  const f = await fixture(
-    `const secret=${JSON.stringify(sentinel)};process.stdout.write(secret+'\\n');process.stderr.write(secret);export const experimental_providerBridge={experimental_apiVersion:1,handleLine(line){const r=JSON.parse(line);process.stderr.write(secret);process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:secret,result:secret})+'\\n');process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result:r.method==='initialize'?{protocolVersion:${PROVIDER_BRIDGE_PROTOCOL_VERSION}}:{prompt:{userCode:secret,verificationUrl:'https://example.invalid/'+secret}}})+'\\n');process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,error:{message:secret}})+'\\n');}};`,
-  );
-  await f.manager.ensureProvider(f.scope);
-  expect(
-    await f.manager.request({
-      ...f.scope,
-      method: "provider/account/profiles/sign-in/status",
-      params: {},
-      resultSchema: z.object({
-        prompt: z.object({ userCode: z.string(), verificationUrl: z.string() }),
-      }),
-    }),
-  ).toEqual({
-    prompt: {
-      userCode: sentinel,
-      verificationUrl: `https://example.invalid/${sentinel}`,
-    },
+it("returns a correlated native prompt while raw stderr, duplicate frames and recorder output stay private", async () => {
+  const secret = randomUUID();
+  const f = await fixture({
+    prefix: `process.stderr.write(${JSON.stringify(secret)});process.stdout.write(${JSON.stringify(secret)}+'\\n');`,
+    operation: `process.stderr.write(${JSON.stringify(secret)});process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:${JSON.stringify(secret)},result:'raw'})+'\\n');reply({...view('waiting',false),prompt:{kind:'device-code',userCode:${JSON.stringify(secret)},verificationUrl:'https://auth.openai.com/codex/device'}});process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,error:{message:${JSON.stringify(secret)}}})+'\\n');`,
   });
-  await f.manager.shutdownProvider(f.scope);
-  expect(f.diagnostics.length).toBeGreaterThan(0);
+  await f.manager.ensureProvider(f.scope);
+  const result = await f.manager.request({
+    ...f.scope,
+    method: "provider/account/profiles/sign-in/start",
+    params: await f.admission(),
+    resultSchema: providerProfileSignInViewSchema,
+  });
+  expect(result).toMatchObject({
+    state: "waiting",
+    prompt: { userCode: secret },
+  });
+  expect(JSON.stringify(f.diagnostics)).not.toContain(secret);
   expect(
     f.diagnostics.every((value) =>
       ["stderr", "invalid_frame", "exit"].includes(value),
     ),
   ).toBe(true);
-  expect(await allFiles(join(f.root, "record"))).not.toContain(sentinel);
+  expect(await allFiles(join(f.root, "record"))).not.toContain(secret);
 });
 
 it.each(["rpc", "schema", "exit", "import"] as const)(
-  "returns only fixed auth error metadata after %s failure",
+  "returns fixed metadata after actual %s provider failure",
   async (kind) => {
-    const sentinel = randomUUID();
-    const source =
+    const secret = randomUUID();
+    const f = await fixture(
       kind === "import"
-        ? `throw new Error(${JSON.stringify(sentinel)});`
-        : `const secret=${JSON.stringify(sentinel)};export const experimental_providerBridge={experimental_apiVersion:1,handleLine(line){const r=JSON.parse(line);if(r.method==='initialize'){process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result:{protocolVersion:${PROVIDER_BRIDGE_PROTOCOL_VERSION}}})+'\\n');return;} ${kind === "exit" ? "process.stderr.write(secret);process.exit(2);" : `process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,${kind === "rpc" ? "error:{message:secret,data:secret}" : "result:{[secret]:secret}"}})+'\\n');`}}};`;
-    const f = await fixture(source);
+        ? { prefix: `throw new Error(${JSON.stringify(secret)});` }
+        : {
+            operation:
+              kind === "exit"
+                ? `process.stderr.write(${JSON.stringify(secret)});process.exit(2);`
+                : kind === "rpc"
+                  ? `process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,error:{message:${JSON.stringify(secret)}}})+'\\n');`
+                  : `reply({[${JSON.stringify(secret)}]:${JSON.stringify(secret)}});`,
+          },
+    );
     let failure: unknown;
     try {
       await f.manager.ensureProvider(f.scope);
       await f.manager.request({
         ...f.scope,
         method: "provider/account/profiles/sign-in/start",
-        params: {},
-        resultSchema: z.object({ required: z.string() }),
+        params: await f.admission(),
+        resultSchema: providerProfileSignInViewSchema,
       });
     } catch (error) {
       failure = error;
     }
     expect(failure).toBeInstanceOf(Error);
-    expect(String(failure)).not.toContain(sentinel);
     expect(String(failure)).toMatch(
       /Provider auth process: (startup_failed|request_failed)/u,
     );
-    expect(JSON.stringify(f.diagnostics)).not.toContain(sentinel);
-    expect(await allFiles(join(f.root, "record"))).not.toContain(sentinel);
+    expect(String(failure)).not.toContain(secret);
+    expect(JSON.stringify(f.diagnostics)).not.toContain(secret);
+    expect(await allFiles(join(f.root, "record"))).not.toContain(secret);
   },
 );
 
-it("does not run inherited Node preloads before the auth bootstrap", async () => {
-  const sentinel = randomUUID();
-  const f = await fixture(
-    `export const experimental_providerBridge={experimental_apiVersion:1,handleLine(line){const r=JSON.parse(line);process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result:{protocolVersion:${PROVIDER_BRIDGE_PROTOCOL_VERSION}}})+'\\n');}};`,
-  );
-  const effect = join(f.root, "preloaded");
-  const preload = join(f.root, "preload.cjs");
+it("does not execute inherited NODE_OPTIONS preloads before private auth bootstrap", async () => {
+  const marker = join(tmpdir(), `bb-auth-preload-${randomUUID()}`);
+  const preload = join(tmpdir(), `bb-auth-preload-${randomUUID()}.cjs`);
   await writeFile(
     preload,
-    `require('node:fs').writeFileSync(${JSON.stringify(effect)},${JSON.stringify(sentinel)});`,
+    `require('node:fs').writeFileSync(${JSON.stringify(marker)},'effect');`,
   );
-  const manager = new RuntimeAuthProviderProcessManager({
-    workspacePath: f.root,
-    authScope: { hostId: randomUUID(), hostSessionId: randomUUID() },
-    bridgeNodeExecutablePath: process.execPath,
-    bridgeNodeEnv: { NODE_OPTIONS: `--require=${preload}` },
-  });
   onTestFinished(async () => {
-    try {
-      await manager.shutdown();
-    } catch (error) {
-      expect(error).toMatchObject({ code: "quiescence_unknown" });
-    }
+    await rm(preload, { force: true });
+    await rm(marker, { force: true });
   });
-  await manager.ensureProvider(f.scope);
-  expect(existsSync(effect)).toBe(false);
+  const f = await fixture({ env: { NODE_OPTIONS: `--require=${preload}` } });
+  await f.manager.ensureProvider(f.scope);
+  expect(existsSync(marker)).toBe(false);
 });
 
-it("retires an uncertain timed-out worker instead of accumulating leaked request IDs", async () => {
-  const f = await fixture(
-    `export const experimental_providerBridge={experimental_apiVersion:1,handleLine(line){const r=JSON.parse(line);if(r.method==='initialize')process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result:{protocolVersion:${PROVIDER_BRIDGE_PROTOCOL_VERSION}}})+'\\n');}};`,
-  );
+it("retires a bounded timed-out original request and refuses same-attempt restart", async () => {
+  const f = await fixture({
+    operation: `if(r.method.endsWith('/start'))return;reply(view('cancelled',true));`,
+  });
   await f.manager.ensureProvider(f.scope);
+  const params = await f.admission();
   await expect(
     f.manager.request({
       ...f.scope,
       method: "provider/account/profiles/sign-in/start",
-      params: {},
-      resultSchema: z.unknown(),
+      params,
+      resultSchema: providerProfileSignInViewSchema,
       timeoutMs: 20,
     }),
   ).rejects.toMatchObject({ code: "request_failed" });
+  expect(f.manager.captureProviderHandle(f.scope)).toBeNull();
   await expect(f.manager.ensureProvider(f.scope)).rejects.toMatchObject({
     code: "process_stopped",
   });
   await expect(
     f.manager.request({
       ...f.scope,
-      method: "provider/account/profiles/sign-in/cancel",
-      params: {},
-      resultSchema: z.unknown(),
+      method: "provider/account/profiles/sign-in/status",
+      params,
+      resultSchema: providerProfileSignInViewSchema,
     }),
   ).rejects.toMatchObject({ code: "not_running" });
 });
 
-it("preserves a cancellation slot when auth request admission is saturated", async () => {
-  const f = await fixture(
-    `let seen=0;export const experimental_providerBridge={experimental_apiVersion:1,handleLine(line){const r=JSON.parse(line);if(r.method==='initialize')process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result:{protocolVersion:${PROVIDER_BRIDGE_PROTOCOL_VERSION}}})+'\\n');else if(r.method==='provider/account/profiles/sign-in/cancel')process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result:{seen}})+'\\n');else seen++;}};`,
-  );
+it("retains exact pre-bind cancellation after rejecting 256 unfrozen native generations", async () => {
+  const f = await fixture();
   await f.manager.ensureProvider(f.scope);
-  const pending = Array.from({ length: 256 }, () =>
-    f.manager
-      .request({
-        ...f.scope,
-        method: "provider/account/profiles/sign-in/status",
-        params: {},
-        resultSchema: z.unknown(),
-      })
-      .catch(() => undefined),
+  const params = await f.admission();
+  const handle = f.manager.captureProviderHandle(f.scope)!;
+  await Promise.all(
+    Array.from({ length: 256 }, (_, index) =>
+      expect(
+        f.manager.request({
+          ...f.scope,
+          method: "provider/account/profiles/sign-in/start",
+          params: { ...params, generation: index + 2 },
+          resultSchema: providerProfileSignInViewSchema,
+        }),
+      ).rejects.toMatchObject({ code: "request_failed" }),
+    ),
   );
-  expect(
-    await f.manager.request({
+  await expect(
+    f.manager.request({
       ...f.scope,
       method: "provider/account/profiles/sign-in/cancel",
-      params: {},
-      resultSchema: z.object({ seen: z.number() }),
+      params,
+      resultSchema: providerProfileSignInViewSchema,
     }),
-  ).toEqual({ seen: 256 });
-  await f.manager.shutdownProvider(f.scope);
-  await Promise.all(pending);
+  ).rejects.toMatchObject({ code: "process_stopped" });
+  expect(
+    f.manager.capturedKeeperEvidence(handle)?.retirementEvidence,
+  ).toMatchObject({ kind: "native-retired", binding: null });
+  expect(await readFile(join(f.root, "calls"), "utf8")).not.toContain("/start");
 });
 
-it("snapshots trusted enrollment at construction and ignores request-supplied host fields", async () => {
-  const source = `let context;export const experimental_providerBridge={experimental_apiVersion:1,start(c){context=c;},handleLine(line){const r=JSON.parse(line);process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result:r.method==='initialize'?{protocolVersion:${PROVIDER_BRIDGE_PROTOCOL_VERSION}}:context.internal_DO_NOT_USE_authHost})+'\\n');}};`;
-  const f = await fixture(source);
-  const authScope = { hostId: randomUUID(), hostSessionId: randomUUID() };
-  const captured = { ...authScope };
-  const options = {
-    workspacePath: f.root,
-    bridgeNodeExecutablePath: process.execPath,
-    authScope,
-  };
-  const manager = new RuntimeAuthProviderProcessManager(options);
-  onTestFinished(() => manager.shutdown());
-  authScope.hostId = randomUUID();
-  options.authScope = { hostId: randomUUID(), hostSessionId: randomUUID() };
-  await manager.ensureProvider(f.scope);
+it("snapshots constructor enrollment and rejects request supplied replacement scope before provider IO", async () => {
+  const f = await fixture();
+  f.authority.currentEnrollmentId = "different-key";
+  f.authority.currentHostSessionId = "different-session";
+  await f.manager.ensureProvider(f.scope);
   expect(
-    await manager.request({
+    JSON.parse(await readFile(join(f.root, "trusted-host"), "utf8")),
+  ).toEqual({
+    hostId: f.capturedAuthority.hostId,
+    hostSessionId: f.capturedAuthority.currentHostSessionId,
+  });
+  const calls = await readFile(join(f.root, "calls"), "utf8");
+  await expect(
+    f.manager.request({
       ...f.scope,
       method: "provider/account/profiles/sign-in/context",
-      params: { authScope: options.authScope },
-      resultSchema: z.object({ hostId: z.string(), hostSessionId: z.string() }),
+      params: {
+        providerId: "codex",
+        profileId: f.scope.profileId,
+        authScope: { hostId: "alien", hostSessionId: "alien" },
+      },
+      resultSchema: providerProfileSignInContextResultSchema,
     }),
-  ).toEqual(captured);
-  expect(
-    internal_DO_NOT_USE_authProviderProcessKey(f.scope, captured),
-  ).not.toBe(
-    internal_DO_NOT_USE_authProviderProcessKey(f.scope, options.authScope),
-  );
+  ).rejects.toMatchObject({ code: "not_running" });
+  expect(await readFile(join(f.root, "calls"), "utf8")).toBe(calls);
 });
 
-it("does not start a provider without trusted constructor enrollment", async () => {
-  const marker = randomUUID();
-  const f = await fixture(
-    `import {writeFileSync} from 'node:fs';import {join} from 'node:path';writeFileSync(join(process.argv[4],${JSON.stringify(marker)}),'effect');export const experimental_providerBridge={experimental_apiVersion:1,handleLine(){}};`,
-  );
+it("does not import a provider without trusted persistent owner configuration", async () => {
+  const f = await fixture();
   const manager = new RuntimeAuthProviderProcessManager({
     workspacePath: f.root,
-    bridgeNodeExecutablePath: process.execPath,
+    authScope: {
+      hostId: f.scope.attemptPin.hostId,
+      hostSessionId: f.scope.attemptPin.originalHostSessionId,
+    },
   });
-  onTestFinished(() => manager.shutdown());
   await expect(manager.ensureProvider(f.scope)).rejects.toMatchObject({
     code: "startup_failed",
   });
-  expect(existsSync(join(f.root, marker))).toBe(false);
+  expect(existsSync(join(f.root, "starts"))).toBe(false);
+  await manager.shutdown();
 });
 
-it("binds opaque auth handles to the exact process object across worker retirement and replacement", async () => {
-  const f = await fixture(
-    `import {appendFileSync} from 'node:fs'; import {join} from 'node:path';let root; export const experimental_providerBridge={experimental_apiVersion:1,start(c){root=c.dataDir;},handleLine(line){const r=JSON.parse(line);appendFileSync(join(root,'lease-calls'),r.method+'\\n');process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:r.id,result:r.method==='initialize'?{protocolVersion:${PROVIDER_BRIDGE_PROTOCOL_VERSION}}:{pid:process.pid}})+'\\n');}};`,
-  );
-  expect(f.manager.captureProviderHandle(f.scope)).toBeNull();
-  await expect(
-    f.manager.shutdownProvider({
-      ...f.scope,
-      expectedHandle: Object.freeze({}),
-    }),
-  ).rejects.toMatchObject({ code: "not_running" });
+it("keeps opaque retired handles readonly and refuses silent same-key replacement", async () => {
+  const f = await fixture();
   await f.manager.ensureProvider(f.scope);
-  const original = f.manager.captureProviderHandle(f.scope);
-  if (original === null) throw new Error("Expected process handle");
+  const original = f.manager.captureProviderHandle(f.scope)!;
   expect(Object.isFrozen(original)).toBe(true);
   expect(Reflect.ownKeys(original)).toEqual([]);
-  const request = (expectedHandle: Readonly<object>) =>
+  const params = await f.admission();
+  await expect(
     f.manager.request({
       ...f.scope,
-      expectedHandle,
-      method: "provider/account/profiles/sign-in/status",
-      params: {},
-      resultSchema: z.object({ pid: z.number() }),
-    });
-  const first = await request(original);
-  await f.manager.shutdownProvider(f.scope);
+      expectedHandle: Object.freeze({}),
+      method: "provider/account/profiles/sign-in/start",
+      params,
+      resultSchema: providerProfileSignInViewSchema,
+    }),
+  ).rejects.toMatchObject({ code: "not_running" });
+  await f.manager.shutdownProvider({ ...f.scope, expectedHandle: original });
   expect(f.manager.captureProviderHandle(f.scope)).toBeNull();
-  await f.manager.ensureProvider(f.scope);
-  const replacement = f.manager.captureProviderHandle(f.scope);
-  if (replacement === null) throw new Error("Expected replacement handle");
-  expect(replacement).not.toBe(original);
-  const calls = await readFile(join(f.root, "lease-calls"), "utf8");
-  await expect(request(original)).rejects.toMatchObject({
-    code: "not_running",
-  });
-  await expect(request(Object.freeze({}))).rejects.toMatchObject({
-    code: "not_running",
+  expect(
+    f.manager.capturedKeeperEvidence(original)?.retirementEvidence,
+  ).toMatchObject({ kind: "native-retired" });
+  await expect(f.manager.ensureProvider(f.scope)).rejects.toMatchObject({
+    code: "process_stopped",
   });
   await expect(
-    f.manager.shutdownProvider({ ...f.scope, expectedHandle: original }),
+    f.manager.request({
+      ...f.scope,
+      expectedHandle: original,
+      method: "provider/account/profiles/sign-in/start",
+      params,
+      resultSchema: providerProfileSignInViewSchema,
+    }),
   ).rejects.toMatchObject({ code: "not_running" });
-  expect(await readFile(join(f.root, "lease-calls"), "utf8")).toBe(calls);
-  expect((await request(replacement)).pid).not.toBe(first.pid);
 });

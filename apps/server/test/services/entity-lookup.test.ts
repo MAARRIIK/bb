@@ -66,6 +66,7 @@ function setup(): SetupResult {
 
 function openTestSession(db: DbConnection, hostId: string) {
   return openSession(db, {
+    credentialEnrollmentId: null,
     hostId,
     instanceId: "instance-entity-lookup",
     hostName: "Entity Lookup Host",

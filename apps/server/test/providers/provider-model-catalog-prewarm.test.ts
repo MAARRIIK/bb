@@ -86,6 +86,7 @@ async function waitForPasses(logLines: LogLines, count: number) {
 
 function openDaemonSession(harness: TestAppHarness, hostId: string): string {
   return openSession(harness.db, {
+    credentialEnrollmentId: null,
     hostId,
     instanceId: `instance-${hostId}`,
     hostName: "Test Host",

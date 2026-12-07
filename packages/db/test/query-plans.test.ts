@@ -70,10 +70,7 @@ import {
   listRetryableFailedQueuedThreadMessages,
   listQueuedThreadMessagesByWaitHolder,
 } from "../src/data/queued-thread-messages.js";
-import {
-  createEnvironment,
-  listEnvironments,
-} from "../src/data/environments.js";
+import { createEnvironment, listEnvironments } from "../src/data/environments.js";
 import { upsertHost } from "../src/data/hosts.js";
 import { createProject } from "../src/data/projects.js";
 import {
@@ -83,10 +80,7 @@ import {
   listRuntimeHostThreadIds,
   listThreadsWithPendingInteractionState,
 } from "../src/data/threads.js";
-import {
-  countTerminalSessions,
-  listTerminalSessions,
-} from "../src/data/terminal-sessions.js";
+import { countTerminalSessions, listTerminalSessions } from "../src/data/terminal-sessions.js";
 
 type SqliteParameter = string | number | bigint | Buffer | null;
 type LoggedSqlPredicate = (fields: SlowDbQueryLogFields) => boolean;
@@ -191,9 +185,7 @@ function closeSessionAt(args: CloseSessionAtArgs): void {
 }
 
 function findOnlyDebugLog(args: FindOnlyDebugLogArgs): LoggedDebug {
-  const matches = args.logger.debugLogs.filter((debugLog) =>
-    args.predicate(debugLog.fields),
-  );
+  const matches = args.logger.debugLogs.filter((debugLog) => args.predicate(debugLog.fields));
   expect(matches.map((debugLog) => debugLog.fields.sql)).toHaveLength(1);
   const debugLog = matches[0];
   if (!debugLog) {
@@ -207,10 +199,7 @@ interface CapturedStatement {
   sql: string;
 }
 
-function captureStatements(
-  db: DbConnection,
-  run: () => void,
-): CapturedStatement[] {
+function captureStatements(db: DbConnection, run: () => void): CapturedStatement[] {
   const captured: CapturedStatement[] = [];
   const raw = db.$client;
   const originalPrepare = raw.prepare.bind(raw);
@@ -251,9 +240,7 @@ function queryPlanDetails(args: QueryPlanDetailsArgs): string {
   return planRows.map((row) => row.detail).join("\n");
 }
 
-function assertEmittedQueryPlanUsesIndex(
-  args: AssertEmittedQueryPlanUsesIndexArgs,
-): void {
+function assertEmittedQueryPlanUsesIndex(args: AssertEmittedQueryPlanUsesIndexArgs): void {
   expect(args.debugLog.fields.bindingArgumentCount).toBe(args.params.length);
   const details = queryPlanDetails({
     db: args.db,
@@ -267,9 +254,7 @@ function assertEmittedQueryPlanUsesIndex(
 }
 
 function expectNoThreadOnlyEventSeek(details: string): void {
-  expect(details).not.toMatch(
-    /USING (?:COVERING )?INDEX events_\w+ \(thread_id=\?\)$/mu,
-  );
+  expect(details).not.toMatch(/USING (?:COVERING )?INDEX events_\w+ \(thread_id=\?\)$/mu);
 }
 
 describe("slow query index plans", () => {
@@ -291,23 +276,13 @@ describe("slow query index plans", () => {
         .prepare(`INSERT INTO events
         (id, thread_id, scope_kind, sequence, type, item_kind, data, created_at)
         VALUES (?, ?, 'thread', ?, 'item/started', ?, ?, 0)`)
-        .run(
-          "ordinary-tool",
-          thread.id,
-          1,
-          "toolCall",
-          JSON.stringify({ item: { tool: "exec" } }),
-        );
+        .run("ordinary-tool", thread.id, 1, "toolCall", JSON.stringify({ item: { tool: "exec" } }));
       expect(hasStoredSpawnAgentToolCall(db, thread.id)).toBe(false);
       db.$client
         .prepare(`INSERT INTO events
         (id, thread_id, scope_kind, sequence, type, item_kind, data, created_at)
         VALUES (?, ?, 'thread', 3, 'item/completed', 'delegation', ?, 0)`)
-        .run(
-          "delegation",
-          thread.id,
-          JSON.stringify({ item: { tool: "spawnAgent" } }),
-        );
+        .run("delegation", thread.id, JSON.stringify({ item: { tool: "spawnAgent" } }));
       expect(hasStoredSpawnAgentToolCall(db, thread.id)).toBe(false);
       db.$client
         .prepare(`INSERT INTO events
@@ -348,9 +323,7 @@ describe("slow query index plans", () => {
         })),
       );
       const captured = captureStatements(db, () => {
-        expect(getLastStoredProviderThreadId(db, thread.id)).toBe(
-          "provider-owner-plan",
-        );
+        expect(getLastStoredProviderThreadId(db, thread.id)).toBe("provider-owner-plan");
       });
       expect(captured).toHaveLength(2);
       const [identityQuery, ownerQuery] = captured;
@@ -383,26 +356,21 @@ describe("slow query index plans", () => {
     }
   });
 
-  it.each([null, "/tmp/claimed"])(
-    "indexes active environment claims for path %s",
-    (path) => {
-      const { db } = setup();
-      const captured = captureStatements(db, () => {
-        expect(
-          findEnvironmentPathClaim(db, "host_test", path, null),
-        ).toBeNull();
-      });
-      expect(captured).toHaveLength(1);
-      const query = captured[0]!;
-      const details = queryPlanDetails({
-        db,
-        params: query.params,
-        sql: query.sql,
-      });
-      expect(details).toContain("USING INDEX environments_claim_idx");
-      expect(details).not.toContain("SCAN environments");
-    },
-  );
+  it.each([null, "/tmp/claimed"])("indexes active environment claims for path %s", (path) => {
+    const { db } = setup();
+    const captured = captureStatements(db, () => {
+      expect(findEnvironmentPathClaim(db, "host_test", path, null)).toBeNull();
+    });
+    expect(captured).toHaveLength(1);
+    const query = captured[0]!;
+    const details = queryPlanDetails({
+      db,
+      params: query.params,
+      sql: query.sql,
+    });
+    expect(details).toContain("USING INDEX environments_claim_idx");
+    expect(details).not.toContain("SCAN environments");
+  });
 
   it("finds due scheduled queued messages through the state due index", () => {
     const { db } = setup();
@@ -444,9 +412,7 @@ describe("slow query index plans", () => {
     const { db } = setup();
 
     const captured = captureStatements(db, () => {
-      expect(
-        listQueuedThreadMessagesByWaitHolder(db, "plugin:limiter"),
-      ).toEqual([]);
+      expect(listQueuedThreadMessagesByWaitHolder(db, "plugin:limiter")).toEqual([]);
     });
     expect(captured).toHaveLength(1);
     const details = queryPlanDetails({
@@ -454,9 +420,7 @@ describe("slow query index plans", () => {
       params: captured[0]!.params,
       sql: captured[0]!.sql,
     });
-    expect(details).toMatch(
-      /USING INDEX queued_thread_messages_wait_holder_idx/u,
-    );
+    expect(details).toMatch(/USING INDEX queued_thread_messages_wait_holder_idx/u);
     expect(details).not.toMatch(/SCAN queued_thread_messages/u);
 
     db.$client.close();
@@ -672,24 +636,17 @@ describe("slow query index plans", () => {
 
     const debugLog = findOnlyDebugLog({
       logger,
-      predicate: (fields) =>
-        fields.operation === "all" && fields.sql.includes("requested_item"),
+      predicate: (fields) => fields.operation === "all" && fields.sql.includes("requested_item"),
     });
     expect(debugLog.fields.bindingArgumentCount).toBe(2);
-    const lifecycleTypes =
-      "IN ('item/started', 'item/completed', 'item/backgroundTask/completed')";
-    const planSql = debugLog.fields.sql.replaceAll(
-      "IN ( '?', '?', '?' )",
-      lifecycleTypes,
-    );
+    const lifecycleTypes = "IN ('item/started', 'item/completed', 'item/backgroundTask/completed')";
+    const planSql = debugLog.fields.sql.replaceAll("IN ( '?', '?', '?' )", lifecycleTypes);
     const details = queryPlanDetails({
       db,
       params: [thread.id, itemId],
       sql: planSql,
     });
-    expect(
-      details.match(/events_item_lifecycle_thread_item_sequence_idx/gu),
-    ).toHaveLength(2);
+    expect(details.match(/events_item_lifecycle_thread_item_sequence_idx/gu)).toHaveLength(2);
 
     db.$client.close();
   });
@@ -755,9 +712,7 @@ describe("slow query index plans", () => {
     if (!query) {
       throw new Error("Expected the parented timeline row lookup SQL");
     }
-    expect(
-      queryPlanDetails({ db, params: query.params, sql: query.sql }),
-    ).toMatch(
+    expect(queryPlanDetails({ db, params: query.params, sql: query.sql })).toMatch(
       /SEARCH events USING INDEX events_parent_tool_call_thread_parent_sequence_idx/u,
     );
 
@@ -771,10 +726,7 @@ describe("slow query index plans", () => {
       listStoredEventRowsByParentToolCallIds(db, {
         beforeSequence: 10_000,
         excludeDiagnosticEvents: true,
-        excludedTurnIds: Array.from(
-          { length: 300 },
-          (_, index) => `turn-${index}`,
-        ),
+        excludedTurnIds: Array.from({ length: 300 }, (_, index) => `turn-${index}`),
         excludedTypes: ["thread/contextWindowUsage/updated"],
         maxInlineOutputChars: 32_000,
         parentToolCallIds: ["parent-a", "parent-b"],
@@ -921,9 +873,7 @@ describe("slow query index plans", () => {
       /SEARCH threads USING INDEX threads_active_maintenance_idx \(status=\?\)/u,
     );
     for (const plan of details) {
-      expect(plan).not.toMatch(
-        /SEARCH environments USING INDEX environments_/u,
-      );
+      expect(plan).not.toMatch(/SEARCH environments USING INDEX environments_/u);
     }
 
     db.$client.close();
@@ -972,14 +922,10 @@ describe("slow query index plans", () => {
         }).map((row) => row.itemId),
       ).toEqual(["bg-open"]);
       expect(
-        listOpenBackgroundTaskItemRowsForHost(db, { hostId: host.id }).map(
-          (row) => row.itemId,
-        ),
+        listOpenBackgroundTaskItemRowsForHost(db, { hostId: host.id }).map((row) => row.itemId),
       ).toEqual(["bg-open"]);
     });
-    const eventQueries = captured.filter((query) =>
-      /from "?events"?/iu.test(query.sql),
-    );
+    const eventQueries = captured.filter((query) => /from "?events"?/iu.test(query.sql));
     expect(eventQueries).toHaveLength(2);
     for (const query of eventQueries) {
       const details = queryPlanDetails({ db, ...query });
@@ -1135,10 +1081,7 @@ describe("slow query index plans", () => {
     const { db, thread } = setup();
     const itemEvent = (args: {
       sequence: number;
-      type:
-        | "item/started"
-        | "item/backgroundTask/completed"
-        | "item/delegation/completed";
+      type: "item/started" | "item/backgroundTask/completed" | "item/delegation/completed";
       itemId: string;
       itemKind: "backgroundTask" | "delegation";
     }) => ({
@@ -1199,9 +1142,7 @@ describe("slow query index plans", () => {
       expect.stringContaining(
         "events_background_task_thread_type_item_sequence_idx (thread_id=? AND type=? AND item_id=?",
       ),
-      expect.stringContaining(
-        "events_delegating_item_lookup_idx (thread_id=? AND item_id=?",
-      ),
+      expect.stringContaining("events_delegating_item_lookup_idx (thread_id=? AND item_id=?"),
     ]);
 
     db.$client.close();
@@ -1215,9 +1156,7 @@ describe("slow query index plans", () => {
         threadIds: [thread.id],
       });
     });
-    const query = captured.find((entry) =>
-      entry.sql.includes("latest_background_task_state"),
-    );
+    const query = captured.find((entry) => entry.sql.includes("latest_background_task_state"));
     if (!query) {
       throw new Error("Expected the active background-task count SQL");
     }
@@ -1227,9 +1166,7 @@ describe("slow query index plans", () => {
       params: query.params,
       sql: query.sql,
     });
-    expect(
-      details.match(/events_background_task_thread_type_item_sequence_idx/gu),
-    ).toHaveLength(1);
+    expect(details.match(/events_background_task_thread_type_item_sequence_idx/gu)).toHaveLength(1);
     expect(details).not.toMatch(/CORRELATED|LEFT-JOIN|SCAN completed/u);
 
     db.$client.close();
@@ -1244,9 +1181,7 @@ describe("slow query index plans", () => {
         threadId: thread.id,
       });
     });
-    const outline = captured.filter((query) =>
-      query.sql.includes('from "events"'),
-    );
+    const outline = captured.filter((query) => query.sql.includes('from "events"'));
     expect(outline).toHaveLength(1);
     const [query] = outline;
     expect(query?.params).toEqual([
@@ -1282,15 +1217,11 @@ describe("slow query index plans", () => {
       params: query?.params ?? [],
       sql: query?.sql ?? "",
     });
-    expect(
-      details.match(/USING INDEX events_thread_type_sequence_idx/gu),
-    ).toHaveLength(1);
-    expect(
-      details.match(/USING INDEX events_thread_type_item_kind_sequence_idx/gu),
-    ).toHaveLength(2);
-    expect(details).toMatch(
-      /USING INDEX events_item_lifecycle_thread_item_sequence_idx/u,
+    expect(details.match(/USING INDEX events_thread_type_sequence_idx/gu)).toHaveLength(1);
+    expect(details.match(/USING INDEX events_thread_type_item_kind_sequence_idx/gu)).toHaveLength(
+      2,
     );
+    expect(details).toMatch(/USING INDEX events_item_lifecycle_thread_item_sequence_idx/u);
     expect(details).toMatch(
       /USING COVERING INDEX events_background_task_thread_type_item_sequence_idx/u,
     );
@@ -1303,9 +1234,7 @@ describe("slow query index plans", () => {
     const { db, thread } = setup();
 
     const captured = captureStatements(db, () => {
-      expect(
-        listTodoSnapshotEventRowsForThread(db, { threadId: thread.id }),
-      ).toEqual([]);
+      expect(listTodoSnapshotEventRowsForThread(db, { threadId: thread.id })).toEqual([]);
     });
     const query = captured.find((entry) => entry.sql.includes("planSteps"));
     if (!query) {
@@ -1314,9 +1243,9 @@ describe("slow query index plans", () => {
     expect(query.sql).not.toContain("json_extract");
     expect(query.sql).not.toContain("tool_name");
     expect(query.params).toEqual([thread.id, 1]);
-    expect(
-      queryPlanDetails({ db, params: query.params, sql: query.sql }),
-    ).toContain("events_plan_steps_thread_sequence_idx");
+    expect(queryPlanDetails({ db, params: query.params, sql: query.sql })).toContain(
+      "events_plan_steps_thread_sequence_idx",
+    );
 
     db.$client.close();
   });
@@ -1325,13 +1254,9 @@ describe("slow query index plans", () => {
     const { db, thread } = setup();
 
     const captured = captureStatements(db, () => {
-      expect(
-        getLatestModelFallbackRowSinceTurnRequest(db, { threadId: thread.id }),
-      ).toBeNull();
+      expect(getLatestModelFallbackRowSinceTurnRequest(db, { threadId: thread.id })).toBeNull();
     });
-    const query = captured.find((entry) =>
-      entry.sql.includes("model_refusal_fallback"),
-    );
+    const query = captured.find((entry) => entry.sql.includes("model_refusal_fallback"));
     if (!query) {
       throw new Error("Expected the model fallback SQL");
     }
@@ -1395,27 +1320,22 @@ describe("slow query index plans", () => {
         "SEARCH other USING INDEX events_thread_turn_type_item_sequence_idx (thread_id=? AND turn_id=? AND type=?)",
       ],
     },
-  ])(
-    "$name seeks its event types instead of walking the thread",
-    (testCase) => {
-      const { db, thread } = setup();
+  ])("$name seeks its event types instead of walking the thread", (testCase) => {
+    const { db, thread } = setup();
 
-      const captured = captureStatements(db, () => {
-        testCase.run(db, thread.id);
-      });
-      expect(captured).toHaveLength(1);
-      const [query] = captured;
-      if (!query) {
-        throw new Error(`Expected the ${testCase.name} SQL`);
-      }
-      const details = queryPlanDetails({ db, ...query }).split("\n");
-      expect(
-        details.filter((line) => !line.startsWith("USE TEMP B-TREE")),
-      ).toEqual(testCase.plan);
+    const captured = captureStatements(db, () => {
+      testCase.run(db, thread.id);
+    });
+    expect(captured).toHaveLength(1);
+    const [query] = captured;
+    if (!query) {
+      throw new Error(`Expected the ${testCase.name} SQL`);
+    }
+    const details = queryPlanDetails({ db, ...query }).split("\n");
+    expect(details.filter((line) => !line.startsWith("USE TEMP B-TREE"))).toEqual(testCase.plan);
 
-      db.$client.close();
-    },
-  );
+    db.$client.close();
+  });
 
   it("resolves open background-task state without per-row subqueries", () => {
     const { db, logger, thread } = setup();
@@ -1427,8 +1347,7 @@ describe("slow query index plans", () => {
     const debugLog = findOnlyDebugLog({
       logger,
       predicate: (fields) =>
-        fields.operation === "all" &&
-        fields.sql.includes("completed_background_task_state"),
+        fields.operation === "all" && fields.sql.includes("completed_background_task_state"),
     });
     const params = [
       thread.id,
@@ -1457,6 +1376,7 @@ describe("slow query index plans", () => {
     const { db, host, logger } = setup();
     const now = Date.now();
     const staleSession = openSession(db, {
+      credentialEnrollmentId: null,
       hostId: host.id,
       instanceId: "closed-prune-query-plan",
       hostName: "query-plan-host",
@@ -1478,8 +1398,7 @@ describe("slow query index plans", () => {
     const debugLog = findOnlyDebugLog({
       logger,
       predicate: (fields) =>
-        fields.operation === "run" &&
-        fields.sql.startsWith("DELETE FROM host_daemon_sessions"),
+        fields.operation === "run" && fields.sql.startsWith("DELETE FROM host_daemon_sessions"),
     });
     assertEmittedQueryPlanUsesIndex({
       db,
@@ -1506,9 +1425,7 @@ describe("slow query index plans", () => {
       params: captured[0]!.params,
       sql: captured[0]!.sql,
     });
-    expect(details).toContain(
-      "USING INDEX environments_provider_lifecycle_idx",
-    );
+    expect(details).toContain("USING INDEX environments_provider_lifecycle_idx");
     expect(details).not.toContain("SCAN environments");
     db.$client.close();
   });
@@ -1564,12 +1481,7 @@ describe("slow query index plans", () => {
       db,
       debugLog,
       indexName: "pending_interactions_provider_request_idx",
-      params: [
-        "provider",
-        "codex",
-        "provider-thread-query-plan",
-        "request-query-plan",
-      ],
+      params: ["provider", "codex", "provider-thread-query-plan", "request-query-plan"],
     });
 
     db.$client.close();
@@ -1602,20 +1514,14 @@ describe("slow query index plans", () => {
           expect(advanceThreadPruning(db, "resolved-items").removed).toBe(1);
         });
         const supportQueries = statements.filter((statement) =>
-          /from events indexed by events_thread_turn_type_item_sequence_idx/i.test(
-            statement.sql,
-          ),
+          /from events indexed by events_thread_turn_type_item_sequence_idx/i.test(statement.sql),
         );
         expect(supportQueries.length).toBeGreaterThan(0);
         for (const statement of supportQueries) {
           const instructions = db.$client
-            .prepare<SqliteParameter[], { p4: string | null }>(
-              `EXPLAIN ${statement.sql}`,
-            )
+            .prepare<SqliteParameter[], { p4: string | null }>(`EXPLAIN ${statement.sql}`)
             .all(...statement.params);
-          expect(instructions.some((row) => row.p4?.startsWith("json_"))).toBe(
-            false,
-          );
+          expect(instructions.some((row) => row.p4?.startsWith("json_"))).toBe(false);
         }
       } finally {
         db.$client.close();
@@ -1632,9 +1538,7 @@ describe("slow query index plans", () => {
       const statement = captured[0]!;
       const details = queryPlanDetails({ db, ...statement });
       expect(details).toMatch(/SEARCH threads USING INDEX \S+ \(status=\?\)/);
-      expect(details).toContain(
-        "SEARCH threads USING INDEX sqlite_autoindex_threads_1 (id=?)",
-      );
+      expect(details).toContain("SEARCH threads USING INDEX sqlite_autoindex_threads_1 (id=?)");
       expect(details).not.toContain("CORRELATED SCALAR SUBQUERY");
       expect(details).not.toContain("SCAN threads");
       expect(details).not.toContain("SCAN terminal_sessions");
@@ -1651,9 +1555,7 @@ describe("slow query index plans", () => {
       });
       const details = queryPlanDetails({ db, ...statements[0]! });
       expect(details).not.toContain("SCAN terminal_sessions");
-      expect(details).toMatch(
-        /SEARCH terminal_sessions USING INDEX \S+ \(status=\?\)/,
-      );
+      expect(details).toMatch(/SEARCH terminal_sessions USING INDEX \S+ \(status=\?\)/);
     } finally {
       db.$client.close();
     }
@@ -1848,9 +1750,7 @@ describe("slow query index plans", () => {
               item: {
                 failure: null,
                 id: "legacy-image-query-plan",
-                result: "i".repeat(
-                  COMPLETED_EVENT_OUTPUT_TRUNCATION_THRESHOLD_CHARS + 1,
-                ),
+                result: "i".repeat(COMPLETED_EVENT_OUTPUT_TRUNCATION_THRESHOLD_CHARS + 1),
                 revisedPrompt: "Draw an indexed image",
                 savedPath: "/tmp/indexed.png",
                 status: "completed",
@@ -1936,9 +1836,7 @@ describe("slow query index plans", () => {
         createdAt: now,
         data: JSON.stringify({
           item: {
-            aggregatedOutput: "x".repeat(
-              COMPLETED_EVENT_OUTPUT_TRUNCATION_THRESHOLD_CHARS + 1,
-            ),
+            aggregatedOutput: "x".repeat(COMPLETED_EVENT_OUTPUT_TRUNCATION_THRESHOLD_CHARS + 1),
             id: "retained-hydration-plan",
             type: "commandExecution",
           },
@@ -1985,9 +1883,7 @@ describe("slow query index plans", () => {
         createdAt: now,
         data: JSON.stringify({
           item: {
-            aggregatedOutput: "x".repeat(
-              COMPLETED_EVENT_OUTPUT_TRUNCATION_THRESHOLD_CHARS + 1,
-            ),
+            aggregatedOutput: "x".repeat(COMPLETED_EVENT_OUTPUT_TRUNCATION_THRESHOLD_CHARS + 1),
             id: "retained-expiry-plan",
             type: "commandExecution",
           },
@@ -2029,8 +1925,7 @@ describe("slow query index plans", () => {
     const deletion = findOnlyDebugLog({
       logger,
       predicate: (fields) =>
-        fields.operation === "run" &&
-        fields.sql.startsWith('delete from "retained_event_outputs"'),
+        fields.operation === "run" && fields.sql.startsWith('delete from "retained_event_outputs"'),
     });
     assertEmittedQueryPlanUsesIndex({
       db,
@@ -2061,9 +1956,7 @@ describe("slow query index plans", () => {
       advanceThreadPruning(db, "turn-diffs");
     });
     const discovery = statements.find((statement) =>
-      statement.sql.includes(
-        "FROM events INDEXED BY events_thread_type_sequence_idx",
-      ),
+      statement.sql.includes("FROM events INDEXED BY events_thread_type_sequence_idx"),
     );
     expect(discovery).toBeDefined();
     if (!discovery) throw new Error("Missing maintenance discovery query");
@@ -2129,16 +2022,12 @@ describe("slow query index plans", () => {
     if (!discovery) throw new Error("Missing typed delta candidate discovery");
     const discoveryPlan = queryPlanDetails({ db, ...discovery });
     expect(
-      discoveryPlan.match(
-        /USING COVERING INDEX events_thread_type_sequence_idx/gu,
-      ),
+      discoveryPlan.match(/USING COVERING INDEX events_thread_type_sequence_idx/gu),
     ).toHaveLength(4);
     expect(discoveryPlan).toContain("USING INTEGER PRIMARY KEY (rowid=?)");
     expect(discoveryPlan).not.toContain("events_thread_sequence_idx");
     const supportQueries = statements.filter((statement) =>
-      /from events indexed by events_thread_turn_type_item_sequence_idx/i.test(
-        statement.sql,
-      ),
+      /from events indexed by events_thread_turn_type_item_sequence_idx/i.test(statement.sql),
     );
     expect(supportQueries.length).toBeGreaterThan(0);
     for (const statement of supportQueries) {
@@ -2150,8 +2039,7 @@ describe("slow query index plans", () => {
     const pruneQuery = findOnlyDebugLog({
       logger,
       predicate: (fields) =>
-        fields.operation === "run" &&
-        fields.sql.startsWith("DELETE FROM events"),
+        fields.operation === "run" && fields.sql.startsWith("DELETE FROM events"),
     });
     expect(pruneQuery.fields.sql).toContain("WHERE id IN");
     expect(pruneQuery.fields.bindingArgumentCount).toBeLessThanOrEqual(500);
@@ -2188,13 +2076,9 @@ describe("slow query index plans", () => {
       });
       for (const statement of statements) {
         const instructions = db.$client
-          .prepare<SqliteParameter[], { p4: string | null }>(
-            `EXPLAIN ${statement.sql}`,
-          )
+          .prepare<SqliteParameter[], { p4: string | null }>(`EXPLAIN ${statement.sql}`)
           .all(...statement.params);
-        expect(
-          instructions.filter((row) => /^(json_|sum\()/u.test(row.p4 ?? "")),
-        ).toEqual([]);
+        expect(instructions.filter((row) => /^(json_|sum\()/u.test(row.p4 ?? ""))).toEqual([]);
       }
     } finally {
       db.$client.close();
@@ -2236,9 +2120,7 @@ describe("slow query index plans", () => {
             kind: "provider-codex/goal",
           }).map((row) => row.sequence),
         ).toEqual([1, 1]);
-      }).find((entry) =>
-        entry.sql.includes("events_thread_state_thread_sequence_idx"),
-      );
+      }).find((entry) => entry.sql.includes("events_thread_state_thread_sequence_idx"));
 
     const cold = lookup();
     insertEvents(db, noopNotifier, stateEvents(65));
@@ -2247,20 +2129,8 @@ describe("slow query index plans", () => {
       throw new Error("Expected the latest-thread-state scan SQL");
     }
 
-    expect(cold.params).toEqual([
-      "provider-codex/goal",
-      thread.id,
-      -1,
-      otherThread.id,
-      -1,
-    ]);
-    expect(warm.params).toEqual([
-      "provider-codex/goal",
-      thread.id,
-      64,
-      otherThread.id,
-      64,
-    ]);
+    expect(cold.params).toEqual(["provider-codex/goal", thread.id, -1, otherThread.id, -1]);
+    expect(warm.params).toEqual(["provider-codex/goal", thread.id, 64, otherThread.id, 64]);
     const details = queryPlanDetails({
       db,
       params: warm.params,
@@ -2271,9 +2141,7 @@ describe("slow query index plans", () => {
         /USING (?:COVERING )?INDEX events_thread_state_thread_sequence_idx \(thread_id=\? AND sequence>\?\)/gu,
       ),
     ).toHaveLength(1);
-    expect(details).not.toMatch(
-      /USING (?:COVERING )?INDEX events_thread_sequence_idx/u,
-    );
+    expect(details).not.toMatch(/USING (?:COVERING )?INDEX events_thread_sequence_idx/u);
     expect(details).not.toContain("USE TEMP B-TREE");
 
     db.$client.close();
@@ -2286,9 +2154,7 @@ describe("slow query index plans", () => {
       listThreadsWithPendingInteractionState(db, { includeHidden: false });
     });
     const statement = captured.find(
-      (entry) =>
-        entry.sql.includes('from "threads"') &&
-        entry.sql.includes("pending_interactions"),
+      (entry) => entry.sql.includes('from "threads"') && entry.sql.includes("pending_interactions"),
     );
     if (!statement) {
       throw new Error("Expected the thread-list SQL");
@@ -2320,9 +2186,7 @@ describe("slow query index plans", () => {
     expect(indexNames).toContain("events_completed_item_truncation_idx");
     expect(indexNames).not.toContain("events_thread_turn_sequence_idx");
     expect(indexNames).not.toContain("events_thread_item_id_sequence_idx");
-    expect(indexNames).not.toContain(
-      "events_thread_turn_type_item_kind_item_idx",
-    );
+    expect(indexNames).not.toContain("events_thread_turn_type_item_kind_item_idx");
     const [statement] = captureStatements(db, () =>
       listItemEventSpansByItems(db, {
         threadId: "query-plan-thread",
@@ -2361,43 +2225,38 @@ describe("slow query index plans", () => {
         }),
       seek: "(thread_id=? AND turn_id=? AND type=? AND item_id=? AND sequence<?)",
     },
-  ])(
-    "$name seeks each item's turn instead of walking the thread",
-    ({ run, seek }) => {
-      const { db, thread } = setup();
-      const items: ScopedItemRef[] = [
-        { itemId: "item-1", scopeKind: "turn", turnId: "turn-1" },
-        { itemId: "item-2", scopeKind: "turn", turnId: "turn-2" },
-        { itemId: "item-3", scopeKind: "thread", turnId: null },
-      ];
-      try {
-        for (const scopedItems of [items.slice(0, 1), items]) {
-          const captured = captureStatements(db, () => {
-            run(db, thread.id, scopedItems);
-          });
-          expect(captured).toHaveLength(1);
-          const searches = queryPlanDetails({ db, ...captured[0]! })
-            .split("\n")
-            .filter((detail) => detail.startsWith("SEARCH"));
-          expect(searches).toEqual(
-            scopedItems.map(
-              () =>
-                `SEARCH events USING INDEX events_thread_turn_type_item_sequence_idx ${seek}`,
-            ),
-          );
-        }
-      } finally {
-        db.$client.close();
+  ])("$name seeks each item's turn instead of walking the thread", ({ run, seek }) => {
+    const { db, thread } = setup();
+    const items: ScopedItemRef[] = [
+      { itemId: "item-1", scopeKind: "turn", turnId: "turn-1" },
+      { itemId: "item-2", scopeKind: "turn", turnId: "turn-2" },
+      { itemId: "item-3", scopeKind: "thread", turnId: null },
+    ];
+    try {
+      for (const scopedItems of [items.slice(0, 1), items]) {
+        const captured = captureStatements(db, () => {
+          run(db, thread.id, scopedItems);
+        });
+        expect(captured).toHaveLength(1);
+        const searches = queryPlanDetails({ db, ...captured[0]! })
+          .split("\n")
+          .filter((detail) => detail.startsWith("SEARCH"));
+        expect(searches).toEqual(
+          scopedItems.map(
+            () => `SEARCH events USING INDEX events_thread_turn_type_item_sequence_idx ${seek}`,
+          ),
+        );
       }
-    },
-  );
+    } finally {
+      db.$client.close();
+    }
+  });
 
   it("prunes stored provider model catalogs through the primary-key prefix", () => {
     const { db, host, logger } = setup();
     const pruneWorkspaceRowsFetchedBefore = 10_000;
     const isCatalogDelete = (fields: SlowDbQueryLogFields): boolean =>
-      fields.operation === "run" &&
-      fields.sql.startsWith('delete from "provider_model_catalogs"');
+      fields.operation === "run" && fields.sql.startsWith('delete from "provider_model_catalogs"');
     logger.clear();
 
     replaceStoredProviderModelCatalog(db, {
@@ -2414,12 +2273,7 @@ describe("slow query index plans", () => {
     });
 
     const prune = findOnlyDebugLog({ logger, predicate: isCatalogDelete });
-    const pruneParams = [
-      host.id,
-      "acp-pi-acp",
-      "",
-      pruneWorkspaceRowsFetchedBefore,
-    ];
+    const pruneParams = [host.id, "acp-pi-acp", "", pruneWorkspaceRowsFetchedBefore];
     expect(prune.fields.bindingArgumentCount).toBe(pruneParams.length);
     const pruneDetails = queryPlanDetails({
       db,

@@ -179,6 +179,7 @@ describe("createServerClient", () => {
         return Response.json(
           {
             sessionId: "session-1",
+            credentialEnrollmentId: "verified-enrollment",
             machineEnvironment: { revision: 0, entries: [] },
             idleProviderSessionTimeoutMinutes: 30,
             agentCpuPriority: false,
@@ -199,7 +200,7 @@ describe("createServerClient", () => {
         serverUrl: "https://bb.example.test",
       });
 
-      await client.openSession({
+      const session = await client.openSession({
         hostId: "host-1",
         hostName: "Host",
         dataDir: "/tmp/bb",
@@ -211,6 +212,7 @@ describe("createServerClient", () => {
         undeliveredEventThreadIds: [],
         loadedEnvironments: [],
       });
+      expect(session.credentialEnrollmentId).toBe("verified-enrollment");
       expect(fetchFn).toHaveBeenCalledOnce();
     },
   );

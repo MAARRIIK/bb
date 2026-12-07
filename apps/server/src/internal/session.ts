@@ -202,6 +202,7 @@ export function registerInternalSessionRoutes(
     });
     const session = openSession(deps.db, {
       hostId: daemon.hostId,
+      credentialEnrollmentId: daemon.keyId,
       instanceId: payload.instanceId,
       hostName: payload.hostName,
       dataDir: payload.dataDir,
@@ -241,6 +242,7 @@ export function registerInternalSessionRoutes(
     return context.json(
       {
         sessionId: session.id,
+        credentialEnrollmentId: daemon.keyId,
         heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
         leaseTimeoutMs: LEASE_TIMEOUT_MS,
         reconnectGraceMs: getExperiments(deps.db).resumeDaemonSessions

@@ -146,6 +146,7 @@ function registerTestDaemon(
 
 function openTestSession(args: OpenTestSessionArgs) {
   const session = openSession(args.db, {
+    credentialEnrollmentId: null,
     hostId: args.hostId,
     instanceId: `instance-${randomUUID()}`,
     hostName: "Runtime Display Host",

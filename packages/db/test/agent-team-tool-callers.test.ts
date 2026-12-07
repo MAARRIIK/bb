@@ -43,14 +43,13 @@ afterEach(() => {
   for (const db of opened.splice(0)) db.$client.close();
 });
 
-function fixture(
-  options: { child?: boolean; providerSessionId?: string | null } = {},
-) {
+function fixture(options: { child?: boolean; providerSessionId?: string | null } = {}) {
   const db = createMigratedConnection();
   opened.push(db);
   const host = upsertHost(db, noopNotifier, { name: "authority-host" });
   const otherHost = upsertHost(db, noopNotifier, { name: "other-host" });
   const session = openSession(db, {
+    credentialEnrollmentId: null,
     hostId: host.id,
     instanceId: "authority-instance",
     hostName: "authority-host",
@@ -72,11 +71,7 @@ function fixture(
     providerId: "codex",
     status: "idle",
   });
-  const role = (
-    id: string,
-    kind: "orchestrator" | "worker",
-    allowedRoleIds: string[],
-  ) => ({
+  const role = (id: string, kind: "orchestrator" | "worker", allowedRoleIds: string[]) => ({
     id,
     name: id,
     kind,
@@ -101,10 +96,7 @@ function fixture(
     entryRoleId: "lead",
     instructions: { rules: "", revision: 0 },
     limits: { maxConcurrentExecutions: 1, maxTasks: 10, maxDepth: 1 },
-    roles: [
-      role("lead", "orchestrator", ["worker"]),
-      role("worker", "worker", []),
-    ],
+    roles: [role("lead", "orchestrator", ["worker"]), role("worker", "worker", [])],
     edges: [],
   });
   saveAgentTeamDefinition(db, { definition, expectedRevision: null });
@@ -174,9 +166,7 @@ function fixture(
   const source = {
     providerId: "codex",
     providerSessionId:
-      options.providerSessionId === undefined
-        ? "provider-session"
-        : options.providerSessionId,
+      options.providerSessionId === undefined ? "provider-session" : options.providerSessionId,
   };
   const args = {
     authenticatedHostId: host.id,
@@ -207,14 +197,9 @@ function fixture(
       turnId: args.turnId,
       source,
     });
-    tx.delete(queuedThreadMessages)
-      .where(eq(queuedThreadMessages.id, queue.id))
-      .run();
+    tx.delete(queuedThreadMessages).where(eq(queuedThreadMessages.id, queue.id)).run();
   });
-  const start = (
-    sequence: number,
-    patch: Partial<typeof events.$inferInsert> = {},
-  ) =>
+  const start = (sequence: number, patch: Partial<typeof events.$inferInsert> = {}) =>
     db
       .insert(events)
       .values({
@@ -236,9 +221,7 @@ function fixture(
   start(1);
   const input = getAgentTeamManagedInputByQueue(db, queue.id)!;
   const resolve = (
-    override: Partial<
-      Parameters<typeof requireCurrentAgentTeamToolCallerInTransaction>[1]
-    > = {},
+    override: Partial<Parameters<typeof requireCurrentAgentTeamToolCallerInTransaction>[1]> = {},
   ) =>
     db.transaction((tx) =>
       requireCurrentAgentTeamToolCallerInTransaction(tx, {
@@ -287,11 +270,7 @@ describe("current managed tool caller", () => {
 
   it("rejects an active ordinary thread without a managed receipt", () => {
     const data = fixture();
-    data.db
-      .update(threads)
-      .set({ status: "active" })
-      .where(eq(threads.id, data.origin.id))
-      .run();
+    data.db.update(threads).set({ status: "active" }).where(eq(threads.id, data.origin.id)).run();
     expect(() =>
       data.resolve({
         threadId: data.origin.id,
@@ -321,41 +300,27 @@ describe("current managed tool caller", () => {
     expect(data.resolve).toThrow();
   });
 
-  it.each(["succeeded", "failed", "cancelled"] as const)(
-    "rejects a terminal %s run",
-    (state) => {
-      const data = fixture();
-      data.db
-        .update(queuedTaskRuns)
-        .set({ state })
-        .where(eq(queuedTaskRuns.queuedMessageId, data.queue.id))
-        .run();
-      expect(data.resolve).toThrow();
-    },
-  );
+  it.each(["succeeded", "failed", "cancelled"] as const)("rejects a terminal %s run", (state) => {
+    const data = fixture();
+    data.db
+      .update(queuedTaskRuns)
+      .set({ state })
+      .where(eq(queuedTaskRuns.queuedMessageId, data.queue.id))
+      .run();
+    expect(data.resolve).toThrow();
+  });
 
-  it.each(["idle", "pending", "starting", "stopping"] as const)(
-    "rejects %s thread",
-    (status) => {
-      const data = fixture();
-      data.db
-        .update(threads)
-        .set({ status })
-        .where(eq(threads.id, data.thread.id))
-        .run();
-      expect(data.resolve).toThrow();
-    },
-  );
+  it.each(["idle", "pending", "starting", "stopping"] as const)("rejects %s thread", (status) => {
+    const data = fixture();
+    data.db.update(threads).set({ status }).where(eq(threads.id, data.thread.id)).run();
+    expect(data.resolve).toThrow();
+  });
 
   it.each(["archived", "deleted"])("rejects %s thread", (state) => {
     const data = fixture();
     data.db
       .update(threads)
-      .set(
-        state === "archived"
-          ? { archivedAt: Date.now() }
-          : { deletedAt: Date.now() },
-      )
+      .set(state === "archived" ? { archivedAt: Date.now() } : { deletedAt: Date.now() })
       .where(eq(threads.id, data.thread.id))
       .run();
     expect(data.resolve).toThrow();
@@ -443,8 +408,7 @@ describe("current managed tool caller", () => {
         .set({ providerThreadId: "other-native" })
         .where(eq(events.threadId, data.thread.id))
         .run();
-    if (state === "superseded source")
-      data.start(2, { providerSessionId: "old-session" });
+    if (state === "superseded source") data.start(2, { providerSessionId: "old-session" });
     if (state === "completed")
       data.start(2, {
         type: "turn/completed",

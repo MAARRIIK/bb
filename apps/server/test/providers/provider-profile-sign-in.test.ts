@@ -9,10 +9,8 @@ import {
 } from "@bb/db";
 import type { HostDaemonOnlineRpcRequestMessage } from "@bb/host-daemon-contract";
 import { createProviderProfileSignInService } from "../../src/services/providers/provider-profile-sign-in.js";
-import {
-  registerHostRpcResponder,
-  type HostRpcHandlerResult,
-} from "../helpers/host-rpc.js";
+import { registerHostRpcResponder, type HostRpcHandlerResult } from "../helpers/host-rpc.js";
+import { createProviderProfileSignInKeeperRpcFixture } from "../helpers/provider-profile-sign-in-keeper.js";
 import { requireRegistration } from "../helpers/provider-model-catalogs.js";
 import {
   seedHostSession,
@@ -34,20 +32,18 @@ const prompt = {
   userCode: canary,
 };
 type Request = HostDaemonOnlineRpcRequestMessage;
-type Handler = (
-  request: Request,
-) => HostRpcHandlerResult | Promise<HostRpcHandlerResult>;
+const keeper = createProviderProfileSignInKeeperRpcFixture();
+type Handler = (request: Request) => HostRpcHandlerResult | Promise<HostRpcHandlerResult>;
 
 function answer(
   request: Request,
   state: "waiting" | "awaiting_capture" | "cancelled" = "waiting",
 ): HostRpcHandlerResult {
   const command = request.command;
+  const recovery = keeper.recovery(command);
+  if (recovery !== null) return recovery;
   if (command.type === "provider.profile.signin.context")
-    return {
-      ok: true,
-      result: { bridgeEpoch, profileFingerprint: fingerprint },
-    };
+    return keeper.context(command, { bridgeEpoch, profileFingerprint: fingerprint });
   if (command.type === "provider.account.current")
     return {
       ok: true,
@@ -73,13 +69,10 @@ function answer(
     deadlineAt: command.deadlineAt,
   };
   return state === "waiting"
-    ? { ok: true, result: { ...tuple, state, quiescent: false, prompt } }
-    : { ok: true, result: { ...tuple, state, quiescent: true } };
+    ? keeper.operation(command, { ...tuple, state, quiescent: false, prompt })
+    : keeper.operation(command, { ...tuple, state, quiescent: true });
 }
-function fixture(
-  harness: TestAppHarness,
-  handle: Handler = (request) => answer(request),
-) {
+function fixture(harness: TestAppHarness, handle: Handler = (request) => answer(request)) {
   const original = requireRegistration(harness, "codex");
   original.info = {
     ...original.info,
@@ -90,6 +83,11 @@ function fixture(
     },
   };
   const f = seedThreadFixture(harness, { thread: { providerId: "codex" } });
+  harness.db
+    .update(hostDaemonSessions)
+    .set({ instanceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" })
+    .where(eq(hostDaemonSessions.id, f.session.id))
+    .run();
   seedPrimaryHost(harness.deps, f.host.id);
   const rpc = registerHostRpcResponder(harness, {
     hostId: f.host.id,
@@ -126,7 +124,10 @@ function row(harness: TestAppHarness, runId: string) {
   return run;
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  keeper.reset();
+  vi.restoreAllMocks();
+});
 
 describe("private owner profile sign-in service", () => {
   it("keeps capability disabled by default before any native request", async () => {
@@ -144,9 +145,9 @@ describe("private owner profile sign-in service", () => {
   it("rejects extra public tuple fields and an unexpected host before native admission", async () => {
     await withTestHarness(async (harness) => {
       const f = fixture(harness);
-      await expect(
-        f.service.start({ ...f.args, ...{ bridgeEpoch } }),
-      ).rejects.toMatchObject({ body: { code: "invalid_request" } });
+      await expect(f.service.start({ ...f.args, ...{ bridgeEpoch } })).rejects.toMatchObject({
+        body: { code: "invalid_request" },
+      });
       await expect(
         f.service.start({ ...f.args, expectedHostId: "unexpected-host" }),
       ).rejects.toMatchObject({
@@ -155,9 +156,7 @@ describe("private owner profile sign-in service", () => {
       expect(f.rpc.requests).toHaveLength(0);
       expect(
         harness.db.$client
-          .prepare(
-            "SELECT COUNT(*) AS count FROM provider_account_profile_auth_runs",
-          )
+          .prepare("SELECT COUNT(*) AS count FROM provider_account_profile_auth_runs")
           .get(),
       ).toEqual({ count: 0 });
     });
@@ -201,10 +200,7 @@ describe("private owner profile sign-in service", () => {
     await withTestHarness(async (harness) => {
       const f = fixture(harness);
       const result = await f.service.start(f.args);
-      harness.db
-        .delete(environments)
-        .where(eq(environments.id, f.environment.id))
-        .run();
+      harness.db.delete(environments).where(eq(environments.id, f.environment.id)).run();
       expect(await f.service.start(f.args)).toMatchObject({
         runId: result.runId,
         state: "waiting",
@@ -255,11 +251,9 @@ describe("private owner profile sign-in service", () => {
         type: "provider.profile.signin.status",
       });
       expect(transport.mock.calls).toHaveLength(3);
-      expect(
-        transport.mock.calls.every(
-          ([args]) => args.expectedSessionId === f.session.id,
-        ),
-      ).toBe(true);
+      expect(transport.mock.calls.every(([args]) => args.expectedSessionId === f.session.id)).toBe(
+        true,
+      );
     });
   });
   it("suppresses a prompt after an environment moves and cancels the original host", async () => {
@@ -283,7 +277,11 @@ describe("private owner profile sign-in service", () => {
         state: "cancelled",
         quiescent: true,
       });
-      expect(f.rpc.requests.at(-1)?.command).toMatchObject({
+      expect(
+        f.rpc.requests
+          .filter((request) => request.command.type === "provider.profile.signin.cancel")
+          .at(-1)?.command,
+      ).toMatchObject({
         type: "provider.profile.signin.cancel",
         hostId: f.host.id,
         hostSessionId: f.session.id,
@@ -305,8 +303,7 @@ describe("private owner profile sign-in service", () => {
       await expect(f.service.start(f.args)).rejects.toMatchObject({
         body: {
           code: "provider_profile_signin_unavailable",
-          message:
-            "Profile sign-in is unavailable or requires explicit recovery",
+          message: "Profile sign-in is unavailable or requires explicit recovery",
         },
       });
       const replay = await f.service.start(f.args);
@@ -347,22 +344,19 @@ describe("private owner profile sign-in service", () => {
     await withTestHarness(async (harness) => {
       const f = fixture(harness, (request) => {
         if (request.command.type === "provider.profile.signin.start")
-          return {
-            ok: true,
-            result: {
-              runId: request.command.runId,
-              generation: request.command.generation,
-              bridgeEpoch: request.command.bridgeEpoch,
-              profileId: request.command.profileId,
-              deadlineAt: request.command.deadlineAt,
-              state: "waiting",
-              quiescent: false,
-              prompt: {
-                ...prompt,
-                verificationUrl: "https://invalid.example/" + canary,
-              },
+          return keeper.operation(request.command, {
+            runId: request.command.runId,
+            generation: request.command.generation,
+            bridgeEpoch: request.command.bridgeEpoch,
+            profileId: request.command.profileId,
+            deadlineAt: request.command.deadlineAt,
+            state: "waiting",
+            quiescent: false,
+            prompt: {
+              ...prompt,
+              verificationUrl: "https://invalid.example/" + canary,
             },
-          };
+          });
         return answer(request);
       });
       let failure: unknown;
@@ -395,7 +389,8 @@ describe("private owner profile sign-in service", () => {
       });
       expect(f.rpc.requests).toHaveLength(1);
       const replay = await f.service.start(f.args);
-      expect(replay.state).toBe("failed");
+      expect(replay.state).toBe("uncertain");
+      expect(row(harness, replay.runId).releasedAt).toBeNull();
       expect(row(harness, replay.runId).dispatchClaimedAt).toBeNull();
     });
   });
@@ -404,25 +399,20 @@ describe("private owner profile sign-in service", () => {
       const f = fixture(harness, (request) => {
         const result = answer(request);
         if (request.command.type === "provider.profile.signin.status")
-          return {
-            ok: true,
-            result: {
-              runId: "wrong-run",
-              generation: request.command.generation,
-              bridgeEpoch: request.command.bridgeEpoch,
-              profileId: request.command.profileId,
-              deadlineAt: request.command.deadlineAt,
-              state: "waiting",
-              quiescent: false,
-              prompt,
-            },
-          };
+          return keeper.operation(request.command, {
+            runId: "wrong-run",
+            generation: request.command.generation,
+            bridgeEpoch: request.command.bridgeEpoch,
+            profileId: request.command.profileId,
+            deadlineAt: request.command.deadlineAt,
+            state: "waiting",
+            quiescent: false,
+            prompt,
+          });
         return result;
       });
       const result = await f.service.start(f.args);
-      await expect(
-        f.service.status({ runId: result.runId }),
-      ).rejects.toMatchObject({
+      await expect(f.service.status({ runId: result.runId })).rejects.toMatchObject({
         body: { code: "provider_profile_signin_unavailable" },
       });
       expect(row(harness, result.runId)).toMatchObject({
@@ -452,9 +442,7 @@ describe("private owner profile sign-in service", () => {
         return answer(request, "awaiting_capture");
       });
       const result = await f.service.start(f.args);
-      await expect(
-        f.service.capture({ runId: result.runId }),
-      ).rejects.toMatchObject({
+      await expect(f.service.capture({ runId: result.runId })).rejects.toMatchObject({
         body: { code: "provider_profile_signin_unavailable" },
       });
       expect(row(harness, result.runId)).toMatchObject({
@@ -462,9 +450,7 @@ describe("private owner profile sign-in service", () => {
         releasedAt: null,
         capturedBindingId: null,
       });
-      expect(
-        harness.db.select().from(providerAccountBindings).all(),
-      ).toHaveLength(0);
+      expect(harness.db.select().from(providerAccountBindings).all()).toHaveLength(0);
     });
   });
   it("does not return a late waiting prompt after cancellation wins", async () => {
@@ -473,14 +459,13 @@ describe("private owner profile sign-in service", () => {
       const response = deferred<HostRpcHandlerResult>();
       const f = fixture(harness, (request) => {
         if (request.command.type === "provider.profile.signin.start") {
+          keeper.prepareBinding(request.command);
           reached.resolve(request);
           return response.promise;
         }
         return answer(
           request,
-          request.command.type === "provider.profile.signin.cancel"
-            ? "cancelled"
-            : "waiting",
+          request.command.type === "provider.profile.signin.cancel" ? "cancelled" : "waiting",
         );
       });
       const start = f.service.start(f.args);
@@ -501,7 +486,7 @@ describe("private owner profile sign-in service", () => {
       expect(await f.service.start(f.args)).not.toHaveProperty("prompt");
     });
   });
-  it("quarantines a previous server epoch and reconciles only the same frozen run by explicit status", async () => {
+  it("quarantines a previous server epoch and cleans the same frozen run without adopting its native owner", async () => {
     await withTestHarness(async (harness) => {
       const f = fixture(harness);
       const result = await f.service.start(f.args);
@@ -521,14 +506,23 @@ describe("private owner profile sign-in service", () => {
         runId: result.runId,
         state: "uncertain",
       });
-      expect(await restarted.status({ runId: result.runId })).toMatchObject({
-        state: "waiting",
-        prompt,
+      const recovered = await restarted.status({ runId: result.runId });
+      expect(recovered).toMatchObject({
+        runId: result.runId,
+        generation: result.generation,
+        deadlineAt: result.deadlineAt,
+        state: "failed",
+        quiescent: true,
       });
+      expect(recovered).not.toHaveProperty("prompt");
       expect(
         f.rpc.requests.filter(
-          (request) =>
-            request.command.type === "provider.profile.signin.context",
+          (request) => request.command.type === "provider.profile.signin.cleanup",
+        ),
+      ).toHaveLength(1);
+      expect(
+        f.rpc.requests.filter(
+          (request) => request.command.type === "provider.profile.signin.context",
         ),
       ).toHaveLength(1);
       expect(
@@ -547,9 +541,7 @@ describe("private owner profile sign-in service", () => {
         .set({ leaseExpiresAt: Date.now() - 1 })
         .where(eq(hostDaemonSessions.id, f.session.id))
         .run();
-      await expect(
-        f.service.status({ runId: result.runId }),
-      ).rejects.toMatchObject({
+      await expect(f.service.status({ runId: result.runId })).rejects.toMatchObject({
         body: { code: "provider_profile_signin_unavailable" },
       });
       expect(f.rpc.requests).toHaveLength(2);
@@ -568,9 +560,7 @@ describe("private owner profile sign-in service", () => {
         state: "awaiting_capture",
         quiescent: true,
       });
-      expect(
-        harness.db.select().from(providerAccountBindings).all(),
-      ).toHaveLength(0);
+      expect(harness.db.select().from(providerAccountBindings).all()).toHaveLength(0);
       const captured = await f.service.capture({ runId: result.runId });
       expect(captured).toMatchObject({
         created: true,
@@ -590,16 +580,11 @@ describe("private owner profile sign-in service", () => {
   });
   it("replays a committed capture after a lost response without a new identity request", async () => {
     await withTestHarness(async (harness) => {
-      const f = fixture(harness, (request) =>
-        answer(request, "awaiting_capture"),
-      );
+      const f = fixture(harness, (request) => answer(request, "awaiting_capture"));
       const result = await f.service.start(f.args);
       const captured = await f.service.capture({ runId: result.runId });
       const requestCount = f.rpc.requests.length;
-      harness.db
-        .delete(environments)
-        .where(eq(environments.id, f.environment.id))
-        .run();
+      harness.db.delete(environments).where(eq(environments.id, f.environment.id)).run();
       f.rpc.unregister();
       const restarted = createProviderProfileSignInService(harness.deps, {
         ownerServerEpoch: nextEpoch,
@@ -620,9 +605,7 @@ describe("private owner profile sign-in service", () => {
           }),
         { behavior: "immediate" },
       );
-      await expect(
-        restarted.capture({ runId: result.runId }),
-      ).rejects.toMatchObject({
+      await expect(restarted.capture({ runId: result.runId })).rejects.toMatchObject({
         body: { code: "provider_profile_signin_unavailable" },
       });
       expect(f.rpc.requests).toHaveLength(requestCount);
@@ -657,9 +640,7 @@ describe("private owner profile sign-in service", () => {
       );
       response.resolve(answer(request));
       await rejection;
-      expect(
-        harness.db.select().from(providerAccountBindings).all(),
-      ).toHaveLength(0);
+      expect(harness.db.select().from(providerAccountBindings).all()).toHaveLength(0);
       expect(row(harness, result.runId)).toMatchObject({
         phase: "closing",
         captureClaimToken: null,

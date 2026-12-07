@@ -12,6 +12,11 @@
       "source": "./src/test/index.ts",
       "types": "./src/test/index.ts",
       "default": "./src/test/index.ts"
+    },
+    "./internal-auth-keeper-recovery": {
+      "source": "./src/runtime-auth-keeper-recovery.ts",
+      "types": "./src/runtime-auth-keeper-recovery.ts",
+      "default": "./src/runtime-auth-keeper-recovery.ts"
     }
   },
   "types": "./src/index.ts",

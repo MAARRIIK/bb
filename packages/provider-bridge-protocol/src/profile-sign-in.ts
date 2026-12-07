@@ -1,17 +1,9 @@
+import { internalProviderAuthKeeperNativeAdmissionSchema } from "@bb/domain/internal-provider-auth-keeper";
 import { providerAccountProfileIdSchema } from "@bb/domain";
 import { z } from "zod";
 
-export const providerProfileSignInAdmissionSchema = z.strictObject({
-  hostId: z.string().min(1).max(256),
-  hostSessionId: z.string().min(1).max(256),
-  providerId: z.literal("codex"),
-  profileId: providerAccountProfileIdSchema,
-  profileFingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
-  runId: z.string().min(1).max(256),
-  generation: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  bridgeEpoch: z.string().uuid(),
-  deadlineAt: z.number().int().nonnegative(),
-});
+export const providerProfileSignInAdmissionSchema =
+  internalProviderAuthKeeperNativeAdmissionSchema;
 export const providerProfileSignInContextParamsSchema = z.strictObject({
   providerId: z.literal("codex"),
   profileId: providerAccountProfileIdSchema,

@@ -20,6 +20,7 @@ import { runtimeErrorLogFields } from "../services/lib/error-log-fields.js";
 import {
   getInactiveSessionLogFields,
   requireAuthorizedOpenSession,
+  requireAuthorizedCredentialSession,
 } from "../internal/session-state.js";
 import {
   handleDaemonSessionResumeExpired,
@@ -107,11 +108,12 @@ export async function validateDaemonWebSocket(
     deps,
     args.authorizationHeader,
   );
+  const session = requireAuthorizedCredentialSession(deps.db, {
+    hostId: verified.hostId,
+    credentialEnrollmentId: verified.keyId,
+    sessionId,
+  });
   if (resumeFrom === null) {
-    const session = requireAuthorizedOpenSession(deps.db, {
-      hostId: verified.hostId,
-      sessionId,
-    });
     return { hostId: session.hostId, kind: "open", sessionId: session.id };
   }
 

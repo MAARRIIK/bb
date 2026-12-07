@@ -184,6 +184,43 @@ function isPinnedProfileSignInCancellation(
   );
 }
 
+function isPinnedProfileSignInRecoveryCleanup(
+  deps: WorkSessionDeps,
+  args: CallHostOnlineRpcArgs<HostDaemonRpcCommand>,
+): boolean {
+  const command = args.command;
+  if (
+    (command.type !== "provider.profile.signin.discover" &&
+      command.type !== "provider.profile.signin.cleanup" &&
+      command.type !== "provider.profile.signin.retirement_ack" &&
+      command.type !== "provider.profile.signin.prepare_cleanup") ||
+    args.expectedSessionId === undefined ||
+    !isHostCleanupAllowed(deps, args.hostId) ||
+    command.currentAuthority.hostId !== args.hostId ||
+    command.currentAuthority.currentHostSessionId !== args.expectedSessionId
+  )
+    return false;
+  const host = getHost(deps.db, args.hostId);
+  const session = getSessionById(deps.db, {
+    sessionId: args.expectedSessionId,
+  });
+  return (
+    host !== null &&
+    host.phase === "removing" &&
+    host.destroyedAt === null &&
+    session !== null &&
+    session.hostId === host.id &&
+    session.status === "active" &&
+    session.closedAt === null &&
+    session.leaseExpiresAt > Date.now() &&
+    session.credentialEnrollmentId !== null &&
+    session.credentialEnrollmentId ===
+      command.currentAuthority.currentEnrollmentId &&
+    session.instanceId === command.currentAuthority.currentDaemonIncarnation &&
+    deps.hub.getDaemonSessionIdForHost(host.id) === session.id
+  );
+}
+
 function assertHostActiveForRead(
   deps: WorkSessionDeps,
   args: CallHostOnlineRpcArgs<HostDaemonRpcCommand>,
@@ -191,6 +228,7 @@ function assertHostActiveForRead(
   if (
     isCleanupRpc(deps, args) ||
     isPinnedProfileSignInCancellation(deps, args) ||
+    isPinnedProfileSignInRecoveryCleanup(deps, args) ||
     args.command.type === "thread.stop" ||
     args.command.type === "thread.storage.delete" ||
     args.command.type === "environment.hook.cancel" ||

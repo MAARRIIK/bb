@@ -46,6 +46,7 @@ import type {
 import type { FetchFn } from "./server-client.js";
 import type { CreateReconnectingWebSocket } from "./server-connection.js";
 import type { ReconnectingWebSocketLike } from "./server-connection-support.js";
+import { ProviderProfileSignIn } from "./provider-profile-sign-in.js";
 import { MACHINE_SUSPENSION_MARKER } from "./suspension-marker.js";
 
 interface RecordedFetchRequest {
@@ -145,6 +146,7 @@ function createFetchRecorder(
       return Response.json(
         {
           sessionId,
+          credentialEnrollmentId: "fixture-authenticated-credential-key-id",
           idleProviderSessionTimeoutMinutes: 30,
           agentCpuPriority: args.agentCpuPriority ?? false,
           machineEnvironment: {
@@ -482,6 +484,20 @@ async function createAppFixture(
 }
 
 describe("createHostDaemonApp", () => {
+  it("passes the authenticated session credential identity into profile cleanup authority without reconstructing it", async () => {
+    const setSession = vi.spyOn(ProviderProfileSignIn.prototype, "setSession");
+    const { app } = await createAppFixture();
+    try {
+      await app.connection.start();
+      expect(setSession).toHaveBeenCalledWith({
+        sessionId: "session-app-test",
+        credentialEnrollmentId: "fixture-authenticated-credential-key-id",
+      });
+    } finally {
+      await app.daemon.shutdown("test", 0);
+      setSession.mockRestore();
+    }
+  });
   it("installs machine variables into the daemon and child processes before work, then removes overrides live", async () => {
     vi.stubEnv("MACHINE_DAEMON_TEST", "original");
     let socket: ReconnectingWebSocketLike | undefined;

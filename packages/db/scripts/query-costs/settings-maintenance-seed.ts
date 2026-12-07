@@ -69,13 +69,7 @@ const LEGACY_COMMAND_OUTPUTS = 200;
 const LEGACY_HISTORY_FRACTION = 0.9;
 
 export const COPY_BATCH_ROWS = 10;
-export const PLUGIN_IDS = [
-  "github-pr-status",
-  "linear",
-  "approvals",
-  "forms",
-  "slack",
-] as const;
+export const PLUGIN_IDS = ["github-pr-status", "linear", "approvals", "forms", "slack"] as const;
 export const BUSIEST_PLUGIN_ID = PLUGIN_IDS[0];
 export const PROVIDER_IDS = [
   "provider-a",
@@ -175,8 +169,7 @@ export interface SettingsMaintenanceSeed {
   catalogFetchedAt: number;
 }
 
-const LEGACY_IMAGE_RESULT =
-  "iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAYAAAD0eNT6".repeat(1_000);
+const LEGACY_IMAGE_RESULT = "iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAYAAAD0eNT6".repeat(1_000);
 
 export const RETAINED_OUTPUT_VALUE = Array.from(
   { length: 700 },
@@ -190,14 +183,10 @@ function pick<T>(values: readonly T[], index: number): T {
   return value;
 }
 
-function appendTransaction(
-  db: DbConnection,
-  rows: AppendStoredThreadEventArgs[],
-): number[] {
-  return db.transaction(
-    (tx) => appendStoredThreadEventsInTransaction(tx, rows),
-    { behavior: "immediate" },
-  );
+function appendTransaction(db: DbConnection, rows: AppendStoredThreadEventArgs[]): number[] {
+  return db.transaction((tx) => appendStoredThreadEventsInTransaction(tx, rows), {
+    behavior: "immediate",
+  });
 }
 
 function rateLimitEvent(
@@ -324,9 +313,7 @@ function seedRateLimitThread(
         },
       );
       if (index % LEGACY_IMAGE_TURN_INTERVAL === 0) {
-        rows.push(
-          legacyImageGenerationEvent(thread.id, providerThreadId, index),
-        );
+        rows.push(legacyImageGenerationEvent(thread.id, providerThreadId, index));
       }
     }
     latestSequence = appendTransaction(db, rows).at(-1) ?? latestSequence;
@@ -334,22 +321,14 @@ function seedRateLimitThread(
   const imageEventIds = db
     .select({ id: events.id })
     .from(events)
-    .where(
-      and(
-        eq(events.threadId, thread.id),
-        eq(events.type, "provider/unhandled"),
-      ),
-    )
+    .where(and(eq(events.threadId, thread.id), eq(events.type, "provider/unhandled")))
     .orderBy(events.sequence)
     .all()
     .map((row) => row.id);
   return {
     threadId: thread.id,
     latestSequence,
-    legacyImageEventId: pick(
-      imageEventIds,
-      Math.floor(imageEventIds.length / 2),
-    ),
+    legacyImageEventId: pick(imageEventIds, Math.floor(imageEventIds.length / 2)),
   };
 }
 
@@ -382,10 +361,7 @@ function interactionThreadAt(
   index: number,
 ): InteractionThread {
   const neighbors = threads.length - 1;
-  return pick(
-    threads,
-    neighbors === 0 || index % 10 < 6 ? 0 : 1 + (index % neighbors),
-  );
+  return pick(threads, neighbors === 0 || index % 10 < 6 ? 0 : 1 + (index % neighbors));
 }
 
 function approvalPayload(index: number): string {
@@ -448,9 +424,8 @@ function seedPendingInteractions(
   let pendingProviderInteractionId = "";
   let request: ProviderRequestRef | null = null;
   const seededAfterRowid =
-    db.get<{ rowid: number | null }>(
-      sql`SELECT max(rowid) AS rowid FROM pending_interactions`,
-    )?.rowid ?? 0;
+    db.get<{ rowid: number | null }>(sql`SELECT max(rowid) AS rowid FROM pending_interactions`)
+      ?.rowid ?? 0;
   db.transaction((tx) => {
     for (let index = 0; index < settled; index += 1) {
       const origin = index % 5 === 0 ? "plugin" : "provider";
@@ -472,10 +447,7 @@ function seedPendingInteractions(
     }
     for (let index = 0; index < activePlugin; index += 1) {
       const thread = pick(threads, index);
-      const row = createPendingInteraction(
-        tx,
-        interactionInput(thread, settled + index, "plugin"),
-      );
+      const row = createPendingInteraction(tx, interactionInput(thread, settled + index, "plugin"));
       if (index % 4 === 3) {
         setPendingInteractionResolving(tx, {
           id: row.id,
@@ -487,10 +459,7 @@ function seedPendingInteractions(
       const index = settled + activePlugin + offset;
       const input = interactionInput(thread, index, "provider");
       const row = createPendingInteraction(tx, input);
-      if (
-        thread.threadId === fixture.threadId &&
-        input.originKind !== "plugin"
-      ) {
+      if (thread.threadId === fixture.threadId && input.originKind !== "plugin") {
         pendingProviderInteractionId = row.id;
         request = {
           providerId: input.providerId,
@@ -500,8 +469,7 @@ function seedPendingInteractions(
       }
     });
     const now = Date.now();
-    const lastRowid =
-      seededAfterRowid + settled + activePlugin + threads.length;
+    const lastRowid = seededAfterRowid + settled + activePlugin + threads.length;
     tx.update(pendingInteractions)
       .set({ createdAt: sql`${now} - (${lastRowid} - rowid) * 600000` })
       .where(sql`rowid > ${seededAfterRowid}`)
@@ -518,9 +486,7 @@ function seedLegacyCommandOutputs(
   scale: number,
 ): string {
   const candidates = newestFirstCompletions
-    .slice(
-      Math.floor(newestFirstCompletions.length * (1 - LEGACY_HISTORY_FRACTION)),
-    )
+    .slice(Math.floor(newestFirstCompletions.length * (1 - LEGACY_HISTORY_FRACTION)))
     .filter((eventId) => !retained.has(eventId));
   const count = scaled(LEGACY_COMMAND_OUTPUTS, scale);
   const stride = Math.max(1, Math.floor(candidates.length / count));
@@ -568,9 +534,7 @@ function seedRetainedOutputs(
     .filter((_, index) => index % LIVE_RETAINED_OUTPUT_STRIDE === 0);
   const older = commandCompletions.slice(live * LIVE_RETAINED_OUTPUT_STRIDE);
   const stride = Math.max(1, Math.floor(older.length / expired));
-  const expiredIds = older
-    .filter((_, index) => index % stride === 0)
-    .slice(0, expired);
+  const expiredIds = older.filter((_, index) => index % stride === 0).slice(0, expired);
   const now = Date.now();
   db.transaction((tx) => {
     liveIds.forEach((eventId, index) => {
@@ -628,15 +592,12 @@ function seedRetainedOutputs(
   };
 }
 
-function seedClosedSessions(
-  db: DbConnection,
-  hostId: string,
-  scale: number,
-): void {
+function seedClosedSessions(db: DbConnection, hostId: string, scale: number): void {
   const count = scaled(CLOSED_SESSIONS, scale);
   db.transaction(() => {
     for (let index = 0; index < count; index += 1) {
       openSession(db, {
+        credentialEnrollmentId: null,
         hostId,
         instanceId: `instance-${index}`,
         hostName: "query-costs-remote",
@@ -653,12 +614,7 @@ function seedClosedSessions(
       closedAt: sql`${now} - (${count} - rowid) * 3600000`,
       updatedAt: sql`${now} - (${count} - rowid) * 3600000`,
     })
-    .where(
-      and(
-        eq(hostDaemonSessions.hostId, hostId),
-        eq(hostDaemonSessions.status, "closed"),
-      ),
-    )
+    .where(and(eq(hostDaemonSessions.hostId, hostId), eq(hostDaemonSessions.status, "closed")))
     .run();
 }
 
@@ -670,8 +626,7 @@ function catalogModels(providerId: string): string {
       reasoningLevels: ["low", "medium", "high", "xhigh"],
       contextWindow: 258_400,
       supportsImages: index % 2 === 0,
-      description:
-        "A capable model for long-running coding work with tool use and planning.",
+      description: "A capable model for long-running coding work with tool use and planning.",
     })),
   );
 }
@@ -782,32 +737,23 @@ export function keybindingOverrides(): AppKeybindingOverrides {
       },
     },
   ];
-  const pluginCommands: AppKeybindingOverrides = Array.from(
-    { length: 40 },
-    (_, index) => ({
-      command: `plugin:${PLUGIN_IDS[index % PLUGIN_IDS.length]}/command-${index}`,
-      shortcut: {
-        key: String.fromCharCode(97 + (index % 26)),
-        mod: true,
-        meta: false,
-        control: false,
-        alt: index % 2 === 0,
-        shift: index % 3 === 0,
-      },
-    }),
-  );
+  const pluginCommands: AppKeybindingOverrides = Array.from({ length: 40 }, (_, index) => ({
+    command: `plugin:${PLUGIN_IDS[index % PLUGIN_IDS.length]}/command-${index}`,
+    shortcut: {
+      key: String.fromCharCode(97 + (index % 26)),
+      mod: true,
+      meta: false,
+      control: false,
+      alt: index % 2 === 0,
+      shift: index % 3 === 0,
+    },
+  }));
   return [...appCommands, ...pluginCommands];
 }
 
 function uiPreferenceValue(key: string, index: number): string {
-  if (
-    key.endsWith("Order") ||
-    key.endsWith("Groups") ||
-    key.endsWith("Items")
-  ) {
-    return JSON.stringify(
-      Array.from({ length: 40 }, (_, item) => `${key}:${index}:${item}`),
-    );
+  if (key.endsWith("Order") || key.endsWith("Groups") || key.endsWith("Items")) {
+    return JSON.stringify(Array.from({ length: 40 }, (_, item) => `${key}:${index}:${item}`));
   }
   if (key.endsWith("Sections") || key.endsWith("Panels")) {
     return JSON.stringify(PLUGIN_IDS.map((pluginId) => `plugin:${pluginId}`));
@@ -898,9 +844,7 @@ function seedLegacyTables(db: DbConnection, scale: number): void {
       db.$client.exec(
         `CREATE TABLE ${table} (id TEXT PRIMARY KEY NOT NULL, thread_id TEXT, status TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL)`,
       );
-      db.$client.exec(
-        `CREATE INDEX ${table}_thread_idx ON ${table} (thread_id, created_at)`,
-      );
+      db.$client.exec(`CREATE INDEX ${table}_thread_idx ON ${table} (thread_id, created_at)`);
       const insert = db.$client.prepare(
         `INSERT INTO ${table} (id, thread_id, status, payload, created_at) VALUES (?, ?, ?, ?, ?)`,
       );
@@ -929,11 +873,7 @@ export function seedSettingsMaintenance(
   const interactions = seedPendingInteractions(db, fixture, scale);
   const retained = seedRetainedOutputs(db, fixture, scale);
   seedClosedSessions(db, remoteHost.id, scale);
-  const catalogs = seedProviderModelCatalogs(
-    db,
-    [fixture.hostId, remoteHost.id],
-    scale,
-  );
+  const catalogs = seedProviderModelCatalogs(db, [fixture.hostId, remoteHost.id], scale);
   const staleSweepFailureKeys = seedSweepFailures(db, scale);
   seedSettings(db);
   seedLegacyTables(db, scale);

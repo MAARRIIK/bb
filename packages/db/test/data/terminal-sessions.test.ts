@@ -44,10 +44,7 @@ function listVisibleTerminalSessionsByThread(db: TestDb, threadId: string) {
   });
 }
 
-function listThreadlessTerminalSessionsByEnvironment(
-  db: TestDb,
-  environmentId: string,
-) {
+function listThreadlessTerminalSessionsByEnvironment(db: TestDb, environmentId: string) {
   return listTerminalSessions(db, {
     scope: { environmentId, kind: "threadless-environment" },
     visible: false,
@@ -122,10 +119,7 @@ function markEnvironmentTerminalSessionsExited(
   });
 }
 
-function markDaemonTerminalSessionsDisconnected(
-  db: TestDb,
-  args: { daemonSessionId: string },
-) {
+function markDaemonTerminalSessionsDisconnected(db: TestDb, args: { daemonSessionId: string }) {
   return updateTerminalSessions(db, {
     scope: {
       daemonSessionId: args.daemonSessionId,
@@ -138,6 +132,7 @@ function markDaemonTerminalSessionsDisconnected(
 
 function openTestSession(db: TestDb, hostId: string): TestSession {
   return openSession(db, {
+    credentialEnrollmentId: null,
     hostId,
     instanceId: "inst-1",
     hostName: "test-host",
@@ -219,15 +214,12 @@ describe("terminal sessions", () => {
     const threadTerminal = createStartingTerminal(fixture);
     const threadlessTerminal = createStartingThreadlessTerminal(fixture);
 
-    expect(listTerminalSessionsByThread(fixture.db, fixture.thread.id)).toEqual(
-      [expect.objectContaining({ id: threadTerminal.id })],
+    expect(listTerminalSessionsByThread(fixture.db, fixture.thread.id)).toEqual([
+      expect.objectContaining({ id: threadTerminal.id }),
+    ]);
+    expect(listThreadlessTerminalSessionsByEnvironment(fixture.db, fixture.environment.id)).toEqual(
+      [expect.objectContaining({ id: threadlessTerminal.id })],
     );
-    expect(
-      listThreadlessTerminalSessionsByEnvironment(
-        fixture.db,
-        fixture.environment.id,
-      ),
-    ).toEqual([expect.objectContaining({ id: threadlessTerminal.id })]);
   });
 
   it("marks only the expected starting daemon session running", () => {
@@ -271,16 +263,14 @@ describe("terminal sessions", () => {
     });
 
     expect(running).toBeNull();
-    expect(listTerminalSessionsByThread(fixture.db, fixture.thread.id)).toEqual(
-      [
-        expect.objectContaining({
-          id: terminal.id,
-          closeReason: "thread-deleted",
-          daemonSessionId: null,
-          status: "exited",
-        }),
-      ],
-    );
+    expect(listTerminalSessionsByThread(fixture.db, fixture.thread.id)).toEqual([
+      expect.objectContaining({
+        id: terminal.id,
+        closeReason: "thread-deleted",
+        daemonSessionId: null,
+        status: "exited",
+      }),
+    ]);
   });
 
   it("marks a terminal dirty on first user input only", () => {
@@ -304,14 +294,12 @@ describe("terminal sessions", () => {
       updatedAt: 10,
     });
     expect(secondInput).toBeNull();
-    expect(listTerminalSessionsByThread(fixture.db, fixture.thread.id)).toEqual(
-      [
-        expect.objectContaining({
-          id: terminal.id,
-          lastUserInputAt: 10,
-        }),
-      ],
-    );
+    expect(listTerminalSessionsByThread(fixture.db, fixture.thread.id)).toEqual([
+      expect.objectContaining({
+        id: terminal.id,
+        lastUserInputAt: 10,
+      }),
+    ]);
   });
 
   it("does not resurrect a terminal exited by environment destruction", () => {
@@ -332,16 +320,14 @@ describe("terminal sessions", () => {
     });
 
     expect(running).toBeNull();
-    expect(listTerminalSessionsByThread(fixture.db, fixture.thread.id)).toEqual(
-      [
-        expect.objectContaining({
-          id: terminal.id,
-          closeReason: "environment-destroyed",
-          daemonSessionId: null,
-          status: "exited",
-        }),
-      ],
-    );
+    expect(listTerminalSessionsByThread(fixture.db, fixture.thread.id)).toEqual([
+      expect.objectContaining({
+        id: terminal.id,
+        closeReason: "environment-destroyed",
+        daemonSessionId: null,
+        status: "exited",
+      }),
+    ]);
   });
 
   it("does not resurrect a terminal disconnected from its daemon session", () => {
@@ -361,15 +347,13 @@ describe("terminal sessions", () => {
     });
 
     expect(running).toBeNull();
-    expect(listTerminalSessionsByThread(fixture.db, fixture.thread.id)).toEqual(
-      [
-        expect.objectContaining({
-          id: terminal.id,
-          daemonSessionId: null,
-          status: "disconnected",
-        }),
-      ],
-    );
+    expect(listTerminalSessionsByThread(fixture.db, fixture.thread.id)).toEqual([
+      expect.objectContaining({
+        id: terminal.id,
+        daemonSessionId: null,
+        status: "disconnected",
+      }),
+    ]);
   });
 
   it("lists starting, running, and disconnected terminals as visible", () => {
@@ -423,21 +407,15 @@ describe("terminal sessions", () => {
       title: "Exited terminal",
     });
 
-    expect(
-      listVisibleTerminalSessionsByThread(fixture.db, fixture.thread.id),
-    ).toEqual(
+    expect(listVisibleTerminalSessionsByThread(fixture.db, fixture.thread.id)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: starting.id }),
         expect.objectContaining({ id: running.id }),
         expect.objectContaining({ id: disconnected.id }),
       ]),
     );
-    expect(
-      listVisibleTerminalSessionsByThread(fixture.db, fixture.thread.id),
-    ).toHaveLength(3);
-    expect(
-      listVisibleTerminalSessionsByThread(fixture.db, fixture.thread.id),
-    ).not.toEqual(
+    expect(listVisibleTerminalSessionsByThread(fixture.db, fixture.thread.id)).toHaveLength(3);
+    expect(listVisibleTerminalSessionsByThread(fixture.db, fixture.thread.id)).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ id: exited.id })]),
     );
   });
@@ -457,15 +435,13 @@ describe("terminal sessions", () => {
     });
 
     expect(running).toBeNull();
-    expect(listTerminalSessionsByThread(fixture.db, fixture.thread.id)).toEqual(
-      [
-        expect.objectContaining({
-          id: terminal.id,
-          daemonSessionId: fixture.session.id,
-          status: "starting",
-        }),
-      ],
-    );
+    expect(listTerminalSessionsByThread(fixture.db, fixture.thread.id)).toEqual([
+      expect.objectContaining({
+        id: terminal.id,
+        daemonSessionId: fixture.session.id,
+        status: "starting",
+      }),
+    ]);
   });
 });
 
@@ -587,10 +563,7 @@ describe("pruneExitedTerminalSessions", () => {
     const fixture = setup();
     const { db } = fixture;
     try {
-      const terminalAt = (args: {
-        status: "exited" | "running";
-        updatedAt: number;
-      }) => {
+      const terminalAt = (args: { status: "exited" | "running"; updatedAt: number }) => {
         const terminal = createStartingThreadlessTerminal(fixture);
         db.$client
           .prepare<[string, number, string]>(
@@ -609,14 +582,14 @@ describe("pruneExitedTerminalSessions", () => {
           .map((terminal) => terminal.id)
           .sort();
 
-      expect(
-        pruneExitedTerminalSessions(db, { exitedBefore: 1_000, limit: 2 }),
-      ).toEqual({ deleted: 2 });
+      expect(pruneExitedTerminalSessions(db, { exitedBefore: 1_000, limit: 2 })).toEqual({
+        deleted: 2,
+      });
       expect(remainingIds()).toEqual([old, recent, running].sort());
 
-      expect(
-        pruneExitedTerminalSessions(db, { exitedBefore: 1_000, limit: 2 }),
-      ).toEqual({ deleted: 1 });
+      expect(pruneExitedTerminalSessions(db, { exitedBefore: 1_000, limit: 2 })).toEqual({
+        deleted: 1,
+      });
       expect(remainingIds()).toEqual([recent, running].sort());
     } finally {
       db.$client.close();

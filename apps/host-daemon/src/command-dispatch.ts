@@ -771,6 +771,39 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
     return options.providerProfileSignIn.cancel(command, signal);
   },
 
+  "provider.profile.signin.prepare_cleanup": (command, options, signal) => {
+    if (options.providerProfileSignIn === undefined)
+      throw new ExpectedCommandDispatchError(
+        "provider_profile_signin_unavailable",
+        "Profile sign-in is unavailable",
+      );
+    return options.providerProfileSignIn.prepareCleanup(command, signal);
+  },
+  "provider.profile.signin.discover": (command, options, signal) => {
+    if (options.providerProfileSignIn === undefined)
+      throw new ExpectedCommandDispatchError(
+        "provider_profile_signin_unavailable",
+        "Profile sign-in is unavailable",
+      );
+    return options.providerProfileSignIn.discover(command, signal);
+  },
+  "provider.profile.signin.cleanup": (command, options, signal) => {
+    if (options.providerProfileSignIn === undefined)
+      throw new ExpectedCommandDispatchError(
+        "provider_profile_signin_unavailable",
+        "Profile sign-in is unavailable",
+      );
+    return options.providerProfileSignIn.cleanup(command, signal);
+  },
+  "provider.profile.signin.retirement_ack": (command, options, signal) => {
+    if (options.providerProfileSignIn === undefined)
+      throw new ExpectedCommandDispatchError(
+        "provider_profile_signin_unavailable",
+        "Profile sign-in is unavailable",
+      );
+    return options.providerProfileSignIn.retirementAck(command, signal);
+  },
+
   "desktop.broker.prove": async (command, options) => {
     if (!options.desktopBrowserBroker)
       throw new Error("Desktop browser broker unavailable");

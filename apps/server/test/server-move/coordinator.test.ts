@@ -980,6 +980,7 @@ describe("server move coordinator", () => {
         },
       });
       const session = openSession(harness.db, {
+        credentialEnrollmentId: null,
         hostId: NEW,
         instanceId: "instance-new",
         hostName: "Desktop",

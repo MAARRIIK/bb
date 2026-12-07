@@ -34,11 +34,67 @@ const admission = {
   bridgeEpoch: "12345678-1234-4123-8123-123456789abc",
   deadlineAt: 1234,
 };
+const attemptPinHash = "a".repeat(64);
+const leasePinHash = "b".repeat(64);
+const attemptPin = {
+  version: 1,
+  hostId: admission.hostId,
+  providerId: admission.providerId,
+  profileId: admission.profileId,
+  runId: admission.runId,
+  generation: admission.generation,
+  originalOwnerServerEpoch: "00000000-0000-4000-8000-000000000001",
+  originalHostSessionId: admission.hostSessionId,
+  originalEnrollmentId: "test:key",
+  originalDaemonIncarnation: "00000000-0000-4000-8000-000000000002",
+  deadlineAt: admission.deadlineAt,
+  launchDigest: "c".repeat(64),
+};
+const leasePin = {
+  version: 1,
+  attemptPinHash,
+  leaseId: "00000000-0000-4000-8000-000000000003",
+  keeperIncarnation: "00000000-0000-4000-8000-000000000004",
+  anchorIncarnation: "00000000-0000-4000-8000-000000000005",
+  workerIncarnation: "00000000-0000-4000-8000-000000000006",
+};
+const keeperPins = { attemptPinHash, leasePin, leasePinHash };
+const currentAuthority = {
+  hostId: admission.hostId,
+  currentEnrollmentId: attemptPin.originalEnrollmentId,
+  currentHostSessionId: admission.hostSessionId,
+  currentDaemonIncarnation: attemptPin.originalDaemonIncarnation,
+};
+const cleanupGrant = {
+  grantId: "00000000-0000-4000-8000-000000000007",
+  leaseId: leasePin.leaseId,
+  leasePinHash,
+  originalEnrollmentId: attemptPin.originalEnrollmentId,
+  ...currentAuthority,
+  attemptPinHash,
+  binding: null,
+  expiresAt: 2000,
+};
+const retirementCas = {
+  retirementCasId: "00000000-0000-4000-8000-000000000008",
+  attemptPinHash,
+  leasePinHash,
+  proofRef: { kind: "no-created", id: "00000000-0000-4000-8000-000000000009" },
+  evidenceDigest: "d".repeat(64),
+  cleanupClaimId: cleanupGrant.grantId,
+  appliedAt: 100,
+};
+const resource = { attemptPin, ...keeperPins, currentAuthority };
+
 const types = [
   "provider.profile.signin.context",
   "provider.profile.signin.start",
   "provider.profile.signin.status",
   "provider.profile.signin.cancel",
+  "provider.profile.signin.discover",
+  "provider.profile.signin.cleanup",
+  "provider.profile.signin.retirement_ack",
+  "provider.profile.signin.prepare_cleanup",
 ] as const;
 
 it("uses only private online RPC with no retry, event flush or environment lane", () => {
@@ -57,8 +113,32 @@ it("uses only private online RPC with no retry, event flush or environment lane"
             hostId: admission.hostId,
             hostSessionId: admission.hostSessionId,
             bridgeLaunch: launch,
+            attemptPin,
+            attemptPinHash,
+            renewalAuthority: null,
+            timing: { contextMs: 20000, maxNativeMs: 900000, cleanupMs: 10000 },
           }
-        : { type, ...admission, bridgeLaunch: launch };
+        : type === "provider.profile.signin.discover"
+          ? { type, attemptPin, attemptPinHash, currentAuthority }
+          : type === "provider.profile.signin.cleanup"
+            ? { type, ...resource, cleanupGrant }
+            : type === "provider.profile.signin.prepare_cleanup"
+              ? {
+                  type,
+                  attemptPin,
+                  attemptPinHash,
+                  renewalAuthority: null,
+                  currentAuthority,
+                }
+              : type === "provider.profile.signin.retirement_ack"
+                ? { type, ...resource, retirementCas }
+                : {
+                    type,
+                    ...admission,
+                    attemptPinHash,
+                    leasePinHash,
+                    bridgeLaunch: launch,
+                  };
     expect(hostDaemonOnlineRpcCommandSchema.parse(command)).toEqual(command);
     expect(hostDaemonCommandSchema.safeParse(command).success).toBe(false);
     for (const extra of [
@@ -73,7 +153,7 @@ it("uses only private online RPC with no retry, event flush or environment lane"
         hostDaemonOnlineRpcCommandSchema.safeParse({ ...command, ...extra })
           .success,
       ).toBe(false);
-    for (const key of ["hostId", "hostSessionId", "bridgeLaunch"])
+    for (const key of Object.keys(command))
       expect(
         hostDaemonOnlineRpcCommandSchema.safeParse(
           Object.fromEntries(
@@ -84,17 +164,23 @@ it("uses only private online RPC with no retry, event flush or environment lane"
   }
 });
 
-it("limits context to epoch/fingerprint and all auth receipts to the strict shared raw view", () => {
+it("wraps native context and raw views in strict keeper resource metadata", () => {
   const context =
     hostDaemonCommandRegistry["provider.profile.signin.context"].resultSchema;
   expect(
     context.parse({
-      bridgeEpoch: admission.bridgeEpoch,
-      profileFingerprint: admission.profileFingerprint,
+      context: {
+        bridgeEpoch: admission.bridgeEpoch,
+        profileFingerprint: admission.profileFingerprint,
+      },
+      keeper: keeperPins,
     }),
   ).toEqual({
-    bridgeEpoch: admission.bridgeEpoch,
-    profileFingerprint: admission.profileFingerprint,
+    context: {
+      bridgeEpoch: admission.bridgeEpoch,
+      profileFingerprint: admission.profileFingerprint,
+    },
+    keeper: keeperPins,
   });
   const view = {
     runId: admission.runId,
@@ -111,8 +197,13 @@ it("limits context to epoch/fingerprint and all auth receipts to the strict shar
     "provider.profile.signin.status",
     "provider.profile.signin.cancel",
   ] as const) {
-    expect(hostDaemonCommandRegistry[type].resultSchema.parse(view)).toEqual(
+    const result = {
+      kind: "view",
       view,
+      keeper: { ...keeperPins, bindingAck: null, retirementEvidence: null },
+    };
+    expect(hostDaemonCommandRegistry[type].resultSchema.parse(result)).toEqual(
+      result,
     );
     for (const extra of [
       { token: "secret" },
@@ -128,8 +219,8 @@ it("limits context to epoch/fingerprint and all auth receipts to the strict shar
     ])
       expect(
         hostDaemonCommandRegistry[type].resultSchema.safeParse({
-          ...view,
-          ...extra,
+          ...result,
+          view: { ...view, ...extra },
         }).success,
       ).toBe(false);
   }
@@ -142,17 +233,21 @@ it("round-trips an ephemeral waiting prompt only through its strict signin onlin
     commandType: "provider.profile.signin.status",
     ok: true,
     result: {
-      runId: admission.runId,
-      generation: admission.generation,
-      bridgeEpoch: admission.bridgeEpoch,
-      profileId: admission.profileId,
-      deadlineAt: admission.deadlineAt,
-      state: "waiting",
-      quiescent: false,
-      prompt: {
-        kind: "device-code",
-        verificationUrl: "https://auth.openai.com/codex/device",
-        userCode: "SYNTHETIC-CODE",
+      kind: "view",
+      keeper: { ...keeperPins, bindingAck: null, retirementEvidence: null },
+      view: {
+        runId: admission.runId,
+        generation: admission.generation,
+        bridgeEpoch: admission.bridgeEpoch,
+        profileId: admission.profileId,
+        deadlineAt: admission.deadlineAt,
+        state: "waiting",
+        quiescent: false,
+        prompt: {
+          kind: "device-code",
+          verificationUrl: "https://auth.openai.com/codex/device",
+          userCode: "SYNTHETIC-CODE",
+        },
       },
     },
   };

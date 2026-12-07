@@ -329,7 +329,10 @@ export async function resolveThreadRuntimeCommandConfig(
       disposition === null
         ? null
         : getAgentTeamGraphScope(deps.db, disposition.scopeId);
-    if (disposition !== null && scope === null)
+    if (
+      (disposition !== null && scope === null) ||
+      scope?.compilerVersion === "controller-fanout-v1"
+    )
       throw new ApiError(
         409,
         "agent_team_compiler_unavailable",

@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import {
   check,
   index,
@@ -16,6 +16,647 @@ import {
   agentTeamTaskResults,
   agentTeamTasks,
 } from "./agent-team-schema.js";
+
+type AgentTeamFanoutBudgetReason =
+  | "reworks-per-branch"
+  | "transitions"
+  | "traversals-per-edge"
+  | "visits-per-node"
+  | "tasks"
+  | "control-turns";
+type AgentTeamFanoutFailureFactV1 = {
+  version: 1;
+  reason:
+    | "branch-cancelled"
+    | "rework_disabled"
+    | "budget-exhausted"
+    | "chief-native-failed"
+    | "chief-native-cancelled"
+    | "chief-native-uncertain"
+    | "final-native-failed";
+  sourceDecisionId: string;
+  sourceInputId: string | null;
+  sourceProofHash: string;
+  branchRootDecisionId: string | null;
+  scopeCancelEpoch: number;
+  branchEpoch: number | null;
+  decidedAt: number;
+};
+type AgentTeamFanoutCloseWorkIntentV1 = {
+  version: 1;
+  kind: "launch-failed";
+  operationId: string;
+  cause: AgentTeamFanoutFailureFactV1;
+  chiefLeaseProofHash: string;
+  requestedAt: number;
+  scopeFence: {
+    oldRequestGeneration: number;
+    newRequestGeneration: number;
+    oldOwnerGeneration: number;
+    newOwnerGeneration: number;
+    oldScopeCancelEpoch: number;
+    newScopeCancelEpoch: number;
+  };
+};
+type AgentTeamFanoutNativeSourceV1 = {
+  originalRequestId: string;
+  requestId: string;
+  turnId: string;
+  providerId: string;
+  providerSessionId: string | null;
+  proofHash: string;
+};
+type AgentTeamFanoutRawNativeSourceV1 = AgentTeamFanoutNativeSourceV1 & {
+  eventSequence: number;
+  outputHash: string;
+  outputTruncated: boolean;
+};
+type AgentTeamFanoutReviewNativeSourceV1 = AgentTeamFanoutNativeSourceV1 & {
+  reviewDecisionId: string;
+  inputId: string;
+};
+type AgentTeamFanoutArrivalFactV1 = {
+  branchRootDecisionId: string;
+  branchEpoch: number;
+  currentVisitDecisionId: string;
+  nodeId: string;
+  roleId: string;
+  rawResultId: string;
+  rawInputId: string;
+  verdict: "accepted";
+  businessOutcome: "success" | "failure";
+  selectedReturnEdgeId: string;
+  arrivalReceiptHash: string;
+  rawNativeSource: AgentTeamFanoutRawNativeSourceV1;
+  reviewNativeSource: AgentTeamFanoutReviewNativeSourceV1;
+};
+type AgentTeamFanoutSettledArrivalV1 = Omit<
+  AgentTeamFanoutArrivalFactV1,
+  "reviewNativeSource"
+> & {
+  reviewNativeSource: AgentTeamFanoutReviewNativeSourceV1 & {
+    successfulSettlementProofHash: string;
+  };
+};
+type AgentTeamFanoutFinalSnapshotV1 = {
+  version: 1;
+  businessSpecificationRootDecisionId: string;
+  businessSpecificationHash: string;
+  snapshotHash: string;
+} & (
+  | {
+      kind: "fork";
+      forkReviewDecisionId: string;
+      membershipHash: string;
+      members: (AgentTeamFanoutSettledArrivalV1 & { ordinal: number })[];
+    }
+  | {
+      kind: "prefix";
+      ownerReviewDecisionId: string;
+      source: AgentTeamFanoutSettledArrivalV1;
+    }
+);
+type AgentTeamFanoutControlTokenSpecV1 = {
+  tokenKey: string;
+  owner:
+    | { kind: "fork"; forkReviewDecisionId: string }
+    | { kind: "prefix"; ownerReviewDecisionId: string };
+  capacity: 1;
+  sourceReceiptHash: string;
+  membershipHash: string | null;
+  scopeCancelEpoch: number;
+} & (
+  | {
+      kind: "review";
+      stageDecisionId: string;
+      branchRootDecisionId: string;
+      branchEpoch: number;
+    }
+  | { kind: "final"; branchRootDecisionId: null; branchEpoch: null }
+);
+type AgentTeamFanoutRequestIssuedAdmissionProofV1 = {
+  queuedMessageId: string;
+  inputId: string;
+  executionId: string;
+  originalRequestId: string;
+  requestId: string;
+  providerId: string;
+  providerSessionId: string | null;
+  requestGeneration: number;
+  scopeCancelEpoch: number;
+  readyOrdinal: number;
+  issuedAt: number;
+} & (
+  | {
+      kind: "control";
+      controlDecisionId: string;
+      chiefEpoch: number;
+      branchEpoch: number | null;
+    }
+  | { kind: "stage"; stageDecisionId: string; branchEpoch: number }
+);
+type AgentTeamFanoutControlBindingV1 =
+  | { kind: "decision"; controlDecisionId: string }
+  | {
+      kind: "input";
+      controlDecisionId: string;
+      inputId: string;
+      queuedMessageId: string;
+    };
+type AgentTeamFanoutReleaseProofV1 = {
+  kind:
+    | "not-admitted-owned-review"
+    | "worker-stop-ack"
+    | "input-stop-ack"
+    | "all-members-settled-final";
+  operationId: string;
+  sourceProofHash: string;
+  scopeCancelEpoch: number;
+  branchEpoch: number | null;
+  ownedDecisionId: string;
+  ownedInputId: string | null;
+  settledAt: number;
+};
+type AgentTeamFanoutControlTokenV1 = {
+  spec: AgentTeamFanoutControlTokenSpecV1;
+} & (
+  | {
+      state: "reserved";
+      binding: AgentTeamFanoutControlBindingV1 | null;
+    }
+  | {
+      state: "consumed";
+      admission: AgentTeamFanoutRequestIssuedAdmissionProofV1;
+    }
+  | { state: "released"; release: AgentTeamFanoutReleaseProofV1 }
+);
+type AgentTeamFanoutScopeStateV1 = {
+  version: 1;
+  revision: number;
+  nextReadyOrdinal: number;
+  forkReviewDecisionId: string | null;
+  fairness: {
+    lastAdmitted: {
+      readyOrdinal: number;
+      kind: "bootstrap" | "stage" | "review" | "final";
+      inputId: string;
+      admissionProofHash: string;
+    } | null;
+    controlPreferenceUsed: boolean;
+  };
+  aggregateFailure: AgentTeamFanoutFailureFactV1 | null;
+  closeWorkIntent: AgentTeamFanoutCloseWorkIntentV1 | null;
+  tokens: AgentTeamFanoutControlTokenV1[];
+};
+type AgentTeamFanoutBranchProvenanceV1 = {
+  version: 1;
+  originalBusinessRootDecisionId: string;
+  parentBranchRootDecisionId: null;
+  capturedBranchCancelEpoch: number;
+  inheritedPrefixReworks: number;
+} & (
+  | { kind: "prefix" }
+  | {
+      kind: "fork-member";
+      forkReviewDecisionId: string;
+      ordinal: number;
+      membershipHash: string;
+    }
+);
+type AgentTeamFanoutBranchStopOperationV1 = {
+  version: 1;
+  purpose: "graph-branch";
+  operationId: string;
+  branchRootDecisionId: string;
+  retiredBranchEpoch: number;
+  newBranchEpoch: number;
+  sourceProofHash: string;
+  targetVisitDecisionIds: string[];
+  reviewStopOperationId: string | null;
+  requestedAt: number;
+  state: "requested" | "settled";
+};
+type AgentTeamFanoutBranchStateV1 = {
+  version: 1;
+  revision: number;
+  branchCancelEpoch: number;
+  currentVisitDecisionId: string;
+  phase: "open" | "arrived" | "cancel-pending" | "settled";
+  arrival: {
+    fact: AgentTeamFanoutArrivalFactV1;
+    successfulReviewSettlementProofHash: string | null;
+  } | null;
+  failure: AgentTeamFanoutFailureFactV1 | null;
+  stop: AgentTeamFanoutBranchStopOperationV1 | null;
+};
+type AgentTeamFanoutBranchReviewStopReceiptV1 = {
+  version: 1;
+  purpose: "graph-branch-review";
+  stopOperationId: string;
+  scopeId: string;
+  forkReviewDecisionId: string | null;
+  branchRootDecisionId: string;
+  retiredBranchEpoch: number;
+  newBranchEpoch: number;
+  reviewDecisionId: string;
+  inputId: string;
+  queuedMessageId: string;
+  queuedContentHash: string;
+  chiefExecutionId: string;
+  chiefEpoch: number;
+  originalRequestId: string;
+  currentRequestId: string;
+  turnId: string | null;
+  providerId: string;
+  providerSessionId: string | null;
+  aimedAt: { turnId: string | null; requestIds: string[] };
+  requestedAt: number;
+  coreStopMarker: {
+    requestedAt: number;
+    reason: string;
+    purposeOwnerHash: string;
+  };
+  state: "requested" | "settled";
+  settlement: {
+    commandExecutionId: string;
+    sourceProofHash: string;
+    providerCheckpointId: string | null;
+    settledAt: number;
+  } | null;
+};
+type AgentTeamFanoutActivationIntentV1 = {
+  decisionId: string;
+  queuedMessageId: string;
+  payloadHash: string;
+  ownerSourceHash: string;
+  readyOrdinal: number;
+} & (
+  | { kind: "bootstrap"; chiefEpoch: number }
+  | {
+      kind: "stage";
+      branchRootDecisionId: string;
+      branchEpoch: number;
+      stageDecisionId: string;
+    }
+  | {
+      kind: "review";
+      branchRootDecisionId: string;
+      branchEpoch: number;
+      chiefEpoch: number;
+      tokenKey: string | null;
+    }
+  | {
+      kind: "final";
+      chiefEpoch: number;
+      tokenKey: string;
+      snapshot: AgentTeamFanoutFinalSnapshotV1;
+      currentChiefSourceProofHash: string;
+      currentChiefInputId: string;
+      currentChiefResultId: string;
+    }
+);
+type AgentTeamFanoutAdmissionLeaseV1 = {
+  version: 1;
+  intent: AgentTeamFanoutActivationIntentV1;
+  intentHash: string;
+  binding: {
+    inputId: string | null;
+    queuedMessageId: string | null;
+    executionId: string;
+    readyOrdinal: number;
+  };
+  admission: AgentTeamFanoutRequestIssuedAdmissionProofV1 | null;
+  stop: AgentTeamFanoutBranchReviewStopReceiptV1 | null;
+};
+type AgentTeamFanoutChargesV1 = {
+  transitions: number;
+  tasks: number;
+  controlHolds: number;
+  edgeTraversals: { edgeId: string; units: number }[];
+  nodeVisits: { nodeId: string; units: number }[];
+};
+type AgentTeamFanoutMemberV1 = {
+  edgeId: string;
+  ordinal: number;
+  branchRootDecisionId: string;
+  targetDecisionId: string;
+  nodeId: string;
+  roleId: string;
+  roleHash: string;
+  taskId: string;
+  taskGeneration: 0;
+  threadId: string;
+  queuedMessageId: string;
+  payloadHash: string;
+};
+type AgentTeamFanoutReviewDispositionV1 = {
+  version: 1;
+  sourceStageDecisionId: string;
+  sourceResultId: string;
+  sourceInputId: string;
+  verifierInputId: string;
+  originalBusinessRootDecisionId: string;
+  sourceBranchRootDecisionId: string;
+  sourceBranchEpoch: number;
+  verificationSourceHash: string;
+  decidedAt: number;
+  charges: AgentTeamFanoutChargesV1;
+} & (
+  | {
+      kind: "fork-reserved";
+      verdict: "accepted";
+      trigger: "success" | "failure";
+      selectedEdgeSetHash: string;
+      membershipHash: string;
+      inheritedPrefixReworks: number;
+      members: AgentTeamFanoutMemberV1[];
+      tokenSpecs: AgentTeamFanoutControlTokenSpecV1[];
+    }
+  | {
+      kind: "branch-arrived";
+      verdict: "accepted";
+      trigger: "success" | "failure";
+      edgeId: string;
+      forkReviewDecisionId: string;
+      membershipHash: string;
+      arrival: AgentTeamFanoutArrivalFactV1;
+    }
+  | {
+      kind: "controller-return";
+      verdict: "accepted";
+      trigger: "success" | "failure";
+      edgeId: string;
+      tokenSpec: AgentTeamFanoutControlTokenSpecV1;
+    }
+  | {
+      kind: "rework-reserved";
+      verdict: "rejected";
+      edgeId: string;
+      targetDecisionId: string;
+      nextReworkOrdinal: number;
+      tokenSpec: AgentTeamFanoutControlTokenSpecV1;
+    }
+  | {
+      kind: "exhausted";
+      verdict: "accepted";
+      trigger: "success" | "failure";
+      selectedEdgeSetHash: string;
+      exhaustion: { kind: "budgets"; reasons: AgentTeamFanoutBudgetReason[] };
+    }
+  | {
+      kind: "exhausted";
+      verdict: "rejected";
+      route: null;
+      exhaustion: { kind: "rework_disabled" };
+    }
+  | {
+      kind: "exhausted";
+      verdict: "rejected";
+      edgeId: string;
+      exhaustion: { kind: "budgets"; reasons: AgentTeamFanoutBudgetReason[] };
+    }
+);
+
+type FanoutJsonRule =
+  | "id"
+  | "token"
+  | "hash"
+  | "safe"
+  | "ordinal"
+  | "one"
+  | "null"
+  | "nullable-id"
+  | "nullable-token"
+  | "nullable-safe"
+  | "boolean"
+  | "object"
+  | "nullable-object"
+  | { array: [number, number] }
+  | readonly string[];
+function fanoutJsonPath(path: string) {
+  return sql.raw("'" + path.replaceAll("'", "''") + "'");
+}
+function fanoutJsonField(
+  column: AnySQLiteColumn,
+  path: string,
+  rule: FanoutJsonRule,
+): SQL {
+  const key = fanoutJsonPath(path);
+  const type = sql`json_type(${column}, ${key})`;
+  const value = sql`json_extract(${column}, ${key})`;
+  const text = (max: number) =>
+    sql`${type} IS 'text' AND length(${value}) BETWEEN 1 AND ${sql.raw(String(max))}`;
+  const safe = sql`${type} IS 'integer' AND ${value} BETWEEN 0 AND 9007199254740991`;
+  if (typeof rule === "object") {
+    if ("array" in rule)
+      return sql`${type} IS 'array' AND json_array_length(${column}, ${key}) BETWEEN ${sql.raw(String(rule.array[0]))} AND ${sql.raw(String(rule.array[1]))}`;
+    return sql.join(
+      [
+        sql`${type} IS 'text'`,
+        sql`(${sql.join(
+          rule.map((item) => sql`${value} IS ${fanoutJsonPath(item)}`),
+          sql.raw(" OR "),
+        )})`,
+      ],
+      sql.raw(" AND "),
+    );
+  }
+  if (rule === "id") return text(128);
+  if (rule === "token") return text(512);
+  if (rule === "hash")
+    return sql`${type} IS 'text' AND length(${value}) = 64 AND ${value} NOT GLOB '*[^0-9a-f]*'`;
+  if (rule === "safe") return safe;
+  if (rule === "ordinal")
+    return sql`${type} IS 'integer' AND ${value} BETWEEN 1 AND 9007199254740991`;
+  if (rule === "one") return sql`${type} IS 'integer' AND ${value} IS 1`;
+  if (rule === "null") return sql`${type} IS 'null'`;
+  if (rule === "nullable-id") return sql`(${type} IS 'null' OR (${text(128)}))`;
+  if (rule === "nullable-token")
+    return sql`(${type} IS 'null' OR (${text(512)}))`;
+  if (rule === "nullable-safe") return sql`(${type} IS 'null' OR (${safe}))`;
+  if (rule === "boolean") return sql`(${type} IS 'true' OR ${type} IS 'false')`;
+  if (rule === "object") return sql`${type} IS 'object'`;
+  return sql`(${type} IS 'null' OR ${type} IS 'object')`;
+}
+function fanoutJsonObject(
+  column: AnySQLiteColumn,
+  path: string,
+  fields: Record<string, FanoutJsonRule>,
+): SQL {
+  const key = fanoutJsonPath(path);
+  const checks = Object.entries(fields).map(([field, rule]) =>
+    fanoutJsonField(column, path + "." + field, rule),
+  );
+  const keys = Object.keys(fields).map((field) => fanoutJsonPath("$." + field));
+  return sql`CASE WHEN json_type(${column}, ${key}) IS 'object' THEN ${sql.join(checks, sql.raw(" AND "))} AND json_remove(json_extract(${column}, ${key}), ${sql.join(keys, sql.raw(", "))}) = '{}' ELSE 0 END`;
+}
+function fanoutNullableObject(
+  column: AnySQLiteColumn,
+  path: string,
+  fields: Record<string, FanoutJsonRule>,
+): SQL {
+  return sql`(json_type(${column}, ${fanoutJsonPath(path)}) IS 'null' OR (${fanoutJsonObject(column, path, fields)}))`;
+}
+function fanoutJsonColumn(column: AnySQLiteColumn, check: SQL): SQL {
+  return sql`${column} IS NULL OR CASE WHEN json_valid(${column}) THEN ${check} ELSE 0 END`;
+}
+const fanoutFailureFields = {
+  version: "one",
+  reason: [
+    "branch-cancelled",
+    "rework_disabled",
+    "budget-exhausted",
+    "chief-native-failed",
+    "chief-native-cancelled",
+    "chief-native-uncertain",
+    "final-native-failed",
+  ],
+  sourceDecisionId: "id",
+  sourceInputId: "nullable-id",
+  sourceProofHash: "hash",
+  branchRootDecisionId: "nullable-id",
+  scopeCancelEpoch: "safe",
+  branchEpoch: "nullable-safe",
+  decidedAt: "safe",
+} satisfies Record<string, FanoutJsonRule>;
+const fanoutReceiptFields = {
+  version: "one",
+  sourceStageDecisionId: "id",
+  sourceResultId: "id",
+  sourceInputId: "id",
+  verifierInputId: "id",
+  originalBusinessRootDecisionId: "id",
+  sourceBranchRootDecisionId: "id",
+  sourceBranchEpoch: "safe",
+  verificationSourceHash: "hash",
+  decidedAt: "safe",
+  charges: "object",
+} satisfies Record<string, FanoutJsonRule>;
+function fanoutReceiptShape(column: AnySQLiteColumn): SQL {
+  const accepted = {
+    ...fanoutReceiptFields,
+    verdict: ["accepted"],
+    trigger: ["success", "failure"],
+  } satisfies Record<string, FanoutJsonRule>;
+  const rejected = {
+    ...fanoutReceiptFields,
+    verdict: ["rejected"],
+  } satisfies Record<string, FanoutJsonRule>;
+  const budgets = fanoutJsonObject(column, "$.exhaustion", {
+    kind: ["budgets"],
+    reasons: { array: [1, 6] },
+  });
+  const variants = [
+    fanoutJsonObject(column, "$", {
+      ...accepted,
+      kind: ["fork-reserved"],
+      selectedEdgeSetHash: "hash",
+      membershipHash: "hash",
+      inheritedPrefixReworks: "safe",
+      members: { array: [2, 1000] },
+      tokenSpecs: { array: [3, 1001] },
+    }),
+    fanoutJsonObject(column, "$", {
+      ...accepted,
+      kind: ["branch-arrived"],
+      edgeId: "id",
+      forkReviewDecisionId: "id",
+      membershipHash: "hash",
+      arrival: "object",
+    }),
+    fanoutJsonObject(column, "$", {
+      ...accepted,
+      kind: ["controller-return"],
+      edgeId: "id",
+      tokenSpec: "object",
+    }),
+    fanoutJsonObject(column, "$", {
+      ...rejected,
+      kind: ["rework-reserved"],
+      edgeId: "id",
+      targetDecisionId: "id",
+      nextReworkOrdinal: "ordinal",
+      tokenSpec: "object",
+    }),
+    sql`(${fanoutJsonObject(column, "$", { ...accepted, kind: ["exhausted"], selectedEdgeSetHash: "hash", exhaustion: "object" })}) AND (${budgets})`,
+    sql`(${fanoutJsonObject(column, "$", { ...rejected, kind: ["exhausted"], route: "null", exhaustion: "object" })}) AND (${fanoutJsonObject(column, "$.exhaustion", { kind: ["rework_disabled"] })})`,
+    sql`(${fanoutJsonObject(column, "$", { ...rejected, kind: ["exhausted"], edgeId: "id", exhaustion: "object" })}) AND (${budgets})`,
+  ];
+  return sql`(${sql.join(
+    variants.map((variant) => sql`(${variant})`),
+    sql.raw(" OR "),
+  )}) AND ${fanoutJsonObject(column, "$.charges", { transitions: "safe", tasks: "safe", controlHolds: "safe", edgeTraversals: { array: [0, 1000] }, nodeVisits: { array: [0, 1000] } })} AND (json_extract(${column}, '$.kind') IS NOT 'exhausted' OR (json_extract(${column}, '$.charges.transitions') IS 0 AND json_extract(${column}, '$.charges.tasks') IS 0 AND json_extract(${column}, '$.charges.controlHolds') IS 0 AND json_array_length(${column}, '$.charges.edgeTraversals') IS 0 AND json_array_length(${column}, '$.charges.nodeVisits') IS 0))`;
+}
+function fanoutProvenanceShape(column: AnySQLiteColumn): SQL {
+  const common = {
+    version: "one",
+    originalBusinessRootDecisionId: "id",
+    parentBranchRootDecisionId: "null",
+    capturedBranchCancelEpoch: "safe",
+    inheritedPrefixReworks: "safe",
+  } satisfies Record<string, FanoutJsonRule>;
+  return sql`((${fanoutJsonObject(column, "$", { ...common, kind: ["prefix"] })}) AND json_extract(${column}, '$.inheritedPrefixReworks') IS 0) OR (${fanoutJsonObject(column, "$", { ...common, kind: ["fork-member"], forkReviewDecisionId: "id", ordinal: "safe", membershipHash: "hash" })})`;
+}
+function fanoutAdmissionShape(column: AnySQLiteColumn): SQL {
+  const common = {
+    decisionId: "id",
+    queuedMessageId: "id",
+    payloadHash: "hash",
+    ownerSourceHash: "hash",
+    readyOrdinal: "ordinal",
+  } satisfies Record<string, FanoutJsonRule>;
+  const intents = [
+    fanoutJsonObject(column, "$.intent", {
+      ...common,
+      kind: ["bootstrap"],
+      chiefEpoch: "safe",
+    }),
+    fanoutJsonObject(column, "$.intent", {
+      ...common,
+      kind: ["stage"],
+      branchRootDecisionId: "id",
+      branchEpoch: "safe",
+      stageDecisionId: "id",
+    }),
+    fanoutJsonObject(column, "$.intent", {
+      ...common,
+      kind: ["review"],
+      branchRootDecisionId: "id",
+      branchEpoch: "safe",
+      chiefEpoch: "safe",
+      tokenKey: "nullable-token",
+    }),
+    fanoutJsonObject(column, "$.intent", {
+      ...common,
+      kind: ["final"],
+      chiefEpoch: "safe",
+      tokenKey: "token",
+      snapshot: "object",
+      currentChiefSourceProofHash: "hash",
+      currentChiefInputId: "id",
+      currentChiefResultId: "id",
+    }),
+  ];
+  return sql`${fanoutJsonObject(column, "$", { version: "one", intent: "object", intentHash: "hash", binding: "object", admission: "nullable-object", stop: "nullable-object" })} AND (${sql.join(
+    intents.map((intent) => sql`(${intent})`),
+    sql.raw(" OR "),
+  )}) AND ${fanoutJsonObject(column, "$.binding", { inputId: "nullable-id", queuedMessageId: "nullable-id", executionId: "id", readyOrdinal: "ordinal" })} AND ((json_type(${column}, '$.binding.inputId') IS 'null') = (json_type(${column}, '$.binding.queuedMessageId') IS 'null'))`;
+}
+function fanoutScopeShape(column: AnySQLiteColumn): SQL {
+  return sql`${fanoutJsonObject(column, "$", { version: "one", revision: "safe", nextReadyOrdinal: "ordinal", forkReviewDecisionId: "nullable-id", fairness: "object", aggregateFailure: "nullable-object", closeWorkIntent: "nullable-object", tokens: { array: [0, 1001] } })} AND ${fanoutJsonObject(column, "$.fairness", { lastAdmitted: "nullable-object", controlPreferenceUsed: "boolean" })} AND ${fanoutNullableObject(column, "$.fairness.lastAdmitted", { readyOrdinal: "ordinal", kind: ["bootstrap", "stage", "review", "final"], inputId: "id", admissionProofHash: "hash" })} AND ${fanoutNullableObject(column, "$.aggregateFailure", fanoutFailureFields)} AND ${fanoutNullableObject(column, "$.closeWorkIntent", { version: "one", kind: ["launch-failed"], operationId: "id", cause: "object", chiefLeaseProofHash: "hash", requestedAt: "safe", scopeFence: "object" })}`;
+}
+function fanoutBranchStateShape(column: AnySQLiteColumn): SQL {
+  return fanoutJsonObject(column, "$", {
+    version: "one",
+    revision: "safe",
+    branchCancelEpoch: "safe",
+    currentVisitDecisionId: "id",
+    phase: ["open", "arrived", "cancel-pending", "settled"],
+    arrival: "nullable-object",
+    failure: "nullable-object",
+    stop: "nullable-object",
+  });
+}
 
 export const agentTeamGraphScopes = sqliteTable(
   "agent_team_graph_scopes",
@@ -44,9 +685,13 @@ export const agentTeamGraphScopes = sqliteTable(
         "controller-sequential-v1",
         "controller-sequential-rework-v1",
         "controller-sequential-cycles-v1",
+        "controller-fanout-v1",
       ],
     }),
     compiledPlanHash: text("compiled_plan_hash"),
+    fanoutState: text("fanout_state", {
+      mode: "json",
+    }).$type<AgentTeamFanoutScopeStateV1>(),
     currentControlInputId: text("current_control_input_id").references(
       () => agentTeamManagedInputs.id,
       { onDelete: "no action" },
@@ -94,7 +739,15 @@ export const agentTeamGraphScopes = sqliteTable(
     ),
     check(
       "agent_team_graph_scopes_compiler_check",
-      sql`(${t.graphVersion} = 1 AND ${t.compilerVersion} IS NULL AND ${t.compiledPlanHash} IS NULL AND ${t.currentControlInputId} IS NULL) OR (${t.graphVersion} = 2 AND ${t.compilerVersion} IS NOT NULL AND ${t.compiledPlanHash} IS NOT NULL AND ${t.compilerVersion} IN ('controller-sequential-v1','controller-sequential-rework-v1','controller-sequential-cycles-v1') AND length(${t.compiledPlanHash}) = 64 AND ${t.compiledPlanHash} NOT GLOB '*[^0-9a-f]*')`,
+      sql`(${t.graphVersion} = 1 AND ${t.compilerVersion} IS NULL AND ${t.compiledPlanHash} IS NULL AND ${t.currentControlInputId} IS NULL) OR (${t.graphVersion} = 2 AND ${t.compilerVersion} IS NOT NULL AND ${t.compiledPlanHash} IS NOT NULL AND ${t.compilerVersion} IN ('controller-sequential-v1','controller-sequential-rework-v1','controller-sequential-cycles-v1','controller-fanout-v1') AND length(${t.compiledPlanHash}) = 64 AND ${t.compiledPlanHash} NOT GLOB '*[^0-9a-f]*')`,
+    ),
+    check(
+      "agent_team_graph_scopes_fanout_mode_check",
+      sql`(${t.compilerVersion} IS 'controller-fanout-v1' AND ${t.fanoutState} IS NOT NULL) OR (${t.compilerVersion} IS NOT 'controller-fanout-v1' AND ${t.fanoutState} IS NULL)`,
+    ),
+    check(
+      "agent_team_graph_scopes_fanout_state_check",
+      fanoutJsonColumn(t.fanoutState, fanoutScopeShape(t.fanoutState)),
     ),
     check(
       "agent_team_graph_scopes_hash_check",
@@ -177,6 +830,23 @@ export const agentTeamGraphDecisions = sqliteTable(
         mode: "json",
       },
     ).$type<AgentTeamGraphReviewAcceptedOutcomeDisposition>(),
+    reviewFanoutDisposition: text("review_fanout_disposition", {
+      mode: "json",
+    }).$type<AgentTeamFanoutReviewDispositionV1>(),
+    branchRootDecisionId: text("branch_root_decision_id").references(
+      (): AnySQLiteColumn => agentTeamGraphDecisions.id,
+      { onDelete: "no action" },
+    ),
+    branchProvenance: text("branch_provenance", {
+      mode: "json",
+    }).$type<AgentTeamFanoutBranchProvenanceV1>(),
+    branchState: text("branch_state", {
+      mode: "json",
+    }).$type<AgentTeamFanoutBranchStateV1>(),
+    readyOrdinal: integer("ready_ordinal"),
+    admissionLease: text("admission_lease", {
+      mode: "json",
+    }).$type<AgentTeamFanoutAdmissionLeaseV1>(),
     kind: text("kind", {
       enum: [
         "bootstrap",
@@ -294,6 +964,29 @@ export const agentTeamGraphDecisions = sqliteTable(
     check(
       "agent_team_graph_decisions_review_dispositions_exclusive_check",
       sql`${t.reviewReworkDisposition} IS NULL OR ${t.reviewAcceptedOutcomeDisposition} IS NULL`,
+    ),
+    check(
+      "agent_team_graph_decisions_fanout_receipt_check",
+      sql`${t.reviewFanoutDisposition} IS NULL OR (${t.kind} = 'review' AND ${t.reviewReworkDisposition} IS NULL AND ${t.reviewAcceptedOutcomeDisposition} IS NULL AND ${t.branchRootDecisionId} IS NOT NULL AND ${t.branchProvenance} IS NOT NULL AND (${fanoutJsonColumn(t.reviewFanoutDisposition, fanoutReceiptShape(t.reviewFanoutDisposition))}))`,
+    ),
+    check(
+      "agent_team_graph_decisions_fanout_provenance_check",
+      sql`((${t.branchRootDecisionId} IS NULL) = (${t.branchProvenance} IS NULL)) AND (${fanoutJsonColumn(t.branchProvenance, fanoutProvenanceShape(t.branchProvenance))})`,
+    ),
+    check(
+      "agent_team_graph_decisions_fanout_branch_state_check",
+      sql`${t.branchState} IS NULL OR (${t.branchRootDecisionId} IS ${t.id} AND ${t.targetKind} = 'stage' AND ${t.kind} IN ('controller-dispatch','result-edge') AND (${fanoutJsonColumn(t.branchState, fanoutBranchStateShape(t.branchState))}))`,
+    ),
+    check(
+      "agent_team_graph_decisions_fanout_ready_check",
+      sql`${t.readyOrdinal} IS NULL OR (typeof(${t.readyOrdinal}) IS 'integer' AND ${t.readyOrdinal} BETWEEN 1 AND 9007199254740991)`,
+    ),
+    check(
+      "agent_team_graph_decisions_fanout_admission_check",
+      fanoutJsonColumn(
+        t.admissionLease,
+        fanoutAdmissionShape(t.admissionLease),
+      ),
     ),
     check(
       "agent_team_graph_decisions_generation_check",

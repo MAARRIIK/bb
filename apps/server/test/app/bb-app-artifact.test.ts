@@ -69,6 +69,9 @@ async function writeHostPackage(root: string, readme: string): Promise<void> {
     "bb-parcel-watcher-child.mjs",
     "bb-plugin-host-worker.mjs",
     "bb-provider-bridge-worker.mjs",
+    "bb-provider-auth-bridge-worker.mjs",
+    "bb-runtime-auth-keeper.mjs",
+    "bb-runtime-auth-keeper-anchor.mjs",
     "daemon-bundle.mjs",
   ]) {
     await writeFile(join(root, "host-daemon/dist", fileName), fileName);
@@ -157,6 +160,9 @@ describe("bb-app artifact service (desktop packaging)", () => {
           "package/host-daemon/dist/bb-parcel-watcher-child.mjs",
           "package/host-daemon/dist/bb-plugin-host-worker.mjs",
           "package/host-daemon/dist/bb-provider-bridge-worker.mjs",
+          "package/host-daemon/dist/bb-provider-auth-bridge-worker.mjs",
+          "package/host-daemon/dist/bb-runtime-auth-keeper.mjs",
+          "package/host-daemon/dist/bb-runtime-auth-keeper-anchor.mjs",
           "package/host-daemon/dist/daemon-bundle.mjs",
         ]),
       );

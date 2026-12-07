@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { and, desc, eq, inArray, placeholder, sql } from "drizzle-orm";
 import {
   prepareCachedQuery,
@@ -28,6 +29,7 @@ export interface ListLatestClosedSessionsForHostsArgs {
 export interface OpenSessionInput {
   hostId: string;
   instanceId: string;
+  credentialEnrollmentId: string | null;
   hostName: string;
   dataDir: string;
   protocolVersion: number;
@@ -36,6 +38,12 @@ export interface OpenSessionInput {
 }
 
 export function openSession(db: DbConnection, input: OpenSessionInput) {
+  const credentialEnrollmentId = z
+    .string()
+    .min(1)
+    .max(256)
+    .nullable()
+    .parse(input.credentialEnrollmentId);
   const now = Date.now();
   const id = createHostDaemonSessionId();
 
@@ -47,10 +55,7 @@ export function openSession(db: DbConnection, input: OpenSessionInput) {
       updatedAt: now,
     })
     .where(
-      and(
-        eq(hostDaemonSessions.hostId, input.hostId),
-        eq(hostDaemonSessions.status, "active"),
-      ),
+      and(eq(hostDaemonSessions.hostId, input.hostId), eq(hostDaemonSessions.status, "active")),
     )
     .run();
 
@@ -62,6 +67,7 @@ export function openSession(db: DbConnection, input: OpenSessionInput) {
       id,
       hostId: input.hostId,
       instanceId: input.instanceId,
+      credentialEnrollmentId,
       hostName: input.hostName,
       dataDir: input.dataDir,
       protocolVersion: input.protocolVersion,
@@ -128,9 +134,7 @@ export function getLatestSessionForHost(
       .orderBy(
         desc(hostDaemonSessions.updatedAt),
         desc(hostDaemonSessions.createdAt),
-        desc(
-          sql<number>`CASE WHEN ${hostDaemonSessions.status} = 'active' THEN 1 ELSE 0 END`,
-        ),
+        desc(sql<number>`CASE WHEN ${hostDaemonSessions.status} = 'active' THEN 1 ELSE 0 END`),
         desc(hostDaemonSessions.id),
       )
       .limit(1)
@@ -177,10 +181,7 @@ const prepareGetSessionById = (db: DbQueryConnection) =>
     .where(eq(hostDaemonSessions.id, placeholder("id")))
     .prepare();
 
-export function getSessionById(
-  db: SessionReadConnection,
-  args: GetSessionByIdArgs,
-) {
+export function getSessionById(db: SessionReadConnection, args: GetSessionByIdArgs) {
   return (
     prepareCachedQuery(db, prepareGetSessionById).get({
       id: args.sessionId,
@@ -188,11 +189,7 @@ export function getSessionById(
   );
 }
 
-export function heartbeatSession(
-  db: DbConnection,
-  sessionId: string,
-  leaseExpiresAt: number,
-) {
+export function heartbeatSession(db: DbConnection, sessionId: string, leaseExpiresAt: number) {
   return db.transaction((tx) => {
     const now = Date.now();
     const updated =
@@ -212,19 +209,11 @@ export function heartbeatSession(
   });
 }
 
-export function listActiveSessionIdsForHost(
-  db: SessionReadConnection,
-  hostId: string,
-): string[] {
+export function listActiveSessionIdsForHost(db: SessionReadConnection, hostId: string): string[] {
   return db
     .select({ id: hostDaemonSessions.id })
     .from(hostDaemonSessions)
-    .where(
-      and(
-        eq(hostDaemonSessions.hostId, hostId),
-        eq(hostDaemonSessions.status, "active"),
-      ),
-    )
+    .where(and(eq(hostDaemonSessions.hostId, hostId), eq(hostDaemonSessions.status, "active")))
     .all()
     .map((row) => row.id);
 }
@@ -234,9 +223,7 @@ export interface ActiveSessionHost {
   id: string;
 }
 
-export function listActiveSessionHosts(
-  db: DbQueryConnection,
-): ActiveSessionHost[] {
+export function listActiveSessionHosts(db: DbQueryConnection): ActiveSessionHost[] {
   return db
     .select({ hostId: hostDaemonSessions.hostId, id: hostDaemonSessions.id })
     .from(hostDaemonSessions)

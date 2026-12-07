@@ -147,6 +147,7 @@ function setup(status: ThreadStatus): Setup {
 
 function connectDaemon(db: DbConnection, hub: NotificationHub, hostId: string) {
   const session = openSession(db, {
+    credentialEnrollmentId: null,
     hostId,
     instanceId: `instance-${randomUUID()}`,
     hostName: "Lifecycle Outcome Host",

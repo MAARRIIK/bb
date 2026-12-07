@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { internal_DO_NOT_USE_RuntimeAuthProviderProcessManager as AuthManager } from "@bb/agent-runtime";
@@ -10,7 +9,15 @@ import {
   type HostDaemonBridgeLaunch,
   type HostDaemonOnlineRpcCommand,
 } from "@bb/host-daemon-contract";
+import {
+  INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS,
+  internalProviderAuthKeeperCanonicalJson,
+  internalProviderAuthKeeperHashInput,
+  internalProviderAuthKeeperProofFactHashInput,
+} from "@bb/domain/internal-provider-auth-keeper";
+import { RuntimeAuthKeeperPrivateRecoveryClient } from "@bb/agent-runtime/internal-auth-keeper-recovery";
 import { ProviderProfileSignIn } from "./provider-profile-sign-in.js";
+import { resolveProviderProfileSignInSocketRoot } from "./provider-profile-sign-in-socket-root.js";
 import { CommandRouter } from "./command-router.js";
 import { resolveRuntimeBridgeLaunch } from "./command-dispatch-support.js";
 import { RuntimeManager } from "./runtime-manager.js";
@@ -38,8 +45,16 @@ async function allRecords(path: string): Promise<string> {
   ).join("");
 }
 
-async function fixture(mode = "normal", unknownCleanup = false) {
-  const root = await mkdtemp(join(tmpdir(), "bb-daemon-signin-"));
+async function fixture(
+  mode = "normal",
+  unknownCleanup = false,
+  longDataDir = false,
+) {
+  const baseRoot = await mkdtemp("/tmp/bb-host-signin-");
+  const root = longDataDir
+    ? join(baseRoot, "private-installation-data-" + "x".repeat(60))
+    : baseRoot;
+  if (longDataDir) await mkdir(root, { recursive: true, mode: 0o700 });
   const code = randomUUID(),
     loginId = randomUUID();
   const bytes =
@@ -99,32 +114,108 @@ if(mode==='exit'&&r.method.endsWith('/start'))setImmediate(()=>process.exit(0));
       throw new Error(code);
     }
   }
+  const daemonIncarnation = randomUUID();
+  const credentialEnrollmentId = "actual-fixture-key-issuance";
+  const currentAuthority = {
+    hostId,
+    currentEnrollmentId: credentialEnrollmentId,
+    currentHostSessionId: hostSessionId,
+    currentDaemonIncarnation: daemonIncarnation,
+  };
+  const managers: AuthManager[] = [];
   const helper = new ProviderProfileSignIn({
     hostId,
+    daemonIncarnation,
     dataDir: root,
     resolveBridgeLaunch: (launch) => resolveRuntimeBridgeLaunch(launch, base),
     createManager: (options) => {
       managerOptions.push(options);
       const Manager = unknownCleanup ? UnknownCleanupManager : AuthManager;
-      return new Manager({
+      const manager = new Manager({
         ...options,
-        bridgeNodeEnv: { BB_PROVIDER_BRIDGE_RECORD_DIR: join(root, "record") },
+        bridgeNodeEnv: {
+          HOME: root,
+          USERPROFILE: root,
+          BB_PROVIDER_BRIDGE_RECORD_DIR: join(root, "record"),
+        },
       });
+      managers.push(manager);
+      return manager;
     },
   });
-  helper.setSession(hostSessionId);
+  helper.setSession({ sessionId: hostSessionId, credentialEnrollmentId });
   const router = new CommandRouter({ ...base, providerProfileSignIn: helper });
   onTestFinished(async () => {
     try {
-      await helper.shutdown();
-    } catch (error) {
-      if (!unknownCleanup) throw error;
-      expect(error).toMatchObject({
-        code: "provider_profile_signin_quiescence_unknown",
-      });
+      try {
+        await helper.shutdown();
+      } catch (error) {
+        if (!unknownCleanup) throw error;
+        expect(error).toMatchObject({
+          code: "provider_profile_signin_quiescence_unknown",
+        });
+      }
+      for (const manager of managers) {
+        const metadata = manager.retirementEvidenceForAttempt(attemptPinHash);
+        const evidence = metadata?.retirementEvidence;
+        if (metadata !== null && evidence !== null && evidence !== undefined) {
+          const client = await RuntimeAuthKeeperPrivateRecoveryClient.open({
+            inventoryRoot: join(root, "provider-auth-keepers"),
+            socketRoot: await resolveProviderProfileSignInSocketRoot(
+              () => undefined,
+            ),
+            attemptPin,
+            attemptPinHash,
+            leasePin: metadata.leasePin,
+            leasePinHash: metadata.leasePinHash,
+            currentAuthority,
+          });
+          const fixtureResourceCas = {
+            retirementCasId: randomUUID(),
+            attemptPinHash,
+            leasePinHash: metadata.leasePinHash,
+            proofRef:
+              evidence.kind === "native-retired"
+                ? { kind: evidence.kind, id: evidence.terminalProofId }
+                : {
+                    kind: evidence.kind,
+                    id: evidence.decision.fenceDecisionId,
+                  },
+            evidenceDigest: createHash("sha256")
+              .update(internalProviderAuthKeeperProofFactHashInput(evidence))
+              .digest("hex"),
+            cleanupClaimId: null,
+            appliedAt: Date.now(),
+          };
+          expect(
+            await client.acknowledgeRetirement(fixtureResourceCas),
+          ).toMatchObject({ acknowledged: true });
+        }
+      }
+      await runtimeManager.shutdownAll();
+    } finally {
+      await writeFile(
+        join(baseRoot, "test-resource-retention.json"),
+        JSON.stringify(
+          {
+            baseRoot,
+            dataDir: root,
+            observedAt: Date.now(),
+            testWorkerPid: process.pid,
+            reason:
+              "Native child handles belong to actual keeper; preserve private inventory until scoped external child-exit verification. NOTnativeproof",
+            managerCount: managers.length,
+            attemptPin,
+            attemptPinHash,
+            currentAuthority,
+          },
+          null,
+          2,
+        ) + "\n",
+        { mode: 0o600 },
+      );
+      console.info("Retained host test-only inventory", baseRoot);
     }
-    await runtimeManager.shutdownAll();
-    await rm(root, { recursive: true, force: true });
   });
   const common = {
     hostId,
@@ -132,6 +223,37 @@ if(mode==='exit'&&r.method.endsWith('/start'))setImmediate(()=>process.exit(0));
     providerId: "codex" as const,
     profileId,
     bridgeLaunch: launch,
+  };
+  const attemptPin = {
+    version: 1 as const,
+    hostId,
+    providerId: "codex" as const,
+    profileId,
+    runId: "run-a",
+    generation: 1,
+    originalOwnerServerEpoch: randomUUID(),
+    originalHostSessionId: hostSessionId,
+    originalEnrollmentId: credentialEnrollmentId,
+    originalDaemonIncarnation: daemonIncarnation,
+    deadlineAt: Date.now() + 60_000,
+    launchDigest: createHash("sha256")
+      .update(internalProviderAuthKeeperCanonicalJson(launch))
+      .digest("hex"),
+  };
+  const attemptPinHash = createHash("sha256")
+    .update(
+      internalProviderAuthKeeperHashInput(
+        INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.attempt,
+        attemptPin,
+      ),
+    )
+    .digest("hex");
+  const contextCommand = {
+    ...common,
+    attemptPin,
+    attemptPinHash,
+    renewalAuthority: null,
+    timing: { contextMs: 20000, maxNativeMs: 900000, cleanupMs: 10000 },
   };
   const request = (command: HostDaemonOnlineRpcCommand) =>
     router.handleOnlineRpcRequest({
@@ -142,12 +264,16 @@ if(mode==='exit'&&r.method.endsWith('/start'))setImmediate(()=>process.exit(0));
   const context = async (overrides: Partial<typeof common> = {}) => {
     const result = await request({
       type: "provider.profile.signin.context",
-      ...common,
+      ...contextCommand,
       ...overrides,
     });
     if (!result.ok || result.commandType !== "provider.profile.signin.context")
       throw new Error("Expected fake context");
-    return result.result;
+    return {
+      ...result.result.context,
+      attemptPinHash: result.result.keeper.attemptPinHash,
+      leasePinHash: result.result.keeper.leasePinHash,
+    };
   };
   const operation = async (
     type: Operation,
@@ -158,9 +284,9 @@ if(mode==='exit'&&r.method.endsWith('/start'))setImmediate(()=>process.exit(0));
       type,
       ...common,
       ...scope,
-      runId: "run-a",
-      generation: 1,
-      deadlineAt: Date.now() + 60_000,
+      runId: attemptPin.runId,
+      generation: attemptPin.generation,
+      deadlineAt: attemptPin.deadlineAt,
       ...overrides,
     });
     if (
@@ -185,6 +311,11 @@ if(mode==='exit'&&r.method.endsWith('/start'))setImmediate(()=>process.exit(0));
     context,
     operation,
     common,
+    contextCommand,
+    attemptPin,
+    attemptPinHash,
+    currentAuthority,
+    credentialEnrollmentId,
     managerOptions,
   };
 }
@@ -195,7 +326,10 @@ it("runs four online RPCs through one trusted enrolled auth handle without event
   const start = await f.request(command);
   expect(start).toMatchObject({
     ok: true,
-    result: { state: "waiting", prompt: { userCode: f.code } },
+    result: {
+      kind: "view",
+      view: { state: "waiting", prompt: { userCode: f.code } },
+    },
   });
   const status = await f.request({
     ...command,
@@ -204,15 +338,18 @@ it("runs four online RPCs through one trusted enrolled auth handle without event
   expect(status).toMatchObject({
     ok: true,
     result: {
-      state: "waiting",
-      prompt: { verificationUrl: "https://auth.openai.com/codex/device" },
+      kind: "view",
+      view: {
+        state: "waiting",
+        prompt: { verificationUrl: "https://auth.openai.com/codex/device" },
+      },
     },
   });
   expect(
     await f.request({ ...command, type: "provider.profile.signin.cancel" }),
   ).toMatchObject({
     ok: true,
-    result: { state: "cancelled", quiescent: true },
+    result: { kind: "view", view: { state: "cancelled", quiescent: true } },
   });
   expect(f.fetchPluginHostArtifact).toHaveBeenCalledTimes(1);
   expect(f.managerOptions).toMatchObject([
@@ -245,7 +382,7 @@ it.each([{ hostId: "other-host" }, { hostSessionId: "other-session" }])(
     expect(
       await f.request({
         type: "provider.profile.signin.context",
-        ...f.common,
+        ...f.contextCommand,
         ...override,
       }),
     ).toMatchObject({
@@ -260,14 +397,9 @@ it.each([{ hostId: "other-host" }, { hostSessionId: "other-session" }])(
 it("never resolves or respawns an auth worker for missing or changed admission handles", async () => {
   const f = await fixture();
   const command = await f.operation("provider.profile.signin.start");
-  for (const type of [
-    "provider.profile.signin.status",
-    "provider.profile.signin.cancel",
-  ] as const)
-    expect(await f.request({ ...command, type })).toMatchObject({
-      ok: false,
-      errorCode: "provider_profile_signin_conflict",
-    });
+  expect(
+    await f.request({ ...command, type: "provider.profile.signin.status" }),
+  ).toMatchObject({ ok: false, errorCode: "provider_profile_signin_conflict" });
   expect(await f.request(command)).toMatchObject({ ok: true });
   const calls = await readFile(join(f.root, "calls"), "utf8");
   for (const override of [
@@ -335,6 +467,10 @@ it("sanitizes final router schema failures even when a handler bypasses the nati
       start: bypass,
       status: f.helper.status.bind(f.helper),
       cancel: f.helper.cancel.bind(f.helper),
+      discover: f.helper.discover.bind(f.helper),
+      cleanup: f.helper.cleanup.bind(f.helper),
+      retirementAck: f.helper.retirementAck.bind(f.helper),
+      prepareCleanup: f.helper.prepareCleanup.bind(f.helper),
     },
   });
   onTestFinished(() => base.runtimeManager.shutdownAll());
@@ -365,19 +501,22 @@ it("fences an artifact fetch that returns after the enrolled session changes", a
   });
   const pending = f.request({
     type: "provider.profile.signin.context",
-    ...f.common,
+    ...f.contextCommand,
   });
   await vi.waitFor(() =>
     expect(f.fetchPluginHostArtifact).toHaveBeenCalledTimes(1),
   );
-  f.helper.setSession("replacement-session");
+  f.helper.setSession({
+    sessionId: "replacement-session",
+    credentialEnrollmentId: f.credentialEnrollmentId,
+  });
   release();
   expect(await pending).toMatchObject({ ok: false });
   expect(f.managerOptions).toEqual([]);
   expect(existsSync(join(f.root, "imports"))).toBe(false);
 });
 
-it("retires an old-session writer before new context and drops its delayed prompt", async () => {
+it("drops a delayed old-session prompt and denies replacement without explicit renewal", async () => {
   const f = await fixture("delayed");
   const command = await f.operation("provider.profile.signin.start");
   const fence = f.helper.captureSessionFence();
@@ -385,16 +524,21 @@ it("retires an old-session writer before new context and drops its delayed promp
   await vi.waitFor(() =>
     expect(existsSync(join(f.root, "entered"))).toBe(true),
   );
-  f.helper.setSession("replacement-session");
+  f.helper.setSession({
+    sessionId: "replacement-session",
+    credentialEnrollmentId: f.credentialEnrollmentId,
+  });
   expect(fence()).toBe(false);
   expect(await pending).toMatchObject({ ok: false });
-  await f.context({ hostSessionId: "replacement-session" });
+  await expect(
+    f.context({ hostSessionId: "replacement-session" }),
+  ).rejects.toThrow();
   expect(
     (await readFile(join(f.root, "imports"), "utf8")).trim().split("\n"),
-  ).toHaveLength(2);
+  ).toHaveLength(1);
   expect(
     f.managerOptions.map((options) => options.authScope?.hostSessionId),
-  ).toEqual([hostSessionId, "replacement-session"]);
+  ).toEqual([hostSessionId]);
   expect(
     await f.request({ ...command, type: "provider.profile.signin.cancel" }),
   ).toMatchObject({
@@ -420,15 +564,19 @@ it("does not respawn a lost worker for status or cancellation", async () => {
   expect(f.managerOptions).toHaveLength(1);
 });
 
-it("rejects admission overflow while retaining the earliest exact cancellation handle", async () => {
+it("rejects every changed generation while retaining the original exact cancellation handle", async () => {
   const f = await fixture();
   const command = await f.operation("provider.profile.signin.start");
-  for (let generation = 1; generation <= 256; generation++)
+  expect(await f.request(command)).toMatchObject({ ok: true });
+  for (let generation = 2; generation <= 256; generation++)
     expect(
       await f.request(
         hostDaemonOnlineRpcCommandSchema.parse({ ...command, generation }),
       ),
-    ).toMatchObject({ ok: true });
+    ).toMatchObject({
+      ok: false,
+      errorCode: "provider_profile_signin_conflict",
+    });
   expect(
     await f.request(
       hostDaemonOnlineRpcCommandSchema.parse({ ...command, generation: 257 }),
@@ -436,17 +584,27 @@ it("rejects admission overflow while retaining the earliest exact cancellation h
   ).toMatchObject({ ok: false, errorCode: "provider_profile_signin_conflict" });
   expect(
     await f.request({ ...command, type: "provider.profile.signin.cancel" }),
-  ).toMatchObject({ ok: true, result: { state: "cancelled", generation: 1 } });
+  ).toMatchObject({
+    ok: true,
+    result: { kind: "view", view: { state: "cancelled", generation: 1 } },
+  });
 });
 
 it("retains a global retirement fence when old-session cleanup cannot be confirmed", async () => {
   const f = await fixture("normal", true);
   await f.context();
-  f.helper.setSession("replacement-session");
+  f.helper.setSession({
+    sessionId: "replacement-session",
+    credentialEnrollmentId: f.credentialEnrollmentId,
+  });
+  await expect
+    .poll(() => f.helper.captureSessionFence()(), { timeout: 10000 })
+    .toBe(false);
+  expect(f.helper.captureSessionFence({ recovery: true })()).toBe(true);
   expect(
     await f.request({
       type: "provider.profile.signin.context",
-      ...f.common,
+      ...f.contextCommand,
       hostSessionId: "replacement-session",
     }),
   ).toMatchObject({
@@ -479,4 +637,146 @@ it("retires only the captured worker lease on online request cancellation withou
   ).toHaveLength(1);
   expect(JSON.stringify(f.logger.warn.mock.calls)).not.toContain(f.code);
   expect(f.eventSink.emit).not.toHaveBeenCalled();
+});
+
+it("prepares only cleanup metadata for a dropped first context and proves no-created in the separate exact-grant phase", async () => {
+  const f = await fixture();
+  const prepared = await f.request({
+    type: "provider.profile.signin.prepare_cleanup",
+    attemptPin: f.attemptPin,
+    attemptPinHash: f.attemptPinHash,
+    renewalAuthority: null,
+    currentAuthority: f.currentAuthority,
+  });
+  expect(prepared).toMatchObject({
+    ok: true,
+    commandType: "provider.profile.signin.prepare_cleanup",
+    result: {
+      kind: "prepared-cleanup",
+      attemptPinHash: f.attemptPinHash,
+      bindingObservation: { kind: "observed", binding: null },
+    },
+  });
+  if (
+    !prepared.ok ||
+    prepared.commandType !== "provider.profile.signin.prepare_cleanup" ||
+    prepared.result.kind !== "prepared-cleanup"
+  )
+    throw new Error("Expected actual cleanup allocation metadata");
+  expect(f.fetchPluginHostArtifact).not.toHaveBeenCalled();
+  expect(f.managerOptions).toEqual([]);
+  expect(existsSync(join(f.root, "imports"))).toBe(false);
+  const pins = prepared.result;
+  const fixtureCleanupGrant = {
+    grantId: randomUUID(),
+    hostId,
+    leaseId: pins.leasePin.leaseId,
+    leasePinHash: pins.leasePinHash,
+    originalEnrollmentId: f.attemptPin.originalEnrollmentId,
+    currentEnrollmentId: f.currentAuthority.currentEnrollmentId,
+    currentHostSessionId: f.currentAuthority.currentHostSessionId,
+    currentDaemonIncarnation: f.currentAuthority.currentDaemonIncarnation,
+    attemptPinHash: f.attemptPinHash,
+    binding: null,
+    expiresAt: Date.now() + 10000,
+  };
+  const retired = await f.request({
+    type: "provider.profile.signin.cleanup",
+    attemptPin: f.attemptPin,
+    attemptPinHash: f.attemptPinHash,
+    leasePin: pins.leasePin,
+    leasePinHash: pins.leasePinHash,
+    currentAuthority: f.currentAuthority,
+    cleanupGrant: fixtureCleanupGrant,
+  });
+  expect(retired).toMatchObject({
+    ok: true,
+    result: {
+      kind: "retirement",
+      view: null,
+      keeper: { retirementEvidence: { kind: "no-created" } },
+    },
+  });
+  expect(f.fetchPluginHostArtifact).not.toHaveBeenCalled();
+  expect(f.managerOptions).toEqual([]);
+  expect(existsSync(join(f.root, "imports"))).toBe(false);
+});
+
+it("rejects prepare-cleanup body authority mismatches before creating inventory or provider work", async () => {
+  const f = await fixture();
+  for (const mismatch of [
+    { currentEnrollmentId: "foreign-key" },
+    { currentHostSessionId: "foreign-session" },
+    { currentDaemonIncarnation: randomUUID() },
+    { hostId: "foreign-host" },
+  ]) {
+    const response = await f.request({
+      type: "provider.profile.signin.prepare_cleanup",
+      attemptPin: f.attemptPin,
+      attemptPinHash: f.attemptPinHash,
+      renewalAuthority: null,
+      currentAuthority: { ...f.currentAuthority, ...mismatch },
+    });
+    expect(response).toMatchObject({ ok: false });
+  }
+  expect(existsSync(join(f.root, "provider-auth-keepers"))).toBe(false);
+  expect(f.fetchPluginHostArtifact).not.toHaveBeenCalled();
+  expect(f.managerOptions).toEqual([]);
+});
+
+it("admits the first real profile context for a long installation dataDir through the fixed owned UID socket parent", async () => {
+  const f = await fixture("normal", false, true);
+  expect(
+    Buffer.byteLength(
+      join(
+        f.root,
+        "provider-auth-keeper-sockets",
+        "00000000-0000-4000-8000-000000000000.sock",
+      ),
+    ),
+  ).toBeGreaterThanOrEqual(100);
+  const context = await f.context();
+  expect(context).toMatchObject({
+    profileFingerprint: "a".repeat(64),
+    attemptPinHash: f.attemptPinHash,
+  });
+  const root = await resolveProviderProfileSignInSocketRoot(() => undefined);
+  expect(f.managerOptions[0]?.persistentOwner?.socketRoot).toBe(root);
+  expect(
+    Buffer.byteLength(join(root, "00000000-0000-4000-8000-000000000000.sock")),
+  ).toBeLessThan(100);
+  expect(f.managerOptions[0]?.persistentOwner?.inventoryRoot).toBe(
+    join(f.root, "provider-auth-keepers"),
+  );
+  const discovery = await f.request({
+    type: "provider.profile.signin.discover",
+    attemptPin: f.attemptPin,
+    attemptPinHash: f.attemptPinHash,
+    currentAuthority: f.currentAuthority,
+  });
+  expect(discovery).toMatchObject({
+    ok: true,
+    result: {
+      kind: "found",
+      keeper: {
+        attemptPinHash: f.attemptPinHash,
+        bindingObservation: { kind: "observed", binding: null },
+      },
+    },
+  });
+  const start = await f.operation("provider.profile.signin.start");
+  expect(await f.request(start)).toMatchObject({
+    ok: true,
+    result: { kind: "view", view: { state: "waiting" } },
+  });
+  expect(
+    await f.request({ ...start, type: "provider.profile.signin.cancel" }),
+  ).toMatchObject({
+    ok: true,
+    result: {
+      kind: "view",
+      view: { state: "cancelled", quiescent: true },
+      keeper: { retirementEvidence: { kind: "native-retired" } },
+    },
+  });
 });

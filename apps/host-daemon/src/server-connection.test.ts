@@ -74,6 +74,7 @@ function createSession(args: CreateSessionArgs): HostDaemonSessionOpenResponse {
     connectShares: { generation: 0, ports: [] },
     pluginHostGenerations: [],
     sessionId: args.sessionId,
+    credentialEnrollmentId: "verified-enrollment",
     watchSet: {
       generation: 0,
       threadStorageTargets: [],
@@ -362,6 +363,12 @@ describe("ServerConnection", () => {
       socket.reconnect();
       await vi.waitFor(() => expect(connection.sessionId).toBe("second"));
       expect(openSession).toHaveBeenCalledTimes(2);
+      expect(setSession).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          sessionId: "second",
+          credentialEnrollmentId: "verified-enrollment",
+        }),
+      );
       expect(setSession).toHaveBeenCalledWith(null);
       expect(webSocket.urls.some((url) => url.includes("resumeFrom"))).toBe(
         false,
@@ -1419,17 +1426,34 @@ function privateSignInResponse(
     commandType: "provider.profile.signin.start",
     ok: true,
     result: {
-      runId: "run-private",
-      generation: 1,
-      profileId: "profile_12345678-1234-4123-8123-123456789abc",
-      bridgeEpoch: "11111111-1111-4111-8111-111111111111",
-      deadlineAt: 1,
-      state: "waiting",
-      quiescent: false,
-      prompt: {
-        kind: "device-code",
-        userCode,
-        verificationUrl: "https://auth.openai.com/codex/device",
+      kind: "view",
+      keeper: {
+        attemptPinHash: "a".repeat(64),
+        leasePinHash: "b".repeat(64),
+        leasePin: {
+          version: 1,
+          attemptPinHash: "a".repeat(64),
+          leaseId: "00000000-0000-4000-8000-000000000003",
+          keeperIncarnation: "00000000-0000-4000-8000-000000000004",
+          anchorIncarnation: "00000000-0000-4000-8000-000000000005",
+          workerIncarnation: "00000000-0000-4000-8000-000000000006",
+        },
+        bindingAck: null,
+        retirementEvidence: null,
+      },
+      view: {
+        runId: "run-private",
+        generation: 1,
+        profileId: "profile_12345678-1234-4123-8123-123456789abc",
+        bridgeEpoch: "11111111-1111-4111-8111-111111111111",
+        deadlineAt: 1,
+        state: "waiting",
+        quiescent: false,
+        prompt: {
+          kind: "device-code",
+          userCode,
+          verificationUrl: "https://auth.openai.com/codex/device",
+        },
       },
     },
   };

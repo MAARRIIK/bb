@@ -241,6 +241,7 @@ describe("host online RPC retry semantics", () => {
 
       setTimeout(() => {
         const reconnected = openSession(harness.db, {
+          credentialEnrollmentId: session.credentialEnrollmentId,
           hostId: host.id,
           instanceId: session.instanceId,
           hostName: host.name,
@@ -733,6 +734,7 @@ describe("host online RPC session fencing", () => {
         body: { code: "host_session_changed", retryable: false },
       });
       const reconnected = openSession(harness.db, {
+        credentialEnrollmentId: session.credentialEnrollmentId,
         hostId: host.id,
         instanceId: session.instanceId,
         hostName: host.name,
@@ -902,7 +904,11 @@ describe("profile sign-in cancellation during host removal", () => {
         const { host, session } = seedHostSession(harness.deps, {
           id: "host-signin-cleanup",
         });
+        const attemptPinHash = "a".repeat(64);
+        const leasePinHash = "b".repeat(64);
         const admission = {
+          attemptPinHash,
+          leasePinHash,
           providerId: "codex" as const,
           profileId: "profile_11111111-1111-4111-8111-111111111111",
           profileFingerprint: "a".repeat(64),
@@ -917,13 +923,30 @@ describe("profile sign-in cancellation during host removal", () => {
         };
         const requests: HostDaemonOnlineRpcRequestMessage[] = [];
         const result = {
-          runId: admission.runId,
-          generation: admission.generation,
-          bridgeEpoch: admission.bridgeEpoch,
-          profileId: admission.profileId,
-          deadlineAt: admission.deadlineAt,
-          state: "cancelled",
-          quiescent: true,
+          kind: "view",
+          keeper: {
+            attemptPinHash,
+            leasePinHash,
+            leasePin: {
+              version: 1,
+              attemptPinHash,
+              leaseId: "00000000-0000-4000-8000-000000000003",
+              keeperIncarnation: "00000000-0000-4000-8000-000000000004",
+              anchorIncarnation: "00000000-0000-4000-8000-000000000005",
+              workerIncarnation: "00000000-0000-4000-8000-000000000006",
+            },
+            bindingAck: null,
+            retirementEvidence: null,
+          },
+          view: {
+            runId: admission.runId,
+            generation: admission.generation,
+            bridgeEpoch: admission.bridgeEpoch,
+            profileId: admission.profileId,
+            deadlineAt: admission.deadlineAt,
+            state: "cancelled",
+            quiescent: true,
+          },
         };
         harness.hub.registerDaemon(session.id, host.id, {
           close() {},

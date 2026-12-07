@@ -11,6 +11,7 @@ import {
 } from "@bb/host-daemon-contract";
 import {
   environments,
+  hostDaemonSessions,
   getProviderAccountProfileAuthRun,
   getProviderAccountProfileRevocation,
   listActiveProviderAccountBindings,
@@ -32,17 +33,11 @@ import {
   createPluginRpcCallerRegistry,
   PLUGIN_RPC_CALLER_HEADER,
 } from "../../src/services/plugins/plugin-rpc-caller.js";
-import {
-  registerHostRpcResponder,
-  type HostRpcHandlerResult,
-} from "../helpers/host-rpc.js";
+import { registerHostRpcResponder, type HostRpcHandlerResult } from "../helpers/host-rpc.js";
+import { createProviderProfileSignInKeeperRpcFixture } from "../helpers/provider-profile-sign-in-keeper.js";
 import { requireRegistration } from "../helpers/provider-model-catalogs.js";
 import { seedPrimaryHost, seedThreadFixture } from "../helpers/seed.js";
-import {
-  createTestAppHarness,
-  withTestHarness,
-  type TestAppHarness,
-} from "../helpers/test-app.js";
+import { createTestAppHarness, withTestHarness, type TestAppHarness } from "../helpers/test-app.js";
 
 const path = "/api/v1/system/providers/codex/account-profiles/sign-in/";
 const profileId = "profile_00000000-0000-4000-8000-000000000001";
@@ -56,20 +51,16 @@ const prompt = {
   userCode: canary,
 };
 type Request = HostDaemonOnlineRpcRequestMessage;
+const keeper = createProviderProfileSignInKeeperRpcFixture();
 function answer(
   request: Request,
-  state:
-    | "waiting"
-    | "awaiting_capture"
-    | "cancelled"
-    | "interrupted" = "waiting",
+  state: "waiting" | "awaiting_capture" | "cancelled" | "interrupted" = "waiting",
 ): HostRpcHandlerResult {
   const command = request.command;
+  const recovery = keeper.recovery(command);
+  if (recovery !== null) return recovery;
   if (command.type === "provider.profile.signin.context")
-    return {
-      ok: true,
-      result: { bridgeEpoch, profileFingerprint: fingerprint },
-    };
+    return keeper.context(command, { bridgeEpoch, profileFingerprint: fingerprint });
   if (command.type === "provider.account.current")
     return {
       ok: true,
@@ -97,15 +88,14 @@ function answer(
     deadlineAt: command.deadlineAt,
   };
   if (state === "waiting")
-    return { ok: true, result: { ...tuple, state, quiescent: false, prompt } };
+    return keeper.operation(command, { ...tuple, state, quiescent: false, prompt });
   if (state === "interrupted")
-    return { ok: true, result: { ...tuple, state, quiescent: false } };
-  return { ok: true, result: { ...tuple, state, quiescent: true } };
+    return keeper.operation(command, { ...tuple, state, quiescent: false });
+  return keeper.operation(command, { ...tuple, state, quiescent: true });
 }
 function fixture(
   harness: TestAppHarness,
-  handle: (request: Request) => HostRpcHandlerResult = (request) =>
-    answer(request),
+  handle: (request: Request) => HostRpcHandlerResult = (request) => answer(request),
 ) {
   const registration = requireRegistration(harness, "codex");
   registration.info = {
@@ -117,6 +107,11 @@ function fixture(
     },
   };
   const data = seedThreadFixture(harness, { thread: { providerId: "codex" } });
+  harness.db
+    .update(hostDaemonSessions)
+    .set({ instanceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" })
+    .where(eq(hostDaemonSessions.id, data.session.id))
+    .run();
   seedPrimaryHost(harness.deps, data.host.id);
   const rpc = registerHostRpcResponder(harness, {
     hostId: data.host.id,
@@ -128,10 +123,7 @@ function fixture(
     enabled: true,
   });
   const app = new Hono();
-  app.use(
-    "/api/v1" + PROVIDER_PROFILE_SIGN_IN_PATH,
-    providerProfileSignInNoStore,
-  );
+  app.use("/api/v1" + PROVIDER_PROFILE_SIGN_IN_PATH, providerProfileSignInNoStore);
   const callers = createPluginRpcCallerRegistry();
   const ownerAuth = registerServerOwnerAuth(app, harness.deps, callers.resolve);
   app.onError(createServerErrorHandler(harness.deps.logger));
@@ -179,7 +171,10 @@ function fixture(
       }),
   };
 }
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  keeper.reset();
+  vi.restoreAllMocks();
+});
 describe("owner profile sign-in HTTP vertical", () => {
   it("keeps production start source-gated and returns no-store even for invalid input", async () => {
     await withTestHarness(async (harness) => {
@@ -237,23 +232,15 @@ describe("owner profile sign-in HTTP vertical", () => {
         created: false,
       });
       expect(
-        f.responses.every(
-          (response) => response.headers.get("cache-control") === "no-store",
-        ),
+        f.responses.every((response) => response.headers.get("cache-control") === "no-store"),
       ).toBe(true);
-      const stored = JSON.stringify(
-        getProviderAccountProfileAuthRun(harness.db, started.runId),
-      );
+      const stored = JSON.stringify(getProviderAccountProfileAuthRun(harness.db, started.runId));
       expect(stored).not.toContain(canary);
       expect(stored).not.toContain(prompt.verificationUrl);
-      expect(harness.db.$client.serialize().includes(Buffer.from(canary))).toBe(
+      expect(harness.db.$client.serialize().includes(Buffer.from(canary))).toBe(false);
+      expect(harness.db.$client.serialize().includes(Buffer.from(prompt.verificationUrl))).toBe(
         false,
       );
-      expect(
-        harness.db.$client
-          .serialize()
-          .includes(Buffer.from(prompt.verificationUrl)),
-      ).toBe(false);
       const logged = JSON.stringify(logs.flatMap((log) => log.mock.calls));
       expect(logged).not.toContain(canary);
       expect(logged).not.toContain(prompt.verificationUrl);
@@ -263,9 +250,7 @@ describe("owner profile sign-in HTTP vertical", () => {
         ),
       ).toHaveLength(1);
       expect(
-        f.rpc.requests.filter(
-          (request) => request.command.type === "provider.account.current",
-        ),
+        f.rpc.requests.filter((request) => request.command.type === "provider.account.current"),
       ).toHaveLength(1);
     });
   });
@@ -299,9 +284,7 @@ describe("owner profile sign-in HTTP vertical", () => {
       expect(malformed.headers.get("cache-control")).toBe("no-store");
       expect(await malformed.text()).not.toContain(canary);
       expect(f.rpc.requests).toHaveLength(0);
-      expect(
-        JSON.stringify(logs.flatMap((log) => log.mock.calls)),
-      ).not.toContain(canary);
+      expect(JSON.stringify(logs.flatMap((log) => log.mock.calls))).not.toContain(canary);
     });
   });
   it("sanitizes native transport failure and preserves metadata replay without another login", async () => {
@@ -358,36 +341,32 @@ describe("owner profile sign-in HTTP vertical", () => {
         return answer(request);
       });
       const started = await f.api.start(f.args);
-      harness.db
-        .delete(environments)
-        .where(eq(environments.id, f.environment.id))
-        .run();
+      harness.db.delete(environments).where(eq(environments.id, f.environment.id)).run();
       const payload = {
         environmentId: f.environment.id,
         profileId,
         expectedHostId: f.host.id,
       };
       const postRevoke = () =>
-        f.app.request(
-          "/api/v1/system/providers/codex/account-profiles/revoke",
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(payload),
-          },
-        );
+        f.app.request("/api/v1/system/providers/codex/account-profiles/revoke", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        });
       expect((await postRevoke()).status).toBe(409);
       expect((await postRevoke()).status).toBe(200);
       expect(f.rpc.requests.map((request) => request.command.type)).toEqual([
         "provider.profile.signin.context",
         "provider.profile.signin.start",
         "provider.profile.signin.cancel",
+        "provider.profile.signin.retirement_ack",
         "provider.account.profiles.revoke",
         "provider.account.profiles.revoke",
       ]);
-      expect(
-        getProviderAccountProfileAuthRun(harness.db, started.runId),
-      ).toMatchObject({ phase: "cancelled", releasedAt: expect.any(Number) });
+      expect(getProviderAccountProfileAuthRun(harness.db, started.runId)).toMatchObject({
+        phase: "cancelled",
+        releasedAt: expect.any(Number),
+      });
     });
   });
   it("retains denial and the writer lock when exact cancel cannot prove quiescence", async () => {
@@ -395,9 +374,7 @@ describe("owner profile sign-in HTTP vertical", () => {
       const f = fixture(harness, (request) =>
         answer(
           request,
-          request.command.type === "provider.profile.signin.cancel"
-            ? "interrupted"
-            : "waiting",
+          request.command.type === "provider.profile.signin.cancel" ? "interrupted" : "waiting",
         ),
       );
       const started = await f.api.start(f.args);
@@ -416,13 +393,10 @@ describe("owner profile sign-in HTTP vertical", () => {
       expect(response.status).toBe(409);
       expect(
         f.rpc.requests.some(
-          (request) =>
-            request.command.type === "provider.account.profiles.revoke",
+          (request) => request.command.type === "provider.account.profiles.revoke",
         ),
       ).toBe(false);
-      expect(
-        getProviderAccountProfileAuthRun(harness.db, started.runId)?.releasedAt,
-      ).toBeNull();
+      expect(getProviderAccountProfileAuthRun(harness.db, started.runId)?.releasedAt).toBeNull();
       expect(
         getProviderAccountProfileRevocation(harness.db, {
           hostId: f.host.id,
@@ -466,10 +440,9 @@ describe("owner profile sign-in HTTP vertical", () => {
         for (const headers of deniedManagementHeaders) {
           const management = "/api/v1/system/providers/codex/";
           const denied = [
-            await f.app.request(
-              management + "account-profiles?environmentId=" + canary,
-              { headers },
-            ),
+            await f.app.request(management + "account-profiles?environmentId=" + canary, {
+              headers,
+            }),
             await f.app.request(management + "account-profiles", {
               method: "POST",
               headers: { "content-type": "application/json", ...headers },
@@ -583,17 +556,13 @@ describe("owner profile sign-in HTTP vertical", () => {
         await expect(lifetime.ready()).rejects.toMatchObject({
           body: { code: "provider_profile_signin_unavailable" },
         });
-        expect(
-          getProviderAccountProfileAuthRun(harness.db, started.runId)?.phase,
-        ).toBe("waiting");
+        expect(getProviderAccountProfileAuthRun(harness.db, started.runId)?.phase).toBe("waiting");
       } finally {
         harness.db.$client.pragma("query_only = OFF");
       }
       await lifetime.quarantine();
       await expect(lifetime.ready()).resolves.toBeUndefined();
-      expect(
-        getProviderAccountProfileAuthRun(harness.db, started.runId)?.phase,
-      ).toBe("uncertain");
+      expect(getProviderAccountProfileAuthRun(harness.db, started.runId)?.phase).toBe("uncertain");
       expect(f.rpc.requests).toHaveLength(2);
       lifetime.dispose();
     });
@@ -604,15 +573,18 @@ describe("owner profile sign-in HTTP vertical", () => {
       const started = await f.api.start(f.args);
       const lifetime = getProviderProfileSignInLifetime(harness.deps);
       await lifetime.quarantine();
-      expect(
-        (await lifetime.service.status({ runId: started.runId })).state,
-      ).toBe("waiting");
+      const recovered = await lifetime.service.status({ runId: started.runId });
+      expect(recovered).toMatchObject({
+        runId: started.runId,
+        generation: started.generation,
+        state: "failed",
+        quiescent: true,
+      });
+      expect(recovered).not.toHaveProperty("prompt");
       const count = f.rpc.requests.length;
       lifetime.dispose();
       expect(getProviderProfileSignInLifetime(harness.deps)).toBe(lifetime);
-      await expect(
-        lifetime.service.status({ runId: started.runId }),
-      ).rejects.toMatchObject({
+      await expect(lifetime.service.status({ runId: started.runId })).rejects.toMatchObject({
         body: { code: "provider_profile_signin_unavailable" },
       });
       await lifetime.quarantine();

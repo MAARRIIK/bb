@@ -974,6 +974,28 @@ it.each([189, 190, 191])(
         ...(introduced.agent_team_graph_decisions ?? []),
         "review_accepted_outcome_disposition",
       ];
+    for (const [table, columns] of Object.entries({
+      agent_team_graph_scopes: ["fanout_state"],
+      agent_team_graph_decisions: [
+        "review_fanout_disposition",
+        "branch_root_decision_id",
+        "branch_provenance",
+        "branch_state",
+        "ready_ordinal",
+        "admission_lease",
+      ],
+    }))
+      introduced[table] = [
+        ...(introduced[table] ?? []),
+        ...columns.filter(
+          (column) =>
+            f.db.$client
+              .prepare(
+                `SELECT name FROM pragma_table_info('${table}') WHERE name=?`,
+              )
+              .get(column) !== undefined,
+        ),
+      ];
     const before = Object.fromEntries(
       tables.map((table) => [
         table,

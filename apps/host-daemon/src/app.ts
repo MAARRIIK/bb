@@ -9,6 +9,7 @@ import { MachineEnvironment } from "./machine-environment.js";
 import {
   ProviderProfileSignIn,
   isProviderProfileSignInCommandType,
+  isProviderProfileSignInRecoveryCommandType,
   sanitizeProviderProfileSignInError,
 } from "./provider-profile-sign-in.js";
 import { resolveRuntimeBridgeLaunch } from "./command-dispatch-support.js";
@@ -893,6 +894,7 @@ export async function createHostDaemonApp(
 
   const providerProfileSignIn = new ProviderProfileSignIn({
     hostId: options.hostId,
+    daemonIncarnation: options.instanceId,
     dataDir: options.dataDir,
     bridgeBundleDir: options.bridgeBundleDir,
     resolveBridgeLaunch: (bridgeLaunch) =>
@@ -1029,7 +1031,11 @@ export async function createHostDaemonApp(
       }),
     getLoadedEnvironments: () => runtimeManager.listLoadedEnvironments(),
     onHostRpcRequest: async (message) => {
-      const isCurrentAuthSession = providerProfileSignIn.captureSessionFence();
+      const isCurrentAuthSession = providerProfileSignIn.captureSessionFence({
+        recovery: isProviderProfileSignInRecoveryCommandType(
+          message.command.type,
+        ),
+      });
       const response = await router.handleOnlineRpcRequest(message);
       if (
         isProviderProfileSignInCommandType(message.command.type) &&
@@ -1099,7 +1105,14 @@ export async function createHostDaemonApp(
       void flushPendingInteractiveInterrupts();
     },
     setSession: (session) => {
-      providerProfileSignIn.setSession(session?.sessionId ?? null);
+      providerProfileSignIn.setSession(
+        session === null
+          ? null
+          : {
+              sessionId: session.sessionId,
+              credentialEnrollmentId: session.credentialEnrollmentId,
+            },
+      );
       sessionState.value = session?.sessionId ?? null;
       desktopBrowserBroker.setConnected(session !== null);
       if (session === null) {

@@ -2022,6 +2022,31 @@ function upgradeFixture(
       ? []
       : ["review_accepted_outcome_disposition"]),
   ];
+  const introducedColumns: Record<string, string[]> = {
+    agent_team_graph_decisions: introducedDecisionColumns,
+  };
+  for (const [table, columns] of Object.entries({
+    agent_team_graph_scopes: ["fanout_state"],
+    agent_team_graph_decisions: [
+      "review_fanout_disposition",
+      "branch_root_decision_id",
+      "branch_provenance",
+      "branch_state",
+      "ready_ordinal",
+      "admission_lease",
+    ],
+  }))
+    introducedColumns[table] = [
+      ...(introducedColumns[table] ?? []),
+      ...columns.filter(
+        (column) =>
+          w.f.db.$client
+            .prepare(
+              `SELECT name FROM pragma_table_info('${table}') WHERE name=?`,
+            )
+            .get(column) !== undefined,
+      ),
+    ];
   const rows = Object.fromEntries(
     tables.map((table) => [
       table,
@@ -2031,7 +2056,7 @@ function upgradeFixture(
         .map((row) =>
           Object.fromEntries(
             Object.entries(row).filter(
-              ([key]) => !introducedDecisionColumns.includes(key),
+              ([key]) => !introducedColumns[table]?.includes(key),
             ),
           ),
         ),
@@ -2092,6 +2117,7 @@ function upgradeFixture(
     indexes,
     compiledBefore,
     introducedDecisionColumns,
+    introducedColumns,
     rejectedOutcome,
   };
 }
@@ -2120,16 +2146,12 @@ it.each([false, true])(
       expect(
         reopened.$client.prepare(`SELECT * FROM "${table}" `).all(),
       ).toEqual(
-        f.rows[table]!.map((row) =>
-          table === "agent_team_graph_decisions"
-            ? {
-                ...row,
-                ...Object.fromEntries(
-                  f.introducedDecisionColumns.map((column) => [column, null]),
-                ),
-              }
-            : row,
-        ),
+        f.rows[table]!.map((row) => ({
+          ...row,
+          ...Object.fromEntries(
+            (f.introducedColumns[table] ?? []).map((column) => [column, null]),
+          ),
+        })),
       );
     expect(
       reopened.$client
@@ -2155,16 +2177,12 @@ it.each([false, true])(
       expect(
         reopened.$client.prepare(`SELECT * FROM "${table}" `).all(),
       ).toEqual(
-        f.rows[table]!.map((row) =>
-          table === "agent_team_graph_decisions"
-            ? {
-                ...row,
-                ...Object.fromEntries(
-                  f.introducedDecisionColumns.map((column) => [column, null]),
-                ),
-              }
-            : row,
-        ),
+        f.rows[table]!.map((row) => ({
+          ...row,
+          ...Object.fromEntries(
+            (f.introducedColumns[table] ?? []).map((column) => [column, null]),
+          ),
+        })),
       );
   },
 );
@@ -3167,11 +3185,15 @@ it.each([
         expect(
           reopened.$client.prepare(`SELECT * FROM "${table}"`).all(),
         ).toEqual(
-          f.rows[table]!.map((row) =>
-            table === "agent_team_graph_decisions"
-              ? { ...row, review_accepted_outcome_disposition: null }
-              : row,
-          ),
+          f.rows[table]!.map((row) => ({
+            ...row,
+            ...Object.fromEntries(
+              (f.introducedColumns[table] ?? []).map((column) => [
+                column,
+                null,
+              ]),
+            ),
+          })),
         );
     };
     assertRows();

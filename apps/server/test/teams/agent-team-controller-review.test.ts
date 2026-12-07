@@ -6,6 +6,7 @@ import {
   type PluginHookRegistration,
 } from "../../src/services/plugins/plugin-hook-registry.js";
 import { runQueuedMessageDispatch } from "../../src/services/threads/queued-message-dispatch.js";
+import { resolveThreadRuntimeCommandConfig } from "../../src/services/threads/thread-runtime-config.js";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -1047,6 +1048,58 @@ async function stopActiveChiefPhase(
 }
 
 describe("same-chief connected review", () => {
+  it("keeps sequential runtime tools and rejects a persisted fanout scope", async () => {
+    await withTestHarness(async (harness) => {
+      const data = fixture(harness);
+      const rpc = rpcFor(harness, data);
+      try {
+        const chief = bootstrapAgentTeamControllerGraph(harness.deps, data.args);
+        const thread = getThread(harness.db, chief.threadId);
+        if (thread === null) throw new Error("Expected persisted chief thread");
+        const args = {
+          thread,
+          model: "gpt-5",
+          environment: data.environment,
+        };
+        const sequential = await resolveThreadRuntimeCommandConfig(harness.deps, args);
+        expect(
+          sequential.dynamicTools
+            .map((entry) => entry.name)
+            .filter((name) => name.startsWith("managed_") || name === "graph_dispatch"),
+        ).toEqual(["graph_dispatch"]);
+        // Same schema-valid fourth-compiler state used by the G3 DB constraints fixture.
+        const fanoutState = {
+          version: 1,
+          revision: 0,
+          nextReadyOrdinal: 1,
+          forkReviewDecisionId: null,
+          fairness: { lastAdmitted: null, controlPreferenceUsed: false },
+          aggregateFailure: null,
+          closeWorkIntent: null,
+          tokens: [],
+        };
+        const update = harness.db.$client.prepare(
+          "UPDATE agent_team_graph_scopes SET compiler_version='controller-fanout-v1',fanout_state=? WHERE id=?",
+        ).run(JSON.stringify(fanoutState), chief.scopeId);
+        expect(update.changes).toBe(1);
+        expect(
+          getAgentTeamGraphScopeByRequest(harness.db, {
+            requestId: data.accepted.request.id,
+            requestGeneration: data.accepted.request.generation,
+          }),
+        ).toMatchObject({ compilerVersion: "controller-fanout-v1", fanoutState });
+        // Preserve the existing earlier fail-closed ownership rejection; no fanout tools escape.
+        await expect(
+          resolveThreadRuntimeCommandConfig(harness.deps, args),
+        ).rejects.toMatchObject({
+          status: 409,
+          body: { code: "agent_team_thread_owner_conflict" },
+        });
+      } finally {
+        rpc.unregister();
+      }
+    });
+  });
   for (const mode of [
     "admission",
     "verify",

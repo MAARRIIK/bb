@@ -152,6 +152,14 @@ export function dropAgentTeamGraphSchemaInTransaction(tx: DbTransaction): void {
   tx.run(sql`DROP INDEX IF EXISTS thread_message_mutations_thread_idx`);
 }
 
+export function dropHostCredentialEnrollmentInTransaction(tx: DbTransaction): void {
+  const columns = tx.all<{ name: string }>(sql`PRAGMA table_info(host_daemon_sessions)`);
+  if (!columns.some((column) => column.name === "credential_enrollment_id")) return;
+  if (tx.get(sql`SELECT 1 FROM host_daemon_sessions WHERE credential_enrollment_id IS NOT NULL LIMIT 1`) !== undefined)
+    throw new Error("Cannot rewind enrolled host daemon sessions");
+  tx.run(sql`ALTER TABLE host_daemon_sessions DROP COLUMN credential_enrollment_id`);
+}
+
 export function dropAgentTeamChatLaunchSchema(db: DbConnection): void {
   const authTable = db.$client
     .prepare(
@@ -204,6 +212,7 @@ export function dropAgentTeamChatLaunchSchema(db: DbConnection): void {
   try {
     db.transaction(
       (tx) => {
+        dropHostCredentialEnrollmentInTransaction(tx);
         dropAgentTeamGraphSchemaInTransaction(tx);
         db.$client.exec(
           "DROP TABLE IF EXISTS provider_account_profile_auth_runs",

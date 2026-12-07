@@ -2174,6 +2174,16 @@ function requiredHostArtifactPaths(context: BbAppStartContext): ArtifactPath[] {
     },
     {
       kind: "file",
+      label: "runtime auth keeper",
+      path: join(context.daemonBundleDir, "bb-runtime-auth-keeper.mjs"),
+    },
+    {
+      kind: "file",
+      label: "runtime auth keeper anchor",
+      path: join(context.daemonBundleDir, "bb-runtime-auth-keeper-anchor.mjs"),
+    },
+    {
+      kind: "file",
       label: "parcel watcher child",
       path: join(context.daemonBundleDir, "bb-parcel-watcher-child.mjs"),
     },

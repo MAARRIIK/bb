@@ -57,7 +57,14 @@ import type { ProviderProfileSignIn } from "./provider-profile-sign-in.js";
 export interface CommandDispatchOptions {
   providerProfileSignIn?: Pick<
     ProviderProfileSignIn,
-    "context" | "start" | "status" | "cancel"
+    | "context"
+    | "start"
+    | "status"
+    | "cancel"
+    | "discover"
+    | "cleanup"
+    | "retirementAck"
+    | "prepareCleanup"
   >;
   hostId?: string;
   providerAccountCurrent?: (args: {

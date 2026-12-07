@@ -1,12 +1,5 @@
 import { sql } from "drizzle-orm";
-import {
-  check,
-  index,
-  integer,
-  sqliteTable,
-  text,
-  uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+import { check, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { hosts, providerAccountBindings } from "./schema.js";
 
 export const providerAccountProfileAuthPhaseValues = [
@@ -72,6 +65,16 @@ export const providerAccountProfileAuthRuns = sqliteTable(
     bridgeEpoch: text("bridge_epoch"),
     profileFingerprint: text("profile_fingerprint"),
     ownerServerEpoch: text("owner_server_epoch").notNull(),
+    contextDispatchClaimedAt: integer("context_dispatch_claimed_at"),
+    keeperAttemptPin: text("keeper_attempt_pin"),
+    keeperLeasePin: text("keeper_lease_pin"),
+    keeperBindingIntent: text("keeper_binding_intent"),
+    keeperBindingAck: text("keeper_binding_ack"),
+    keeperCleanupClaim: text("keeper_cleanup_claim"),
+    keeperRetirementProof: text("keeper_retirement_proof"),
+    keeperRenewalGrant: text("keeper_renewal_grant"),
+    keeperResourceAckAt: integer("keeper_resource_ack_at"),
+
     phase: text("phase", {
       enum: providerAccountProfileAuthPhaseValues,
     }).notNull(),
@@ -88,10 +91,9 @@ export const providerAccountProfileAuthRuns = sqliteTable(
     cancelRequestedAt: integer("cancel_requested_at"),
     captureClaimToken: text("capture_claim_token"),
     captureLeaseUntil: integer("capture_lease_until"),
-    capturedBindingId: text("captured_binding_id").references(
-      () => providerAccountBindings.id,
-      { onDelete: "restrict" },
-    ),
+    capturedBindingId: text("captured_binding_id").references(() => providerAccountBindings.id, {
+      onDelete: "restrict",
+    }),
     releasedAt: integer("released_at"),
   },
   (t) => [
@@ -118,9 +120,7 @@ export const providerAccountProfileAuthRuns = sqliteTable(
     ),
     index("provider_profile_auth_capture_lease_idx")
       .on(t.captureLeaseUntil)
-      .where(
-        sql`${t.releasedAt} IS NULL AND ${t.captureClaimToken} IS NOT NULL`,
-      ),
+      .where(sql`${t.releasedAt} IS NULL AND ${t.captureClaimToken} IS NOT NULL`),
     check(
       "provider_profile_auth_phase_check",
       sql`${t.phase} IN ('preparing','reserved','dispatching','starting','waiting','closing','awaiting_capture','capturing','captured','cancelled','expired','failed','uncertain')`,
@@ -134,6 +134,47 @@ export const providerAccountProfileAuthRuns = sqliteTable(
       sql`${t.reason} IS NULL OR ${t.reason} IN ('invalid','conflict','interrupted','profile_busy','profile_unavailable','unsupported','expired','cancelled','native_failed','quiescence_unknown','server_restart','deadline_expired','capture_lease_expired','transport_uncertain','not_dispatched','context_changed','revoked')`,
     ),
     check("provider_profile_auth_generation_check", sql`${t.generation} > 0`),
+    check(
+      "provider_profile_auth_context_dispatch_check",
+      sql`${t.contextDispatchClaimedAt} IS NULL OR (${t.keeperAttemptPin} IS NOT NULL AND ${t.contextDispatchClaimedAt} BETWEEN ${t.createdAt} AND ${t.updatedAt})`,
+    ),
+    check(
+      "provider_profile_auth_keeper_membership_check",
+      sql`(${t.keeperLeasePin} IS NULL OR (${t.keeperAttemptPin} IS NOT NULL AND ${t.contextDispatchClaimedAt} IS NOT NULL)) AND (${t.keeperBindingIntent} IS NULL OR (${t.keeperLeasePin} IS NOT NULL AND ${t.bridgeEpoch} IS NOT NULL AND ${t.profileFingerprint} IS NOT NULL AND ${t.dispatchClaimedAt} IS NOT NULL)) AND (${t.keeperBindingAck} IS NULL OR ${t.keeperBindingIntent} IS NOT NULL) AND (${t.keeperCleanupClaim} IS NULL OR ${t.keeperLeasePin} IS NOT NULL) AND (${t.keeperRetirementProof} IS NULL OR ${t.keeperLeasePin} IS NOT NULL) AND (${t.keeperRenewalGrant} IS NULL OR (${t.keeperRetirementProof} IS NOT NULL AND ${t.releasedAt} IS NOT NULL))`,
+    ),
+    check(
+      "provider_profile_auth_keeper_resource_ack_check",
+      sql`${t.keeperResourceAckAt} IS NULL OR (${t.keeperRetirementProof} IS NOT NULL AND ${t.keeperLeasePin} IS NOT NULL AND ${t.keeperResourceAckAt} >= ${t.createdAt})`,
+    ),
+    check(
+      "provider_profile_auth_keeper_attempt_pin_json_check",
+      sql`${t.keeperAttemptPin} IS NULL OR CASE WHEN json_valid(${t.keeperAttemptPin}) THEN json_type(${t.keeperAttemptPin}) = 'object' AND length(${t.keeperAttemptPin}) <= 32768 ELSE 0 END`,
+    ),
+    check(
+      "provider_profile_auth_keeper_lease_pin_json_check",
+      sql`${t.keeperLeasePin} IS NULL OR CASE WHEN json_valid(${t.keeperLeasePin}) THEN json_type(${t.keeperLeasePin}) = 'object' AND length(${t.keeperLeasePin}) <= 32768 ELSE 0 END`,
+    ),
+    check(
+      "provider_profile_auth_keeper_binding_intent_json_check",
+      sql`${t.keeperBindingIntent} IS NULL OR CASE WHEN json_valid(${t.keeperBindingIntent}) THEN json_type(${t.keeperBindingIntent}) = 'object' AND length(${t.keeperBindingIntent}) <= 32768 ELSE 0 END`,
+    ),
+    check(
+      "provider_profile_auth_keeper_binding_ack_json_check",
+      sql`${t.keeperBindingAck} IS NULL OR CASE WHEN json_valid(${t.keeperBindingAck}) THEN json_type(${t.keeperBindingAck}) = 'object' AND length(${t.keeperBindingAck}) <= 32768 ELSE 0 END`,
+    ),
+    check(
+      "provider_profile_auth_keeper_cleanup_claim_json_check",
+      sql`${t.keeperCleanupClaim} IS NULL OR CASE WHEN json_valid(${t.keeperCleanupClaim}) THEN json_type(${t.keeperCleanupClaim}) = 'object' AND length(${t.keeperCleanupClaim}) <= 32768 ELSE 0 END`,
+    ),
+    check(
+      "provider_profile_auth_keeper_retirement_proof_json_check",
+      sql`${t.keeperRetirementProof} IS NULL OR CASE WHEN json_valid(${t.keeperRetirementProof}) THEN json_type(${t.keeperRetirementProof}) = 'object' AND length(${t.keeperRetirementProof}) <= 32768 ELSE 0 END`,
+    ),
+    check(
+      "provider_profile_auth_keeper_renewal_grant_json_check",
+      sql`${t.keeperRenewalGrant} IS NULL OR CASE WHEN json_valid(${t.keeperRenewalGrant}) THEN json_type(${t.keeperRenewalGrant}) = 'object' AND length(${t.keeperRenewalGrant}) <= 32768 ELSE 0 END`,
+    ),
+
     check(
       "provider_profile_auth_context_check",
       sql`(${t.bridgeEpoch} IS NULL AND ${t.profileFingerprint} IS NULL AND ${t.phase} IN ('preparing','failed','closing','uncertain','cancelled')) OR (${t.bridgeEpoch} IS NOT NULL AND ${t.profileFingerprint} IS NOT NULL)`,

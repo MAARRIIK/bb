@@ -1,4 +1,17 @@
 import {
+  internalProviderAuthKeeperAttemptPinSchema,
+  internalProviderAuthKeeperLeasePinSchema,
+  internalProviderAuthKeeperBindingAckSchema,
+  internalProviderAuthKeeperBindingObservationSchema,
+  internalProviderAuthKeeperCleanupPreparationResultSchema,
+  internalProviderAuthKeeperCurrentAuthoritySchema,
+  internalProviderAuthKeeperCleanupGrantSchema,
+  internalProviderAuthKeeperServerRetirementCasSchema,
+  internalProviderAuthKeeperRetirementEvidenceSchema,
+  internalProviderAuthKeeperTimingSchema,
+  internalProviderAuthKeeperRenewalAuthoritySchema,
+} from "@bb/domain/internal-provider-auth-keeper";
+import {
   desktopBrowserBrokerChallengeSchema,
   desktopBrowserBrokerProofSchema,
   desktopBrowserCommandSchemas,
@@ -1022,28 +1035,371 @@ const providerAccountCurrentCommandSchema = z
   })
   .strict();
 
-const providerProfileSignInContextCommandSchema =
-  providerProfileSignInContextParamsSchema.extend({
-    type: z.literal("provider.profile.signin.context"),
-    hostId: providerProfileSignInAdmissionSchema.shape.hostId,
-    hostSessionId: providerProfileSignInAdmissionSchema.shape.hostSessionId,
-    bridgeLaunch: hostDaemonBridgeLaunchSchema,
+const providerProfileSignInKeeperPinsShape = {
+  attemptPinHash: internalProviderAuthKeeperLeasePinSchema.shape.attemptPinHash,
+  leasePin: internalProviderAuthKeeperLeasePinSchema,
+  leasePinHash: internalProviderAuthKeeperCleanupGrantSchema.shape.leasePinHash,
+};
+const providerProfileSignInKeeperPinsSchema = z.strictObject(
+  providerProfileSignInKeeperPinsShape,
+);
+function validateProviderProfileSignInKeeperPins(
+  value: z.infer<typeof providerProfileSignInKeeperPinsSchema>,
+  context: z.RefinementCtx,
+) {
+  if (value.attemptPinHash !== value.leasePin.attemptPinHash)
+    context.addIssue({
+      code: "custom",
+      message: "Keeper attempt membership differs",
+    });
+}
+const providerProfileSignInKeeperOperationShape = {
+  ...providerProfileSignInKeeperPinsShape,
+  bindingAck: internalProviderAuthKeeperBindingAckSchema.nullable(),
+  retirementEvidence:
+    internalProviderAuthKeeperRetirementEvidenceSchema.nullable(),
+};
+const providerProfileSignInKeeperOperationSchema = z.strictObject(
+  providerProfileSignInKeeperOperationShape,
+);
+function validateProviderProfileSignInKeeperOperation(
+  value: z.infer<typeof providerProfileSignInKeeperOperationSchema>,
+  context: z.RefinementCtx,
+) {
+  validateProviderProfileSignInKeeperPins(value, context);
+  const ack = value.bindingAck;
+  if (
+    ack !== null &&
+    (ack.attemptPinHash !== value.attemptPinHash ||
+      ack.leasePinHash !== value.leasePinHash ||
+      ack.ack.leaseId !== value.leasePin.leaseId ||
+      ack.ack.anchorIncarnation !== value.leasePin.anchorIncarnation ||
+      ack.ack.workerIncarnation !== value.leasePin.workerIncarnation)
+  )
+    context.addIssue({
+      code: "custom",
+      message: "Keeper binding acknowledgement membership differs",
+    });
+  const evidence = value.retirementEvidence;
+  if (evidence === null) return;
+  if (evidence.kind === "no-created" && ack !== null)
+    context.addIssue({
+      code: "custom",
+      message:
+        "No-created evidence cannot contain an actual binding acknowledgement",
+    });
+  if (evidence.kind === "native-retired") {
+    if (
+      ack !== null &&
+      evidence.binding !== null &&
+      ack.ack.deadlineAt !== evidence.binding.deadlineAt
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Binding acknowledgement and retirement deadline differ",
+      });
+    if (
+      evidence.attemptPinHash !== value.attemptPinHash ||
+      evidence.leaseId !== value.leasePin.leaseId ||
+      evidence.keeperIncarnation !== value.leasePin.keeperIncarnation ||
+      evidence.anchorIncarnation !== value.leasePin.anchorIncarnation ||
+      evidence.workerIncarnation !== value.leasePin.workerIncarnation
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Keeper retirement membership differs",
+      });
+  } else if (
+    evidence.decision.attemptPinHash !== value.attemptPinHash ||
+    evidence.decision.leasePinHash !== value.leasePinHash ||
+    evidence.decision.winnerGrant.leaseId !== value.leasePin.leaseId
+  )
+    context.addIssue({
+      code: "custom",
+      message: "Keeper no-created membership differs",
+    });
+}
+const providerProfileSignInPrivateContextResultSchema = z
+  .strictObject({
+    context: providerProfileSignInContextResultSchema,
+    keeper: providerProfileSignInKeeperPinsSchema,
+  })
+  .superRefine((value, context) =>
+    validateProviderProfileSignInKeeperPins(value.keeper, context),
+  );
+const providerProfileSignInRetirementResultSchema = z.strictObject({
+  kind: z.literal("retirement"),
+  view: z.null(),
+  keeper: z.strictObject({
+    ...providerProfileSignInKeeperOperationShape,
+    retirementEvidence: internalProviderAuthKeeperRetirementEvidenceSchema,
+  }),
+});
+const providerProfileSignInPrivateOperationResultSchema = z
+  .discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("view"),
+      view: providerProfileSignInViewSchema,
+      keeper: providerProfileSignInKeeperOperationSchema,
+    }),
+    providerProfileSignInRetirementResultSchema,
+  ])
+  .superRefine((value, context) => {
+    validateProviderProfileSignInKeeperOperation(value.keeper, context);
+    if (value.kind === "view") {
+      const ack = value.keeper.bindingAck;
+      if (ack !== null && ack.ack.deadlineAt !== value.view.deadlineAt)
+        context.addIssue({
+          code: "custom",
+          message: "Native view and binding acknowledgement deadline differ",
+        });
+      const evidence = value.keeper.retirementEvidence;
+      const binding =
+        evidence?.kind === "native-retired" ? evidence.binding : null;
+      if (
+        binding !== null &&
+        (binding.runId !== value.view.runId ||
+          binding.generation !== value.view.generation ||
+          binding.bridgeEpoch !== value.view.bridgeEpoch ||
+          binding.deadlineAt !== value.view.deadlineAt)
+      )
+        context.addIssue({
+          code: "custom",
+          message: "Native view and retirement binding differ",
+        });
+    }
+    if (
+      value.kind === "view" &&
+      value.keeper.retirementEvidence?.kind === "no-created"
+    )
+      context.addIssue({
+        code: "custom",
+        message: "No-created evidence cannot invent a native view",
+      });
   });
+const providerProfileSignInContextCommandSchema =
+  providerProfileSignInContextParamsSchema
+    .extend({
+      type: z.literal("provider.profile.signin.context"),
+      hostId: providerProfileSignInAdmissionSchema.shape.hostId,
+      hostSessionId: providerProfileSignInAdmissionSchema.shape.hostSessionId,
+      bridgeLaunch: hostDaemonBridgeLaunchSchema,
+      attemptPin: internalProviderAuthKeeperAttemptPinSchema,
+      attemptPinHash:
+        internalProviderAuthKeeperLeasePinSchema.shape.attemptPinHash,
+      renewalAuthority:
+        internalProviderAuthKeeperRenewalAuthoritySchema.nullable(),
+      timing: internalProviderAuthKeeperTimingSchema,
+    })
+    .superRefine((value, context) => {
+      const pin = value.attemptPin;
+      if (
+        pin.hostId !== value.hostId ||
+        pin.originalHostSessionId !== value.hostSessionId ||
+        pin.providerId !== value.providerId ||
+        pin.profileId !== value.profileId
+      )
+        context.addIssue({
+          code: "custom",
+          message: "Context attempt membership differs",
+        });
+      const renewal = value.renewalAuthority;
+      if (
+        renewal !== null &&
+        (renewal.grant.nextAttemptPinHash !== value.attemptPinHash ||
+          renewal.grant.hostId !== pin.hostId ||
+          renewal.grant.providerId !== pin.providerId ||
+          renewal.grant.profileId !== pin.profileId ||
+          renewal.grant.currentEnrollmentId !== pin.originalEnrollmentId ||
+          renewal.grant.currentHostSessionId !== pin.originalHostSessionId ||
+          renewal.grant.currentDaemonIncarnation !==
+            pin.originalDaemonIncarnation)
+      )
+        context.addIssue({
+          code: "custom",
+          message: "Context renewal target differs",
+        });
+    });
+const providerProfileSignInAttemptRefsShape = {
+  attemptPinHash: internalProviderAuthKeeperLeasePinSchema.shape.attemptPinHash,
+  leasePinHash: internalProviderAuthKeeperCleanupGrantSchema.shape.leasePinHash,
+};
 const providerProfileSignInStartCommandSchema =
   providerProfileSignInAdmissionSchema.extend({
     type: z.literal("provider.profile.signin.start"),
     bridgeLaunch: hostDaemonBridgeLaunchSchema,
+    ...providerProfileSignInAttemptRefsShape,
   });
 const providerProfileSignInStatusCommandSchema =
   providerProfileSignInAdmissionSchema.extend({
     type: z.literal("provider.profile.signin.status"),
     bridgeLaunch: hostDaemonBridgeLaunchSchema,
+    ...providerProfileSignInAttemptRefsShape,
   });
 const providerProfileSignInCancelCommandSchema =
   providerProfileSignInAdmissionSchema.extend({
     type: z.literal("provider.profile.signin.cancel"),
     bridgeLaunch: hostDaemonBridgeLaunchSchema,
+    ...providerProfileSignInAttemptRefsShape,
   });
+const providerProfileSignInResourceShape = {
+  attemptPin: internalProviderAuthKeeperAttemptPinSchema,
+  ...providerProfileSignInKeeperPinsShape,
+  currentAuthority: internalProviderAuthKeeperCurrentAuthoritySchema,
+};
+const providerProfileSignInResourceSchema = z.strictObject(
+  providerProfileSignInResourceShape,
+);
+function validateProviderProfileSignInResource(
+  value: z.infer<typeof providerProfileSignInResourceSchema>,
+  context: z.RefinementCtx,
+) {
+  validateProviderProfileSignInKeeperPins(value, context);
+  if (value.currentAuthority.hostId !== value.attemptPin.hostId)
+    context.addIssue({
+      code: "custom",
+      message: "Current authority host differs",
+    });
+}
+const providerProfileSignInDiscoverCommandSchema = z
+  .strictObject({
+    type: z.literal("provider.profile.signin.discover"),
+    attemptPin: internalProviderAuthKeeperAttemptPinSchema,
+    attemptPinHash:
+      internalProviderAuthKeeperLeasePinSchema.shape.attemptPinHash,
+    currentAuthority: internalProviderAuthKeeperCurrentAuthoritySchema,
+  })
+  .superRefine((value, context) => {
+    if (value.attemptPin.hostId !== value.currentAuthority.hostId)
+      context.addIssue({
+        code: "custom",
+        message: "Discovery authority host differs",
+      });
+  });
+const providerProfileSignInDiscoverResultSchema = z
+  .discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("none") }),
+    z.strictObject({ kind: z.literal("ambiguous") }),
+    z.strictObject({
+      kind: z.literal("found"),
+      keeper: z.strictObject({
+        ...providerProfileSignInKeeperPinsShape,
+        bindingObservation: internalProviderAuthKeeperBindingObservationSchema,
+      }),
+    }),
+  ])
+  .superRefine((value, context) => {
+    if (value.kind === "found")
+      validateProviderProfileSignInKeeperPins(value.keeper, context);
+  });
+const providerProfileSignInPrepareCleanupCommandSchema = z
+  .strictObject({
+    type: z.literal("provider.profile.signin.prepare_cleanup"),
+    attemptPin: internalProviderAuthKeeperAttemptPinSchema,
+    attemptPinHash:
+      internalProviderAuthKeeperLeasePinSchema.shape.attemptPinHash,
+    renewalAuthority:
+      internalProviderAuthKeeperRenewalAuthoritySchema.nullable(),
+    currentAuthority: internalProviderAuthKeeperCurrentAuthoritySchema,
+  })
+  .superRefine((value, context) => {
+    const pin = value.attemptPin;
+    if (pin.hostId !== value.currentAuthority.hostId)
+      context.addIssue({
+        code: "custom",
+        message: "Cleanup preparation current host differs",
+      });
+    const originalRenewal = value.renewalAuthority;
+    if (
+      originalRenewal !== null &&
+      (originalRenewal.grant.nextAttemptPinHash !== value.attemptPinHash ||
+        originalRenewal.grant.hostId !== pin.hostId ||
+        originalRenewal.grant.providerId !== pin.providerId ||
+        originalRenewal.grant.profileId !== pin.profileId ||
+        originalRenewal.grant.currentEnrollmentId !==
+          pin.originalEnrollmentId ||
+        originalRenewal.grant.currentHostSessionId !==
+          pin.originalHostSessionId ||
+        originalRenewal.grant.currentDaemonIncarnation !==
+          pin.originalDaemonIncarnation)
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Historical cleanup renewal target differs",
+      });
+  });
+const providerProfileSignInCleanupCommandSchema = z
+  .strictObject({
+    type: z.literal("provider.profile.signin.cleanup"),
+    ...providerProfileSignInResourceShape,
+    cleanupGrant: internalProviderAuthKeeperCleanupGrantSchema,
+  })
+  .superRefine((value, context) => {
+    validateProviderProfileSignInResource(value, context);
+    const grant = value.cleanupGrant;
+    const actual = value.currentAuthority;
+    const pin = value.attemptPin;
+    if (
+      grant.hostId !== actual.hostId ||
+      grant.currentEnrollmentId !== actual.currentEnrollmentId ||
+      grant.currentHostSessionId !== actual.currentHostSessionId ||
+      grant.currentDaemonIncarnation !== actual.currentDaemonIncarnation ||
+      grant.originalEnrollmentId !== pin.originalEnrollmentId ||
+      grant.attemptPinHash !== value.attemptPinHash ||
+      grant.leasePinHash !== value.leasePinHash ||
+      grant.leaseId !== value.leasePin.leaseId
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Cleanup grant resource membership differs",
+      });
+    if (
+      grant.binding !== null &&
+      (grant.binding.ownerServerEpoch !== pin.originalOwnerServerEpoch ||
+        grant.binding.runId !== pin.runId ||
+        grant.binding.generation !== pin.generation ||
+        grant.binding.deadlineAt !== pin.deadlineAt)
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Cleanup binding attempt membership differs",
+      });
+  });
+const providerProfileSignInCleanupResultSchema = z
+  .discriminatedUnion("kind", [
+    providerProfileSignInRetirementResultSchema,
+    z.strictObject({ kind: z.literal("uncertain") }),
+  ])
+  .superRefine((value, context) => {
+    if (value.kind === "retirement")
+      validateProviderProfileSignInKeeperOperation(value.keeper, context);
+  });
+const providerProfileSignInRetirementAckCommandSchema = z
+  .strictObject({
+    type: z.literal("provider.profile.signin.retirement_ack"),
+    ...providerProfileSignInResourceShape,
+    retirementCas: internalProviderAuthKeeperServerRetirementCasSchema,
+  })
+  .superRefine((value, context) => {
+    validateProviderProfileSignInResource(value, context);
+    if (
+      value.retirementCas.attemptPinHash !== value.attemptPinHash ||
+      value.retirementCas.leasePinHash !== value.leasePinHash
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Retirement CAS resource membership differs",
+      });
+  });
+const providerProfileSignInRetirementAckResultSchema = z.union([
+  z.strictObject({
+    acknowledged: z.literal(true),
+    ...providerProfileSignInAttemptRefsShape,
+    retirementCasId:
+      internalProviderAuthKeeperServerRetirementCasSchema.shape.retirementCasId,
+  }),
+  z.strictObject({ kind: z.literal("uncertain") }),
+]);
 
 const providerAccountProfilesListCommandSchema = z.strictObject({
   type: z.literal("provider.account.profiles.list"),
@@ -2035,7 +2391,7 @@ export const hostDaemonCommandRegistry = {
   "provider.profile.signin.context": defineHostDaemonCommandDescriptor({
     type: "provider.profile.signin.context",
     schema: providerProfileSignInContextCommandSchema,
-    resultSchema: providerProfileSignInContextResultSchema,
+    resultSchema: providerProfileSignInPrivateContextResultSchema,
     transport: "onlineRpc",
     retryable: false,
     flushEventsBeforeResult: false,
@@ -2044,7 +2400,7 @@ export const hostDaemonCommandRegistry = {
   "provider.profile.signin.start": defineHostDaemonCommandDescriptor({
     type: "provider.profile.signin.start",
     schema: providerProfileSignInStartCommandSchema,
-    resultSchema: providerProfileSignInViewSchema,
+    resultSchema: providerProfileSignInPrivateOperationResultSchema,
     transport: "onlineRpc",
     retryable: false,
     flushEventsBeforeResult: false,
@@ -2053,7 +2409,7 @@ export const hostDaemonCommandRegistry = {
   "provider.profile.signin.status": defineHostDaemonCommandDescriptor({
     type: "provider.profile.signin.status",
     schema: providerProfileSignInStatusCommandSchema,
-    resultSchema: providerProfileSignInViewSchema,
+    resultSchema: providerProfileSignInPrivateOperationResultSchema,
     transport: "onlineRpc",
     retryable: false,
     flushEventsBeforeResult: false,
@@ -2062,7 +2418,43 @@ export const hostDaemonCommandRegistry = {
   "provider.profile.signin.cancel": defineHostDaemonCommandDescriptor({
     type: "provider.profile.signin.cancel",
     schema: providerProfileSignInCancelCommandSchema,
-    resultSchema: providerProfileSignInViewSchema,
+    resultSchema: providerProfileSignInPrivateOperationResultSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.profile.signin.discover": defineHostDaemonCommandDescriptor({
+    type: "provider.profile.signin.discover",
+    schema: providerProfileSignInDiscoverCommandSchema,
+    resultSchema: providerProfileSignInDiscoverResultSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.profile.signin.prepare_cleanup": defineHostDaemonCommandDescriptor({
+    type: "provider.profile.signin.prepare_cleanup",
+    schema: providerProfileSignInPrepareCleanupCommandSchema,
+    resultSchema: internalProviderAuthKeeperCleanupPreparationResultSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.profile.signin.cleanup": defineHostDaemonCommandDescriptor({
+    type: "provider.profile.signin.cleanup",
+    schema: providerProfileSignInCleanupCommandSchema,
+    resultSchema: providerProfileSignInCleanupResultSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.profile.signin.retirement_ack": defineHostDaemonCommandDescriptor({
+    type: "provider.profile.signin.retirement_ack",
+    schema: providerProfileSignInRetirementAckCommandSchema,
+    resultSchema: providerProfileSignInRetirementAckResultSchema,
     transport: "onlineRpc",
     retryable: false,
     flushEventsBeforeResult: false,

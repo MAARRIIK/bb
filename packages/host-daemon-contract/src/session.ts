@@ -188,6 +188,7 @@ const machineEnvironmentSchema = z
 export const hostDaemonSessionOpenResponseSchema = z
   .object({
     sessionId: z.string().min(1),
+    credentialEnrollmentId: z.string().min(1),
     machineEnvironment: machineEnvironmentSchema,
     idleProviderSessionTimeoutMinutes: idleProviderSessionTimeoutMinutesSchema,
     agentCpuPriority: z.boolean(),
@@ -498,6 +499,12 @@ const hostDaemonOnlineRpcResponseSuccessSchema = z.discriminatedUnion(
     onlineRpcResponseSuccessSchemaFor("provider.profile.signin.start"),
     onlineRpcResponseSuccessSchemaFor("provider.profile.signin.status"),
     onlineRpcResponseSuccessSchemaFor("provider.profile.signin.cancel"),
+    onlineRpcResponseSuccessSchemaFor("provider.profile.signin.discover"),
+    onlineRpcResponseSuccessSchemaFor(
+      "provider.profile.signin.prepare_cleanup",
+    ),
+    onlineRpcResponseSuccessSchemaFor("provider.profile.signin.cleanup"),
+    onlineRpcResponseSuccessSchemaFor("provider.profile.signin.retirement_ack"),
     onlineRpcResponseSuccessSchemaFor("provider.account.current"),
     onlineRpcResponseSuccessSchemaFor("provider.account.profiles.list"),
     onlineRpcResponseSuccessSchemaFor("provider.account.profiles.create"),

@@ -29,6 +29,7 @@ describe("pruneClosedSessions", () => {
     instanceId: string;
   }): string {
     const session = openSession(args.db, {
+      credentialEnrollmentId: null,
       hostId: args.hostId,
       instanceId: args.instanceId,
       hostName: "test-host",
@@ -67,6 +68,7 @@ describe("pruneClosedSessions", () => {
       instanceId: "inst-fresh",
     });
     const active = openSession(db, {
+      credentialEnrollmentId: null,
       hostId: host.id,
       instanceId: "inst-active",
       hostName: "test-host",
@@ -92,11 +94,7 @@ describe("pruneClosedSessions", () => {
         .sort(),
     ).toEqual([fresh, active.id].sort());
     expect(
-      db
-        .select()
-        .from(hostDaemonSessions)
-        .where(eq(hostDaemonSessions.id, stale))
-        .get(),
+      db.select().from(hostDaemonSessions).where(eq(hostDaemonSessions.id, stale)).get(),
     ).toBeUndefined();
   });
 
@@ -116,11 +114,7 @@ describe("pruneClosedSessions", () => {
       }),
     ).toEqual({ deleted: 2 });
     expect(
-      db
-        .select()
-        .from(hostDaemonSessions)
-        .where(eq(hostDaemonSessions.status, "closed"))
-        .all(),
+      db.select().from(hostDaemonSessions).where(eq(hostDaemonSessions.status, "closed")).all(),
     ).toHaveLength(1);
   });
 });

@@ -33,6 +33,26 @@ await Promise.all([
     cleanDist: false,
     entryPoint: resolve(
       workspaceRoot,
+      "packages/agent-runtime/src/runtime-auth-keeper-entry.ts",
+    ),
+    outfile: resolve(outputDir, "bb-runtime-auth-keeper.mjs"),
+    packageRoot,
+    sourcemap: false,
+  }),
+  buildNodeEsmEntry({
+    cleanDist: false,
+    entryPoint: resolve(
+      workspaceRoot,
+      "packages/agent-runtime/src/runtime-auth-keeper-anchor-entry.ts",
+    ),
+    outfile: resolve(outputDir, "bb-runtime-auth-keeper-anchor.mjs"),
+    packageRoot,
+    sourcemap: false,
+  }),
+  buildNodeEsmEntry({
+    cleanDist: false,
+    entryPoint: resolve(
+      workspaceRoot,
       "tests/scripted-echo-provider/src/provider-bridge.ts",
     ),
     outfile: resolve(outputDir, "scripted-echo-provider.mjs"),
