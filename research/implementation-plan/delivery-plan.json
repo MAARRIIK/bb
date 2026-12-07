@@ -440,9 +440,28 @@
       "taskKey": "AIDE-14",
       "sourceCheckpoint": {
         "commit": "c004ea80",
-        "verifiedScope": "Sequential same-chief review of D/F, atomic verified outcome and F/final reservation, exact native source/claims, full stored failure context and explicit final through existing M3 once. DB1186/focused56 overlap; server connected5, final coordinator rerun5, types/lint and independent review passed. Earlier delegation/Stop checkpoints remain3c4e3c13/a40fc143. Native context refresh is a separate unpublished gate.",
+        "verifiedScope": "Sequential same-chief review of D/F, atomic verified outcome and F/final reservation, exact native source/claims, full stored failure context and explicit final through existing M3 once. DB1186/focused56 overlap; server connected5, final coordinator rerun5, types/lint and independent review passed. Earlier delegation/Stop checkpoints remain3c4e3c13/a40fc143. Separate controlled-native same-conversation context refresh/request-identity checked in 63f14d90 + fix 11c8349b: 437 passed, 1 Linux skip, 0 failed; original orphan WIP remains RED and excluded.",
         "evidence": "team-implementation/m4-same-chief-data-final/manifest.json; team-implementation/m4-same-chief-server-final-manifest.json; team-implementation/m4-same-chief-final-independent-review.json; team-implementation/m4-same-chief-coordinator-final.json",
-        "remaining": "Actual native context refresh acceptance/public integration; rejected-result rework/cycles/fanout/join/nested regions/workspace policy before public graph or complete M4."
+        "remaining": "Rejected-result rework/cycles/fanout/join/nested regions/workspace policy before public graph or complete M4; public graph remains OFF.",
+        "additionalSourceCheckpoints": [
+          {
+            "commits": [
+              "63f14d90",
+              "11c8349b"
+            ],
+            "verifiedScope": "Controlled-native same-conversation context refresh and request identity; broad explicit source checks 437 passed, 1 Linux skip, 0 failed. Original orphan WIP remains RED and excluded.",
+            "evidence": "team-implementation/m4-native-context-evidence/",
+            "limits": "Source proof only; public graph remains OFF and full M4 remains open."
+          },
+          {
+            "commits": [
+              "8310258a"
+            ],
+            "verifiedScope": "Internal graph-chat seam source proof: durable compiler pin across capture/replay/admit/start/running; 93 tests plus 5 post-DATA-V6 checks and global DB types/lint passed. Public manual wrappers still reject graph.",
+            "evidence": "team-implementation/m4-graph-chat-seam-evidence/; /tmp/m4-graph-chat-seam/final-report.json",
+            "limits": "Source-only internal seam; server G1 exhausted-ACK/failed-queue proof remains pending; not full public graph chat launch or M4."
+          }
+        ]
       }
     },
     {
@@ -498,9 +517,20 @@
       "taskKey": "AIDE-15",
       "sourceCheckpoint": {
         "commit": "4384cf58",
-        "verifiedScope": "Existing instruction editor plus single-orchestrator team creation through shared SDK save(expectedRevision:null), explicit live catalog host/provider/model/reasoning/permission, no inferred account, pending/error/empty/focus/deferred drawer controls. Focused UI20, app types and build passed. Existing unrelated lint defect subsequently fixed in a637fb81 with full app lint/types/build and offer16 tests.",
+        "verifiedScope": "Existing instruction editor plus single-orchestrator team creation through shared SDK save(expectedRevision:null), explicit live catalog host/provider/model/reasoning/permission, no inferred account, pending/error/empty/focus/deferred drawer controls. Focused UI20, app types and build passed. Existing unrelated lint defect subsequently fixed in a637fb81 with full app lint/types/build and offer16 tests. Subsequent 4743709e/a52ba1eb adds manual-v0 role routing and worker CRUD with explicit account/model, locked graph structure and non-widening delegation; UI61 plus typecheck/full app lint/build passed.",
         "evidence": "team-implementation/m5-team-create-evidence/; team-implementation/offer-quiet-evidence/",
-        "remaining": "Existing-role routing/account picker, graphical editor, desktop/iOS visual checks and all remaining UI/work-panel acceptance; no full M5 claim."
+        "remaining": "Graph editor, complete graph UI, remaining work panels, desktop/iOS visual checks, full M5 and all41 product acceptance.",
+        "additionalSourceCheckpoints": [
+          {
+            "commits": [
+              "4743709e",
+              "a52ba1eb"
+            ],
+            "verifiedScope": "Manual-v0 role editing and worker CRUD: immutable unique chief and workers with explicit account/model assignment; caps/delegation cannot auto-widen; graph structure locked. UI61, typecheck, full app lint and build passed.",
+            "evidence": "team-implementation/m5-role-routing-evidence/; team-implementation/m5-role-policy-evidence/",
+            "limits": "Source proof only; public graph remains OFF; full M5 and all41 product criteria remain open."
+          }
+        ]
       }
     },
     {
