@@ -25,6 +25,8 @@ bb plugin install ./plugins/provider-deepseek-web --yes
 
 After manually taking browser control, use **Reconnect browser**, rather than releasing the connection. A failed lease can leave the bridge stopped; reconnect the same tab to resume. Reconnect remains available after an inspection error and does not create a replacement chat. The desktop selection stays locked while a binding exists. The equivalent CLI action is `connect` with that same desktop instance ID.
 
+Open these controls from the thread's right-panel **+** menu: choose **DeepSeek Web**. In the Russian interface, **Reconnect browser** is labelled **Подключить снова**. Keep the existing website tab and use this button after manual sign-in or a stopped browser session.
+
 The bridge can resume after its own release or restart using the same provider ID, but only from an existing server binding to the same dedicated tab and chat. After a successful website reply, the binding persists the conversation URL; the browser driver refuses to fill a different chat. If the desktop restarts and its generation changes, explicitly release the stale binding and connect again. Never silently create a replacement chat. This bridge recovery does not restore a binding explicitly removed with **Release browser connection**.
 
 Login prompts, CAPTCHA, verification challenges, uncertain replies, and an unrecognized page layout stop the turn with a reason. Complete any required interaction yourself. Refresh the status and send a new request when ready; BB does not bypass verification or automatically resubmit an uncertain request.
