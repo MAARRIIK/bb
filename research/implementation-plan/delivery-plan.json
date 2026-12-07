@@ -440,9 +440,9 @@
       "taskKey": "AIDE-14",
       "sourceCheckpoint": {
         "commit": "c004ea80",
-        "verifiedScope": "Sequential same-chief review of D/F, atomic verified outcome and F/final reservation, exact native source/claims, full stored failure context and explicit final through existing M3 once. DB1186/focused56 overlap; server connected5, final coordinator rerun5, types/lint and independent review passed. Earlier delegation/Stop checkpoints remain3c4e3c13/a40fc143. Separate controlled-native same-conversation context refresh/request-identity checked in 63f14d90 + fix 11c8349b: 437 passed, 1 Linux skip, 0 failed; original orphan WIP remains RED and excluded.",
+        "verifiedScope": "Sequential same-chief review of D/F, atomic verified outcome and F/final reservation, exact native source/claims, full stored failure context and explicit final through existing M3 once. DB1186/focused56 overlap; server connected5, final coordinator rerun5, types/lint and independent review passed. Earlier delegation/Stop checkpoints remain3c4e3c13/a40fc143. Separate controlled-native same-conversation context refresh/request-identity checked in 63f14d90 + fix 11c8349b: 437 passed, 1 Linux skip, 0 failed; original orphan WIP remains RED and excluded. Bounded rejected-stage rework separately verified in 38d39278/806f14f2/d5835635: same-chief bounded rework; full source20k/original spec9k read in checks (not product limits). Success D2→explicit final→M3 result once. Exhaustion Stop ACK precedes physical failed team queue and creates no root/origin receipt; next ordinary origin request is admitted once. Success dependencies unchanged. DB36 focused/full DB1230; SERVER12 (legacy7+G1 five), Guide76, type/lint/build passed. Independent review had no findings across six exact hashes.",
         "evidence": "team-implementation/m4-same-chief-data-final/manifest.json; team-implementation/m4-same-chief-server-final-manifest.json; team-implementation/m4-same-chief-final-independent-review.json; team-implementation/m4-same-chief-coordinator-final.json",
-        "remaining": "Rejected-result rework/cycles/fanout/join/nested regions/workspace policy before public graph or complete M4; public graph remains OFF.",
+        "remaining": "General cycles/fanout/join/nested regions/workspace policy before public graph or complete M4; public graph remains OFF.",
         "additionalSourceCheckpoints": [
           {
             "commits": [
@@ -459,7 +459,17 @@
             ],
             "verifiedScope": "Internal graph-chat seam source proof: durable compiler pin across capture/replay/admit/start/running; 93 tests plus 5 post-DATA-V6 checks and global DB types/lint passed. Public manual wrappers still reject graph.",
             "evidence": "team-implementation/m4-graph-chat-seam-evidence/; /tmp/m4-graph-chat-seam/final-report.json",
-            "limits": "Source-only internal seam; server G1 exhausted-ACK/failed-queue proof remains pending; not full public graph chat launch or M4."
+            "limits": "G1 now has a separate bounded proof (38d39278/806f14f2/d5835635); public graph remains OFF; no actual native SDK/live/install proof or full M4 acceptance."
+          },
+          {
+            "commits": [
+              "38d39278",
+              "806f14f2",
+              "d5835635"
+            ],
+            "verifiedScope": "Bounded rejected-stage rework for the same chief after reading full source20k and original spec9k in checks (not product limits). Success D2→explicit final→M3 result once; exhaustion Stop ACK precedes physical failed team queue and creates no root/origin result receipt; next ordinary origin request is admitted once. Success dependencies unchanged. DB36 focused/full DB1230; SERVER connected12 includes legacy7 plus G1 five; Guide76, types/lint/build passed. Independent review ad420478… found no issues across exact six source hashes.",
+            "evidence": "team-implementation/m4-rework-producer-evidence/; team-implementation/m4-rework-delegation-evidence/; team-implementation/m4-g1-server-evidence/",
+            "limits": "Bounded source proof only. Public graph remains OFF; no actual native SDK/live/install proof; full M4 remains open."
           }
         ]
       }
