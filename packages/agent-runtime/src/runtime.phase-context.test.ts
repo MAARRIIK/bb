@@ -299,6 +299,76 @@ it("refreshes the live chief planning, review and final contexts through the sam
   }
 }, 30_000);
 
+it("applies instruction-only changes through native resume of the same conversation", async () => {
+  const ctx = createContextTest({
+    turns: [scriptedTurn("instructions-updated", [])],
+  });
+  try {
+    const started = await ctx.runtime.startThread({
+      threadId: "chief-instructions",
+      environmentId: "env-context",
+      projectId: "project-context",
+      providerId: "codex",
+      bridgeLaunch: ctx.launch,
+      additionalWorkspaceWriteRoots: [],
+      options: fullRuntimeOptions,
+      dynamicTools: [],
+      instructions: "INITIAL_NATIVE_INSTRUCTIONS",
+    });
+    await ctx.runtime.runTurn({
+      threadId: "chief-instructions",
+      clientRequestId: "creq_22222222n2",
+      input: [
+        { type: "text", text: "updated instructions only", mentions: [] },
+      ],
+      options: fullRuntimeOptions,
+      instructions: "UPDATED_NATIVE_INSTRUCTIONS",
+    });
+    await expect
+      .poll(
+        () =>
+          ctx.events.filter(
+            (event) =>
+              event.type === "turn/completed" &&
+              event.threadId === "chief-instructions",
+          ).length,
+      )
+      .toBe(1);
+    const requests = recorded(ctx.requestLogPath);
+    expect(
+      requests
+        .map((request) => request.method)
+        .filter(
+          (method) =>
+            method === "thread/start" ||
+            method === "thread/resume" ||
+            method === "turn/start" ||
+            method === "turn/interrupt",
+        ),
+    ).toEqual(["thread/start", "thread/resume", "turn/start"]);
+    const constructions = requests.filter(
+      (request) =>
+        request.method === "thread/start" || request.method === "thread/resume",
+    );
+    expect(
+      constructions.map((request) => request.params.developerInstructions),
+    ).toEqual(["INITIAL_NATIVE_INSTRUCTIONS", "UPDATED_NATIVE_INSTRUCTIONS"]);
+    expect(constructions[1]?.params.threadId).toBe(started.providerThreadId);
+    expect(constructions.map((request) => request.params.dynamicTools)).toEqual(
+      [[], []],
+    );
+    expect(
+      ctx.runtime.getProviderSession("chief-instructions")?.providerThreadId,
+    ).toBe(started.providerThreadId);
+    expect(
+      requests.filter((request) => request.method === "turn/start"),
+    ).toHaveLength(1);
+  } finally {
+    await ctx.runtime.shutdown();
+    rmSync(ctx.root, { recursive: true, force: true });
+  }
+}, 30_000);
+
 for (const state of ["active", "uncertain"] as const)
   it(`rejects a live context refresh while the actual Codex turn is ${state}`, async () => {
     const ctx = createContextTest(
@@ -476,6 +546,16 @@ it("preserves an ordinary unbound routing migration after a successful live cont
       input: [{ type: "text", text: "plan", mentions: [] }],
       options: fullRuntimeOptions,
     });
+    await expect
+      .poll(
+        () =>
+          ctx.events.filter(
+            (event) =>
+              event.type === "turn/completed" &&
+              event.threadId === "ordinary-after-context",
+          ).length,
+      )
+      .toBe(1);
     await ctx.runtime.runTurn({
       threadId: "ordinary-after-context",
       clientRequestId: "creq_22222222e3",
@@ -484,6 +564,16 @@ it("preserves an ordinary unbound routing migration after a successful live cont
       dynamicTools: tools(["managed_results", "managed_verify"]),
       instructions: "REVIEW_ONLY",
     });
+    await expect
+      .poll(
+        () =>
+          ctx.events.filter(
+            (event) =>
+              event.type === "turn/completed" &&
+              event.threadId === "ordinary-after-context",
+          ).length,
+      )
+      .toBe(2);
     expect(
       ctx.runtime.getProviderSession("ordinary-after-context")
         ?.providerThreadId,
@@ -533,13 +623,16 @@ it("preserves an ordinary unbound routing migration after a successful live cont
         )
         .at(-1),
     ).toMatchObject({ providerThreadId: migrated });
-    expect(
-      ctx.events.filter(
-        (event) =>
-          event.type === "turn/completed" &&
-          event.threadId === "ordinary-after-context",
-      ),
-    ).toHaveLength(3);
+    await expect
+      .poll(
+        () =>
+          ctx.events.filter(
+            (event) =>
+              event.type === "turn/completed" &&
+              event.threadId === "ordinary-after-context",
+          ).length,
+      )
+      .toBe(3);
   } finally {
     await ctx.runtime.shutdown();
     rmSync(ctx.root, { recursive: true, force: true });

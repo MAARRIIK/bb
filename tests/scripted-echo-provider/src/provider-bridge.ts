@@ -82,6 +82,7 @@ export const scriptedEchoOptionsSchema = z
       )
       .optional(),
     completionIdentity: z.string().min(1).optional(),
+    migrationIdentityBeforeCompletion: z.string().min(1).optional(),
     archivedSession: z.boolean().optional(),
     unarchiveFails: z.boolean().optional(),
     exitAfterArchivedError: z.boolean().optional(),
@@ -476,21 +477,23 @@ function completeTurn(
     status,
     providerTurnId: turn.providerTurnId,
   });
+  if (session.options.migrationIdentityBeforeCompletion !== undefined) {
+    session.providerThreadId =
+      session.options.migrationIdentityBeforeCompletion;
+    notify(BRIDGE_NOTIFICATION_METHODS.threadIdentity, {
+      threadId: session.threadId,
+      providerThreadId: session.providerThreadId,
+      ...(turn.identityRequestId === undefined
+        ? {}
+        : { identityRequestId: turn.identityRequestId }),
+    });
+  }
   if (session.options.completionIdentity !== undefined) {
     session.providerThreadId = session.options.completionIdentity;
-    if (processOptions.requestScopedThreadIdentity === false)
-      deltas.push({
-        kind: "thread.identity",
-        providerThreadId: session.providerThreadId,
-      });
-    else
-      notify(BRIDGE_NOTIFICATION_METHODS.threadIdentity, {
-        threadId: session.threadId,
-        providerThreadId: session.providerThreadId,
-        ...(turn.identityRequestId === undefined
-          ? {}
-          : { identityRequestId: turn.identityRequestId }),
-      });
+    deltas.push({
+      kind: "thread.identity",
+      providerThreadId: session.providerThreadId,
+    });
   }
   emitDeltas(session.threadId, deltas);
 }

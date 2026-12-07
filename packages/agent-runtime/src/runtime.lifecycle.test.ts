@@ -613,7 +613,7 @@ describe("createAgentRuntime lifecycle", () => {
       await runtime.shutdown();
     });
 
-    it("carries changed settings on the next turn without rebuilding the session", async () => {
+    it("carries changed execution settings with unchanged instructions on the next turn without resuming the session", async () => {
       const record = createScriptedEchoRequestRecord();
       const runtime = createScriptedEchoRuntime({
         runtime: {
@@ -623,7 +623,7 @@ describe("createAgentRuntime lifecycle", () => {
         },
       });
 
-      await runtime.startThread({
+      const started = await runtime.startThread({
         environmentId: "env-1",
         threadId: "t1",
         projectId: "p1",
@@ -647,7 +647,7 @@ describe("createAgentRuntime lifecycle", () => {
         clientRequestId: "creq_222222224h",
         threadId: "t1",
         input: [promptTextInput({ text: "follow up" })],
-        instructions: "Updated instructions",
+        instructions: "Initial instructions",
         options: {
           ...fullRuntimeOptions,
           model: "test-model-2",
@@ -684,7 +684,7 @@ describe("createAgentRuntime lifecycle", () => {
       expect(record.last("turn/start")?.params).toMatchObject({
         clientRequestId: "creq_222222224h",
         options: {
-          instructions: "Updated instructions",
+          instructions: "Initial instructions",
           model: "test-model-2",
           permissionMode: "accept-edits",
           permissionScope: "workspace",
@@ -700,6 +700,9 @@ describe("createAgentRuntime lifecycle", () => {
         },
       });
 
+      expect(runtime.getProviderSession("t1")?.providerThreadId).toBe(
+        started.providerThreadId,
+      );
       await runtime.shutdown();
     });
 

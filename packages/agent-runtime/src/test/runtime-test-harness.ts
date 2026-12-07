@@ -65,6 +65,7 @@ export interface ScriptedEchoLaunchScript {
     asDelta?: boolean;
   }[];
   completionIdentity?: string;
+  migrationIdentityBeforeCompletion?: string;
   archivedSession?: boolean;
   unarchiveFails?: boolean;
   exitAfterArchivedError?: boolean;

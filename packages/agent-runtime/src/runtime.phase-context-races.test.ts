@@ -246,7 +246,7 @@ it("rejects an old runtime nonce when Stop replacement reuses the caller client 
         ...fullRuntimeOptions,
         providerOptions: {
           scripted: {
-            completionIdentity: "current-request-migration",
+            migrationIdentityBeforeCompletion: "current-request-migration",
             terminalNotificationsBeforeTurn: [
               {
                 threadId: "chief-race",
@@ -438,7 +438,9 @@ it("never widens a completed strict command nonce into an ordinary migration aut
       options: {
         ...fullRuntimeOptions,
         providerOptions: {
-          scripted: { completionIdentity: "fresh-ordinary-conversation" },
+          scripted: {
+            migrationIdentityBeforeCompletion: "fresh-ordinary-conversation",
+          },
         },
       },
     });
