@@ -60,6 +60,14 @@ import {
   observationTone,
 } from "./usage-measurement.js";
 
+import {
+  currentQuotaTarget,
+  mergeQuotaRefresh,
+  quotaRefreshRequest,
+  quotaRefreshTarget,
+  type QuotaRefreshTarget,
+} from "./usage-refresh.js";
+
 export interface UsageStoreSnapshot {
   data: UsageSnapshot | null;
   error: string | null;
@@ -122,6 +130,7 @@ function refreshUsage({
   maxAgeMs,
   providerIds,
   signal,
+  quotaTarget,
 }: {
   pluginId: string;
   force: boolean;
@@ -129,17 +138,27 @@ function refreshUsage({
   maxAgeMs: number;
   providerIds: string[];
   signal?: AbortSignal;
+  quotaTarget?: QuotaRefreshTarget;
 }): Promise<void> {
   activeRefreshCount += 1;
   updateStore({ ...storeSnapshot, error: null, isRefreshing: true });
   queuedRefresh = queuedRefresh.then(async () => {
     try {
+      if (
+        quotaTarget !== undefined &&
+        !currentQuotaTarget(storeSnapshot.data?.machines ?? [], quotaTarget)
+      )
+        return;
       const response = await fetch(
         `/api/v1/plugins/${encodeURIComponent(pluginId)}/rpc/getUsage`,
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ force, machineIds, maxAgeMs, providerIds }),
+          body: JSON.stringify(
+            quotaTarget === undefined
+              ? { force, machineIds, maxAgeMs, providerIds }
+              : quotaRefreshRequest(quotaTarget),
+          ),
           signal:
             signal === undefined
               ? AbortSignal.timeout(60_000)
@@ -156,12 +175,34 @@ function refreshUsage({
         );
       }
       updateStore({
-        data: parsed.data.result,
+        data:
+          quotaTarget === undefined
+            ? parsed.data.result
+            : {
+                machines: mergeQuotaRefresh(
+                  storeSnapshot.data?.machines ?? [],
+                  quotaTarget,
+                  parsed.data.result.machines,
+                ),
+              },
         error: null,
         isRefreshing: activeRefreshCount > 1,
       });
     } catch (cause) {
       if (signal?.aborted === true) {
+        return;
+      }
+      if (quotaTarget !== undefined) {
+        updateStore({
+          ...storeSnapshot,
+          data: {
+            machines: mergeQuotaRefresh(
+              storeSnapshot.data?.machines ?? [],
+              quotaTarget,
+              null,
+            ),
+          },
+        });
         return;
       }
       console.warn("Provider usage refresh failed", cause);
@@ -366,11 +407,13 @@ function AccountUsage({
   loading,
   unavailable,
   showProvider,
+  onQuotaRefresh,
 }: {
   account: UsageProvider;
   loading: boolean;
   unavailable: boolean;
   showProvider: boolean;
+  onQuotaRefresh?: (account: UsageProvider) => void;
 }) {
   const usage = account.usage;
   const email = usage?.status === "ok" ? usage.accountEmail : null;
@@ -402,6 +445,31 @@ function AccountUsage({
         >
           {title}
         </h3>
+        {account.quotaObservation === undefined ? null : (
+          <button
+            type="button"
+            aria-label={`Refresh quota for ${title}`}
+            title={
+              unavailable
+                ? "This account is unavailable."
+                : account.refreshSupported === true
+                  ? "Refresh this account’s quota."
+                  : account.refreshSupported === false
+                    ? "This source does not support refreshing quota."
+                    : "Quota refresh availability is unknown."
+            }
+            disabled={
+              loading ||
+              unavailable ||
+              account.refreshSupported !== true ||
+              onQuotaRefresh === undefined
+            }
+            onClick={() => onQuotaRefresh?.(account)}
+            className="shrink-0 rounded px-1 text-2xs text-subtle-foreground hover:text-sidebar-foreground disabled:opacity-50"
+          >
+            Refresh quota
+          </button>
+        )}
         {plan === null ? null : (
           <span className="shrink-0 rounded-sm bg-sidebar-border/60 px-1 py-0.5 text-2xs leading-none text-subtle-foreground">
             {plan}
@@ -444,11 +512,13 @@ function ProviderAccounts({
   loading,
   unavailable,
   showProvider,
+  onQuotaRefresh,
 }: {
   accounts: UsageProvider[];
   loading: boolean;
   unavailable: boolean;
   showProvider: boolean;
+  onQuotaRefresh?: (account: UsageProvider) => void;
 }) {
   return accounts.map((account) => (
     <AccountUsage
@@ -457,6 +527,7 @@ function ProviderAccounts({
       loading={loading}
       unavailable={unavailable}
       showProvider={showProvider}
+      onQuotaRefresh={onQuotaRefresh}
     />
   ));
 }
@@ -721,6 +792,19 @@ export function ProviderUsageStatusContent({
     [activeMachine],
   );
 
+  const hasQuotaAccounts = activeAccounts.some(
+    (account) => account.quotaObservation !== undefined,
+  );
+  const refreshAccount = (account: UsageProvider) => {
+    if (activeMachine === null || account.refreshSupported !== true) return;
+    const quotaTarget = quotaRefreshTarget(activeMachine.id, account);
+    if (quotaTarget === undefined) return;
+    void refreshUsage({
+      pluginId,
+      ...quotaRefreshRequest(quotaTarget),
+      quotaTarget,
+    });
+  };
   const reload = () => {
     void refreshUsage({
       pluginId,
@@ -871,8 +955,15 @@ export function ProviderUsageStatusContent({
         </div>
         <button
           type="button"
-          aria-label="Reload provider usage"
-          disabled={snapshot.isRefreshing}
+          aria-label={
+            hasQuotaAccounts
+              ? "Choose an account to refresh quota"
+              : "Reload provider usage"
+          }
+          title={
+            hasQuotaAccounts ? "Choose an account to refresh quota." : undefined
+          }
+          disabled={snapshot.isRefreshing || hasQuotaAccounts}
           className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:opacity-50"
           onClick={reload}
         >
@@ -931,6 +1022,7 @@ export function ProviderUsageStatusContent({
                   loading={snapshot.isRefreshing}
                   unavailable={unavailable}
                   showProvider
+                  onQuotaRefresh={refreshAccount}
                 />
               </div>
             ))}
@@ -942,6 +1034,7 @@ export function ProviderUsageStatusContent({
               loading={snapshot.isRefreshing}
               unavailable={unavailable}
               showProvider={false}
+              onQuotaRefresh={refreshAccount}
             />
           </div>
         )}

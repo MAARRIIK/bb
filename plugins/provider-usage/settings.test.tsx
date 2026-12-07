@@ -1,7 +1,19 @@
 // @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { installTestPluginRuntime } from "@get-bb/plugin-sdk/testing/app";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  installTestPluginRuntime,
+  renderSlot,
+} from "@get-bb/plugin-sdk/testing/app";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
+import * as settingsModule from "./settings.js";
+import { providerUsageRpcContract } from "./server.js";
 import type { UsageRequest } from "./server.js";
 import { loadUsage, UsageSettingsContent } from "./settings.js";
 import type {
@@ -248,3 +260,366 @@ describe("UsageSettingsContent", () => {
     expect(html).not.toContain("0% used");
   });
 });
+
+function quotaAccount(
+  id: string,
+  usedPercent = 42,
+  refreshSupported: boolean | undefined = true,
+): UsageProvider {
+  return {
+    id: `display-only-${id}`,
+    providerId: "codex",
+    displayName: "Codex",
+    accountLabel: `Quota ${id}`,
+    source: { pluginId: "pool/plugin", displayName: "Pool" },
+    observedAt: 2000,
+    logoUrl: null,
+    icon: null,
+    strings: { iconTint: null },
+    signInHint: "Sign in.",
+    expiredHint: "Expired.",
+    usage: null,
+    refreshSupported,
+    quotaObservation: {
+      resource: {
+        id: `raw:${id}`,
+        providerId: "codex",
+        accountKey: `issuer:${id}`,
+        label: `Quota ${id}`,
+        scope: { kind: "shared" },
+      },
+      observedAt: 2000,
+      availability: "observed",
+      refreshError: null,
+      windows: [
+        {
+          id: "primary",
+          model: null,
+          kind: "five-hour",
+          durationSeconds: 18000,
+          legacyDisplayMinutes: 300,
+          state: "known",
+          usedPercent,
+          utilizationPrecision: "exact-provider",
+          resetsAt: null,
+          observedAt: 2000,
+          measurementSource: "header",
+          utilizationObservedAt: 1000,
+          utilizationSource: "header",
+          reportedStatus: null,
+        },
+      ],
+    },
+  };
+}
+function quotaMachines(): UsageMachine[] {
+  return [
+    {
+      id: "source:pool",
+      displayName: "Pool",
+      status: "connected",
+      error: null,
+      providers: [quotaAccount("A"), quotaAccount("B", 73)],
+    },
+    {
+      id: "other-host",
+      displayName: "Other",
+      status: "connected",
+      error: null,
+      providers: [quotaAccount("C", 91)],
+    },
+  ];
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+it("refreshes only the clicked settings quota account and retains sibling state", async () => {
+  let machines = quotaMachines();
+  const sibling = machines[0]?.providers[1];
+  const foreign = machines[1];
+  const calls: UsageRequest[] = [];
+  let pending = Promise.resolve();
+  const slot = render(
+    <UsageSettingsContent
+      machines={machines}
+      selectedId="source:pool"
+      loading={false}
+      error={false}
+      onSelect={() => {}}
+      onRefresh={() => {}}
+      onQuotaRefresh={(target) => {
+        pending = settingsModule.refreshQuotaAccount(
+          async (input) => {
+            calls.push(input);
+            return {
+              machines: [
+                {
+                  id: "source:pool",
+                  displayName: "Old response label",
+                  status: "connected",
+                  error: null,
+                  providers: [quotaAccount("A", 13)],
+                },
+              ],
+            };
+          },
+          target,
+          {
+            disposed: () => false,
+            currentMachines: () => machines,
+            setMachines: (next) => {
+              machines = next;
+            },
+          },
+        );
+      }}
+    />,
+  );
+  fireEvent.click(
+    slot.getByRole("button", { name: "Refresh quota for Quota A" }),
+  );
+  await pending;
+  expect(calls).toEqual([
+    {
+      force: true,
+      machineIds: ["source:pool"],
+      maxAgeMs: 0,
+      providerIds: ["codex"],
+      resourceRefs: [{ pluginId: "pool/plugin", resourceId: "raw:A" }],
+    },
+  ]);
+  expect(
+    machines[0]?.providers[0]?.quotaObservation?.windows[0]?.usedPercent,
+  ).toBe(13);
+  expect(machines[0]?.providers[1]).toBe(sibling);
+  expect(machines[1]).toBe(foreign);
+  expect(
+    slot
+      .getByRole("button", { name: "Choose an account to refresh quota" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+});
+
+it.each(["unsupported", "unknown", "offline"])(
+  "does not dispatch settings quota refresh for %s",
+  (state) => {
+    const machines = quotaMachines();
+    const source = machines[0];
+    if (source === undefined) throw new Error("Missing source");
+    const selected = quotaAccount("A", 42, state !== "unsupported");
+    if (state === "unknown") delete selected.refreshSupported;
+    source.providers = [selected];
+    if (state === "offline") source.status = "disconnected";
+    const refresh = vi.fn();
+    const slot = render(
+      <UsageSettingsContent
+        machines={machines}
+        selectedId="source:pool"
+        loading={false}
+        error={false}
+        onSelect={() => {}}
+        onRefresh={() => {}}
+        onQuotaRefresh={refresh}
+      />,
+    );
+    const button = slot.getByRole("button", {
+      name: "Refresh quota for Quota A",
+    });
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(button.parentElement?.getAttribute("title")).toBe(
+      button.getAttribute("aria-description"),
+    );
+    expect(button.getAttribute("aria-description")).toBe(
+      state === "offline"
+        ? "This account is unavailable."
+        : state === "unsupported"
+          ? "This source does not support refreshing quota."
+          : "Quota refresh availability is unknown.",
+    );
+    fireEvent.click(button);
+    expect(refresh).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["success", "failure"])(
+  "discards late settings selected-account %s after identity change or removal",
+  async (outcome) => {
+    const { quotaRefreshTarget } = await import("./usage-refresh.js");
+    for (const change of ["issuer", "scope", "removed"]) {
+      let machines = quotaMachines();
+      const account = machines[0]?.providers[0];
+      if (account === undefined) throw new Error("Missing selected account");
+      const target = quotaRefreshTarget("source:pool", account);
+      if (target === undefined) throw new Error("Missing target");
+      let resolve!: (value: UsageSnapshot) => void;
+      let reject!: (reason: unknown) => void;
+      const delayed = new Promise<UsageSnapshot>((yes, no) => {
+        resolve = yes;
+        reject = no;
+      });
+      const pending = settingsModule.refreshQuotaAccount(
+        () => delayed,
+        target,
+        {
+          disposed: () => false,
+          currentMachines: () => machines,
+          setMachines: (next) => {
+            machines = next;
+          },
+        },
+      );
+      const replacement = quotaMachines();
+      const newer = replacement[0]?.providers[0];
+      if (newer?.quotaObservation === undefined)
+        throw new Error("Missing newer observation");
+      newer.accountLabel = "Current B";
+      if (change === "issuer")
+        newer.quotaObservation.resource.accountKey = "issuer:new-B";
+      if (change === "scope")
+        newer.quotaObservation.resource.scope = {
+          kind: "host",
+          hostId: "other-host",
+          hostName: "Other",
+        };
+      if (change === "removed") replacement.splice(0, 1);
+      machines = replacement;
+      if (outcome === "success") resolve({ machines: quotaMachines() });
+      else reject(new Error("private transport failure"));
+      await pending;
+      expect(machines).toBe(replacement);
+      expect(JSON.stringify(machines)).not.toContain(
+        "private transport failure",
+      );
+      expect(newer.refreshError).toBeUndefined();
+    }
+  },
+);
+
+it("retains settings quota and siblings with a sanitized selected action failure", async () => {
+  const { quotaRefreshTarget } = await import("./usage-refresh.js");
+  let machines = quotaMachines();
+  const selected = machines[0]?.providers[0];
+  if (selected === undefined) throw new Error("Missing selected");
+  const target = quotaRefreshTarget("source:pool", selected);
+  if (target === undefined) throw new Error("Missing target");
+  const sibling = machines[0]?.providers[1];
+  const other = machines[1];
+  await settingsModule.refreshQuotaAccount(
+    async () => {
+      throw new Error("private transport detail");
+    },
+    target,
+    {
+      disposed: () => false,
+      currentMachines: () => machines,
+      setMachines: (next) => {
+        machines = next;
+      },
+    },
+  );
+  expect(machines[0]?.providers[0]).toMatchObject({
+    quotaObservation: selected.quotaObservation,
+    refreshError: "Quota could not be refreshed.",
+  });
+  expect(machines[0]?.providers[1]).toBe(sibling);
+  expect(machines[1]).toBe(other);
+  expect(JSON.stringify(machines)).not.toContain("private transport detail");
+});
+
+it.each(["success", "failure"])(
+  "keeps newer manual quota after an older settings background %s",
+  async (outcome) => {
+    const ticks: Array<() => void> = [];
+    const originalSetInterval = globalThis.setInterval;
+    const intervalHandle = originalSetInterval(() => {}, 2_147_483_647);
+    globalThis.clearInterval(intervalHandle);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    vi.spyOn(window, "setInterval").mockImplementation((handler) => {
+      if (typeof handler !== "function")
+        throw new Error("Expected interval callback");
+      ticks.push(() => handler());
+      return intervalHandle;
+    });
+    let release!: (value: UsageSnapshot) => void;
+    let reject!: (reason: unknown) => void;
+    const held = new Promise<UsageSnapshot>((yes, no) => {
+      release = yes;
+      reject = no;
+    });
+    let inventories = 0;
+    const calls: UsageRequest[] = [];
+    const slot = renderSlot<
+      Record<string, never>,
+      typeof providerUsageRpcContract
+    >(
+      { component: settingsModule.UsageSettings },
+      {},
+      {
+        experimental_rpcContract: providerUsageRpcContract,
+        rpc: {
+          getUsage: async (input) => {
+            calls.push(input);
+            if (input.force)
+              return {
+                machines: [
+                  {
+                    id: "source:pool",
+                    displayName: "Pool",
+                    status: "connected",
+                    error: null,
+                    providers: [quotaAccount("A", 13)],
+                  },
+                ],
+              };
+            if (input.providerIds.length === 0 && ++inventories === 2)
+              return held;
+            return { machines: quotaMachines() };
+          },
+        },
+      },
+    );
+    try {
+      const button = await slot.findByRole("button", {
+        name: "Refresh quota for Quota A",
+      });
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+      if (ticks.length === 0) throw new Error("Missing background interval");
+      await act(async () => {
+        for (const tick of [...ticks]) tick();
+        fireEvent.click(button);
+      });
+      expect(inventories).toBe(2);
+      await slot.findByText("13% used", { exact: false });
+      expect(calls.filter((call) => call.force)).toHaveLength(1);
+      const count = calls.length;
+      await act(async () => {
+        if (outcome === "success") release({ machines: quotaMachines() });
+        else reject(new Error("private old background failure"));
+        await held.catch(() => undefined);
+      });
+      expect(slot.getByText("13% used", { exact: false })).toBeTruthy();
+      expect(slot.queryByText("42% used", { exact: false })).toBeNull();
+      expect(
+        slot.queryByText("Couldn’t refresh. Showing last update.", {
+          exact: false,
+        }),
+      ).toBeNull();
+      expect(
+        slot.queryByText("private old background failure", { exact: false }),
+      ).toBeNull();
+      expect(
+        slot
+          .getByRole("button", { name: "Refresh quota for Quota A" })
+          .hasAttribute("disabled"),
+      ).toBe(false);
+      expect(calls).toHaveLength(count);
+    } finally {
+      release({ machines: quotaMachines() });
+      await held.catch(() => undefined);
+      slot.unmount();
+    }
+  },
+);

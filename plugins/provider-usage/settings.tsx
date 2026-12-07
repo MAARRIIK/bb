@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   useRpc,
   experimental_ProviderIcon as ProviderIcon,
@@ -39,6 +46,14 @@ import {
   type UsageSnapshot,
   type UsageWindow,
 } from "./usage-schema.js";
+import {
+  currentQuotaTarget,
+  mergeQuotaRefresh,
+  quotaRefreshRequest,
+  quotaRefreshTarget,
+  type QuotaRefreshTarget,
+} from "./usage-refresh.js";
+
 function SettingsBadge({ children }: { children: ReactNode }) {
   return (
     <span className="shrink-0 rounded-sm border border-border bg-muted/40 px-1.5 py-0.5 text-2xs leading-none text-subtle-foreground">
@@ -106,6 +121,7 @@ interface ProviderUsageBlockProps {
   usage: ProviderUsage | undefined;
   isLoading: boolean;
   isError: boolean;
+  onQuotaRefresh?: () => void;
 }
 
 interface UsageLocation {
@@ -183,6 +199,7 @@ function ProviderUsageBlock({
   usage,
   isLoading,
   isError,
+  onQuotaRefresh,
 }: ProviderUsageBlockProps) {
   const planLabel = usage?.status === "ok" ? usage.planLabel : null;
   const accountEmail =
@@ -241,6 +258,44 @@ function ProviderUsageBlock({
             ) : null}
           </div>
         </div>
+        {account.quotaObservation === undefined ? null : (
+          <span
+            title={
+              unavailable
+                ? "This account is unavailable."
+                : account.refreshSupported === true
+                  ? "Refresh this account’s quota."
+                  : account.refreshSupported === false
+                    ? "This source does not support refreshing quota."
+                    : "Quota refresh availability is unknown."
+            }
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={`Refresh quota for ${account.accountLabel ?? account.quotaObservation.resource.label}`}
+              aria-description={
+                unavailable
+                  ? "This account is unavailable."
+                  : account.refreshSupported === true
+                    ? "Refresh this account’s quota."
+                    : account.refreshSupported === false
+                      ? "This source does not support refreshing quota."
+                      : "Quota refresh availability is unknown."
+              }
+              disabled={
+                isLoading ||
+                unavailable ||
+                account.refreshSupported !== true ||
+                onQuotaRefresh === undefined
+              }
+              onClick={onQuotaRefresh}
+            >
+              Refresh quota
+            </Button>
+          </span>
+        )}
         {planLabel ? <SettingsBadge>{planLabel}</SettingsBadge> : null}
       </div>
       {showsUsageWindows ? (
@@ -266,11 +321,13 @@ function UsageResourceGroup({
   resources,
   isLoading,
   isError,
+  onQuotaRefresh,
 }: {
   config: ProviderConfig;
   resources: UsageProvider[];
   isLoading: boolean;
   isError: boolean;
+  onQuotaRefresh?: (account: UsageProvider) => void;
 }) {
   return (
     <div className="py-3.5 first:pt-0 last:pb-0">
@@ -291,6 +348,11 @@ function UsageResourceGroup({
             usage={usage}
             isLoading={isLoading}
             isError={isError && usage === undefined}
+            onQuotaRefresh={
+              onQuotaRefresh === undefined
+                ? undefined
+                : () => onQuotaRefresh(resource)
+            }
           />
         );
       })}
@@ -365,6 +427,7 @@ export function UsageSettingsContent({
   error,
   onSelect,
   onRefresh,
+  onQuotaRefresh,
 }: {
   machines: UsageMachine[];
   selectedId: string | null;
@@ -372,6 +435,7 @@ export function UsageSettingsContent({
   error: boolean;
   onSelect: (machineId: string) => void;
   onRefresh: () => void;
+  onQuotaRefresh?: (target: QuotaRefreshTarget) => void;
 }) {
   const selected = selectUsageMachine(machines, selectedId, null);
   const groups = new Map<string, UsageProvider[]>();
@@ -432,21 +496,49 @@ export function UsageSettingsContent({
                 onSelectLocation={onSelect}
               />
             ) : null}
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7 text-muted-foreground hover:text-foreground"
-              disabled={loading}
-              onClick={onRefresh}
-              aria-label={
-                loading ? "Reloading usage data" : "Reload usage data"
+            <span
+              title={
+                selected?.providers.some(
+                  (account) => account.quotaObservation !== undefined,
+                )
+                  ? "Choose an account to refresh quota."
+                  : undefined
               }
             >
-              <Icon
-                name="RotateCcw"
-                className={cn("size-3.5", loading && "animate-spin")}
-              />
-            </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7 text-muted-foreground hover:text-foreground"
+                disabled={
+                  loading ||
+                  selected?.providers.some(
+                    (account) => account.quotaObservation !== undefined,
+                  )
+                }
+                aria-description={
+                  selected?.providers.some(
+                    (account) => account.quotaObservation !== undefined,
+                  )
+                    ? "Choose an account to refresh quota."
+                    : undefined
+                }
+                onClick={onRefresh}
+                aria-label={
+                  loading
+                    ? "Reloading usage data"
+                    : selected?.providers.some(
+                          (account) => account.quotaObservation !== undefined,
+                        )
+                      ? "Choose an account to refresh quota"
+                      : "Reload usage data"
+                }
+              >
+                <Icon
+                  name="RotateCcw"
+                  className={cn("size-3.5", loading && "animate-spin")}
+                />
+              </Button>
+            </span>
           </div>
         </div>
       </div>
@@ -473,6 +565,14 @@ export function UsageSettingsContent({
                 }}
                 resources={resources}
                 isLoading={loading}
+                onQuotaRefresh={
+                  onQuotaRefresh === undefined || selected === null
+                    ? undefined
+                    : (account) => {
+                        const target = quotaRefreshTarget(selected.id, account);
+                        if (target !== undefined) onQuotaRefresh(target);
+                      }
+                }
                 isError={
                   error ||
                   Boolean(selected?.error) ||
@@ -528,9 +628,50 @@ export async function loadUsage(
   }
 }
 
+export async function refreshQuotaAccount(
+  getUsage: (input: UsageRequest) => Promise<UsageSnapshot>,
+  selected: QuotaRefreshTarget,
+  target: {
+    disposed: () => boolean;
+    currentMachines: () => UsageMachine[];
+    setMachines: (machines: UsageMachine[]) => void;
+  },
+): Promise<void> {
+  if (
+    target.disposed() ||
+    !currentQuotaTarget(target.currentMachines(), selected)
+  )
+    return;
+  try {
+    const result = await getUsage(quotaRefreshRequest(selected));
+    if (!target.disposed())
+      target.setMachines(
+        mergeQuotaRefresh(target.currentMachines(), selected, result.machines),
+      );
+  } catch {
+    if (!target.disposed())
+      target.setMachines(
+        mergeQuotaRefresh(target.currentMachines(), selected, null),
+      );
+  }
+}
+
 export function UsageSettings() {
   const rpc = useRpc<typeof providerUsageRpcContract>();
   const [machines, setMachines] = useState<UsageMachine[]>([]);
+  const machinesRef = useRef<UsageMachine[]>([]);
+  const active = useRef(true);
+  const publicationRef = useRef(0);
+  const publishMachines = useCallback((next: UsageMachine[]) => {
+    machinesRef.current = next;
+    setMachines(next);
+  }, []);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -544,17 +685,23 @@ export function UsageSettings() {
     async function load(force: boolean) {
       if (running) return;
       running = true;
+      const publication = ++publicationRef.current;
       setLoading(true);
       try {
         await loadUsage(
           (input) => rpc.call("getUsage", input),
           selectedId,
           force,
-          { disposed: () => disposed, setMachines, setError },
+          {
+            disposed: () => disposed || publicationRef.current !== publication,
+            setMachines: publishMachines,
+            setError,
+          },
         );
       } finally {
         running = false;
-        if (!disposed) setLoading(false);
+        if (!disposed && publicationRef.current === publication)
+          setLoading(false);
       }
     }
     void load(force);
@@ -565,7 +712,7 @@ export function UsageSettings() {
       disposed = true;
       window.clearInterval(timer);
     };
-  }, [rpc, selectedId, refresh]);
+  }, [rpc, selectedId, refresh, publishMachines]);
   return (
     <UsageSettingsContent
       machines={machines}
@@ -574,6 +721,23 @@ export function UsageSettings() {
       error={error}
       onSelect={setSelectedId}
       onRefresh={() => setRefresh((value) => value + 1)}
+      onQuotaRefresh={(selected) => {
+        const publication = ++publicationRef.current;
+        setLoading(true);
+        void refreshQuotaAccount(
+          (input) => rpc.call("getUsage", input),
+          selected,
+          {
+            disposed: () =>
+              !active.current || publicationRef.current !== publication,
+            currentMachines: () => machinesRef.current,
+            setMachines: publishMachines,
+          },
+        ).finally(() => {
+          if (active.current && publicationRef.current === publication)
+            setLoading(false);
+        });
+      }}
     />
   );
 }

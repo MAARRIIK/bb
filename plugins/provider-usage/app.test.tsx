@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, waitFor, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { UsageProvider } from "./usage-schema.js";
+import { providerUsageRpcContract } from "./server.js";
+import type { UsageProvider, UsageMachine } from "./usage-schema.js";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import {
   loadPluginApp,
@@ -680,3 +681,204 @@ it("keeps a measured refresh when an older snapshot response arrives late", asyn
   expect(slot.getByText("63% remaining")).toBeTruthy();
   await mounted.lifecycle.dispose();
 });
+
+function quotaAccount(
+  id: string,
+  usedPercent = 42,
+  refreshSupported: boolean | undefined = true,
+): UsageProvider {
+  return {
+    id: `display-only-${id}`,
+    providerId: "codex",
+    displayName: "Codex",
+    accountLabel: `Quota ${id}`,
+    source: { pluginId: "pool/plugin", displayName: "Pool" },
+    observedAt: 2000,
+    logoUrl: null,
+    icon: null,
+    strings: { iconTint: null },
+    signInHint: "Sign in.",
+    expiredHint: "Expired.",
+    usage: null,
+    refreshSupported,
+    quotaObservation: {
+      resource: {
+        id: `raw:${id}`,
+        providerId: "codex",
+        accountKey: `issuer:${id}`,
+        label: `Quota ${id}`,
+        scope: { kind: "shared" },
+      },
+      observedAt: 2000,
+      availability: "observed",
+      refreshError: null,
+      windows: [
+        {
+          id: "primary",
+          model: null,
+          kind: "five-hour",
+          durationSeconds: 18000,
+          legacyDisplayMinutes: 300,
+          state: "known",
+          usedPercent,
+          utilizationPrecision: "exact-provider",
+          resetsAt: null,
+          observedAt: 2000,
+          measurementSource: "header",
+          utilizationObservedAt: 1000,
+          utilizationSource: "header",
+          reportedStatus: null,
+        },
+      ],
+    },
+  };
+}
+function quotaMachines(): UsageMachine[] {
+  return [
+    {
+      id: "source:pool",
+      displayName: "Pool",
+      status: "connected",
+      error: null,
+      providers: [quotaAccount("A"), quotaAccount("B", 73)],
+    },
+    {
+      id: "other-host",
+      displayName: "Other",
+      status: "connected",
+      error: null,
+      providers: [quotaAccount("C", 91)],
+    },
+  ];
+}
+
+it.each([false, true])(
+  "refreshes only the clicked footer quota account and preserves sibling cached rows: failure=%s",
+  async (failure) => {
+    const machines = quotaMachines();
+    const selected = quotaAccount("A", 13);
+    const fetchMock = vi.fn(
+      async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const request = providerUsageRpcContract.getUsage.input.parse(
+          JSON.parse(String(init?.body)),
+        );
+        if (request.force && failure)
+          return Response.json(
+            { error: "private source error" },
+            { status: 500 },
+          );
+        return Response.json({
+          ok: true,
+          result: {
+            machines: request.force
+              ? [{ ...machines[0], providers: [selected] }]
+              : machines,
+          },
+        });
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const app = await loadPluginApp(() => import("./app"));
+    const mounted = await mountPluginContentScripts(app, {
+      pluginId: "bb--provider-usage",
+    });
+    try {
+      const item = app.experimentalSidebarFooterItems[0];
+      if (item?.kind !== "disclosure") throw new Error("Missing footer");
+      const slot = renderSlot(
+        item,
+        { dismiss: vi.fn() },
+        { pluginId: "bb--provider-usage" },
+      );
+      const button = await slot.findByRole("button", {
+        name: "Refresh quota for Quota A",
+      });
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(
+          slot.getByText(failure ? "42% used" : "13% used", { exact: false }),
+        ).toBeTruthy(),
+      );
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.some(
+            (call) =>
+              providerUsageRpcContract.getUsage.input.parse(
+                JSON.parse(String(call[1]?.body)),
+              ).force,
+          ),
+        ).toBe(true),
+      );
+      const forced = fetchMock.mock.calls
+        .map((call) =>
+          providerUsageRpcContract.getUsage.input.parse(
+            JSON.parse(String(call[1]?.body)),
+          ),
+        )
+        .filter((request) => request.force);
+      expect(forced).toEqual([
+        {
+          force: true,
+          machineIds: ["source:pool"],
+          maxAgeMs: 0,
+          providerIds: ["codex"],
+          resourceRefs: [{ pluginId: "pool/plugin", resourceId: "raw:A" }],
+        },
+      ]);
+      if (failure)
+        await waitFor(() =>
+          expect(
+            slot.getByText("Quota could not be refreshed.", { exact: false }),
+          ).toBeTruthy(),
+        );
+      expect(
+        slot.queryByText("private source error", { exact: false }),
+      ).toBeNull();
+      expect(slot.getByRole("heading", { name: "Quota B" })).toBeTruthy();
+      expect(slot.getByText("73% used", { exact: false })).toBeTruthy();
+      expect(
+        slot
+          .getByRole("button", { name: "Choose an account to refresh quota" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    } finally {
+      await mounted.lifecycle.dispose();
+    }
+  },
+);
+
+it.each([false, undefined])(
+  "does not collect a footer account when refresh capability is %s",
+  async (capability) => {
+    const { ProviderUsageStatusContent } = await import("./app.js");
+    const machines = quotaMachines();
+    const first = machines[0];
+    if (first === undefined) throw new Error("Missing source");
+    const selected = quotaAccount("A", 42, capability);
+    if (capability === undefined) delete selected.refreshSupported;
+    first.providers = [selected];
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const slot = render(
+      <ProviderUsageStatusContent
+        pluginId="bb--provider-usage"
+        dismiss={() => {}}
+        snapshot={{ data: { machines }, error: null, isRefreshing: false }}
+        threadMachineId={null}
+        refreshEnabled={false}
+      />,
+    );
+    const button = slot.getByRole("button", {
+      name: "Refresh quota for Quota A",
+    });
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(button.title).toBe(
+      capability === false
+        ? "This source does not support refreshing quota."
+        : "Quota refresh availability is unknown.",
+    );
+    fireEvent.click(button);
+    expect(fetchMock).not.toHaveBeenCalled();
+  },
+);
