@@ -4080,6 +4080,7 @@ async function handleRequest(
         ok: true,
         protocolVersion: PROVIDER_BRIDGE_PROTOCOL_VERSION,
         capabilities: {
+          experimental_requestScopedThreadIdentity: false,
           experimental_currentAccount: false,
           experimental_accountProfiles: false,
           sessionRestore: false,

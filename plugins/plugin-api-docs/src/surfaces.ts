@@ -1087,6 +1087,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "Run the same command from a terminal, a script, or an agent mid-task",
           "Get argument parsing, `--help`, and JSON errors from one declaration",
           "Know which thread and project it was run from",
+          "Preserve a known SDK plugin caller when forwarding a command",
         ],
         apiSymbols: [
           "PluginCli",
@@ -1098,7 +1099,14 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "PluginCliCommand",
           "PluginCliOption",
           "PluginCliContext",
+          "PluginCliContext.experimental_caller",
+          "ExperimentalPluginRpcCaller",
           "PLUGIN_CLI_OUTPUT_MAX_BYTES",
+        ],
+        reference: [
+          "CLI ctx.experimental_caller is client for a request without a caller header, or plugin with its verified pluginId for a known SDK credential",
+          "Invalid or revoked caller credentials are refused before the CLI handler; direct or legacy contexts may omit the field, which means unknown",
+          "This preserves known SDK callers and is not isolation from arbitrary authenticated local HTTP or host-process code",
         ],
         firstParty: [
           "Account Pooler [Experimental]",

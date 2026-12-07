@@ -539,6 +539,7 @@ async function handleRequest(
       const result: InitializeResult = {
         protocolVersion: PROVIDER_BRIDGE_PROTOCOL_VERSION,
         capabilities: {
+          experimental_requestScopedThreadIdentity: false,
           experimental_currentAccount: false,
           experimental_accountProfiles: false,
           sessionRestore: true,

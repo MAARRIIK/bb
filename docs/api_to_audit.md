@@ -795,17 +795,42 @@ left by crashes should be collected too.
 
 Every `bb.rpc.register` handler receives a context whose `experimental_caller`
 is `{ kind: "plugin", pluginId }` for a loaded plugin's
-`bb.sdk.plugins.callRpc` and `{ kind: "client" }` for everyone else. A
-per-load token makes the identity unforgeable by clients.
+`bb.sdk.plugins.callRpc` and `{ kind: "client" }` when the caller header is
+absent. The existing per-load registry resolves known SDK credentials and
+rejects invalid or revoked credentials. This preserves a known SDK principal;
+it is not isolation from arbitrary authenticated local HTTP callers or
+in-process code which can omit headers or access shared memory.
 
 Docs: `backend-events.md`, `backend-sdk.md`.
 
-Before stabilizing, audit whether other surfaces (HTTP routes, agent tools,
-CLI commands) need the same identity, whether a plugin needs to know the
+Before stabilizing, audit whether other surfaces (HTTP routes and agent tools)
+need the same identity, whether a plugin needs to know the
 calling app window or thread, and whether in-process plugins that read other
 plugins' memory make the token a meaningful boundary for third-party plugins.
 bb account relies on it to keep `/api/connect/` requests, credential reads,
 refused-credential reports, and credential adoption to the connect plugin.
+
+## CLI caller identity (`PluginCliContext.experimental_caller`)
+
+The optional readonly `experimental_caller` member uses the existing
+`ExperimentalPluginRpcCaller` union. The core `/plugins/:id/cli` route in
+`apps/server/src/routes/plugins.ts` resolves the same per-load registry as RPC:
+no header supplies `{ kind: "client" }`, a valid SDK credential supplies
+`{ kind: "plugin", pluginId }`, and invalid or revoked credentials return HTTP 403
+before the CLI handler runs. Request-body fields cannot override this value.
+`runCliCommand` forwards the context and adds its existing cancellation signal.
+
+The field stays optional for direct and legacy invocations. Its absence means
+unknown caller; a handler restricting a manual action to clients must explicitly
+require `experimental_caller?.kind === "client"`. Plugins do not obtain a new
+CLI SDK method or a new credential registry from this change. As with RPC, this
+classification preserves known SDK callers and does not isolate arbitrary local
+HTTP or host-process code.
+
+Docs: `backend-cli-agents.md`; Plugin Guide CLI surface. Before stabilization,
+audit direct CLI invocation sites, principal-restricted action handlers and
+revocation across reload/disposal. Keep the existing RPC caller contract and
+CLI cancellation/output behavior covered by their real route tests.
 
 ## RPC cancellation (`ExperimentalPluginRpcHandlerContext.experimental_signal`)
 

@@ -38,6 +38,7 @@ import type {
 import type { JsonValue, ReadonlyJsonValue } from "./json-value.js";
 import type {
   ExperimentalPluginRpcHandlersWithContext,
+  ExperimentalPluginRpcCaller,
   PluginRpcContract,
   StandardSchemaV1,
 } from "./rpc-contract.js";
@@ -1026,6 +1027,7 @@ export interface PluginCliCommandInfo {
 
 /** Context forwarded from the invoking CLI when known; all fields optional. */
 export interface PluginCliContext {
+  readonly experimental_caller?: ExperimentalPluginRpcCaller;
   cwd?: string;
   threadId?: string;
   projectId?: string;

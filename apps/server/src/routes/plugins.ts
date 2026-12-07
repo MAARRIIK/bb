@@ -10,6 +10,7 @@ import type {
   ExperimentalPluginWebSocket,
   ExperimentalPluginWebSocketHandlers,
   PluginCliExecutionResult,
+  PluginCliContext,
 } from "@get-bb/plugin-sdk";
 import type { ServerRuntimeConfig } from "../types.js";
 import { ApiError } from "../errors.js";
@@ -521,6 +522,18 @@ export function registerPluginRoutes(
         authProblem.status,
       );
     }
+    const callerResolution = plugins.resolveRpcCaller(
+      context.req.header(PLUGIN_RPC_CALLER_HEADER),
+    );
+    if (!callerResolution.ok) {
+      return context.json(
+        {
+          ok: false,
+          error: `the ${PLUGIN_RPC_CALLER_HEADER} token isn't a running plugin's caller token`,
+        },
+        403,
+      );
+    }
     const body = (await context.req.json().catch(() => null)) as {
       argv?: unknown;
       cwd?: unknown;
@@ -534,12 +547,9 @@ export function registerPluginRoutes(
         400,
       );
     }
-    const ctx: {
-      cwd?: string;
-      threadId?: string;
-      projectId?: string;
-      signal?: AbortSignal;
-    } = {};
+    const ctx: PluginCliContext = {
+      experimental_caller: callerResolution.caller,
+    };
     if (typeof body?.cwd === "string") ctx.cwd = body.cwd;
     if (typeof body?.threadId === "string") ctx.threadId = body.threadId;
     if (typeof body?.projectId === "string") ctx.projectId = body.projectId;

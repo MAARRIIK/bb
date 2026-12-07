@@ -28,6 +28,20 @@ bb.cli.register({
 });
 ```
 
+`ctx.experimental_caller` preserves a known SDK caller through the core CLI
+HTTP route. It is `{ kind: "plugin", pluginId }` for a valid loaded-plugin
+credential and `{ kind: "client" }` when the request has no caller header.
+The route uses the same registry as RPC and rejects invalid or revoked
+credentials before invoking `run`; a caller value in the request body cannot
+override the registry result.
+
+`PluginCliContext` keeps this experimental member optional for direct and
+legacy invocations. Missing means unknown, not client. For a manual action
+restricted to clients, require `ctx.experimental_caller?.kind === "client"`
+before selecting a target or causing effects. This distinguishes known SDK
+callers; it does not isolate arbitrary authenticated local HTTP callers or
+host-process code that can omit headers or access shared memory.
+
 Prefer declaring the command instead of parsing `argv` by hand.
 `defineCli` builds the same registration from a spec and gives
 every command the behavior agents rely on: `--help` at every level with exit
