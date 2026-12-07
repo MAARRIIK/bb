@@ -40,7 +40,11 @@ export const agentTeamGraphScopes = sqliteTable(
     originHostId: text("origin_host_id").notNull(),
     graphVersion: integer("graph_version").notNull(),
     compilerVersion: text("compiler_version", {
-      enum: ["controller-sequential-v1", "controller-sequential-rework-v1"],
+      enum: [
+        "controller-sequential-v1",
+        "controller-sequential-rework-v1",
+        "controller-sequential-cycles-v1",
+      ],
     }),
     compiledPlanHash: text("compiled_plan_hash"),
     currentControlInputId: text("current_control_input_id").references(
@@ -90,7 +94,7 @@ export const agentTeamGraphScopes = sqliteTable(
     ),
     check(
       "agent_team_graph_scopes_compiler_check",
-      sql`(${t.graphVersion} = 1 AND ${t.compilerVersion} IS NULL AND ${t.compiledPlanHash} IS NULL AND ${t.currentControlInputId} IS NULL) OR (${t.graphVersion} = 2 AND ${t.compilerVersion} IS NOT NULL AND ${t.compiledPlanHash} IS NOT NULL AND ${t.compilerVersion} IN ('controller-sequential-v1','controller-sequential-rework-v1') AND length(${t.compiledPlanHash}) = 64 AND ${t.compiledPlanHash} NOT GLOB '*[^0-9a-f]*')`,
+      sql`(${t.graphVersion} = 1 AND ${t.compilerVersion} IS NULL AND ${t.compiledPlanHash} IS NULL AND ${t.currentControlInputId} IS NULL) OR (${t.graphVersion} = 2 AND ${t.compilerVersion} IS NOT NULL AND ${t.compiledPlanHash} IS NOT NULL AND ${t.compilerVersion} IN ('controller-sequential-v1','controller-sequential-rework-v1','controller-sequential-cycles-v1') AND length(${t.compiledPlanHash}) = 64 AND ${t.compiledPlanHash} NOT GLOB '*[^0-9a-f]*')`,
     ),
     check(
       "agent_team_graph_scopes_hash_check",
@@ -130,6 +134,32 @@ type AgentTeamGraphReviewReworkDisposition = {
     }
 );
 
+type AgentTeamGraphReviewAcceptedOutcomeDisposition = {
+  version: 1;
+  sourceStageDecisionId: string;
+  sourceResultId: string;
+  sourceInputId: string;
+  verifierInputId: string;
+  branchRootDecisionId: string;
+  edgeId: string;
+  trigger: "success" | "failure";
+  verificationSourceHash: string;
+  decidedAt: number;
+} & (
+  | { kind: "stage-reserved"; targetDecisionId: string }
+  | { kind: "controller-return"; targetDecisionId: string }
+  | {
+      kind: "budget-exhausted";
+      exceeded: (
+        | "transitions"
+        | "traversals-per-edge"
+        | "visits-per-node"
+        | "tasks"
+        | "control-turns"
+      )[];
+    }
+);
+
 export const agentTeamGraphDecisions = sqliteTable(
   "agent_team_graph_decisions",
   {
@@ -141,6 +171,12 @@ export const agentTeamGraphDecisions = sqliteTable(
     reviewReworkDisposition: text("review_rework_disposition", {
       mode: "json",
     }).$type<AgentTeamGraphReviewReworkDisposition>(),
+    reviewAcceptedOutcomeDisposition: text(
+      "review_accepted_outcome_disposition",
+      {
+        mode: "json",
+      },
+    ).$type<AgentTeamGraphReviewAcceptedOutcomeDisposition>(),
     kind: text("kind", {
       enum: [
         "bootstrap",
@@ -250,6 +286,14 @@ export const agentTeamGraphDecisions = sqliteTable(
     check(
       "agent_team_graph_decisions_review_rework_check",
       sql`${t.reviewReworkDisposition} IS NULL OR CASE WHEN json_valid(${t.reviewReworkDisposition}) THEN ${t.kind} = 'review' AND json_type(${t.reviewReworkDisposition}) IS 'object' AND json_type(${t.reviewReworkDisposition}, '$.version') IS 'integer' AND json_extract(${t.reviewReworkDisposition}, '$.version') = 1 AND json_type(${t.reviewReworkDisposition}, '$.sourceStageDecisionId') IS 'text' AND length(json_extract(${t.reviewReworkDisposition}, '$.sourceStageDecisionId')) > 0 AND json_type(${t.reviewReworkDisposition}, '$.branchRootDecisionId') IS 'text' AND length(json_extract(${t.reviewReworkDisposition}, '$.branchRootDecisionId')) > 0 AND json_type(${t.reviewReworkDisposition}, '$.edgeId') IS 'text' AND length(json_extract(${t.reviewReworkDisposition}, '$.edgeId')) > 0 AND json_type(${t.reviewReworkDisposition}, '$.nextReworkOrdinal') IS 'integer' AND json_extract(${t.reviewReworkDisposition}, '$.nextReworkOrdinal') BETWEEN 1 AND 9007199254740991 AND json_type(${t.reviewReworkDisposition}, '$.verificationSourceHash') IS 'text' AND length(json_extract(${t.reviewReworkDisposition}, '$.verificationSourceHash')) = 64 AND json_extract(${t.reviewReworkDisposition}, '$.verificationSourceHash') NOT GLOB '*[^0-9a-f]*' AND json_type(${t.reviewReworkDisposition}, '$.decidedAt') IS 'integer' AND json_extract(${t.reviewReworkDisposition}, '$.decidedAt') BETWEEN 0 AND 9007199254740991 AND ((json_extract(${t.reviewReworkDisposition}, '$.kind') IS 'reserved' AND json_type(${t.reviewReworkDisposition}, '$.stageDecisionId') IS 'text' AND length(json_extract(${t.reviewReworkDisposition}, '$.stageDecisionId')) > 0 AND json_remove(${t.reviewReworkDisposition}, '$.version', '$.kind', '$.sourceStageDecisionId', '$.branchRootDecisionId', '$.edgeId', '$.nextReworkOrdinal', '$.verificationSourceHash', '$.decidedAt', '$.stageDecisionId') = '{}') OR (json_extract(${t.reviewReworkDisposition}, '$.kind') IS 'budget-exhausted' AND json_type(${t.reviewReworkDisposition}, '$.exceeded') IS 'array' AND json_array_length(${t.reviewReworkDisposition}, '$.exceeded') > 0 AND json_remove(${t.reviewReworkDisposition}, '$.version', '$.kind', '$.sourceStageDecisionId', '$.branchRootDecisionId', '$.edgeId', '$.nextReworkOrdinal', '$.verificationSourceHash', '$.decidedAt', '$.exceeded') = '{}')) ELSE 0 END`,
+    ),
+    check(
+      "agent_team_graph_decisions_accepted_outcome_check",
+      sql`${t.reviewAcceptedOutcomeDisposition} IS NULL OR CASE WHEN json_valid(${t.reviewAcceptedOutcomeDisposition}) THEN ${t.kind} = 'review' AND json_type(${t.reviewAcceptedOutcomeDisposition}) IS 'object' AND json_type(${t.reviewAcceptedOutcomeDisposition}, '$.kind') IS 'text' AND json_type(${t.reviewAcceptedOutcomeDisposition}, '$.version') IS 'integer' AND json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.version') = 1 AND json_type(${t.reviewAcceptedOutcomeDisposition}, '$.sourceStageDecisionId') IS 'text' AND length(json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.sourceStageDecisionId')) BETWEEN 1 AND 128 AND json_type(${t.reviewAcceptedOutcomeDisposition}, '$.sourceResultId') IS 'text' AND length(json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.sourceResultId')) BETWEEN 1 AND 128 AND json_type(${t.reviewAcceptedOutcomeDisposition}, '$.sourceInputId') IS 'text' AND length(json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.sourceInputId')) BETWEEN 1 AND 128 AND json_type(${t.reviewAcceptedOutcomeDisposition}, '$.verifierInputId') IS 'text' AND length(json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.verifierInputId')) BETWEEN 1 AND 128 AND json_type(${t.reviewAcceptedOutcomeDisposition}, '$.branchRootDecisionId') IS 'text' AND length(json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.branchRootDecisionId')) BETWEEN 1 AND 128 AND json_type(${t.reviewAcceptedOutcomeDisposition}, '$.edgeId') IS 'text' AND length(json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.edgeId')) BETWEEN 1 AND 128 AND json_type(${t.reviewAcceptedOutcomeDisposition}, '$.trigger') IS 'text' AND json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.trigger') IN ('success','failure') AND json_type(${t.reviewAcceptedOutcomeDisposition}, '$.verificationSourceHash') IS 'text' AND length(json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.verificationSourceHash')) = 64 AND json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.verificationSourceHash') NOT GLOB '*[^0-9a-f]*' AND json_type(${t.reviewAcceptedOutcomeDisposition}, '$.decidedAt') IS 'integer' AND json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.decidedAt') BETWEEN 0 AND 9007199254740991 AND ((json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.kind') IN ('stage-reserved','controller-return') AND json_type(${t.reviewAcceptedOutcomeDisposition}, '$.targetDecisionId') IS 'text' AND length(json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.targetDecisionId')) BETWEEN 1 AND 128 AND json_remove(${t.reviewAcceptedOutcomeDisposition}, '$.version', '$.sourceStageDecisionId', '$.sourceResultId', '$.sourceInputId', '$.verifierInputId', '$.branchRootDecisionId', '$.edgeId', '$.trigger', '$.verificationSourceHash', '$.decidedAt', '$.kind', '$.targetDecisionId') = '{}') OR (json_extract(${t.reviewAcceptedOutcomeDisposition}, '$.kind') IS 'budget-exhausted' AND json_type(${t.reviewAcceptedOutcomeDisposition}, '$.exceeded') IS 'array' AND json_array_length(${t.reviewAcceptedOutcomeDisposition}, '$.exceeded') BETWEEN 1 AND 5 AND json_remove(${t.reviewAcceptedOutcomeDisposition}, '$.version', '$.sourceStageDecisionId', '$.sourceResultId', '$.sourceInputId', '$.verifierInputId', '$.branchRootDecisionId', '$.edgeId', '$.trigger', '$.verificationSourceHash', '$.decidedAt', '$.kind', '$.exceeded') = '{}')) ELSE 0 END`,
+    ),
+    check(
+      "agent_team_graph_decisions_review_dispositions_exclusive_check",
+      sql`${t.reviewReworkDisposition} IS NULL OR ${t.reviewAcceptedOutcomeDisposition} IS NULL`,
     ),
     check(
       "agent_team_graph_decisions_generation_check",

@@ -1867,11 +1867,34 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
 });
 
-function upgradeFixture(recovery: boolean) {
-  const w = recovery
-    ? admittedReview({ recovery: true, state: "failed" })
-    : readyFinalInput();
-  if (recovery)
+function upgradeFixture(
+  recovery: boolean,
+  options: {
+    priorVersion?: 192 | 193;
+    rework?: 0 | 1;
+    mixedRecovery?: boolean;
+  } = {},
+) {
+  let w =
+    options.rework === undefined
+      ? recovery
+        ? admittedReview({ recovery: true, state: "failed" })
+        : readyFinalInput()
+      : admittedReview({
+          rework: options.rework,
+          recovery: options.mixedRecovery ?? recovery,
+        });
+  let rejectedOutcome: ReturnType<typeof rejectedReview> | null = null;
+  if (options.rework !== undefined) {
+    rejectedOutcome = rejectedReview(w);
+    if (options.mixedRecovery) {
+      w = stageAfterReview(w, rejectedOutcome.decisionIds[0]!, 31000, "failed");
+      w.f.db.transaction((tx) =>
+        dbData.verifyAgentTeamResultInTransaction(tx, w.verify),
+      );
+      rejectedOutcome = null;
+    }
+  } else if (recovery)
     w.f.db.transaction((tx) =>
       dbData.verifyAgentTeamResultInTransaction(tx, w.verify),
     );
@@ -1970,7 +1993,7 @@ function upgradeFixture(recovery: boolean) {
     readFileSync(join(current, "meta/_journal.json"), "utf8"),
   );
   journal.entries = journal.entries.filter(
-    (entry: { idx: number }) => entry.idx <= 192,
+    (entry: { idx: number }) => entry.idx <= (options.priorVersion ?? 192),
   );
   for (const entry of journal.entries)
     copyFileSync(
@@ -1987,6 +2010,18 @@ function upgradeFixture(recovery: boolean) {
     )
     .all()
     .map((row) => row.name);
+  const introducedDecisionColumns = [
+    ...((options.priorVersion ?? 192) < 193
+      ? ["review_rework_disposition"]
+      : []),
+    ...(w.f.db.$client
+      .prepare(
+        "SELECT name FROM pragma_table_info('agent_team_graph_decisions') WHERE name='review_accepted_outcome_disposition'",
+      )
+      .get() === undefined
+      ? []
+      : ["review_accepted_outcome_disposition"]),
+  ];
   const rows = Object.fromEntries(
     tables.map((table) => [
       table,
@@ -1996,7 +2031,7 @@ function upgradeFixture(recovery: boolean) {
         .map((row) =>
           Object.fromEntries(
             Object.entries(row).filter(
-              ([key]) => key !== "review_rework_disposition",
+              ([key]) => !introducedDecisionColumns.includes(key),
             ),
           ),
         ),
@@ -2036,9 +2071,29 @@ function upgradeFixture(recovery: boolean) {
         "SELECT name FROM pragma_table_info('agent_team_graph_decisions') WHERE name='review_rework_disposition'",
       )
       .get(),
+  ).toEqual(
+    (options.priorVersion ?? 192) < 193
+      ? undefined
+      : { name: "review_rework_disposition" },
+  );
+  expect(
+    old.$client
+      .prepare(
+        "SELECT name FROM pragma_table_info('agent_team_graph_decisions') WHERE name='review_accepted_outcome_disposition'",
+      )
+      .get(),
   ).toBeUndefined();
   old.$client.close();
-  return { w, path, rows, tables, indexes, compiledBefore };
+  return {
+    w,
+    path,
+    rows,
+    tables,
+    indexes,
+    compiledBefore,
+    introducedDecisionColumns,
+    rejectedOutcome,
+  };
 }
 
 it.each([false, true])(
@@ -2067,7 +2122,12 @@ it.each([false, true])(
       ).toEqual(
         f.rows[table]!.map((row) =>
           table === "agent_team_graph_decisions"
-            ? { ...row, review_rework_disposition: null }
+            ? {
+                ...row,
+                ...Object.fromEntries(
+                  f.introducedDecisionColumns.map((column) => [column, null]),
+                ),
+              }
             : row,
         ),
       );
@@ -2097,7 +2157,12 @@ it.each([false, true])(
       ).toEqual(
         f.rows[table]!.map((row) =>
           table === "agent_team_graph_decisions"
-            ? { ...row, review_rework_disposition: null }
+            ? {
+                ...row,
+                ...Object.fromEntries(
+                  f.introducedDecisionColumns.map((column) => [column, null]),
+                ),
+              }
             : row,
         ),
       );
@@ -3059,3 +3124,352 @@ it("G1 pending next chief review handoff is readonly between reservation and bin
     ),
   ).toBeNull();
 });
+
+it.each([
+  { name: "legacy success", recovery: false },
+  { name: "legacy failed recovery", recovery: true },
+  { name: "G1 reserved rejection", recovery: false, rework: 1 as const },
+  { name: "G1 exhausted rejection", recovery: false, rework: 0 as const },
+  {
+    name: "G1 rejected then accepted failed D2 to F",
+    recovery: true,
+    rework: 1 as const,
+    mixedRecovery: true,
+  },
+])(
+  "G2 schema upgrades actual populated193 $name bytes and replay through reopen",
+  (scenario) => {
+    const f = upgradeFixture(scenario.recovery, {
+      priorVersion: 193,
+      ...("rework" in scenario ? { rework: scenario.rework } : {}),
+      ...("mixedRecovery" in scenario
+        ? { mixedRecovery: scenario.mixedRecovery }
+        : {}),
+    });
+    const upgraded = createConnection(f.path);
+    try {
+      dbData.migrate(upgraded);
+    } finally {
+      upgraded.$client.close();
+    }
+    const reopened = createConnection(f.path);
+    open.push(reopened);
+    dbData.migrate(reopened);
+    expect(
+      reopened.$client
+        .prepare(
+          "SELECT name FROM pragma_table_info('agent_team_graph_decisions') WHERE name='review_accepted_outcome_disposition'",
+        )
+        .get(),
+    ).toEqual({ name: "review_accepted_outcome_disposition" });
+    const assertRows = () => {
+      for (const table of f.tables)
+        expect(
+          reopened.$client.prepare(`SELECT * FROM "${table}"`).all(),
+        ).toEqual(
+          f.rows[table]!.map((row) =>
+            table === "agent_team_graph_decisions"
+              ? { ...row, review_accepted_outcome_disposition: null }
+              : row,
+          ),
+        );
+    };
+    assertRows();
+    expect(
+      reopened.$client
+        .prepare(
+          "SELECT name,sql FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .all(),
+    ).toEqual(f.indexes);
+    expect(reopened.$client.pragma("foreign_key_check")).toEqual([]);
+    expect(reopened.$client.pragma("foreign_keys", { simple: true })).toBe(1);
+    const context = requireAgentTeamControllerScopeContext(
+      reopened,
+      f.w.chief.scopeId,
+    );
+    expect(JSON.stringify(context.compiled)).toBe(f.compiledBefore);
+    expect(context.scope.compilerVersion).toBe(
+      "rework" in scenario
+        ? "controller-sequential-rework-v1"
+        : "controller-sequential-v1",
+    );
+    if (f.rejectedOutcome !== null)
+      expect(rejectedReview({ ...f.w, f: { ...f.w.f, db: reopened } })).toEqual(
+        f.rejectedOutcome,
+      );
+    else
+      expect(() =>
+        reopened.transaction((tx) =>
+          dbData.verifyAgentTeamResultInTransaction(tx, f.w.verify),
+        ),
+      ).not.toThrow();
+    if ("rework" in scenario)
+      expect(
+        reopened
+          .select()
+          .from(agentTeamGraphDecisions)
+          .all()
+          .filter((decision) => decision.reviewReworkDisposition !== null)
+          .length,
+      ).toBeGreaterThan(0);
+    assertRows();
+  },
+);
+
+function acceptedSchemaReceipt(w: ReturnType<typeof admittedReview>) {
+  return {
+    version: 1,
+    sourceStageDecisionId: w.reserved.decision.id,
+    sourceResultId: w.result.id,
+    sourceInputId: w.result.inputId,
+    verifierInputId: w.review.input.id,
+    branchRootDecisionId: w.reserved.decision.id,
+    edgeId: "success",
+    trigger: "success",
+    verificationSourceHash: "a".repeat(64),
+    decidedAt: Date.now(),
+  };
+}
+
+it.each(["stage-reserved", "controller-return", "budget-exhausted"] as const)(
+  "G2 schema stores only the exact accepted union shape %s without creating a target",
+  (kind) => {
+    const w = admittedReview();
+    const common = acceptedSchemaReceipt(w);
+    const receipt =
+      kind === "budget-exhausted"
+        ? { ...common, kind, exceeded: ["transitions"] }
+        : { ...common, kind, targetDecisionId: w.reserved.decision.id };
+    const before = w.f.db.select().from(agentTeamGraphDecisions).all();
+    w.f.db.$client
+      .prepare(
+        "UPDATE agent_team_graph_decisions SET review_accepted_outcome_disposition=? WHERE id=?",
+      )
+      .run(JSON.stringify(receipt), w.reviewDecision.id);
+    expect(w.f.db.select().from(agentTeamGraphDecisions).all()).toHaveLength(
+      before.length,
+    );
+    expect(
+      w.f.db
+        .select()
+        .from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.id, w.reviewDecision.id))
+        .get(),
+    ).toMatchObject({
+      reviewAcceptedOutcomeDisposition: receipt,
+      reviewReworkDisposition: null,
+      targetTaskId: w.reviewDecision.targetTaskId,
+      targetThreadId: w.reviewDecision.targetThreadId,
+    });
+  },
+);
+
+it("G2 schema rejects malformed accepted receipt shapes and dual G1/accepted authority", () => {
+  const w = admittedReview();
+  const common = acceptedSchemaReceipt(w);
+  const receipt = {
+    ...common,
+    kind: "budget-exhausted",
+    exceeded: ["transitions"],
+  };
+  const statement = w.f.db.$client.prepare(
+    "UPDATE agent_team_graph_decisions SET review_accepted_outcome_disposition=? WHERE id=?",
+  );
+  const malformed = [
+    "{broken",
+    JSON.stringify({}),
+    JSON.stringify({ ...receipt, exceeded: [] }),
+    JSON.stringify({ ...receipt, targetDecisionId: "fake-target" }),
+    JSON.stringify({ ...receipt, trigger: "rework" }),
+    JSON.stringify({ ...receipt, sourceResultId: null }),
+    JSON.stringify({ ...receipt, sourceInputId: "" }),
+    JSON.stringify({ ...receipt, verifierInputId: 42 }),
+    JSON.stringify({ ...receipt, verificationSourceHash: "A".repeat(64) }),
+    JSON.stringify({ ...receipt, decidedAt: -1 }),
+    JSON.stringify({ ...receipt, kind: "stage-reserved" }),
+    JSON.stringify({ ...receipt, extra: "ignored" }),
+  ];
+  const reserved = {
+    ...common,
+    kind: "stage-reserved",
+    targetDecisionId: w.reserved.decision.id,
+  };
+  for (const key of [
+    "version",
+    "sourceStageDecisionId",
+    "sourceResultId",
+    "sourceInputId",
+    "verifierInputId",
+    "branchRootDecisionId",
+    "edgeId",
+    "trigger",
+    "verificationSourceHash",
+    "decidedAt",
+    "targetDecisionId",
+  ]) {
+    const missing = { ...reserved };
+    Reflect.deleteProperty(missing, key);
+    malformed.push(
+      JSON.stringify(missing),
+      JSON.stringify({ ...reserved, [key]: null }),
+    );
+  }
+  malformed.push(
+    JSON.stringify(null),
+    "[]",
+    "0",
+    JSON.stringify("receipt"),
+    JSON.stringify({ ...receipt, exceeded: null }),
+    JSON.stringify({ ...receipt, exceeded: undefined }),
+  );
+  for (const payload of malformed)
+    expect(() => statement.run(payload, w.reviewDecision.id)).toThrow();
+  expect(() =>
+    statement.run(JSON.stringify(receipt), w.reserved.decision.id),
+  ).toThrow();
+  expect(() =>
+    w.f.db.$client
+      .prepare(
+        "UPDATE agent_team_graph_decisions SET target_task_id=NULL WHERE id=?",
+      )
+      .run(w.reviewDecision.id),
+  ).toThrow();
+  expect(() =>
+    w.f.db.$client
+      .prepare(
+        "UPDATE agent_team_graph_decisions SET target_thread_id=NULL WHERE id=?",
+      )
+      .run(w.reviewDecision.id),
+  ).toThrow();
+  const g1 = admittedReview({ rework: 0 });
+  const rejected = rejectedReview(g1);
+  expect(() =>
+    g1.f.db.$client
+      .prepare(
+        "UPDATE agent_team_graph_decisions SET review_accepted_outcome_disposition=? WHERE id=?",
+      )
+      .run(
+        JSON.stringify({
+          ...acceptedSchemaReceipt(g1),
+          kind: "budget-exhausted",
+          exceeded: ["transitions"],
+        }),
+        g1.reviewDecision.id,
+      ),
+  ).toThrow();
+  expect(
+    g1.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, g1.reviewDecision.id))
+      .get()?.reviewReworkDisposition,
+  ).toEqual(rejected.reworkDisposition);
+});
+
+it("G2 schema admits only the new literal shape while scope validation still fails closed without explicit capability admission", () => {
+  const w = admittedReview();
+  expect(() =>
+    w.f.db.$client
+      .prepare(
+        "UPDATE agent_team_graph_scopes SET compiler_version='controller-sequential-cycles-v1' WHERE id=?",
+      )
+      .run(w.chief.scopeId),
+  ).not.toThrow();
+  expect(() =>
+    requireAgentTeamControllerScopeContext(w.f.db, w.chief.scopeId),
+  ).toThrow();
+  expect(() =>
+    w.f.db.$client
+      .prepare(
+        "UPDATE agent_team_graph_scopes SET compiler_version='unknown-cycles' WHERE id=?",
+      )
+      .run(w.chief.scopeId),
+  ).toThrow();
+});
+
+it("G2 schema keeps explicit business failure independent of a succeeded native source", () => {
+  const w = admittedReview();
+  expect(w.result.terminalState).toBe("succeeded");
+  const receipt = {
+    ...acceptedSchemaReceipt(w),
+    kind: "stage-reserved",
+    targetDecisionId: w.reserved.decision.id,
+    trigger: "failure",
+  };
+  w.f.db.$client
+    .prepare(
+      "UPDATE agent_team_graph_decisions SET review_accepted_outcome_disposition=? WHERE id=?",
+    )
+    .run(JSON.stringify(receipt), w.reviewDecision.id);
+  expect(
+    w.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, w.reviewDecision.id))
+      .get()?.reviewAcceptedOutcomeDisposition,
+  ).toMatchObject({ trigger: "failure" });
+  expect(
+    w.f.db
+      .select()
+      .from(agentTeamTaskResults)
+      .where(eq(agentTeamTaskResults.id, w.result.id))
+      .get()?.terminalState,
+  ).toBe("succeeded");
+});
+
+it.each([
+  { expectedKind: "stage-reserved", invalidKind: "missing" },
+  { expectedKind: "stage-reserved", invalidKind: "null" },
+  { expectedKind: "controller-return", invalidKind: "missing" },
+  { expectedKind: "controller-return", invalidKind: "null" },
+])(
+  "G2 schema rejects nullable kind $invalidKind with otherwise-valid $expectedKind target",
+  ({ expectedKind, invalidKind }) => {
+    const w =
+      expectedKind === "stage-reserved"
+        ? admittedReview({ recovery: true, state: "failed" })
+        : admittedReview();
+    w.f.db.transaction((tx) =>
+      dbData.verifyAgentTeamResultInTransaction(tx, w.verify),
+    );
+    const target = w.f.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .all()
+      .find(
+        (decision) =>
+          decision.sourceResultId === w.result.id &&
+          decision.kind ===
+            (expectedKind === "stage-reserved" ? "result-edge" : "finalize"),
+      )!;
+    const common = {
+      ...acceptedSchemaReceipt(w),
+      edgeId: expectedKind === "stage-reserved" ? "failure" : "success",
+      trigger: expectedKind === "stage-reserved" ? "failure" : "success",
+      targetDecisionId: target.id,
+    };
+    const statement = w.f.db.$client.prepare(
+      "UPDATE agent_team_graph_decisions SET review_accepted_outcome_disposition=? WHERE id=?",
+    );
+    expect(() =>
+      statement.run(
+        JSON.stringify({ ...common, kind: expectedKind }),
+        w.reviewDecision.id,
+      ),
+    ).not.toThrow();
+    statement.run(null, w.reviewDecision.id);
+    const malformed =
+      invalidKind === "null" ? { ...common, kind: null } : common;
+    expect(() =>
+      statement.run(JSON.stringify(malformed), w.reviewDecision.id),
+    ).toThrow();
+    expect(
+      w.f.db
+        .select()
+        .from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.id, w.reviewDecision.id))
+        .get()?.reviewAcceptedOutcomeDisposition,
+    ).toBeNull();
+  },
+);

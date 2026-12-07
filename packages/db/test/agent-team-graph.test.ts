@@ -963,6 +963,17 @@ it.each([189, 190, 191])(
         ...(introduced.agent_team_graph_decisions ?? []),
         "review_rework_disposition",
       ];
+    if (
+      f.db.$client
+        .prepare(
+          "SELECT name FROM pragma_table_info('agent_team_graph_decisions') WHERE name='review_accepted_outcome_disposition'",
+        )
+        .get() !== undefined
+    )
+      introduced.agent_team_graph_decisions = [
+        ...(introduced.agent_team_graph_decisions ?? []),
+        "review_accepted_outcome_disposition",
+      ];
     const before = Object.fromEntries(
       tables.map((table) => [
         table,
