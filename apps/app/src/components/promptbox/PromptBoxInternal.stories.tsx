@@ -1026,6 +1026,10 @@ export function AllPromptPills() {
   );
 }
 
+export function LiveSkills() {
+  return <WithLiveSkillsRow />;
+}
+
 export function PromptActions() {
   return (
     <StoryCard>
