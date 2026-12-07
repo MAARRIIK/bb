@@ -41,6 +41,7 @@ import {
   buildAgentTeamRoleInstructions,
   buildAgentTeamControllerStageInstructions,
   buildAgentTeamControllerReworkStageInstructions,
+  buildAgentTeamControllerCyclesStageInstructions,
   permissionModeRank,
   promptInputSchema,
   providerAccountBindingSnapshotSchema,
@@ -945,9 +946,11 @@ export function reserveAgentTeamChildTaskInTransaction(
         ancestorRoleIds: [...ancestorRoleIds, parent.roleId],
       });
     else
-      (graph.compiled.version === "controller-sequential-rework-v1"
-        ? buildAgentTeamControllerReworkStageInstructions
-        : buildAgentTeamControllerStageInstructions)({
+      (graph.compiled.version === "controller-sequential-cycles-v1"
+        ? buildAgentTeamControllerCyclesStageInstructions
+        : graph.compiled.version === "controller-sequential-rework-v1"
+          ? buildAgentTeamControllerReworkStageInstructions
+          : buildAgentTeamControllerStageInstructions)({
         definition: graph.definition,
         requestPermissionCeiling: graph.compiled.requestPermissionCeiling,
         stageNodeId: graph.decision.targetNodeId!,
@@ -2853,6 +2856,7 @@ export function verifyAgentTeamResultInTransaction(
   args: {
     resultId: string;
     verdict: "accepted" | "rejected";
+    outcome?: "success" | "failure";
     evidence: { summary: string; references: string[] };
     verifier: { kind: "owner" } | { kind: "managed-input"; inputId: string };
   },

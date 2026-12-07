@@ -299,6 +299,8 @@ function registerGraphScopeForVersionInTransaction(
     .get();
   if (existing !== undefined) {
     if (
+      existing.graphVersion !== graphVersion ||
+      (graphVersion === 2 && existing.compilerVersion !== compilerVersion) ||
       existing.ownerTaskId !== args.ownerTaskId ||
       existing.ownerGeneration !== args.ownerGeneration ||
       existing.controlThreadId !== args.controlThreadId
@@ -549,6 +551,18 @@ export function registerAgentTeamControllerReworkGraphScopeInTransaction(
     args,
     2,
     "controller-sequential-rework-v1",
+  );
+}
+
+export function registerAgentTeamControllerCyclesGraphScopeInTransaction(
+  tx: DbTransaction,
+  args: GraphScopeRegistration,
+) {
+  return registerGraphScopeForVersionInTransaction(
+    tx,
+    args,
+    2,
+    "controller-sequential-cycles-v1",
   );
 }
 

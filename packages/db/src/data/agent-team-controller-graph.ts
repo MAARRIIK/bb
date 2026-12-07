@@ -4,6 +4,7 @@ import {
   count,
   desc,
   eq,
+  gt,
   inArray,
   isNull,
   notInArray,
@@ -16,6 +17,9 @@ import {
   buildAgentTeamControllerStageInstructions,
   compileAgentTeamControllerVertical,
   compileAgentTeamControllerReworkVertical,
+  compileAgentTeamControllerCyclesVertical,
+  buildAgentTeamControllerCyclesStageInstructions,
+  type AgentTeamCompiledControllerCyclesVertical,
   classifyAgentTeamControllerReworkLimit,
   buildAgentTeamControllerReworkStageInstructions,
   isAgentTeamControllerGraphDefinition,
@@ -86,7 +90,8 @@ type Scope = typeof agentTeamGraphScopes.$inferSelect;
 type CompilerVersion = NonNullable<Scope["compilerVersion"]>;
 type CompiledController =
   | AgentTeamCompiledControllerVertical
-  | AgentTeamCompiledControllerReworkVertical;
+  | AgentTeamCompiledControllerReworkVertical
+  | AgentTeamCompiledControllerCyclesVertical;
 type Decision = typeof agentTeamGraphDecisions.$inferSelect;
 type Request = NonNullable<ReturnType<typeof getAgentTeamRequest>>;
 type Task = NonNullable<ReturnType<typeof getAgentTeamTask>>;
@@ -117,9 +122,11 @@ function compile(
     );
   try {
     return (
-      version === "controller-sequential-rework-v1"
-        ? compileAgentTeamControllerReworkVertical
-        : compileAgentTeamControllerVertical
+      version === "controller-sequential-cycles-v1"
+        ? compileAgentTeamControllerCyclesVertical
+        : version === "controller-sequential-rework-v1"
+          ? compileAgentTeamControllerReworkVertical
+          : compileAgentTeamControllerVertical
     )({
       definition: request.snapshot,
       requestPermissionCeiling: request.permissionCeiling,
@@ -335,6 +342,7 @@ function getDecision(db: DbQueryConnection, id: string): Decision {
       "Controller decision is unavailable",
     );
   parseReworkReceipt(decision);
+  parseAcceptedReceipt(decision);
   return decision;
 }
 export function reserveAgentTeamControllerBootstrapInTransaction(
@@ -428,9 +436,11 @@ function stageInstructions(
   args: Parameters<typeof buildAgentTeamControllerStageInstructions>[0],
 ) {
   return (
-    compiled.version === "controller-sequential-rework-v1"
-      ? buildAgentTeamControllerReworkStageInstructions
-      : buildAgentTeamControllerStageInstructions
+    compiled.version === "controller-sequential-cycles-v1"
+      ? buildAgentTeamControllerCyclesStageInstructions
+      : compiled.version === "controller-sequential-rework-v1"
+        ? buildAgentTeamControllerReworkStageInstructions
+        : buildAgentTeamControllerStageInstructions
   )(args);
 }
 
@@ -440,6 +450,11 @@ function controlInstructions(
   const rules = [
     context.definition.instructions.rules,
     context.role.instructions.rules,
+    ...(context.compiled.version === "controller-sequential-cycles-v1"
+      ? [
+          "For an accepted stage report, managed_verify requires your explicit business outcome success or failure supported by evidence, independent of raw native succeeded or failed. Rejected review forbids outcome and uses only its explicit self-rework route. Each call returns an immutable acceptedOutcomeDisposition or reworkDisposition. End this current native review turn after any reserved, controller-return, or budget-exhausted disposition; never create a root report or dispatch from a blocked review. Full canonical specification and verified source reports are available through paginated managed_results stage context.",
+        ]
+      : []),
     ...(context.compiled.version === "controller-sequential-rework-v1"
       ? [
           "For a rejected stage report, managed_verify atomically returns an immutable reworkDisposition: reserved or budget-exhausted. In either case, end this current native review turn. Do not dispatch, delegate, finalize, or create a root report from the blocked review. A reserved rework resumes through the exact new stage visit; exhaustion creates no successor and remains blocked. Read complete immutable report evidence and the original business activation prompt through managed_results.",
@@ -2970,7 +2985,10 @@ function requireControllerRawStageResult(
       "Graph raw result differs from its exact compiled stage and native transport",
     );
   requireGraphInputLeaf(db, input.id, chain.execution.id);
-  if (context.compiled.version === "controller-sequential-rework-v1")
+  if (
+    context.compiled.version === "controller-sequential-rework-v1" ||
+    context.compiled.version === "controller-sequential-cycles-v1"
+  )
     stageBranch(db, context, decision);
   return {
     ...context,
@@ -3620,6 +3638,7 @@ export function getAgentTeamGraphRuntimeInputDisposition(
 type ControllerVerificationArgs = {
   resultId: string;
   verdict: "accepted" | "rejected";
+  outcome?: "success" | "failure";
   evidence: { summary: string; references: string[] };
   verifier: { kind: "owner" } | { kind: "managed-input"; inputId: string };
 };
@@ -3754,7 +3773,10 @@ function reworkRoute(
   context: ReturnType<typeof requireAgentTeamControllerScopeContext>,
   stage: Decision,
 ) {
-  if (context.compiled.version !== "controller-sequential-rework-v1")
+  if (
+    context.compiled.version !== "controller-sequential-rework-v1" &&
+    context.compiled.version !== "controller-sequential-cycles-v1"
+  )
     throw new AgentTeamStateError(
       "invalid",
       "Rejected graph reports require explicit rework which is not enabled in this sequential subset",
@@ -3781,6 +3803,379 @@ function reworkRoute(
     );
   return edge;
 }
+export type AgentTeamControllerAcceptedOutcomeDisposition = NonNullable<
+  Decision["reviewAcceptedOutcomeDisposition"]
+>;
+const acceptedBudgetReasons = [
+  "transitions",
+  "traversals-per-edge",
+  "visits-per-node",
+  "tasks",
+  "control-turns",
+] as const;
+const acceptedReceiptFields = {
+  version: z.literal(1),
+  sourceStageDecisionId: z.string().min(1).max(128),
+  sourceResultId: z.string().min(1).max(128),
+  sourceInputId: z.string().min(1).max(128),
+  verifierInputId: z.string().min(1).max(128),
+  branchRootDecisionId: z.string().min(1).max(128),
+  edgeId: z.string().min(1).max(128),
+  trigger: z.enum(["success", "failure"]),
+  verificationSourceHash: z.string().regex(/^[0-9a-f]{64}$/),
+  decidedAt: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+};
+const acceptedReceiptSchema = z
+  .discriminatedUnion("kind", [
+    z.strictObject({
+      ...acceptedReceiptFields,
+      kind: z.literal("stage-reserved"),
+      targetDecisionId: z.string().min(1).max(128),
+    }),
+    z.strictObject({
+      ...acceptedReceiptFields,
+      kind: z.literal("controller-return"),
+      targetDecisionId: z.string().min(1).max(128),
+    }),
+    z.strictObject({
+      ...acceptedReceiptFields,
+      kind: z.literal("budget-exhausted"),
+      exceeded: z
+        .array(z.enum(acceptedBudgetReasons))
+        .min(1)
+        .max(acceptedBudgetReasons.length),
+    }),
+  ])
+  .superRefine((receipt, issue) => {
+    if (receipt.kind !== "budget-exhausted") return;
+    let previous = -1;
+    for (const reason of receipt.exceeded) {
+      const ordinal = acceptedBudgetReasons.indexOf(reason);
+      if (ordinal <= previous)
+        issue.addIssue({
+          code: "custom",
+          message:
+            "Accepted budget reasons must be unique and canonically ordered",
+        });
+      previous = ordinal;
+    }
+  });
+function parseAcceptedReceipt(
+  decision: Decision,
+): AgentTeamControllerAcceptedOutcomeDisposition | null {
+  if (decision.reviewAcceptedOutcomeDisposition === null) return null;
+  const parsed = acceptedReceiptSchema.safeParse(
+    decision.reviewAcceptedOutcomeDisposition,
+  );
+  if (
+    decision.kind !== "review" ||
+    decision.reviewReworkDisposition !== null ||
+    !parsed.success
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Graph accepted outcome disposition is malformed",
+    );
+  return parsed.data;
+}
+function cyclesOutcomeEdge(
+  context: ReturnType<typeof requireAgentTeamControllerScopeContext>,
+  stage: Decision,
+  trigger: "success" | "failure",
+) {
+  if (context.compiled.version !== "controller-sequential-cycles-v1")
+    throw new AgentTeamStateError(
+      "invalid",
+      "Explicit business outcomes require the cycles compiler",
+    );
+  const selected = context.compiled.outcomes.find(
+    (candidate) =>
+      candidate.sourceNodeId === stage.targetNodeId &&
+      candidate.trigger === trigger,
+  );
+  const edge = context.definition.execution.graph.edges.find(
+    (candidate) => candidate.id === selected?.edgeId,
+  );
+  if (
+    selected === undefined ||
+    edge === undefined ||
+    edge.producer !== "stage-outcome" ||
+    edge.trigger !== trigger ||
+    edge.from.nodeId !== stage.targetNodeId ||
+    edge.to.kind !== selected.target.kind ||
+    edge.to.nodeId !== selected.target.nodeId
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Explicit business outcome differs from the frozen compiled route",
+    );
+  return edge;
+}
+function acceptedVerificationHash(
+  context: ReturnType<typeof requireAgentTeamControllerScopeContext>,
+  result: typeof agentTeamTaskResults.$inferSelect,
+  review: typeof agentTeamManagedInputs.$inferSelect,
+  run: typeof queuedTaskRuns.$inferSelect,
+  evidence: ControllerVerificationArgs["evidence"],
+  receipt: AgentTeamControllerAcceptedOutcomeDisposition,
+  producer: Decision,
+  target:
+    | (ReworkTarget &
+        Pick<
+          Decision,
+          | "id"
+          | "decisionKey"
+          | "kind"
+          | "targetKind"
+          | "sourceInputId"
+          | "sourceResultId"
+          | "verifierInputId"
+          | "waitEpoch"
+          | "cancelEpoch"
+        >)
+    | null,
+) {
+  if ((receipt.kind === "budget-exhausted") !== (target === null))
+    throw new AgentTeamStateError(
+      "conflict",
+      "Accepted outcome receipt and target disagree",
+    );
+  return hashAgentTeamGraphPayload({
+    kind: "controller-accepted-business-outcome-v1",
+    version: context.compiled.version,
+    verification: controllerVerificationSourceHash(
+      context,
+      result,
+      review,
+      run,
+      receipt.edgeId,
+      evidence,
+    ),
+    requestGeneration: producer.requestGeneration,
+    ownerGeneration: producer.ownerGeneration,
+    cancelEpoch: producer.cancelEpoch,
+    waitEpoch: producer.waitEpoch,
+    reviewDecisionId: producer.id,
+    reviewSourceHash: producer.sourceHash,
+    sourceStageDecisionId: receipt.sourceStageDecisionId,
+    sourceResultId: receipt.sourceResultId,
+    sourceInputId: receipt.sourceInputId,
+    verifierInputId: receipt.verifierInputId,
+    branchRootDecisionId: receipt.branchRootDecisionId,
+    edgeId: receipt.edgeId,
+    trigger: receipt.trigger,
+    decidedAt: receipt.decidedAt,
+    disposition:
+      receipt.kind === "budget-exhausted"
+        ? { kind: receipt.kind, exceeded: receipt.exceeded }
+        : { kind: receipt.kind, targetDecisionId: receipt.targetDecisionId },
+    target:
+      target === null
+        ? null
+        : {
+            id: target.id,
+            decisionKey: target.decisionKey,
+            kind: target.kind,
+            targetKind: target.targetKind,
+            sourceInputId: target.sourceInputId,
+            sourceResultId: target.sourceResultId,
+            verifierInputId: target.verifierInputId,
+            waitEpoch: target.waitEpoch,
+            cancelEpoch: target.cancelEpoch,
+            nodeId: target.targetNodeId,
+            roleId: target.targetRoleId,
+            roleHash: target.targetRoleHash,
+            taskId: target.targetTaskId,
+            taskGeneration: target.targetTaskGeneration,
+            threadId: target.targetThreadId,
+            queuedMessageId: target.targetQueuedMessageId,
+            payloadHash: target.payloadHash,
+          },
+  });
+}
+function validateAcceptedProof(
+  db: DbQueryConnection,
+  context: ReturnType<typeof requireAgentTeamControllerScopeContext>,
+  stage: Decision,
+  producer: Decision,
+  result: typeof agentTeamTaskResults.$inferSelect,
+  review: typeof agentTeamManagedInputs.$inferSelect,
+  run: typeof queuedTaskRuns.$inferSelect,
+  receipt: AgentTeamControllerAcceptedOutcomeDisposition,
+  effect: Decision | null,
+  evidence: ControllerVerificationArgs["evidence"],
+) {
+  const edge = cyclesOutcomeEdge(context, stage, receipt.trigger);
+  if (
+    receipt.sourceStageDecisionId !== stage.id ||
+    receipt.sourceResultId !== result.id ||
+    receipt.sourceInputId !== result.inputId ||
+    receipt.verifierInputId !== review.id ||
+    receipt.edgeId !== edge.id ||
+    producer.scopeId !== context.scope.id ||
+    producer.kind !== "review" ||
+    producer.sourceResultId !== result.id ||
+    producer.sourceInputId !== result.inputId ||
+    producer.targetInputId !== review.id ||
+    producer.targetQueuedMessageId !== review.queuedMessageId ||
+    producer.targetTaskId !== context.scope.ownerTaskId ||
+    producer.targetThreadId !== context.scope.controlThreadId ||
+    review.kind !== "child-results" ||
+    review.resultIds.length !== 1 ||
+    review.resultIds[0] !== result.id ||
+    review.cancellationIds.length !== 0 ||
+    run.threadId !== context.scope.controlThreadId ||
+    run.requestId === null ||
+    run.turnId === null ||
+    run.providerId === null ||
+    !["succeeded", "failed"].includes(result.terminalState) ||
+    receipt.verificationSourceHash !==
+      acceptedVerificationHash(
+        context,
+        result,
+        review,
+        run,
+        evidence,
+        receipt,
+        producer,
+        effect,
+      )
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Accepted outcome lost its exact immutable business verification proof",
+    );
+  if (receipt.kind === "budget-exhausted") {
+    if (effect !== null)
+      throw new AgentTeamStateError(
+        "conflict",
+        "Accepted exhaustion cannot own a target",
+      );
+    return edge;
+  }
+  if (effect === null)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Accepted outcome target is unavailable",
+    );
+  const task = getAgentTeamTask(db, effect.targetTaskId);
+  const toStage = receipt.kind === "stage-reserved";
+  const node =
+    edge.to.kind === "stage"
+      ? context.definition.execution.graph.nodes.find(
+          (candidate) => candidate.id === edge.to.nodeId,
+        )
+      : null;
+  const roleId = toStage ? node?.roleId : context.compiled.controller.roleId;
+  if (
+    task === null ||
+    receipt.targetDecisionId !== effect.id ||
+    effect.scopeId !== context.scope.id ||
+    effect.kind !== (toStage ? "result-edge" : "finalize") ||
+    effect.targetKind !== (toStage ? "stage" : "control") ||
+    edge.to.kind !== (toStage ? "stage" : "controller") ||
+    effect.edgeId !== (toStage ? edge.id : null) ||
+    effect.targetNodeId !== (toStage ? edge.to.nodeId : null) ||
+    effect.targetRoleId !== roleId ||
+    effect.targetRoleHash !== targetRoleHash(context, effect.targetRoleId) ||
+    effect.sourceInputId !== review.id ||
+    effect.sourceResultId !== result.id ||
+    effect.verifierInputId !== review.id ||
+    effect.sourceHash !== receipt.verificationSourceHash ||
+    effect.createdAt !== receipt.decidedAt ||
+    effect.waitEpoch !== producer.waitEpoch + 1 ||
+    effect.cancelEpoch !== producer.cancelEpoch ||
+    effect.requestGeneration !== producer.requestGeneration ||
+    effect.ownerGeneration !== producer.ownerGeneration ||
+    effect.graphHash !== context.scope.graphHash ||
+    effect.payloadHash !== hashAgentTeamGraphPayload(effect.input) ||
+    task.requestId !== context.scope.requestId ||
+    task.roleId !== roleId ||
+    (toStage
+      ? task.parentTaskId !== context.scope.ownerTaskId ||
+        task.depth !== 1 ||
+        effect.targetTaskId === stage.targetTaskId ||
+        effect.targetTaskGeneration !== 0 ||
+        effect.payloadHash !==
+          hashAgentTeamGraphPayload([
+            { type: "text", text: task.prompt, mentions: [] },
+          ])
+      : effect.targetTaskId !== context.scope.ownerTaskId ||
+        effect.targetTaskGeneration !== context.scope.ownerGeneration ||
+        effect.targetThreadId !== context.scope.controlThreadId)
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Accepted outcome target differs from its immutable disposition",
+    );
+  return edge;
+}
+function requireAcceptedReceipt(
+  db: DbQueryConnection,
+  ownership: NonNullable<ReturnType<typeof controllerVerificationOwnership>>,
+) {
+  const { scope, stage, result, review, reviewDecision, run } = ownership;
+  const receipt = parseAcceptedReceipt(reviewDecision);
+  if (
+    receipt === null ||
+    result.verdict !== "accepted" ||
+    result.evidence === null ||
+    result.verifierKind !== "managed-input" ||
+    result.verifierInputId !== review.id
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Verified accepted report has no immutable business disposition",
+    );
+  const effects = db
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.scopeId, scope.id),
+        eq(agentTeamGraphDecisions.sourceResultId, result.id),
+        eq(agentTeamGraphDecisions.verifierInputId, review.id),
+        inArray(agentTeamGraphDecisions.kind, ["result-edge", "finalize"]),
+      ),
+    )
+    .limit(2)
+    .all();
+  if (effects.length !== (receipt.kind === "budget-exhausted" ? 0 : 1))
+    throw new AgentTeamStateError(
+      "conflict",
+      "Accepted outcome effect cardinality changed",
+    );
+  const effect = effects[0] ?? null;
+  validateAcceptedProof(
+    db,
+    ownership,
+    stage,
+    reviewDecision,
+    result,
+    review,
+    run,
+    receipt,
+    effect,
+    result.evidence,
+  );
+  if (receipt.branchRootDecisionId !== stageBranch(db, ownership, stage).root)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Accepted outcome lost its exact initial branch",
+    );
+  return { receipt, effect };
+}
+function ordinaryCyclesPrompt(
+  specification: { stageDecisionId: string; taskId: string; prompt: string },
+  targetRoleId: string,
+  result: typeof agentTeamTaskResults.$inferSelect,
+  evidence: ControllerVerificationArgs["evidence"],
+  edgeId: string,
+  outcome: "success" | "failure",
+) {
+  return `Continue the verified business flow as role ${targetRoleId}. This is a new ordinary stage visit. Follow your frozen role instructions.\nCanonical initial business specification ${specification.taskId} (${specification.stageDecisionId}) excerpt; the complete immutable specification is available through managed_results stage context:\n${specification.prompt.slice(0, 8000)}\nIncoming verified business outcome: ${outcome}; selected edge: ${edgeId}; source result: ${result.id}; raw native terminal state: ${result.terminalState}.\nRecorded verification evidence excerpt:\n${JSON.stringify({ summary: evidence.summary.slice(0, 8000), references: evidence.references.slice(0, 16).map((reference) => reference.slice(0, 512)) })}\nRaw report excerpt (full immutable report available through paginated managed_results; original provider output truncated: ${result.outputTruncated}):\n${result.output.slice(0, 16000)}`;
+}
+
 function stageBranch(
   db: DbQueryConnection,
   context: ReturnType<typeof requireAgentTeamControllerScopeContext>,
@@ -3790,6 +4185,21 @@ function stageBranch(
   const visited = new Set<string>();
   const reworks: ReworkReceipt[] = [];
   const validatedReviewIds = new Set<string>();
+  const ancestry: {
+    stageDecisionId: string;
+    reviewDecisionId: string;
+    resultId: string;
+    verificationSourceHash: string;
+  }[] = [];
+  const acceptedRoots: string[] = [];
+  const ordinaryChecks: {
+    prompt: string;
+    roleId: string;
+    result: typeof agentTeamTaskResults.$inferSelect;
+    evidence: ControllerVerificationArgs["evidence"];
+    edgeId: string;
+    trigger: "success" | "failure";
+  }[] = [];
   let activation: {
     stageDecisionId: string;
     taskId: string;
@@ -3798,7 +4208,14 @@ function stageBranch(
   let current = source;
   for (
     let depth = 0;
-    depth <= definition.execution.graph.limits.maxTransitions;
+    depth <=
+    (compiled.version === "controller-sequential-cycles-v1"
+      ? Math.min(
+          definition.limits.maxTasks,
+          definition.execution.graph.limits.maxControlTurns,
+          1000,
+        )
+      : definition.execution.graph.limits.maxTransitions);
     depth++
   ) {
     const task = getAgentTeamTask(db, current.targetTaskId);
@@ -3872,7 +4289,36 @@ function stageBranch(
           "conflict",
           "Rework original business activation is unavailable",
         );
+      const canonicalSpecification = {
+        stageDecisionId: current.id,
+        taskId: task.id,
+        prompt: task.prompt,
+      };
+      if (acceptedRoots.some((root) => root !== current.id))
+        throw new AgentTeamStateError(
+          "conflict",
+          "Accepted lineage changed its initial branch",
+        );
+      for (const check of ordinaryChecks) {
+        if (
+          check.prompt !==
+          ordinaryCyclesPrompt(
+            canonicalSpecification,
+            check.roleId,
+            check.result,
+            check.evidence,
+            check.edgeId,
+            check.trigger,
+          )
+        )
+          throw new AgentTeamStateError(
+            "conflict",
+            "Ordinary activation changed its canonical business specification",
+          );
+      }
       return {
+        canonicalSpecification,
+        ancestry,
         root: current.id,
         committedReworks: reworks.length,
         activation,
@@ -3985,6 +4431,57 @@ function stageBranch(
         );
       reworks.push(receipt);
       validatedReviewIds.add(producer.id);
+      ancestry.push({
+        stageDecisionId: previous.id,
+        reviewDecisionId: producer.id,
+        resultId: result.id,
+        verificationSourceHash: receipt.verificationSourceHash,
+      });
+    } else if (compiled.version === "controller-sequential-cycles-v1") {
+      const receipt = parseAcceptedReceipt(producer);
+      if (
+        receipt === null ||
+        receipt.kind !== "stage-reserved" ||
+        result.verdict !== "accepted"
+      )
+        throw new AgentTeamStateError(
+          "conflict",
+          "Ordinary stage lacks its immutable accepted producer",
+        );
+      validateAcceptedProof(
+        db,
+        context,
+        previous,
+        producer,
+        result,
+        review,
+        run,
+        receipt,
+        current,
+        result.evidence,
+      );
+      acceptedRoots.push(receipt.branchRootDecisionId);
+      validatedReviewIds.add(producer.id);
+      ancestry.push({
+        stageDecisionId: previous.id,
+        reviewDecisionId: producer.id,
+        resultId: result.id,
+        verificationSourceHash: receipt.verificationSourceHash,
+      });
+      ordinaryChecks.push({
+        prompt: task.prompt,
+        roleId: task.roleId,
+        result,
+        evidence: result.evidence,
+        edgeId: receipt.edgeId,
+        trigger: receipt.trigger,
+      });
+      if (activation === null)
+        activation = {
+          stageDecisionId: current.id,
+          taskId: task.id,
+          prompt: task.prompt,
+        };
     } else {
       const edge = controllerOutcomeEdge(context, result, previous);
       if (
@@ -4345,6 +4842,333 @@ export function getAgentTeamControllerCurrentReworkDisposition(
   return verified.receipt;
 }
 
+export function getAgentTeamControllerCurrentAcceptedOutcomeDisposition(
+  db: DbQueryConnection,
+  scopeId: string,
+): AgentTeamControllerAcceptedOutcomeDisposition | null {
+  const currentScope = db
+    .select()
+    .from(agentTeamGraphScopes)
+    .where(eq(agentTeamGraphScopes.id, scopeId))
+    .get();
+  if (currentScope === undefined)
+    throw new AgentTeamStateError(
+      "not_found",
+      "Current accepted outcome scope is unavailable",
+    );
+  if (
+    currentScope.phase === "closed" ||
+    currentScope.phase === "cancel_pending"
+  )
+    return null;
+  const request = getAgentTeamRequest(db, currentScope.requestId);
+  const owner = getAgentTeamTask(db, currentScope.ownerTaskId);
+  if (request === null || owner === null)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Current accepted outcome scope owner is unavailable",
+    );
+  const execution = getAgentTeamExecutionByThread(
+    db,
+    currentScope.controlThreadId,
+  );
+  if (
+    request.generation !== currentScope.requestGeneration ||
+    owner.generation !== currentScope.ownerGeneration ||
+    request.status === "cancelled" ||
+    owner.status === "cancelled" ||
+    execution?.stopRequestedAt != null
+  )
+    return null;
+  if (currentScope.compilerVersion !== "controller-sequential-cycles-v1")
+    return null;
+  const context = requireAgentTeamControllerScopeContext(db, scopeId);
+  if (context.scope.currentControlInputId === null) return null;
+  const decision = db
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.scopeId, scopeId),
+        eq(agentTeamGraphDecisions.kind, "review"),
+        eq(
+          agentTeamGraphDecisions.targetInputId,
+          context.scope.currentControlInputId,
+        ),
+      ),
+    )
+    .get();
+  if (decision === undefined || parseAcceptedReceipt(decision) === null)
+    return null;
+  const result =
+    decision.sourceResultId === null
+      ? undefined
+      : db
+          .select()
+          .from(agentTeamTaskResults)
+          .where(eq(agentTeamTaskResults.id, decision.sourceResultId))
+          .get();
+  if (result === undefined || result.evidence === null)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Accepted outcome disposition source evidence is unavailable",
+    );
+  const ownership = controllerVerificationOwnership(db, {
+    resultId: result.id,
+    verdict: "accepted",
+    outcome: parseAcceptedReceipt(decision)!.trigger,
+    evidence: result.evidence,
+    verifier: {
+      kind: "managed-input",
+      inputId: context.scope.currentControlInputId,
+    },
+  });
+  if (ownership === null)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Accepted outcome disposition has no controller verification owner",
+    );
+  const verified = requireAcceptedReceipt(db, ownership);
+  if (
+    decision.cancelEpoch !== context.scope.cancelEpoch ||
+    context.scope.phase !==
+      (verified.receipt.kind === "controller-return" ? "finalizing" : "blocked")
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Current accepted outcome disposition lost its exact active review epoch",
+    );
+  if (decision.waitEpoch + 1 !== context.scope.waitEpoch) {
+    if (
+      verified.receipt.kind === "stage-reserved" &&
+      verified.effect !== null &&
+      context.scope.waitEpoch === decision.waitEpoch + 2
+    ) {
+      const successors = db
+        .select()
+        .from(agentTeamGraphDecisions)
+        .where(
+          and(
+            eq(agentTeamGraphDecisions.scopeId, scopeId),
+            eq(agentTeamGraphDecisions.kind, "review"),
+            eq(agentTeamGraphDecisions.state, "reserved"),
+            eq(agentTeamGraphDecisions.waitEpoch, context.scope.waitEpoch),
+            eq(agentTeamGraphDecisions.cancelEpoch, context.scope.cancelEpoch),
+          ),
+        )
+        .all();
+      if (successors.length === 1) {
+        const next = requireControllerReviewDecision(
+          db,
+          successors[0]!,
+          Date.now(),
+        );
+        if (
+          next.stageDecision.id === verified.effect.id &&
+          next.result.taskId === verified.effect.targetTaskId &&
+          next.scope.currentControlInputId === decision.targetInputId
+        )
+          return null;
+      }
+    }
+    throw new AgentTeamStateError(
+      "conflict",
+      "Current accepted outcome disposition lost its exact active review epoch",
+    );
+  }
+  return verified.receipt;
+}
+
+export type AgentTeamControllerStageSourceContext = {
+  canonicalSpecification: {
+    stageDecisionId: string;
+    taskId: string;
+    prompt: string;
+  };
+  ordinaryActivation:
+    | { kind: "canonical"; stageDecisionId: string; taskId: string }
+    | {
+        kind: "activation";
+        stageDecisionId: string;
+        taskId: string;
+        prompt: string;
+      };
+  currentStage: {
+    stageDecisionId: string;
+    nodeId: string;
+    roleId: string;
+    roleHash: string;
+    instructionsRevision: number;
+  };
+  incoming: null | {
+    reviewDecisionId: string;
+    sourceStageDecisionId: string;
+    sourceResultId: string;
+    sourceInputId: string;
+    verifierInputId: string;
+    edgeId: string;
+    verificationSourceHash: string;
+    verdict: "accepted" | "rejected";
+    businessOutcome: "success" | "failure" | null;
+  };
+  ancestry: {
+    stageDecisionId: string;
+    reviewDecisionId: string;
+    resultId: string;
+    verificationSourceHash: string;
+  }[];
+};
+function requireCyclesSourceAccess(db: DbQueryConnection, inputId: string) {
+  const disposition = getAgentTeamGraphInputDisposition(db, inputId);
+  if (disposition?.kind !== "stage") return null;
+  const chain = requireAgentTeamControllerManagedInputChain(db, inputId);
+  const context = requireAgentTeamControllerStageTaskContext(
+    db,
+    chain.execution.taskId,
+    Date.now(),
+  );
+  if (context.compiled.version !== "controller-sequential-cycles-v1")
+    return null;
+  if (context.decision.targetInputId !== chain.initial.id)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Cycles source context lost its exact initial stage binding",
+    );
+  requireGraphInputLeaf(db, inputId, chain.execution.id);
+  const run = db
+    .select()
+    .from(queuedTaskRuns)
+    .where(eq(queuedTaskRuns.queuedMessageId, chain.input.queuedMessageId))
+    .get();
+  const thread = getThread(db, chain.execution.threadId);
+  if (
+    run === undefined ||
+    thread === null ||
+    run.state !== "running" ||
+    run.requestId === null ||
+    run.turnId === null ||
+    run.providerId === null ||
+    run.threadId !== chain.execution.threadId ||
+    thread.status !== "active" ||
+    thread.archivedAt !== null ||
+    thread.deletedAt !== null ||
+    run.providerId !== thread.providerId ||
+    run.providerSessionId !== thread.providerSessionId ||
+    chain.execution.stopRequestedAt !== null
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Only the current admitted cycles stage leaf can read its source context",
+    );
+  requireAgentTeamRoleAccountBinding(db, {
+    request: context.request,
+    roleId: context.task.roleId,
+    threadId: thread.id,
+  });
+  const branch = stageBranch(db, context, context.decision);
+  return { context, chain, branch };
+}
+export function getAgentTeamControllerStageSourceContext(
+  db: DbQueryConnection,
+  inputId: string,
+): AgentTeamControllerStageSourceContext | null {
+  const access = requireCyclesSourceAccess(db, inputId);
+  if (access === null) return null;
+  const { context, branch } = access;
+  const nearest = branch.ancestry[0];
+  let incoming: AgentTeamControllerStageSourceContext["incoming"] = null;
+  if (nearest !== undefined) {
+    const producer = getDecision(db, nearest.reviewDecisionId);
+    const result = db
+      .select()
+      .from(agentTeamTaskResults)
+      .where(eq(agentTeamTaskResults.id, nearest.resultId))
+      .get();
+    const receipt = parseAcceptedReceipt(producer);
+    if (
+      result === undefined ||
+      producer.targetInputId === null ||
+      producer.sourceInputId !== result.inputId ||
+      (result.verdict !== "accepted" && result.verdict !== "rejected")
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Cycles source context lost its verified immediate predecessor",
+      );
+    incoming = {
+      reviewDecisionId: producer.id,
+      sourceStageDecisionId: nearest.stageDecisionId,
+      sourceResultId: result.id,
+      sourceInputId: result.inputId,
+      verifierInputId: producer.targetInputId,
+      edgeId: receipt?.edgeId ?? parseReworkReceipt(producer)!.edgeId,
+      verificationSourceHash: nearest.verificationSourceHash,
+      verdict: result.verdict,
+      businessOutcome: receipt?.trigger ?? null,
+    };
+  }
+  return {
+    canonicalSpecification: branch.canonicalSpecification,
+    ordinaryActivation:
+      branch.activation.stageDecisionId ===
+      branch.canonicalSpecification.stageDecisionId
+        ? {
+            kind: "canonical",
+            stageDecisionId: branch.activation.stageDecisionId,
+            taskId: branch.activation.taskId,
+          }
+        : { kind: "activation", ...branch.activation },
+    currentStage: {
+      stageDecisionId: context.decision.id,
+      nodeId: context.decision.targetNodeId!,
+      roleId: context.task.roleId,
+      roleHash: context.decision.targetRoleHash,
+      instructionsRevision: context.definition.roles.find(
+        (role) => role.id === context.task.roleId,
+      )!.instructions.revision,
+    },
+    incoming,
+    ancestry: branch.ancestry,
+  };
+}
+export function listAgentTeamControllerStageSourceResults(
+  db: DbQueryConnection,
+  args: { inputId: string; afterResultId?: string; limit: number },
+) {
+  if (!Number.isSafeInteger(args.limit) || args.limit < 1 || args.limit > 100)
+    throw new AgentTeamStateError(
+      "invalid",
+      "Invalid cycles source page limit",
+    );
+  const access = requireCyclesSourceAccess(db, args.inputId);
+  if (access === null) return [];
+  const resultIds = access.branch.ancestry.map((ancestor) => ancestor.resultId);
+  if (
+    args.afterResultId !== undefined &&
+    !resultIds.includes(args.afterResultId) &&
+    !access.chain.input.resultIds.includes(args.afterResultId)
+  )
+    throw new AgentTeamStateError(
+      "invalid",
+      "Cycles source cursor is outside this exact ancestry and owned input",
+    );
+  if (resultIds.length === 0) return [];
+  return db
+    .select()
+    .from(agentTeamTaskResults)
+    .where(
+      and(
+        inArray(agentTeamTaskResults.id, resultIds),
+        args.afterResultId === undefined
+          ? undefined
+          : gt(agentTeamTaskResults.id, args.afterResultId),
+      ),
+    )
+    .orderBy(agentTeamTaskResults.id)
+    .limit(args.limit)
+    .all();
+}
+
 function controllerOutcomeEdge(
   context: ReturnType<typeof requireAgentTeamControllerScopeContext>,
   result: typeof agentTeamTaskResults.$inferSelect,
@@ -4407,6 +5231,32 @@ function controllerVerificationOwnership(
   db: DbQueryConnection,
   args: ControllerVerificationArgs,
 ) {
+  const outcomeProvided = Object.hasOwn(args, "outcome");
+  const verifierPurpose =
+    args.verifier.kind === "managed-input"
+      ? getAgentTeamGraphInputDisposition(db, args.verifier.inputId)
+      : null;
+  const verifierScope =
+    verifierPurpose?.kind === "controller-review"
+      ? db
+          .select()
+          .from(agentTeamGraphScopes)
+          .where(eq(agentTeamGraphScopes.id, verifierPurpose.scopeId))
+          .get()
+      : undefined;
+  const acceptsOutcome =
+    verifierScope?.compilerVersion === "controller-sequential-cycles-v1" &&
+    args.verdict === "accepted";
+  if (
+    acceptsOutcome
+      ? !outcomeProvided ||
+        (args.outcome !== "success" && args.outcome !== "failure")
+      : outcomeProvided
+  )
+    throw new AgentTeamStateError(
+      "invalid",
+      "Business outcome is required only for an accepted cycles chief review and forbidden elsewhere",
+    );
   const result = db
     .select()
     .from(agentTeamTaskResults)
@@ -4512,12 +5362,17 @@ function controllerVerificationOwnership(
       "conflict",
       "Graph result verification has no exact parent input and native source",
     );
-  if (context.compiled.version === "controller-sequential-rework-v1")
+  if (
+    context.compiled.version === "controller-sequential-rework-v1" ||
+    context.compiled.version === "controller-sequential-cycles-v1"
+  )
     stageBranch(db, context, stage);
   const edge =
     args.verdict === "rejected"
       ? reworkRoute(context, stage)
-      : controllerOutcomeEdge(context, result, stage);
+      : context.compiled.version === "controller-sequential-cycles-v1"
+        ? cyclesOutcomeEdge(context, stage, args.outcome!)
+        : controllerOutcomeEdge(context, result, stage);
   const sourceHash = controllerVerificationSourceHash(
     context,
     result,
@@ -4544,6 +5399,18 @@ export function assertAgentTeamControllerVerificationAuthority(
 ): void {
   const context = controllerVerificationOwnership(db, args);
   if (context === null || context.result.verdict === "unverified") return;
+  if (
+    context.compiled.version === "controller-sequential-cycles-v1" &&
+    context.result.verdict === "accepted"
+  ) {
+    const committed = requireAcceptedReceipt(db, context);
+    if (committed.receipt.trigger !== args.outcome)
+      throw new AgentTeamStateError(
+        "conflict",
+        "Accepted business outcome cannot be replaced",
+      );
+    return;
+  }
   if (context.result.verdict === "rejected") {
     requireReworkReceipt(db, context);
     return;
@@ -4587,7 +5454,10 @@ function recordRejectedReworkInTransaction(
     stage,
     run,
   } = ownership;
-  if (compiled.version !== "controller-sequential-rework-v1")
+  if (
+    compiled.version !== "controller-sequential-rework-v1" &&
+    compiled.version !== "controller-sequential-cycles-v1"
+  )
     throw new AgentTeamStateError(
       "invalid",
       "Rejected graph reports require explicit rework which is not enabled in this sequential subset",
@@ -4622,6 +5492,7 @@ function recordRejectedReworkInTransaction(
         sql`${agentTeamGraphDecisions.reviewReworkDisposition} IS NOT NULL`,
       ),
     )
+    .limit(definition.execution.graph.limits.maxControlTurns + 1)
     .all();
   if (previous.length > definition.execution.graph.limits.maxControlTurns)
     throw new AgentTeamStateError(
@@ -4835,6 +5706,7 @@ function recordRejectedReworkInTransaction(
         eq(agentTeamGraphDecisions.waitEpoch, scope.waitEpoch),
         eq(agentTeamGraphDecisions.cancelEpoch, scope.cancelEpoch),
         isNull(agentTeamGraphDecisions.reviewReworkDisposition),
+        isNull(agentTeamGraphDecisions.reviewAcceptedOutcomeDisposition),
       ),
     )
     .run().changes;
@@ -4871,6 +5743,344 @@ function recordRejectedReworkInTransaction(
     );
 }
 
+function recordAcceptedCyclesInTransaction(
+  tx: DbTransaction,
+  ownership: NonNullable<ReturnType<typeof controllerVerificationOwnership>>,
+  args: ControllerVerificationArgs,
+) {
+  const {
+    scope,
+    compiled,
+    definition,
+    request,
+    result,
+    review,
+    reviewDecision,
+    stage,
+    run,
+    edge,
+  } = ownership;
+  if (
+    compiled.version !== "controller-sequential-cycles-v1" ||
+    args.outcome === undefined ||
+    args.verdict !== "accepted"
+  )
+    throw new AgentTeamStateError(
+      "invalid",
+      "Accepted cycles review requires an explicit business outcome",
+    );
+  if (
+    parseAcceptedReceipt(reviewDecision) !== null ||
+    parseReworkReceipt(reviewDecision) !== null
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Review disposition is immutable and already committed",
+    );
+  if (
+    !threadQuiescent(tx, stage.targetThreadId, undefined, result.inputId) ||
+    stage.capacityState !== "released"
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Accepted business source has not settled its exact native transport",
+    );
+  requireAgentTeamRoleAccountBinding(tx, {
+    request,
+    roleId: stage.targetRoleId,
+    threadId: stage.targetThreadId,
+  });
+  const branch = stageBranch(tx, ownership, stage);
+  const committed = tx
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.scopeId, scope.id),
+        eq(agentTeamGraphDecisions.kind, "review"),
+        sql`${agentTeamGraphDecisions.reviewAcceptedOutcomeDisposition} IS NOT NULL`,
+      ),
+    )
+    .limit(definition.execution.graph.limits.maxControlTurns + 1)
+    .all();
+  if (committed.length > definition.execution.graph.limits.maxControlTurns)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Accepted receipts exceed the frozen control-turn bound",
+    );
+  let traversals = 0;
+  for (const previous of committed) {
+    const receipt = parseAcceptedReceipt(previous)!;
+    if (
+      !branch.validatedReviewIds.has(previous.id) ||
+      receipt.branchRootDecisionId !== branch.root ||
+      receipt.kind !== "stage-reserved"
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Accepted review is stale against its complete validated branch",
+      );
+    if (receipt.edgeId === edge.id) traversals++;
+  }
+  const toStage = edge.to.kind === "stage";
+  const node = toStage
+    ? definition.execution.graph.nodes.find(
+        (candidate) => candidate.id === edge.to.nodeId,
+      )
+    : null;
+  const roleId = toStage ? node?.roleId : compiled.controller.roleId;
+  const targetRole = definition.roles.find(
+    (candidate) => candidate.id === roleId,
+  );
+  if (targetRole === undefined)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Accepted target role is unavailable",
+    );
+  const limits = definition.execution.graph.limits;
+  const exceeded: (typeof acceptedBudgetReasons)[number][] = [];
+  if (scope.transitionCount >= limits.maxTransitions)
+    exceeded.push("transitions");
+  if (traversals >= limits.maxTraversalsPerEdge)
+    exceeded.push("traversals-per-edge");
+  if (toStage) {
+    const visits = tx
+      .select({ count: count() })
+      .from(agentTeamGraphDecisions)
+      .where(
+        and(
+          eq(agentTeamGraphDecisions.scopeId, scope.id),
+          eq(agentTeamGraphDecisions.targetKind, "stage"),
+          eq(agentTeamGraphDecisions.targetNodeId, edge.to.nodeId),
+        ),
+      )
+      .get()!.count;
+    const tasks = tx
+      .select({ count: count() })
+      .from(agentTeamTasks)
+      .where(eq(agentTeamTasks.requestId, request.id))
+      .get()!.count;
+    if (visits >= limits.maxVisitsPerNode) exceeded.push("visits-per-node");
+    if (tasks >= definition.limits.maxTasks) exceeded.push("tasks");
+  }
+  if (scope.controlTurnCount >= limits.maxControlTurns)
+    exceeded.push("control-turns");
+  const now = Date.now();
+  const common = {
+    version: 1 as const,
+    sourceStageDecisionId: stage.id,
+    sourceResultId: result.id,
+    sourceInputId: result.inputId,
+    verifierInputId: review.id,
+    branchRootDecisionId: branch.root,
+    edgeId: edge.id,
+    trigger: args.outcome,
+    verificationSourceHash: "0".repeat(64),
+    decidedAt: now,
+  };
+  const receipt: AgentTeamControllerAcceptedOutcomeDisposition =
+    exceeded.length > 0
+      ? { ...common, kind: "budget-exhausted", exceeded }
+      : {
+          ...common,
+          kind: toStage ? "stage-reserved" : "controller-return",
+          targetDecisionId: "team_graph_decision_" + nanoid(),
+        };
+  let target: typeof agentTeamGraphDecisions.$inferInsert | null = null;
+  if (receipt.kind !== "budget-exhausted") {
+    requireAgentTeamRoleAccountBinding(tx, { request, roleId: targetRole.id });
+    let targetTask = ownership.task;
+    let targetThreadId = scope.controlThreadId;
+    let input: Decision["input"];
+    const decisionKey = JSON.stringify([
+      "accepted-business-outcome",
+      scope.id,
+      scope.requestGeneration,
+      scope.cancelEpoch,
+      result.id,
+      review.id,
+      stage.id,
+      edge.id,
+      args.outcome,
+      branch.root,
+    ]);
+    if (toStage) {
+      stageInstructions(compiled, {
+        definition,
+        requestPermissionCeiling: compiled.requestPermissionCeiling,
+        stageNodeId: edge.to.nodeId,
+        descendantRoleIds: [],
+      });
+      const prompt = ordinaryCyclesPrompt(
+        branch.canonicalSpecification,
+        targetRole.id,
+        result,
+        args.evidence,
+        edge.id,
+        args.outcome,
+      );
+      if (prompt.length > 100000)
+        throw new AgentTeamStateError(
+          "limit",
+          "Business activation exceeds its worker prompt budget",
+        );
+      targetTask = tx
+        .insert(agentTeamTasks)
+        .values({
+          id: "team_task_" + nanoid(),
+          requestId: request.id,
+          parentTaskId: scope.ownerTaskId,
+          roleId: targetRole.id,
+          delegationKey: JSON.stringify([
+            scope.ownerTaskId,
+            "graph-result:" + scope.id + ":" + decisionKey,
+          ]),
+          prompt,
+          depth: 1,
+          permissionCeiling: targetRole.permissionMode,
+          status: "accepted",
+          generation: 0,
+          result: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning()
+        .get();
+      targetThreadId = createThreadId();
+      input = [{ type: "text", text: prompt, mentions: [] }];
+    } else {
+      input = [
+        {
+          type: "text",
+          text: `Finalize the verified business ${args.outcome} outcome of stage report ${result.id}, selected edge ${edge.id}; raw native terminal state ${result.terminalState} is independent transport evidence. This is the explicit final report input in the same chief conversation. Summarize the checked business outcome and evidence for the original user; do not dispatch or delegate new work.`,
+          mentions: [],
+        },
+      ];
+    }
+    const decision = {
+      id: receipt.targetDecisionId,
+      scopeId: scope.id,
+      decisionKey,
+      kind: toStage ? "result-edge" : "finalize",
+      targetKind: toStage ? "stage" : "control",
+      state: "reserved",
+      capacityState: "dormant",
+      requestGeneration: scope.requestGeneration,
+      ownerGeneration: scope.ownerGeneration,
+      waitEpoch: scope.waitEpoch + 1,
+      cancelEpoch: scope.cancelEpoch,
+      graphHash: scope.graphHash,
+      sourceInputId: review.id,
+      sourceResultId: result.id,
+      verifierInputId: review.id,
+      edgeId: toStage ? edge.id : null,
+      sourceHash: receipt.verificationSourceHash,
+      targetNodeId: toStage ? edge.to.nodeId : null,
+      targetRoleId: targetRole.id,
+      targetRoleHash: targetRoleHash(ownership, targetRole.id),
+      targetTaskId: targetTask.id,
+      targetTaskGeneration: targetTask.generation,
+      targetThreadId,
+      targetQueuedMessageId: createQueuedThreadMessageId(),
+      targetInputId: null,
+      input,
+      payloadHash: hashAgentTeamGraphPayload(input),
+      createdAt: now,
+      updatedAt: now,
+    } satisfies typeof agentTeamGraphDecisions.$inferInsert;
+    receipt.verificationSourceHash = acceptedVerificationHash(
+      ownership,
+      result,
+      review,
+      run,
+      args.evidence,
+      receipt,
+      reviewDecision,
+      decision,
+    );
+    decision.sourceHash = receipt.verificationSourceHash;
+    target = decision;
+    tx.insert(agentTeamGraphDecisions).values(decision).run();
+    if (toStage) {
+      const changed = tx
+        .update(agentTeamManagedInputs)
+        .set({ awaitedTaskIds: [targetTask.id], yieldRequestedAt: now })
+        .where(
+          and(
+            eq(agentTeamManagedInputs.id, review.id),
+            isNull(agentTeamManagedInputs.yieldRequestedAt),
+          ),
+        )
+        .run().changes;
+      if (changed !== 1)
+        throw new AgentTeamStateError(
+          "conflict",
+          "Accepted stage yield changed concurrently",
+        );
+    }
+  } else
+    receipt.verificationSourceHash = acceptedVerificationHash(
+      ownership,
+      result,
+      review,
+      run,
+      args.evidence,
+      receipt,
+      reviewDecision,
+      null,
+    );
+  const written = tx
+    .update(agentTeamGraphDecisions)
+    .set({ reviewAcceptedOutcomeDisposition: receipt, updatedAt: now })
+    .where(
+      and(
+        eq(agentTeamGraphDecisions.id, reviewDecision.id),
+        eq(agentTeamGraphDecisions.scopeId, scope.id),
+        eq(agentTeamGraphDecisions.sourceResultId, result.id),
+        eq(agentTeamGraphDecisions.sourceInputId, result.inputId),
+        eq(agentTeamGraphDecisions.targetInputId, review.id),
+        eq(agentTeamGraphDecisions.waitEpoch, scope.waitEpoch),
+        eq(agentTeamGraphDecisions.cancelEpoch, scope.cancelEpoch),
+        eq(agentTeamGraphDecisions.requestGeneration, scope.requestGeneration),
+        eq(agentTeamGraphDecisions.ownerGeneration, scope.ownerGeneration),
+        eq(agentTeamGraphDecisions.sourceHash, reviewDecision.sourceHash!),
+        isNull(agentTeamGraphDecisions.reviewAcceptedOutcomeDisposition),
+        isNull(agentTeamGraphDecisions.reviewReworkDisposition),
+      ),
+    )
+    .run().changes;
+  if (written !== 1)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Accepted disposition changed concurrently",
+    );
+  const advanced = tx
+    .update(agentTeamGraphScopes)
+    .set({
+      phase: receipt.kind === "controller-return" ? "finalizing" : "blocked",
+      waitEpoch: scope.waitEpoch + 1,
+      transitionCount: scope.transitionCount + (target === null ? 0 : 1),
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(agentTeamGraphScopes.id, scope.id),
+        eq(agentTeamGraphScopes.currentControlInputId, review.id),
+        eq(agentTeamGraphScopes.waitEpoch, scope.waitEpoch),
+        eq(agentTeamGraphScopes.cancelEpoch, scope.cancelEpoch),
+        eq(agentTeamGraphScopes.requestGeneration, scope.requestGeneration),
+        eq(agentTeamGraphScopes.ownerGeneration, scope.ownerGeneration),
+        eq(agentTeamGraphScopes.phase, "active"),
+      ),
+    )
+    .run().changes;
+  if (advanced !== 1)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Accepted review lost its exact current input epoch",
+    );
+}
+
 export function recordAgentTeamControllerVerificationInTransaction(
   tx: DbTransaction,
   args: ControllerVerificationArgs,
@@ -4900,6 +6110,10 @@ export function recordAgentTeamControllerVerificationInTransaction(
     );
   if (args.verdict === "rejected") {
     recordRejectedReworkInTransaction(tx, ownership, args);
+    return;
+  }
+  if (compiled.version === "controller-sequential-cycles-v1") {
+    recordAcceptedCyclesInTransaction(tx, ownership, args);
     return;
   }
   const traversals = tx
@@ -5108,6 +6322,7 @@ export function verifyAgentTeamControllerResultInTransaction(
     source: ProviderSessionSource;
     resultId: string;
     verdict: "accepted" | "rejected";
+    outcome?: "success" | "failure";
     evidence: ControllerVerificationArgs["evidence"];
     now: number;
   },
@@ -5130,6 +6345,7 @@ export function verifyAgentTeamControllerResultInTransaction(
   const result = verifyAgentTeamResultInTransaction(tx, {
     resultId: args.resultId,
     verdict: args.verdict,
+    ...(Object.hasOwn(args, "outcome") ? { outcome: args.outcome } : {}),
     evidence: args.evidence,
     verifier: { kind: "managed-input", inputId: caller.input.id },
   });
@@ -5152,6 +6368,31 @@ export function verifyAgentTeamControllerResultInTransaction(
         outcome.effect?.state === "reserved" ? [outcome.effect.id] : [],
       wakeThreadIds: [] as string[],
       reworkDisposition: outcome.receipt,
+      acceptedOutcomeDisposition: null,
+    };
+  }
+  const context = requireAgentTeamControllerScopeContext(tx, purpose.scopeId);
+  if (context.compiled.version === "controller-sequential-cycles-v1") {
+    const ownership = controllerVerificationOwnership(tx, {
+      resultId: result.id,
+      verdict: "accepted",
+      outcome: args.outcome,
+      evidence: args.evidence,
+      verifier: { kind: "managed-input", inputId: caller.input.id },
+    });
+    if (ownership === null)
+      throw new AgentTeamStateError(
+        "conflict",
+        "Accepted cycles review has no owner",
+      );
+    const outcome = requireAcceptedReceipt(tx, ownership);
+    return {
+      result,
+      decisionIds:
+        outcome.effect?.state === "reserved" ? [outcome.effect.id] : [],
+      wakeThreadIds: [] as string[],
+      reworkDisposition: null,
+      acceptedOutcomeDisposition: outcome.receipt,
     };
   }
   const decisions = tx
@@ -5178,6 +6419,7 @@ export function verifyAgentTeamControllerResultInTransaction(
       .map((decision) => decision.id),
     wakeThreadIds,
     reworkDisposition: null,
+    acceptedOutcomeDisposition: null,
   };
 }
 
@@ -5309,7 +6551,34 @@ function requireControllerOutcomeDecision(
   const edge =
     result.verdict === "rejected"
       ? reworkRoute(context, stage)
-      : controllerOutcomeEdge(context, result, stage);
+      : context.compiled.version === "controller-sequential-cycles-v1"
+        ? cyclesOutcomeEdge(
+            context,
+            stage,
+            parseAcceptedReceipt(reviewDecision)!.trigger,
+          )
+        : controllerOutcomeEdge(context, result, stage);
+  if (
+    context.compiled.version === "controller-sequential-cycles-v1" &&
+    result.verdict === "accepted"
+  ) {
+    const receipt = parseAcceptedReceipt(reviewDecision);
+    const ownership = controllerVerificationOwnership(db, {
+      resultId: result.id,
+      verdict: "accepted",
+      outcome: receipt?.trigger,
+      evidence: result.evidence,
+      verifier: { kind: "managed-input", inputId: review.id },
+    });
+    if (
+      ownership === null ||
+      requireAcceptedReceipt(db, ownership).effect?.id !== decision.id
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Accepted materialization has no immutable matching business target",
+      );
+  }
   if (result.verdict === "rejected") {
     const ownership = controllerVerificationOwnership(db, {
       resultId: result.id,
@@ -5328,6 +6597,7 @@ function requireControllerOutcomeDecision(
   }
   if (
     result.verdict === "accepted" &&
+    compiled.version !== "controller-sequential-cycles-v1" &&
     decision.sourceHash !==
       controllerVerificationSourceHash(
         context,
@@ -5369,10 +6639,16 @@ function requireControllerOutcomeDecision(
     if (
       edge.to.kind !== "stage" ||
       (result.verdict === "accepted"
-        ? compiled.recovery === null ||
-          edge.id !== compiled.recovery.edgeId ||
-          decision.targetNodeId !== compiled.recovery.targetNodeId ||
-          decision.targetRoleId !== compiled.recovery.targetRoleId
+        ? compiled.version === "controller-sequential-cycles-v1"
+          ? edge.to.kind !== "stage" ||
+            decision.targetNodeId !== edge.to.nodeId ||
+            definition.execution.graph.nodes.find(
+              (node) => node.id === edge.to.nodeId,
+            )?.roleId !== decision.targetRoleId
+          : compiled.recovery === null ||
+            edge.id !== compiled.recovery.edgeId ||
+            decision.targetNodeId !== compiled.recovery.targetNodeId ||
+            decision.targetRoleId !== compiled.recovery.targetRoleId
         : decision.targetNodeId !== stage.targetNodeId ||
           decision.targetRoleId !== stage.targetRoleId) ||
       decision.edgeId !== edge.id ||
@@ -5724,6 +7000,28 @@ function reconcileControllerReviewOrFinalize(
     release();
     return { handled: false, decisionIds: [], wakeThreadIds: [] };
   }
+  const persistedAccepted = parseAcceptedReceipt(decision);
+  if (persistedAccepted !== null) {
+    const current = getAgentTeamControllerCurrentAcceptedOutcomeDisposition(
+      tx,
+      scope.id,
+    );
+    if (current === null)
+      return { handled: true, decisionIds: [], wakeThreadIds: [] };
+    if (
+      scope.waitEpoch !== decision.waitEpoch + 1 ||
+      scope.phase !==
+        (current.kind === "controller-return" ? "finalizing" : "blocked")
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Accepted review settlement lost its exact immutable current disposition",
+      );
+    if (current.kind === "budget-exhausted") {
+      release();
+      return { handled: true, decisionIds: [], wakeThreadIds: [] };
+    }
+  }
   const persistedRework = parseReworkReceipt(decision);
   if (persistedRework !== null) {
     const current = getAgentTeamControllerCurrentReworkDisposition(
@@ -5797,6 +7095,9 @@ function reconcileControllerReviewOrFinalize(
     );
   assertAgentTeamControllerVerificationAuthority(tx, {
     resultId: result.id,
+    ...(persistedAccepted === null
+      ? {}
+      : { outcome: persistedAccepted.trigger }),
     verdict: result.verdict === "rejected" ? "rejected" : "accepted",
     evidence: result.evidence,
     verifier: { kind: "managed-input", inputId: input.id },
