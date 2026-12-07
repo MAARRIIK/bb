@@ -50,6 +50,10 @@ import {
   bootstrapAgentTeamControllerGraph,
   bootstrapAgentTeamControllerGraphChatLaunch,
 } from "../../src/services/teams/agent-team-graph-launch.js";
+import {
+  executeAgentTeamOperation,
+  verifyAgentTeamResultForOwner,
+} from "../../src/services/teams/agent-team-operations.js";
 import { reconcileAgentTeamChatLaunch } from "../../src/services/teams/agent-team-chat-lifecycle.js";
 import { agentTeamGraphMaterializationRecoverySweep } from "../../src/services/teams/agent-team-graph-materialize.js";
 import { agentTeamResultRecoverySweep } from "../../src/services/teams/agent-team-results.js";
@@ -99,6 +103,13 @@ function fixture(
   maxConcurrentExecutions = 1,
   failureRoute = false,
   reworkBudget: number | null = null,
+  cycles: {
+    visits: number;
+    reworks: number;
+    sameTarget?: boolean;
+    maxTasks?: number;
+    controlTurns?: number;
+  } | null = null,
 ) {
   const data = seedProviderTransitionInput(harness);
   const warnings = vi.spyOn(harness.deps.logger, "warn");
@@ -156,69 +167,154 @@ function fixture(
     revision: 1,
     entryRoleId: "chief",
     instructions: { rules: "TEAM_RULE", revision: 0 },
-    limits: { maxConcurrentExecutions, maxTasks: 8, maxDepth: 3 },
+    limits: {
+      maxConcurrentExecutions,
+      maxTasks: cycles?.maxTasks ?? 8,
+      maxDepth: 3,
+    },
     roles: [
       role("chief", "orchestrator", []),
       role("developer", "worker", ["tester"]),
       role("tester", "worker", []),
-      ...(failureRoute ? [role("fixer", "worker", [])] : []),
+      ...(cycles !== null
+        ? [role("researcher", "worker", [])]
+        : failureRoute
+          ? [role("fixer", "worker", [])]
+          : []),
     ],
     edges: [],
-    execution: {
-      mode: "graph-v1",
-      graph: {
-        version: 2,
-        entryNodeId: "C",
-        nodes: [
-          { id: "C", roleId: "chief", kind: "controller" },
-          { id: "D", roleId: "developer", kind: "stage" },
-          ...(failureRoute
-            ? [{ id: "F", roleId: "fixer", kind: "stage" }]
-            : []),
-        ],
-        edges: [
-          {
-            id: "dispatch-D",
-            producer: "controller-dispatch",
-            from: { kind: "controller", nodeId: "C" },
-            to: { kind: "stage", nodeId: "D" },
-          },
-          {
-            id: "D-success",
-            producer: "stage-outcome",
-            trigger: "success",
-            from: { kind: "stage", nodeId: "D" },
-            to: { kind: "controller", nodeId: "C" },
-          },
-          {
-            id: "D-failure",
-            producer: "stage-outcome",
-            trigger: "failure",
-            from: { kind: "stage", nodeId: "D" },
-            to: failureRoute
-              ? { kind: "stage", nodeId: "F" }
-              : { kind: "controller", nodeId: "C" },
-          },
-          ...(failureRoute
-            ? [
+    execution:
+      cycles === null
+        ? {
+            mode: "graph-v1",
+            graph: {
+              version: 2,
+              entryNodeId: "C",
+              nodes: [
+                { id: "C", roleId: "chief", kind: "controller" },
+                { id: "D", roleId: "developer", kind: "stage" },
+                ...(failureRoute
+                  ? [{ id: "F", roleId: "fixer", kind: "stage" }]
+                  : []),
+              ],
+              edges: [
                 {
-                  id: "F-success",
+                  id: "dispatch-D",
+                  producer: "controller-dispatch",
+                  from: { kind: "controller", nodeId: "C" },
+                  to: { kind: "stage", nodeId: "D" },
+                },
+                {
+                  id: "D-success",
                   producer: "stage-outcome",
                   trigger: "success",
-                  from: { kind: "stage", nodeId: "F" },
+                  from: { kind: "stage", nodeId: "D" },
                   to: { kind: "controller", nodeId: "C" },
                 },
                 {
-                  id: "F-failure",
+                  id: "D-failure",
                   producer: "stage-outcome",
                   trigger: "failure",
-                  from: { kind: "stage", nodeId: "F" },
-                  to: { kind: "controller", nodeId: "C" },
+                  from: { kind: "stage", nodeId: "D" },
+                  to: failureRoute
+                    ? { kind: "stage", nodeId: "F" }
+                    : { kind: "controller", nodeId: "C" },
                 },
-              ]
-            : []),
-          ...(reworkBudget !== null
-            ? [
+                ...(failureRoute
+                  ? [
+                      {
+                        id: "F-success",
+                        producer: "stage-outcome",
+                        trigger: "success",
+                        from: { kind: "stage", nodeId: "F" },
+                        to: { kind: "controller", nodeId: "C" },
+                      },
+                      {
+                        id: "F-failure",
+                        producer: "stage-outcome",
+                        trigger: "failure",
+                        from: { kind: "stage", nodeId: "F" },
+                        to: { kind: "controller", nodeId: "C" },
+                      },
+                    ]
+                  : []),
+                ...(reworkBudget !== null
+                  ? [
+                      {
+                        id: "D-rework",
+                        producer: "stage-outcome",
+                        trigger: "rework",
+                        from: { kind: "stage", nodeId: "D" },
+                        to: { kind: "stage", nodeId: "D" },
+                      },
+                      ...(failureRoute
+                        ? [
+                            {
+                              id: "F-rework",
+                              producer: "stage-outcome",
+                              trigger: "rework",
+                              from: { kind: "stage", nodeId: "F" },
+                              to: { kind: "stage", nodeId: "F" },
+                            },
+                          ]
+                        : []),
+                    ]
+                  : []),
+              ],
+              fanout: "all-matching-edges",
+              joins: [],
+              limits: {
+                maxConcurrentStages: 1,
+                maxTransitions:
+                  reworkBudget !== null ? 5 : failureRoute ? 3 : 2,
+                maxVisitsPerNode: reworkBudget !== null ? 2 : 1,
+                maxTraversalsPerEdge: 1,
+                maxReworksPerBranch: reworkBudget ?? 0,
+                maxControlTurns:
+                  reworkBudget !== null ? 6 : failureRoute ? 4 : 3,
+                deadlineMs: 60_000,
+              },
+              controllerPolicy: {
+                dispatch: "explicit-command",
+                arrival: "reuse-current-review",
+                delegationAuthority: "accepted-request-ceiling",
+                finalization: "same-review-or-explicit-final-input",
+              },
+            },
+          }
+        : {
+            mode: "graph-v1",
+            graph: {
+              version: 2,
+              entryNodeId: "C",
+              nodes: [
+                { id: "C", roleId: "chief", kind: "controller" },
+                { id: "D", roleId: "developer", kind: "stage" },
+                { id: "R", roleId: "researcher", kind: "stage" },
+              ],
+              edges: [
+                {
+                  id: "dispatch-D",
+                  producer: "controller-dispatch",
+                  from: { kind: "controller", nodeId: "C" },
+                  to: { kind: "stage", nodeId: "D" },
+                },
+                {
+                  id: "D-success",
+                  producer: "stage-outcome",
+                  trigger: "success",
+                  from: { kind: "stage", nodeId: "D" },
+                  to: cycles.sameTarget
+                    ? { kind: "stage", nodeId: "R" }
+                    : { kind: "controller", nodeId: "C" },
+                },
+                {
+                  id: "D-failure",
+                  producer: "stage-outcome",
+                  trigger: "failure",
+                  from: { kind: "stage", nodeId: "D" },
+                  to: { kind: "stage", nodeId: "R" },
+                },
                 {
                   id: "D-rework",
                   producer: "stage-outcome",
@@ -226,39 +322,47 @@ function fixture(
                   from: { kind: "stage", nodeId: "D" },
                   to: { kind: "stage", nodeId: "D" },
                 },
-                ...(failureRoute
-                  ? [
-                      {
-                        id: "F-rework",
-                        producer: "stage-outcome",
-                        trigger: "rework",
-                        from: { kind: "stage", nodeId: "F" },
-                        to: { kind: "stage", nodeId: "F" },
-                      },
-                    ]
-                  : []),
-              ]
-            : []),
-        ],
-        fanout: "all-matching-edges",
-        joins: [],
-        limits: {
-          maxConcurrentStages: 1,
-          maxTransitions: reworkBudget !== null ? 5 : failureRoute ? 3 : 2,
-          maxVisitsPerNode: reworkBudget !== null ? 2 : 1,
-          maxTraversalsPerEdge: 1,
-          maxReworksPerBranch: reworkBudget ?? 0,
-          maxControlTurns: reworkBudget !== null ? 6 : failureRoute ? 4 : 3,
-          deadlineMs: 60_000,
-        },
-        controllerPolicy: {
-          dispatch: "explicit-command",
-          arrival: "reuse-current-review",
-          delegationAuthority: "accepted-request-ceiling",
-          finalization: "same-review-or-explicit-final-input",
-        },
-      },
-    },
+                {
+                  id: "R-success",
+                  producer: "stage-outcome",
+                  trigger: "success",
+                  from: { kind: "stage", nodeId: "R" },
+                  to: { kind: "stage", nodeId: "D" },
+                },
+                {
+                  id: "R-failure",
+                  producer: "stage-outcome",
+                  trigger: "failure",
+                  from: { kind: "stage", nodeId: "R" },
+                  to: { kind: "controller", nodeId: "C" },
+                },
+                {
+                  id: "R-rework",
+                  producer: "stage-outcome",
+                  trigger: "rework",
+                  from: { kind: "stage", nodeId: "R" },
+                  to: { kind: "stage", nodeId: "R" },
+                },
+              ],
+              fanout: "all-matching-edges",
+              joins: [],
+              limits: {
+                maxConcurrentStages: 1,
+                maxTransitions: 10,
+                maxVisitsPerNode: cycles.visits,
+                maxTraversalsPerEdge: 6,
+                maxReworksPerBranch: cycles.reworks,
+                maxControlTurns: cycles.controlTurns ?? 10,
+                deadlineMs: 60_000,
+              },
+              controllerPolicy: {
+                dispatch: "explicit-command",
+                arrival: "reuse-current-review",
+                delegationAuthority: "accepted-request-ceiling",
+                finalization: "same-review-or-explicit-final-input",
+              },
+            },
+          },
   });
   saveAgentTeamDefinition(harness.db, { definition, expectedRevision: null });
   setProjectAgentTeam(harness.db, {
@@ -275,7 +379,7 @@ function fixture(
   let launchId: string | null = null;
   let teamQueueId: string | null = null;
   const accepted =
-    reworkBudget === null
+    reworkBudget === null && cycles === null
       ? harness.db.transaction((tx) =>
           acceptAgentTeamRequestInTransaction(tx, {
             projectId: data.thread.projectId,
@@ -319,7 +423,10 @@ function fixture(
                   environmentId: data.environment.id,
                 },
               },
-              compilerVersion: "controller-sequential-rework-v1",
+              compilerVersion:
+                cycles === null
+                  ? "controller-sequential-rework-v1"
+                  : "controller-sequential-cycles-v1",
               now: Date.now(),
             }),
           );
@@ -367,7 +474,10 @@ function fixture(
               claimed,
               policy: "explicit-send",
               daemonSessionId: data.session.id,
-              compilerVersion: "controller-sequential-rework-v1",
+              compilerVersion:
+                cycles === null
+                  ? "controller-sequential-rework-v1"
+                  : "controller-sequential-cycles-v1",
               now: Date.now(),
             }),
           );
@@ -679,6 +789,28 @@ async function wakeConnected(harness: TestAppHarness, threadId: string) {
     kind: "time-reached",
     now: Date.now() + 60_000,
   });
+}
+
+async function driveExpectedChildAdmission(
+  harness: TestAppHarness,
+  rpc: ReturnType<typeof rpcFor>,
+  threadId: string,
+) {
+  await wakeConnected(harness, threadId);
+  await expect
+    .poll(
+      async () => {
+        await runQueuedMessageDispatch(harness.deps, {
+          kind: "plugin-recheck",
+        });
+        return rpc.requests.filter(
+          ({ command }) =>
+            command.type === "thread.start" && command.threadId === threadId,
+        ).length;
+      },
+      { interval: 100, timeout: 3_000 },
+    )
+    .toBe(1);
 }
 
 async function stopActiveChiefPhase(
@@ -1074,7 +1206,7 @@ describe("same-chief connected review", () => {
               harness.deps,
               Date.now(),
             );
-            await wakeConnected(harness, delegated.threadId);
+            await driveExpectedChildAdmission(harness, rpc, delegated.threadId);
             await admit(harness, data, rpc, delegated.threadId, "S-work");
             expect(
               listRunningThreadsWithIntendedHosts(harness.deps).map(
@@ -2403,4 +2535,1221 @@ describe("same-chief connected review", () => {
       },
     );
   }
+});
+
+type G2Cycles = NonNullable<Parameters<typeof fixture>[5]>;
+const g2Specification =
+  "Exact initial Development business specification " +
+  "B".repeat(9000) +
+  " G2-SPEC-TAIL";
+const g2RawDevelopment =
+  "Native completed while tests failed " + "D".repeat(20000) + " G2-D-RAW-TAIL";
+const g2RawResearch =
+  "Researcher verified failure analysis " +
+  "R".repeat(20000) +
+  " G2-R-RAW-TAIL";
+const g2Evidence = {
+  summary: "Chief explicitly verified the business outcome",
+  references: ["actual-native-report"],
+};
+
+function g2Caller(data: Fixture, threadId: string, turnId: string) {
+  return {
+    authenticatedHostId: data.host.id,
+    sessionId: data.session.id,
+    threadId,
+    providerThreadId: "native-" + threadId,
+    turnId,
+    source: { providerId: "codex", providerSessionId: null },
+  };
+}
+function g2Snapshot(harness: TestAppHarness, data: Fixture) {
+  return {
+    scope: getAgentTeamGraphScopeByRequest(harness.db, {
+      requestId: data.accepted.request.id,
+      requestGeneration: 0,
+    }),
+    decisions: harness.db.select().from(agentTeamGraphDecisions).all(),
+    results: harness.db.select().from(agentTeamTaskResults).all(),
+    tasks: harness.db.select().from(agentTeamTasks).all(),
+    executions: harness.db.select().from(agentTeamTaskExecutions).all(),
+    inputs: harness.db.select().from(agentTeamManagedInputs).all(),
+    queue: harness.db.select().from(queuedThreadMessages).all(),
+    runs: harness.db.select().from(queuedTaskRuns).all(),
+  };
+}
+async function beginG2(harness: TestAppHarness, cycles: G2Cycles | null) {
+  const data = fixture(
+    harness,
+    identity,
+    1,
+    false,
+    cycles?.reworks ?? null,
+    cycles,
+  );
+  const rpc = rpcFor(harness, data);
+  const seen = enforceConnectedCapacityOne(harness);
+  try {
+    const chief =
+      cycles === null
+        ? bootstrapAgentTeamControllerGraph(harness.deps, data.args)
+        : bootstrapAgentTeamControllerGraphChatLaunch(harness.deps, {
+            launchId: data.launchId!,
+            compilerVersion: "controller-sequential-cycles-v1",
+          });
+    await admit(harness, data, rpc, chief.threadId, "g2-plan");
+    const dispatched = parsedDispatch(
+      await tool(
+        harness,
+        data,
+        chief.threadId,
+        "graph_dispatch",
+        { edgeId: "dispatch-D", prompt: g2Specification },
+        "g2-initial-dispatch",
+        "g2-plan",
+      ),
+    );
+    await finish(harness, data, chief.threadId, "g2-plan");
+    await agentTeamResultRecoverySweep(harness.deps).run(
+      harness.deps,
+      Date.now(),
+    );
+    await agentTeamGraphMaterializationRecoverySweep(harness.deps).run(
+      harness.deps,
+      Date.now(),
+    );
+    const d = harness.db
+      .select()
+      .from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.id, dispatched.decisionId))
+      .get()!;
+    await admit(harness, data, rpc, d.targetThreadId, "g2-D1-delegate");
+    const s = connectedToolResult(
+      await tool(
+        harness,
+        data,
+        d.targetThreadId,
+        "managed_delegate",
+        {
+          roleId: "tester",
+          prompt: "Run actual tests and report business failures",
+        },
+        "g2-D-to-S",
+        "g2-D1-delegate",
+      ),
+      z.object({ taskId: z.string(), threadId: z.string() }),
+    );
+    connectedToolResult(
+      await tool(
+        harness,
+        data,
+        d.targetThreadId,
+        "managed_yield",
+        { awaitedTaskIds: [s.taskId] },
+        "g2-D-yield",
+        "g2-D1-delegate",
+      ),
+      z.object({}).passthrough(),
+    );
+    await finish(
+      harness,
+      data,
+      d.targetThreadId,
+      "g2-D1-delegate",
+      "Development yields to actual Tester",
+    );
+    await agentTeamResultRecoverySweep(harness.deps).run(
+      harness.deps,
+      Date.now(),
+    );
+    await wakeConnected(harness, s.threadId);
+    await admit(harness, data, rpc, s.threadId, "g2-S-tests");
+    await finish(
+      harness,
+      data,
+      s.threadId,
+      "g2-S-tests",
+      "Tests failed; the native tester inference itself succeeded",
+    );
+    await agentTeamResultRecoverySweep(harness.deps).run(
+      harness.deps,
+      Date.now(),
+    );
+    await wakeConnected(harness, d.targetThreadId);
+    await expect.poll(() => requests(harness, d.targetThreadId).length).toBe(2);
+    await admit(harness, data, rpc, d.targetThreadId, "g2-D1-after-S");
+    const rawS = harness.db
+      .select()
+      .from(agentTeamTaskResults)
+      .where(eq(agentTeamTaskResults.taskId, s.taskId))
+      .get()!;
+    const before = g2Snapshot(harness, data);
+    expect(
+      (
+        await tool(
+          harness,
+          data,
+          d.targetThreadId,
+          "managed_verify",
+          {
+            resultId: rawS.id,
+            verdict: "accepted",
+            outcome: "failure",
+            evidence: g2Evidence,
+          },
+          "g2-stage-outcome-forbidden",
+          "g2-D1-after-S",
+        )
+      ).success,
+    ).toBe(false);
+    await expect(
+      executeAgentTeamOperation(harness.deps, {
+        callerArgs: g2Caller(data, d.targetThreadId, "g2-D1-after-S"),
+        operation: "verify",
+        callId: "g2-stage-undefined-forbidden",
+        input: {
+          resultId: rawS.id,
+          verdict: "accepted",
+          outcome: undefined,
+          evidence: g2Evidence,
+        },
+      }),
+    ).rejects.toThrow(/outcome|Unrecognized key/);
+    expect(g2Snapshot(harness, data)).toEqual(before);
+    connectedToolResult(
+      await tool(
+        harness,
+        data,
+        d.targetThreadId,
+        "managed_verify",
+        { resultId: rawS.id, verdict: "accepted", evidence: g2Evidence },
+        "g2-D-verify-S",
+        "g2-D1-after-S",
+      ),
+      z.object({ verdict: z.literal("accepted") }),
+    );
+    await finish(
+      harness,
+      data,
+      d.targetThreadId,
+      "g2-D1-after-S",
+      g2RawDevelopment,
+    );
+    await agentTeamResultRecoverySweep(harness.deps).run(
+      harness.deps,
+      Date.now(),
+    );
+    await agentTeamGraphMaterializationRecoverySweep(harness.deps).run(
+      harness.deps,
+      Date.now(),
+    );
+    await wakeConnected(harness, chief.threadId);
+    await expect.poll(() => requests(harness, chief.threadId).length).toBe(2);
+    await admit(harness, data, rpc, chief.threadId, "g2-review-D1");
+    const raw = harness.db
+      .select()
+      .from(agentTeamTaskResults)
+      .where(eq(agentTeamTaskResults.taskId, d.targetTaskId))
+      .get()!;
+    expect(raw.terminalState).toBe("succeeded");
+    noRootResult(harness, data);
+    return {
+      harness,
+      data,
+      rpc,
+      seen,
+      chief,
+      initial: d,
+      currentRaw: raw,
+      reviewTurn: "g2-review-D1",
+      reviewOrdinal: 1,
+    };
+  } catch (error) {
+    rpc.unregister();
+    throw error;
+  }
+}
+type G2Context = Awaited<ReturnType<typeof beginG2>>;
+async function withG2(
+  cycles: G2Cycles | null,
+  body: (c: G2Context) => Promise<void>,
+) {
+  await withTestHarness(async (harness) => {
+    const c = await beginG2(harness, cycles);
+    try {
+      await body(c);
+      expect(c.seen.every((entry) => entry.running.length <= 1)).toBe(true);
+    } finally {
+      c.rpc.unregister();
+    }
+  });
+}
+async function g2Choose(
+  c: G2Context,
+  outcome: "success" | "failure",
+  expectedTarget: string | "C" | "exhausted",
+) {
+  const { harness, data, chief } = c;
+  const envelope = await tool(
+    harness,
+    data,
+    chief.threadId,
+    "managed_verify",
+    {
+      resultId: c.currentRaw.id,
+      verdict: "accepted",
+      outcome,
+      evidence: g2Evidence,
+    },
+    "g2-choice-" + c.reviewOrdinal,
+    c.reviewTurn,
+  );
+  connectedToolResult(envelope, z.object({ verdict: z.literal("accepted") }));
+  const scope = getAgentTeamGraphScopeByRequest(harness.db, {
+    requestId: data.accepted.request.id,
+    requestGeneration: 0,
+  })!;
+  const review = harness.db
+    .select()
+    .from(agentTeamGraphDecisions)
+    .where(
+      eq(agentTeamGraphDecisions.targetInputId, scope.currentControlInputId!),
+    )
+    .get()!;
+  const effects = harness.db
+    .select()
+    .from(agentTeamGraphDecisions)
+    .all()
+    .filter(
+      (entry) =>
+        entry.sourceResultId === c.currentRaw.id &&
+        entry.verifierInputId === review.targetInputId,
+    );
+  if (expectedTarget === "exhausted") expect(effects).toEqual([]);
+  else {
+    expect(effects).toHaveLength(1);
+    expect(
+      effects[0],
+      JSON.stringify({ outcome, raw: c.currentRaw.terminalState, effects }),
+    ).toMatchObject(
+      expectedTarget === "C"
+        ? {
+            kind: "finalize",
+            targetKind: "control",
+            targetTaskId: data.accepted.task.id,
+            targetThreadId: chief.threadId,
+          }
+        : {
+            kind: "result-edge",
+            targetKind: "stage",
+            targetNodeId: expectedTarget,
+          },
+    );
+  }
+  const accepted = review.reviewAcceptedOutcomeDisposition;
+  expect(accepted).toMatchObject({
+    version: 1,
+    trigger: outcome,
+    sourceResultId: c.currentRaw.id,
+    verifierInputId: review.targetInputId,
+    branchRootDecisionId: c.initial.id,
+  });
+  const response = connectedToolResult(
+    envelope,
+    z.object({
+      terminalState: z.string(),
+      businessOutcome: z.enum(["success", "failure"]),
+      acceptedOutcomeDisposition: z.unknown(),
+    }),
+  );
+  expect(response).toMatchObject({
+    terminalState: c.currentRaw.terminalState,
+    businessOutcome: outcome,
+    acceptedOutcomeDisposition: accepted,
+  });
+  expect(
+    harness.db
+      .select()
+      .from(agentTeamTaskResults)
+      .where(eq(agentTeamTaskResults.id, c.currentRaw.id))
+      .get(),
+  ).toMatchObject({
+    terminalState: c.currentRaw.terminalState,
+    verdict: "accepted",
+    evidence: g2Evidence,
+  });
+  const snapshot = g2Snapshot(harness, data);
+  const replay = connectedToolResult(
+    await tool(
+      harness,
+      data,
+      chief.threadId,
+      "managed_verify",
+      {
+        resultId: c.currentRaw.id,
+        verdict: "accepted",
+        outcome,
+        evidence: g2Evidence,
+      },
+      "g2-choice-replay-" + c.reviewOrdinal,
+      c.reviewTurn,
+    ),
+    z.object({ acceptedOutcomeDisposition: z.unknown() }),
+  );
+  expect(replay.acceptedOutcomeDisposition).toEqual(accepted);
+  expect(g2Snapshot(harness, data)).toEqual(snapshot);
+  expect(
+    (
+      await tool(
+        harness,
+        data,
+        chief.threadId,
+        "managed_verify",
+        {
+          resultId: c.currentRaw.id,
+          verdict: "accepted",
+          outcome: outcome === "success" ? "failure" : "success",
+          evidence: g2Evidence,
+        },
+        "g2-opposite-replay-" + c.reviewOrdinal,
+        c.reviewTurn,
+      )
+    ).success,
+  ).toBe(false);
+  expect(g2Snapshot(harness, data)).toEqual(snapshot);
+  noRootResult(harness, data);
+  return { receipt: accepted, effect: effects[0] };
+}
+async function g2StartStage(
+  c: G2Context,
+  effect: typeof agentTeamGraphDecisions.$inferSelect,
+  turnId: string,
+) {
+  expect(
+    c.rpc.requests.some(
+      ({ command }) =>
+        command.type === "thread.start" &&
+        command.threadId === effect.targetThreadId,
+    ),
+  ).toBe(false);
+  await finish(
+    c.harness,
+    c.data,
+    c.chief.threadId,
+    c.reviewTurn,
+    "Verified explicit business outcome; ending review",
+  );
+  await agentTeamResultRecoverySweep(c.harness.deps).run(
+    c.harness.deps,
+    Date.now(),
+  );
+  await agentTeamGraphMaterializationRecoverySweep(c.harness.deps).run(
+    c.harness.deps,
+    Date.now(),
+  );
+  await wakeConnected(c.harness, effect.targetThreadId);
+  await admit(c.harness, c.data, c.rpc, effect.targetThreadId, turnId);
+}
+async function g2ReviewStage(
+  c: G2Context,
+  effect: typeof agentTeamGraphDecisions.$inferSelect,
+  turnId: string,
+  output: string,
+) {
+  const count = requests(c.harness, c.chief.threadId).length;
+  await finish(c.harness, c.data, effect.targetThreadId, turnId, output);
+  await agentTeamResultRecoverySweep(c.harness.deps).run(
+    c.harness.deps,
+    Date.now(),
+  );
+  await agentTeamGraphMaterializationRecoverySweep(c.harness.deps).run(
+    c.harness.deps,
+    Date.now(),
+  );
+  await wakeConnected(c.harness, c.chief.threadId);
+  await expect
+    .poll(() => requests(c.harness, c.chief.threadId).length)
+    .toBe(count + 1);
+  c.reviewOrdinal++;
+  c.reviewTurn = "g2-review-" + c.reviewOrdinal;
+  await admit(c.harness, c.data, c.rpc, c.chief.threadId, c.reviewTurn);
+  c.currentRaw = c.harness.db
+    .select()
+    .from(agentTeamTaskResults)
+    .where(eq(agentTeamTaskResults.taskId, effect.targetTaskId))
+    .get()!;
+  const exact = connectedToolResult(
+    await tool(
+      c.harness,
+      c.data,
+      c.chief.threadId,
+      "managed_results",
+      {},
+      "g2-exact-review-" + c.reviewOrdinal,
+      c.reviewTurn,
+    ),
+    z.object({ results: z.array(z.object({ id: z.string() })) }),
+  );
+  expect(exact.results.map((entry) => entry.id)).toEqual([c.currentRaw.id]);
+}
+async function g2Read(
+  c: G2Context,
+  stage: typeof agentTeamGraphDecisions.$inferSelect,
+  turnId: string,
+  expectedIds: string[],
+  incoming: "success" | "failure",
+  ownedId?: string,
+) {
+  const schema = z.object({
+    results: z.array(z.object({ id: z.string(), output: z.string() })),
+    nextResultId: z.string().nullable(),
+    totalResults: z.number(),
+    stageSourceContext: z.object({
+      canonicalSpecification: z.object({
+        stageDecisionId: z.string(),
+        taskId: z.string(),
+        prompt: z.string(),
+      }),
+      ordinaryActivation: z
+        .object({ kind: z.enum(["canonical", "activation"]) })
+        .passthrough(),
+      currentStage: z.object({ nodeId: z.string(), roleId: z.string() }),
+      incoming: z.object({
+        businessOutcome: z.enum(["success", "failure"]),
+        verdict: z.literal("accepted"),
+      }),
+      ancestry: z.array(z.object({ resultId: z.string() })),
+    }),
+  });
+  const rows: { id: string; output: string }[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < expectedIds.length; page++) {
+    const value = connectedToolResult(
+      await tool(
+        c.harness,
+        c.data,
+        stage.targetThreadId,
+        "managed_results",
+        {
+          limit: 1,
+          ...(cursor === undefined ? {} : { afterResultId: cursor }),
+        },
+        "g2-source-page-" + turnId + "-" + page,
+        turnId,
+      ),
+      schema,
+    );
+    expect(value.totalResults).toBe(expectedIds.length);
+    expect(value.results).toHaveLength(1);
+    rows.push(...value.results);
+    expect(value.stageSourceContext).toMatchObject({
+      canonicalSpecification: {
+        stageDecisionId: c.initial.id,
+        taskId: c.initial.targetTaskId,
+        prompt: g2Specification,
+      },
+      currentStage: { nodeId: stage.targetNodeId, roleId: stage.targetRoleId },
+      incoming: { businessOutcome: incoming, verdict: "accepted" },
+    });
+    expect(
+      value.stageSourceContext.ancestry.map((entry) => entry.resultId),
+    ).toEqual(expectedIds.filter((id) => id !== ownedId));
+    const activationTask = c.harness.db
+      .select()
+      .from(agentTeamTasks)
+      .where(eq(agentTeamTasks.id, stage.targetTaskId))
+      .get()!;
+    expect(value.stageSourceContext.ordinaryActivation).toMatchObject({
+      kind: "activation",
+      stageDecisionId: stage.id,
+      taskId: stage.targetTaskId,
+      prompt: activationTask.prompt,
+    });
+    if (page + 1 < expectedIds.length) {
+      expect(value.nextResultId).toBe(value.results[0]!.id);
+      cursor = value.nextResultId!;
+    } else expect(value.nextResultId).toBeNull();
+  }
+  expect(rows.map((entry) => entry.id)).toEqual([...expectedIds].sort());
+  expect(rows.find((entry) => entry.id === expectedIds[0])?.output).toContain(
+    expectedIds.length === 1 ? "G2-D-RAW-TAIL" : "G2-R-RAW-TAIL",
+  );
+  expect(
+    (
+      await tool(
+        c.harness,
+        c.data,
+        stage.targetThreadId,
+        "managed_results",
+        { afterResultId: "foreign-sibling-result" },
+        "g2-foreign-source-" + turnId,
+        turnId,
+      )
+    ).success,
+  ).toBe(false);
+  expect(
+    (
+      await tool(
+        c.harness,
+        c.data,
+        stage.targetThreadId,
+        "managed_results",
+        { afterCancellationId: expectedIds[0] },
+        "g2-foreign-cancel-" + turnId,
+        turnId,
+      )
+    ).success,
+  ).toBe(false);
+}
+async function g2Finalize(c: G2Context, expectedTasks: number) {
+  const { harness, data, chief } = c;
+  const count = requests(harness, chief.threadId).length;
+  await finish(
+    harness,
+    data,
+    chief.threadId,
+    c.reviewTurn,
+    "Accepted final business outcome; final input remains separate",
+  );
+  await agentTeamResultRecoverySweep(harness.deps).run(
+    harness.deps,
+    Date.now(),
+  );
+  await agentTeamGraphMaterializationRecoverySweep(harness.deps).run(
+    harness.deps,
+    Date.now(),
+  );
+  await wakeConnected(harness, chief.threadId);
+  await expect
+    .poll(() => requests(harness, chief.threadId).length)
+    .toBe(count + 1);
+  noRootResult(harness, data);
+  await admit(harness, data, c.rpc, chief.threadId, "g2-final");
+  const final = c.rpc.requests
+    .filter(
+      ({ command }) =>
+        command.type === "turn.submit" && command.threadId === chief.threadId,
+    )
+    .at(-1)?.command;
+  if (final?.type !== "turn.submit")
+    throw new Error("Expected same-chief final native submit");
+  expect(final.resumeContext.providerThreadId).toBe("native-" + chief.threadId);
+  expect(
+    final.resumeContext.dynamicTools
+      .map((entry) => entry.name)
+      .filter(
+        (name) => name.startsWith("managed_") || name === "graph_dispatch",
+      ),
+  ).toEqual([]);
+  await finish(
+    harness,
+    data,
+    chief.threadId,
+    "g2-final",
+    "G2 verified business result after researcher-development cycle",
+  );
+  await agentTeamResultRecoverySweep(harness.deps).run(
+    harness.deps,
+    Date.now(),
+  );
+  await reconcileAgentTeamChatLaunch(harness.deps, data.launchId!);
+  await agentTeamGraphMaterializationRecoverySweep(harness.deps).run(
+    harness.deps,
+    Date.now(),
+  );
+  const root = harness.db
+    .select()
+    .from(agentTeamTaskResults)
+    .where(eq(agentTeamTaskResults.taskId, data.accepted.task.id))
+    .all();
+  expect(root).toHaveLength(1);
+  expect(root[0]).toMatchObject({
+    verdict: "unverified",
+    terminalState: "succeeded",
+  });
+  expect(getAgentTeamChatLaunch(harness.db, data.launchId!)).toMatchObject({
+    phase: "settled",
+    settlementKind: "report",
+    rootExecutionId: chief.executionId,
+  });
+  expect(
+    harness.db
+      .select()
+      .from(queuedTaskRuns)
+      .where(eq(queuedTaskRuns.queuedMessageId, data.teamQueueId!))
+      .get(),
+  ).toMatchObject({ state: "succeeded", teamResultId: root[0]!.id });
+  expect(harness.db.select().from(agentTeamTasks).all()).toHaveLength(
+    expectedTasks,
+  );
+  expect(harness.db.select().from(agentTeamTaskExecutions).all()).toHaveLength(
+    expectedTasks,
+  );
+  expect(
+    harness.db
+      .select()
+      .from(agentTeamTaskExecutions)
+      .all()
+      .filter((entry) => entry.taskId === data.accepted.task.id),
+  ).toHaveLength(1);
+  const origins = () =>
+    listEvents(harness.db, { threadId: data.thread.id }).filter(
+      (event) =>
+        event.type === "system/operation" &&
+        JSON.parse(event.data).operation === AGENT_TEAM_RESULT_OPERATION,
+    );
+  expect(origins()).toHaveLength(1);
+  await agentTeamResultRecoverySweep(harness.deps).run(
+    harness.deps,
+    Date.now(),
+  );
+  expect(origins()).toHaveLength(1);
+  const before = g2Snapshot(harness, data);
+  const supplied = {
+    resultId: root[0]!.id,
+    verdict: "accepted" as const,
+    outcome: undefined,
+    evidence: g2Evidence,
+  };
+  expect(() => verifyAgentTeamResultForOwner(harness.deps, supplied)).toThrow(
+    /outcome|Unrecognized key/,
+  );
+  expect(g2Snapshot(harness, data)).toEqual(before);
+}
+async function g2FailClosedLaunch(c: G2Context, accepted: boolean) {
+  const { harness, data, chief } = c;
+  const following = createQueuedThreadMessage(harness.db, harness.hub, {
+    threadId: data.thread.id,
+    providerId: "codex",
+    providerSessionId: null,
+    providerSwitchPolicy: "manual",
+    dependsOnQueuedMessageIds: [],
+    content: textInput("Ordinary origin work after exhausted G2"),
+    model: "gpt-5",
+    reasoningLevel: "medium",
+    permissionMode: "accept-edits",
+    serviceTier: "default",
+    waitingOn: null,
+    sendAt: null,
+    payload: { kind: "inline" },
+    systemNotice: null,
+    deliveryMode: "queue",
+  });
+  const missing = vi
+    .spyOn(harness.hub, "requestHostOnlineRpc")
+    .mockRejectedValue(new HostOnlineRpcTimeoutError());
+  try {
+    await finish(
+      harness,
+      data,
+      chief.threadId,
+      c.reviewTurn,
+      "Exhausted current chief ends without root report",
+    );
+    await agentTeamResultRecoverySweep(harness.deps).run(
+      harness.deps,
+      Date.now(),
+    );
+    await expect(
+      reconcileAgentTeamChatLaunch(harness.deps, data.launchId!),
+    ).rejects.toBeDefined();
+    expect(
+      missing.mock.calls.some(
+        ([args]) => args.message.command.type === "thread.stop",
+      ),
+    ).toBe(true);
+    await wakeConnected(harness, data.thread.id);
+    expect(requests(harness, data.thread.id)).toEqual([]);
+    expect(
+      harness.db
+        .select()
+        .from(queuedThreadMessages)
+        .where(eq(queuedThreadMessages.id, following.id))
+        .get()?.id,
+    ).toBe(following.id);
+    expect(
+      harness.db
+        .select()
+        .from(queuedTaskRuns)
+        .where(eq(queuedTaskRuns.queuedMessageId, data.teamQueueId!))
+        .get(),
+    ).toMatchObject({ state: "running", teamResultId: null });
+    expect(
+      getAgentTeamExecutionStop(harness.db, chief.executionId)?.stopSettledAt,
+    ).toBeNull();
+  } finally {
+    missing.mockRestore();
+  }
+  noRootResult(harness, data);
+  await reconcileAgentTeamChatLaunch(harness.deps, data.launchId!);
+  await agentTeamGraphMaterializationRecoverySweep(harness.deps).run(
+    harness.deps,
+    Date.now(),
+  );
+  expect(getAgentTeamChatLaunch(harness.db, data.launchId!)).toMatchObject({
+    phase: "settled",
+    closeReason: "launch-failed",
+    settlementKind: "failed",
+  });
+  expect(
+    harness.db
+      .select()
+      .from(queuedTaskRuns)
+      .where(eq(queuedTaskRuns.queuedMessageId, data.teamQueueId!))
+      .get(),
+  ).toMatchObject({ state: "failed", teamResultId: null });
+  expect(
+    getAgentTeamExecutionStop(harness.db, chief.executionId),
+  ).toMatchObject({
+    stopOutcome: "runtime-ack",
+    stopSettledAt: expect.any(Number),
+  });
+  await wakeConnected(harness, data.thread.id);
+  await expect.poll(() => requests(harness, data.thread.id).length).toBe(1);
+  noRootResult(harness, data);
+  expect(
+    harness.db
+      .select()
+      .from(agentTeamOriginDeliveries)
+      .where(eq(agentTeamOriginDeliveries.requestId, data.accepted.request.id))
+      .all(),
+  ).toEqual([]);
+  const operation = accepted
+    ? "agent_team_accepted_outcome_exhausted"
+    : "agent_team_rework_exhausted";
+  const diagnostics = () =>
+    listEvents(harness.db, { threadId: data.thread.id }).filter(
+      (event) =>
+        event.type === "system/operation" &&
+        JSON.parse(event.data).operation === operation,
+    );
+  expect(diagnostics()).toHaveLength(1);
+  await reconcileAgentTeamChatLaunch(harness.deps, data.launchId!);
+  expect(diagnostics()).toHaveLength(1);
+}
+
+function g2ExpectNoExhaustedAllocation(
+  c: G2Context,
+  before: ReturnType<typeof g2Snapshot>,
+  status: "completed" | "failed",
+) {
+  const after = g2Snapshot(c.harness, c.data);
+  const sourceBefore = before.tasks.find(
+    (task) => task.id === c.currentRaw.taskId,
+  )!;
+  const sourceAfter = after.tasks.find(
+    (task) => task.id === c.currentRaw.taskId,
+  )!;
+  expect(sourceBefore.status).toBe("awaiting_review");
+  expect(sourceAfter.status).toBe(status);
+  expect(sourceAfter.updatedAt).toBeGreaterThanOrEqual(sourceBefore.updatedAt);
+  expect(after.tasks).toEqual(
+    before.tasks.map((task) =>
+      task.id === sourceBefore.id
+        ? { ...task, status, updatedAt: sourceAfter.updatedAt }
+        : task,
+    ),
+  );
+  expect(after.executions).toEqual(before.executions);
+  expect(after.inputs).toEqual(before.inputs);
+  expect(after.queue).toEqual(before.queue);
+  expect(after.runs).toEqual(before.runs);
+  expect(after.decisions.map((decision) => decision.id)).toEqual(
+    before.decisions.map((decision) => decision.id),
+  );
+  expect(after.results.map((result) => result.id)).toEqual(
+    before.results.map((result) => result.id),
+  );
+  expect(after.scope).toMatchObject({
+    phase: "blocked",
+    currentControlInputId: before.scope!.currentControlInputId,
+    controlTurnCount: before.scope!.controlTurnCount,
+    transitionCount: before.scope!.transitionCount,
+    cancelEpoch: before.scope!.cancelEpoch,
+    waitEpoch: before.scope!.waitEpoch + 1,
+  });
+}
+describe("G2 explicit business outcome connected", () => {
+  for (const withOwnedChild of [false, true])
+    it(
+      withOwnedChild
+        ? "pages upstream lineage and an actual owned child after same-stage continuation"
+        : "routes native succeeded business failure to researcher then development and same-chief final/M3",
+      async () => {
+        await withG2(
+          {
+            visits: 2,
+            reworks: 0,
+            maxTasks: withOwnedChild ? 8 : 5,
+            controlTurns: withOwnedChild ? 8 : 5,
+          },
+          async (c) => {
+            const d1 = c.currentRaw.id;
+            const first = await g2Choose(c, "failure", "R");
+            await g2StartStage(c, first.effect!, "g2-R1");
+            await g2Read(c, first.effect!, "g2-R1", [d1], "failure");
+            await g2ReviewStage(c, first.effect!, "g2-R1", g2RawResearch);
+            const r1 = c.currentRaw.id;
+            const second = await g2Choose(c, "success", "D");
+            await g2StartStage(c, second.effect!, "g2-D2");
+            let lastTurn = "g2-D2";
+            let expectedIds = [r1, d1];
+            let ownedId: string | undefined;
+            if (withOwnedChild) {
+              const s2 = connectedToolResult(
+                await tool(
+                  c.harness,
+                  c.data,
+                  second.effect!.targetThreadId,
+                  "managed_delegate",
+                  {
+                    roleId: "tester",
+                    prompt: "Actual owned S2 for cycle pagination",
+                  },
+                  "g2-D2-S2",
+                  "g2-D2",
+                ),
+                z.object({ taskId: z.string(), threadId: z.string() }),
+              );
+              connectedToolResult(
+                await tool(
+                  c.harness,
+                  c.data,
+                  second.effect!.targetThreadId,
+                  "managed_yield",
+                  { awaitedTaskIds: [s2.taskId] },
+                  "g2-D2-yield",
+                  "g2-D2",
+                ),
+                z.object({}).passthrough(),
+              );
+              await finish(
+                c.harness,
+                c.data,
+                second.effect!.targetThreadId,
+                "g2-D2",
+                "D2 yields to actual S2",
+              );
+              await agentTeamResultRecoverySweep(c.harness.deps).run(
+                c.harness.deps,
+                Date.now(),
+              );
+              await wakeConnected(c.harness, s2.threadId);
+              await admit(c.harness, c.data, c.rpc, s2.threadId, "g2-S2");
+              await finish(
+                c.harness,
+                c.data,
+                s2.threadId,
+                "g2-S2",
+                "S2 child report",
+              );
+              await agentTeamResultRecoverySweep(c.harness.deps).run(
+                c.harness.deps,
+                Date.now(),
+              );
+              await wakeConnected(c.harness, second.effect!.targetThreadId);
+              await expect
+                .poll(
+                  () =>
+                    requests(c.harness, second.effect!.targetThreadId).length,
+                )
+                .toBe(2);
+              await admit(
+                c.harness,
+                c.data,
+                c.rpc,
+                second.effect!.targetThreadId,
+                "g2-D2-after-S2",
+              );
+              expect(
+                (
+                  await tool(
+                    c.harness,
+                    c.data,
+                    second.effect!.targetThreadId,
+                    "managed_results",
+                    {},
+                    "g2-stale-D2",
+                    "g2-D2",
+                  )
+                ).success,
+              ).toBe(false);
+              const raw = c.harness.db
+                .select()
+                .from(agentTeamTaskResults)
+                .where(eq(agentTeamTaskResults.taskId, s2.taskId))
+                .get()!;
+              ownedId = raw.id;
+              expectedIds.push(raw.id);
+              lastTurn = "g2-D2-after-S2";
+              connectedToolResult(
+                await tool(
+                  c.harness,
+                  c.data,
+                  second.effect!.targetThreadId,
+                  "managed_verify",
+                  {
+                    resultId: raw.id,
+                    verdict: "accepted",
+                    evidence: g2Evidence,
+                  },
+                  "g2-D2-verify-S2",
+                  lastTurn,
+                ),
+                z.object({ verdict: z.literal("accepted") }),
+              );
+            }
+            await g2Read(
+              c,
+              second.effect!,
+              lastTurn,
+              expectedIds,
+              "success",
+              ownedId,
+            );
+            await g2ReviewStage(
+              c,
+              second.effect!,
+              lastTurn,
+              "Development corrected the verified business failure",
+            );
+            await g2Choose(c, "success", "C");
+            await g2Finalize(c, withOwnedChild ? 6 : 5);
+          },
+        );
+      },
+    );
+  it("rejects missing/provided/undefined business outcomes and opposite replay even when both edges target researcher", async () => {
+    await withG2({ visits: 3, reworks: 1, sameTarget: true }, async (c) => {
+      const before = g2Snapshot(c.harness, c.data);
+      for (const input of [
+        {
+          resultId: c.currentRaw.id,
+          verdict: "accepted",
+          evidence: g2Evidence,
+        },
+        {
+          resultId: c.currentRaw.id,
+          verdict: "accepted",
+          outcome: null,
+          evidence: g2Evidence,
+        },
+        {
+          resultId: c.currentRaw.id,
+          verdict: "rejected",
+          outcome: "failure",
+          evidence: g2Evidence,
+        },
+      ]) {
+        expect(
+          (
+            await tool(
+              c.harness,
+              c.data,
+              c.chief.threadId,
+              "managed_verify",
+              input,
+              "g2-invalid-" + JSON.stringify(input),
+              c.reviewTurn,
+            )
+          ).success,
+        ).toBe(false);
+        expect(g2Snapshot(c.harness, c.data)).toEqual(before);
+      }
+      for (const verdict of ["accepted", "rejected"] as const) {
+        await expect(
+          executeAgentTeamOperation(c.harness.deps, {
+            callerArgs: g2Caller(c.data, c.chief.threadId, c.reviewTurn),
+            operation: "verify",
+            callId: "g2-own-undefined-" + verdict,
+            input: {
+              resultId: c.currentRaw.id,
+              verdict,
+              outcome: undefined,
+              evidence: g2Evidence,
+            },
+          }),
+        ).rejects.toThrow(/outcome|Unrecognized key/);
+        expect(g2Snapshot(c.harness, c.data)).toEqual(before);
+      }
+      await g2Choose(c, "failure", "R");
+    });
+    await withG2(null, async (c) => {
+      const before = g2Snapshot(c.harness, c.data);
+      expect(
+        (
+          await tool(
+            c.harness,
+            c.data,
+            c.chief.threadId,
+            "managed_verify",
+            {
+              resultId: c.currentRaw.id,
+              verdict: "accepted",
+              outcome: "success",
+              evidence: g2Evidence,
+            },
+            "g2-legacy-provided",
+            c.reviewTurn,
+          )
+        ).success,
+      ).toBe(false);
+      await expect(
+        executeAgentTeamOperation(c.harness.deps, {
+          callerArgs: g2Caller(c.data, c.chief.threadId, c.reviewTurn),
+          operation: "verify",
+          callId: "g2-legacy-undefined",
+          input: {
+            resultId: c.currentRaw.id,
+            verdict: "accepted",
+            outcome: undefined,
+            evidence: g2Evidence,
+          },
+        }),
+      ).rejects.toThrow(/outcome|Unrecognized key/);
+      expect(g2Snapshot(c.harness, c.data)).toEqual(before);
+    });
+  });
+  it("settles accepted visit exhaustion through actual ACK and failed physical team queue without root result", async () => {
+    await withG2({ visits: 1, reworks: 0 }, async (c) => {
+      const first = await g2Choose(c, "failure", "R");
+      await g2StartStage(c, first.effect!, "g2-R-limit");
+      await g2ReviewStage(c, first.effect!, "g2-R-limit", g2RawResearch);
+      const before = g2Snapshot(c.harness, c.data);
+      const exhausted = await g2Choose(c, "success", "exhausted");
+      expect(exhausted.receipt).toMatchObject({
+        kind: "budget-exhausted",
+        exceeded: ["visits-per-node"],
+      });
+      g2ExpectNoExhaustedAllocation(c, before, "completed");
+      await g2FailClosedLaunch(c, true);
+    });
+  });
+  it("keeps a spent rejected-rework budget through accepted researcher-development visits", async () => {
+    await withG2({ visits: 4, reworks: 1, maxTasks: 10 }, async (c) => {
+      const reject = async () => {
+        const result = connectedToolResult(
+          await tool(
+            c.harness,
+            c.data,
+            c.chief.threadId,
+            "managed_verify",
+            {
+              resultId: c.currentRaw.id,
+              verdict: "rejected",
+              evidence: g2Evidence,
+            },
+            "g2-reject-" + c.reviewOrdinal,
+            c.reviewTurn,
+          ),
+          z.object({
+            reworkDisposition: z.object({
+              kind: z.enum(["reserved", "budget-exhausted"]),
+              stageDecisionId: z.string().optional(),
+              branchRootDecisionId: z.string(),
+              nextReworkOrdinal: z.number(),
+              exceeded: z.array(z.string()).optional(),
+            }),
+          }),
+        );
+        expect(result.reworkDisposition.branchRootDecisionId).toBe(
+          c.initial.id,
+        );
+        return result.reworkDisposition;
+      };
+      const rejected = await reject();
+      expect(rejected).toMatchObject({
+        kind: "reserved",
+        nextReworkOrdinal: 1,
+      });
+      const retry = c.harness.db
+        .select()
+        .from(agentTeamGraphDecisions)
+        .where(eq(agentTeamGraphDecisions.id, rejected.stageDecisionId!))
+        .get()!;
+      await g2StartStage(c, retry, "g2-D-rework");
+      await g2ReviewStage(c, retry, "g2-D-rework", g2RawDevelopment);
+      const r = await g2Choose(c, "failure", "R");
+      await g2StartStage(c, r.effect!, "g2-R-shared");
+      await g2ReviewStage(c, r.effect!, "g2-R-shared", g2RawResearch);
+      const d = await g2Choose(c, "success", "D");
+      await g2StartStage(c, d.effect!, "g2-D-ordinary");
+      await g2ReviewStage(c, d.effect!, "g2-D-ordinary", g2RawDevelopment);
+      const before = g2Snapshot(c.harness, c.data);
+      expect(await reject()).toMatchObject({
+        kind: "budget-exhausted",
+        nextReworkOrdinal: 2,
+        exceeded: ["reworks-per-branch"],
+      });
+      g2ExpectNoExhaustedAllocation(c, before, "failed");
+      await g2FailClosedLaunch(c, false);
+    });
+  });
+  it("public Stop fences a dormant accepted successor and late outcome calls without changing its receipt", async () => {
+    await withG2({ visits: 2, reworks: 0 }, async (c) => {
+      const choice = await g2Choose(c, "failure", "R");
+      const accepted = c.harness.db
+        .select()
+        .from(agentTeamGraphDecisions)
+        .all()
+        .find(
+          (entry) => entry.reviewAcceptedOutcomeDisposition !== null,
+        )!.reviewAcceptedOutcomeDisposition;
+      await stopActiveChiefPhase(
+        c.harness,
+        c.data,
+        c.rpc,
+        c.chief,
+        c.reviewTurn,
+      );
+      await reconcileAgentTeamChatLaunch(c.harness.deps, c.data.launchId!);
+      expect(
+        c.harness.db
+          .select()
+          .from(agentTeamGraphDecisions)
+          .all()
+          .find((entry) => entry.reviewAcceptedOutcomeDisposition !== null)!
+          .reviewAcceptedOutcomeDisposition,
+      ).toEqual(accepted);
+      expect(
+        c.harness.db
+          .select()
+          .from(agentTeamGraphDecisions)
+          .where(eq(agentTeamGraphDecisions.id, choice.effect!.id))
+          .get(),
+      ).toMatchObject({
+        state: "cancelled",
+        capacityState: "released",
+        targetInputId: null,
+      });
+      expect(
+        c.rpc.requests.some(
+          ({ command }) =>
+            command.type === "thread.start" &&
+            command.threadId === choice.effect!.targetThreadId,
+        ),
+      ).toBe(false);
+      expect(
+        (
+          await tool(
+            c.harness,
+            c.data,
+            c.chief.threadId,
+            "managed_verify",
+            {
+              resultId: c.currentRaw.id,
+              verdict: "accepted",
+              outcome: "success",
+              evidence: g2Evidence,
+            },
+            "g2-late-opposite",
+            c.reviewTurn,
+          )
+        ).success,
+      ).toBe(false);
+      expect(
+        getAgentTeamChatLaunch(c.harness.db, c.data.launchId!),
+      ).toMatchObject({ settlementKind: "cancelled" });
+    });
+  });
 });

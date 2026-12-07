@@ -46,6 +46,24 @@ export const agentTeamVerifyInputSchema = z.strictObject({
   }),
 });
 
+export const agentTeamCyclesAcceptedVerifyInputSchema =
+  agentTeamVerifyInputSchema.extend({
+    verdict: z.literal("accepted"),
+    outcome: z.enum(["success", "failure"]),
+  });
+export const agentTeamCyclesRejectedVerifyInputSchema =
+  agentTeamVerifyInputSchema.extend({ verdict: z.literal("rejected") });
+export const agentTeamCyclesVerifyInputSchema = z.discriminatedUnion(
+  "verdict",
+  [
+    agentTeamCyclesAcceptedVerifyInputSchema,
+    agentTeamCyclesRejectedVerifyInputSchema,
+  ],
+);
+const agentTeamCyclesVerifyToolInputSchema = agentTeamVerifyInputSchema.extend({
+  outcome: z.enum(["success", "failure"]).optional(),
+});
+
 export const agentTeamResultsInputSchema = z.strictObject({
   limit: z.number().int().min(1).max(10).default(1),
   afterResultId: identifier.optional(),
@@ -150,6 +168,11 @@ export function buildAgentTeamTools(
     | "stage"
     | "manual-descendant"
     | null,
+  compilerVersion?:
+    | "controller-sequential-v1"
+    | "controller-sequential-rework-v1"
+    | "controller-sequential-cycles-v1"
+    | null,
 ): DynamicTool[] {
   const role = definition.roles.find((entry) => entry.id === roleId);
   if (role === undefined) throw new Error("Accepted team role is unavailable");
@@ -165,6 +188,17 @@ export function buildAgentTeamTools(
             graphInputPurpose === "controller-wait"
           ? tool.name === AGENT_TEAM_TOOL_NAMES.graphDispatch
           : false,
+    ).map((tool) =>
+      tool.name === AGENT_TEAM_TOOL_NAMES.verify &&
+      graphInputPurpose === "controller-review" &&
+      compilerVersion === "controller-sequential-cycles-v1"
+        ? {
+            ...tool,
+            description:
+              "Verify the exact included stage report using reviewed evidence. For an accepted report in this business-outcome graph, outcome is required: choose success or failure from the verified business facts, independently of native transport completion. For a rejected report, omit outcome entirely and use its configured rework policy. End the review turn after a committed route or exhausted disposition; neither a review nor exhaustion authorizes a root report.",
+            inputSchema: z.toJSONSchema(agentTeamCyclesVerifyToolInputSchema),
+          }
+        : tool,
     );
   const allowedRoles = role.delegation.enabled
     ? definition.roles.filter((entry) =>

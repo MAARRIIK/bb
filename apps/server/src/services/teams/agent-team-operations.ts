@@ -9,7 +9,10 @@ import {
   agentTeamTaskResults,
   getAgentTeamTask,
   getAgentTeamGraphInputDisposition,
+  getAgentTeamGraphScope,
   getAgentTeamControllerReworkSourceResult,
+  getAgentTeamControllerStageSourceContext,
+  listAgentTeamControllerStageSourceResults,
   getAgentTeamExecutionByTask,
   getThread,
   listAgentTeamCancellationsForInput,
@@ -38,6 +41,7 @@ import {
   agentTeamDelegateInputSchema,
   agentTeamYieldInputSchema,
   agentTeamVerifyInputSchema,
+  agentTeamCyclesVerifyInputSchema,
   agentTeamResultsInputSchema,
 } from "./agent-team-tool-definitions.js";
 export {
@@ -317,10 +321,39 @@ function verifyOperation(
   tx: DbTransaction,
   deps: OperationDeps,
   callerArgs: CallerArgs,
-  input: z.infer<typeof agentTeamVerifyInputSchema>,
+  rawInput: unknown,
 ) {
   const caller = requireCaller(tx, callerArgs);
   const disposition = getAgentTeamGraphInputDisposition(tx, caller.input.id);
+  const scope =
+    disposition === null
+      ? null
+      : getAgentTeamGraphScope(tx, disposition.scopeId);
+  if (disposition !== null && scope === null)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Managed verification compiler scope is unavailable",
+    );
+  const cyclesReview =
+    disposition?.kind === "controller-review" &&
+    scope?.compilerVersion === "controller-sequential-cycles-v1";
+  const suppliedOutcome =
+    typeof rawInput === "object" &&
+    rawInput !== null &&
+    Object.hasOwn(rawInput, "outcome");
+  if (!cyclesReview && suppliedOutcome)
+    throw new AgentTeamStateError(
+      "invalid",
+      "outcome is forbidden outside an accepted cycles controller review",
+    );
+  const input = cyclesReview
+    ? agentTeamCyclesVerifyInputSchema.parse(rawInput)
+    : agentTeamVerifyInputSchema.parse(rawInput);
+  if (cyclesReview && input.verdict === "accepted" && !suppliedOutcome)
+    throw new AgentTeamStateError(
+      "invalid",
+      "Accepted cycles verification requires its own explicit outcome field",
+    );
   if (
     disposition?.kind === "controller-bootstrap" ||
     disposition?.kind === "controller-wait"
@@ -349,25 +382,40 @@ function verifyOperation(
         requestAgentTeamGraphMaterialization(deps);
       dispatchAgentTeamContinuations(deps, verified.wakeThreadIds);
     });
+    const acceptedOutcomeDisposition = verified.acceptedOutcomeDisposition;
     const reworkDisposition = verified.reworkDisposition;
     const diagnostic =
-      reworkDisposition === null
-        ? null
-        : reworkDisposition.kind === "reserved"
-          ? {
-              code: "rework_reserved" as const,
-              message:
-                "One rework stage is reserved. End this review turn so the new stage can run. This report remains rejected.",
-            }
-          : {
-              code: "rework_budget_exhausted" as const,
-              message:
-                "Rework budget exhausted: " +
-                reworkDisposition.exceeded.join(", ") +
-                ". No stage was created. End this review turn; no root report is authorized.",
-            };
+      acceptedOutcomeDisposition?.kind === "budget-exhausted"
+        ? {
+            code: "accepted_outcome_budget_exhausted" as const,
+            message:
+              "Accepted outcome budget exhausted: " +
+              acceptedOutcomeDisposition.exceeded.join(", ") +
+              ". No successor was created. End this review turn; no root report is authorized.",
+          }
+        : reworkDisposition === null
+          ? null
+          : reworkDisposition.kind === "reserved"
+            ? {
+                code: "rework_reserved" as const,
+                message:
+                  "One rework stage is reserved. End this review turn so the new stage can run. This report remains rejected.",
+              }
+            : {
+                code: "rework_budget_exhausted" as const,
+                message:
+                  "Rework budget exhausted: " +
+                  reworkDisposition.exceeded.join(", ") +
+                  ". No stage was created. End this review turn; no root report is authorized.",
+              };
     return {
       reworkDisposition,
+      ...(cyclesReview
+        ? {
+            businessOutcome: acceptedOutcomeDisposition?.trigger ?? null,
+            acceptedOutcomeDisposition,
+          }
+        : {}),
       diagnostic,
       operation: "verify" as const,
       taskId: verified.result.taskId,
@@ -411,11 +459,19 @@ function resultsOperation(
   input: z.infer<typeof agentTeamResultsInputSchema>,
 ) {
   const caller = requireCaller(tx, callerArgs);
+  const stageSourceContext = getAgentTeamControllerStageSourceContext(
+    tx,
+    caller.input.id,
+  );
   const reworkSource = getAgentTeamControllerReworkSourceResult(
     tx,
     caller.input.id,
   );
-  if (caller.input.kind !== "child-results" && reworkSource === null)
+  if (
+    caller.input.kind !== "child-results" &&
+    reworkSource === null &&
+    stageSourceContext === null
+  )
     throw new AgentTeamStateError(
       "invalid",
       "Reports require the current child-results continuation or its exact admitted rework predecessor",
@@ -423,7 +479,10 @@ function resultsOperation(
   if (
     (input.afterResultId !== undefined &&
       !caller.input.resultIds.includes(input.afterResultId) &&
-      reworkSource?.result.id !== input.afterResultId) ||
+      reworkSource?.result.id !== input.afterResultId &&
+      !stageSourceContext?.ancestry.some(
+        (entry) => entry.resultId === input.afterResultId,
+      )) ||
     (input.afterCancellationId !== undefined &&
       !caller.input.cancellationIds.includes(input.afterCancellationId))
   )
@@ -431,6 +490,16 @@ function resultsOperation(
       "invalid",
       "The report cursor does not belong to this managed input",
     );
+  const stageSourceResults =
+    stageSourceContext === null
+      ? []
+      : listAgentTeamControllerStageSourceResults(tx, {
+          inputId: caller.input.id,
+          limit: input.limit + 1,
+          ...(input.afterResultId === undefined
+            ? {}
+            : { afterResultId: input.afterResultId }),
+        });
   const ownedResults = listAgentTeamResultsForInput(tx, {
     inputId: caller.input.id,
     limit: input.limit + 1,
@@ -442,6 +511,7 @@ function resultsOperation(
     ...new Map(
       [
         ...ownedResults,
+        ...stageSourceResults,
         ...(reworkSource !== null &&
         (input.afterResultId === undefined ||
           reworkSource.result.id > input.afterResultId)
@@ -461,6 +531,7 @@ function resultsOperation(
     operation: "results" as const,
     inputId: caller.input.id,
     results: results.slice(0, input.limit),
+    ...(stageSourceContext === null ? {} : { stageSourceContext }),
     reworkContext:
       reworkSource === null
         ? null
@@ -469,12 +540,11 @@ function resultsOperation(
             activation: reworkSource.activation,
           },
     cancellations: cancellations.slice(0, input.limit),
-    totalResults:
-      caller.input.resultIds.length +
-      (reworkSource !== null &&
-      !caller.input.resultIds.includes(reworkSource.result.id)
-        ? 1
-        : 0),
+    totalResults: new Set([
+      ...caller.input.resultIds,
+      ...(reworkSource === null ? [] : [reworkSource.result.id]),
+      ...(stageSourceContext?.ancestry.map((entry) => entry.resultId) ?? []),
+    ]).size,
     totalCancellations: caller.input.cancellationIds.length,
     nextResultId:
       results.length > input.limit ? results[input.limit - 1]!.id : null,
@@ -591,9 +661,8 @@ export async function executeAgentTeamOperation(
       );
     }
     case "verify": {
-      const input = agentTeamVerifyInputSchema.parse(args.input);
       return deps.db.transaction(
-        (tx) => verifyOperation(tx, deps, args.callerArgs, input),
+        (tx) => verifyOperation(tx, deps, args.callerArgs, args.input),
         { behavior: "immediate" },
       );
     }

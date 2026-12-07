@@ -4,6 +4,7 @@ import {
   getAgentTeamGraphScopeByRequest,
   getThread,
   registerAgentTeamControllerGraphScopeInTransaction,
+  registerAgentTeamControllerCyclesGraphScopeInTransaction,
   registerAgentTeamControllerReworkGraphScopeInTransaction,
   requireAgentTeamControllerGraphChatLaunchForStartInTransaction,
   recordAgentTeamControllerGraphChatLaunchRunningInTransaction,
@@ -14,6 +15,7 @@ import {
 } from "@bb/db";
 import {
   compileAgentTeamControllerVertical,
+  compileAgentTeamControllerCyclesVertical,
   compileAgentTeamControllerReworkVertical,
 } from "@bb/domain";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
@@ -75,9 +77,11 @@ function contextForBootstrap(
       );
   }
   const compile =
-    admission.compilerVersion === "controller-sequential-rework-v1"
-      ? compileAgentTeamControllerReworkVertical
-      : compileAgentTeamControllerVertical;
+    admission.compilerVersion === "controller-sequential-cycles-v1"
+      ? compileAgentTeamControllerCyclesVertical
+      : admission.compilerVersion === "controller-sequential-rework-v1"
+        ? compileAgentTeamControllerReworkVertical
+        : compileAgentTeamControllerVertical;
   const compiled = compile({
     definition: context.request.snapshot,
     requestPermissionCeiling: context.request.permissionCeiling,
@@ -134,9 +138,11 @@ function bindBootstrap(
     previous ??
     (controlThreadId === undefined
       ? null
-      : (admission.compilerVersion === "controller-sequential-rework-v1"
-          ? registerAgentTeamControllerReworkGraphScopeInTransaction
-          : registerAgentTeamControllerGraphScopeInTransaction)(tx, {
+      : (admission.compilerVersion === "controller-sequential-cycles-v1"
+          ? registerAgentTeamControllerCyclesGraphScopeInTransaction
+          : admission.compilerVersion === "controller-sequential-rework-v1"
+            ? registerAgentTeamControllerReworkGraphScopeInTransaction
+            : registerAgentTeamControllerGraphScopeInTransaction)(tx, {
           requestId: context.request.id,
           requestGeneration: context.request.generation,
           ownerTaskId: context.task.id,
@@ -279,6 +285,16 @@ export function bootstrapAgentTeamControllerReworkGraph(
 ) {
   return bootstrapControllerGraph(deps, args, {
     compilerVersion: "controller-sequential-rework-v1",
+    launchId: null,
+  });
+}
+
+export function bootstrapAgentTeamControllerCyclesGraph(
+  deps: GraphDeps,
+  args: BootstrapArgs,
+) {
+  return bootstrapControllerGraph(deps, args, {
+    compilerVersion: "controller-sequential-cycles-v1",
     launchId: null,
   });
 }

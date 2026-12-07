@@ -9,6 +9,7 @@ import {
   events,
   getThread,
   getAgentTeamControllerCurrentReworkDisposition,
+  getAgentTeamControllerCurrentAcceptedOutcomeDisposition,
   requireAgentTeamControllerScopeContext,
   getAgentTeamChatLaunchByRequest,
   getAgentTeamExecutionByThread,
@@ -144,6 +145,106 @@ export function projectAgentTeamReworkExhaustedDiagnostic(
       throw new AgentTeamStateError(
         "conflict",
         "Exhausted rework diagnostic differs from its immutable receipt",
+      );
+    return;
+  }
+  const sequence = appendStoredThreadEventInTransaction(tx, {
+    threadId: origin.id,
+    scope: threadScope(),
+    type: "system/operation",
+    data,
+  });
+  if (notifier !== null)
+    afterCommit(tx, () =>
+      notifier.notifyThread(origin.id, ["events-appended"], {
+        eventTypes: ["system/operation"],
+        timelineSequence: sequence,
+      }),
+    );
+}
+
+export function projectAgentTeamAcceptedOutcomeExhaustedDiagnostic(
+  tx: DbTransaction,
+  notifier: DbNotifier | null,
+  args: { scopeId: string; inputId: string },
+): void {
+  const context = requireAgentTeamControllerScopeContext(tx, args.scopeId);
+  const { scope, request, task } = context;
+  if (
+    scope.phase !== "blocked" ||
+    scope.currentControlInputId !== args.inputId ||
+    request.generation !== scope.requestGeneration ||
+    task.generation !== scope.ownerGeneration ||
+    request.originThreadId === null
+  )
+    return;
+  const disposition = getAgentTeamControllerCurrentAcceptedOutcomeDisposition(
+    tx,
+    scope.id,
+  );
+  if (disposition?.kind !== "budget-exhausted") return;
+  const origin = getThread(tx, request.originThreadId);
+  if (
+    origin === null ||
+    origin.archivedAt !== null ||
+    origin.deletedAt !== null
+  )
+    return;
+  const operationId =
+    "agent-team-accepted-outcome-exhausted:" +
+    createHash("sha256")
+      .update(
+        JSON.stringify([
+          scope.id,
+          args.inputId,
+          disposition.verificationSourceHash,
+        ]),
+      )
+      .digest("hex");
+  const data = {
+    operation: "agent_team_accepted_outcome_exhausted",
+    status: "failed",
+    operationId,
+    message:
+      "Accepted outcome budget exhausted: " +
+      disposition.exceeded.join(", ") +
+      ". No further stage was started; this team execution is closing without a root report.",
+    metadata: {
+      requestId: request.id,
+      scopeId: scope.id,
+      reviewInputId: args.inputId,
+      sourceStageDecisionId: disposition.sourceStageDecisionId,
+      branchRootDecisionId: disposition.branchRootDecisionId,
+      edgeId: disposition.edgeId,
+      sourceResultId: disposition.sourceResultId,
+      sourceInputId: disposition.sourceInputId,
+      verifierInputId: disposition.verifierInputId,
+      trigger: disposition.trigger,
+      verificationSourceHash: disposition.verificationSourceHash,
+      decidedAt: disposition.decidedAt,
+      exceeded: [...disposition.exceeded],
+    },
+  };
+  const existing = tx
+    .select({ data: events.data })
+    .from(events)
+    .where(
+      and(
+        eq(events.threadId, origin.id),
+        eq(events.type, "system/operation"),
+        sql`json_extract(${events.data}, '$.operationId') = ${operationId}`,
+      ),
+    )
+    .limit(1)
+    .get();
+  if (existing !== undefined) {
+    const parsed = systemOperationEventDataSchema.parse(
+      JSON.parse(existing.data),
+    );
+    if (!isDeepStrictEqual(parsed, data))
+      throw new AgentTeamStateError(
+        "conflict",
+        "Exhausted accepted outcome diagnostic differs from its immutable receipt",
       );
     return;
   }

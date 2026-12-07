@@ -18,6 +18,8 @@ require owner access and reject machine credentials.
 
 Internal controller experiments use frozen compiler and route receipts; they do not add a public graph launch method. Public graph promotion still requires independent acceptance of rework and cycle limits, exact predecessor access, exhausted launches without a root result, and physical Stop acknowledgments before queue settlement.
 
+In private `controller-sequential-cycles-v1` scopes, an accepted managed review requires an explicit verified business outcome, `success` or `failure`, independently of the preserved native terminal state. Rejected reviews, owner verification, manual tasks and older compilers reject the field, including on replay. The committed choice signs the exact predecessor and target; an opposite choice conflicts even when both edges share a target. Current stage reads retain the initial dispatch specification and paginate verified ancestry together with owned results. Exhaustion commits no successor and produces no root report; physical queue settlement still waits for the exact Stop acknowledgment. These bounded internal producers do not promote public graph admission or certify general fanout, joins or native SDK conformance.
+
 Before stabilization, audit UI/SDK/CLI parity, cross-project access, stale
 definition/binding conflicts, detach/reattach ABA protection and durable
 accepted-request isolation. Docs: Plugin Guide, The bb SDK.

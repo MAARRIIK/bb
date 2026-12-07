@@ -8,6 +8,7 @@ import {
   getProject,
   getThread,
   getAgentTeamRuntimeContext,
+  getAgentTeamGraphScope,
   getAgentTeamGraphRuntimeInputDisposition,
 } from "@bb/db";
 import { PLUGIN_DYNAMIC_INSTRUCTIONS_MAX_CHARS } from "@get-bb/plugin-sdk/internal/host-policy";
@@ -320,16 +321,29 @@ export async function resolveThreadRuntimeCommandConfig(
   );
   if (teamInstructions !== null) instructionSections.unshift(teamInstructions);
   const teamContext = getAgentTeamRuntimeContext(deps.db, args.thread.id);
-  if (teamContext !== null)
+  if (teamContext !== null) {
+    const disposition = getAgentTeamGraphRuntimeInputDisposition(deps.db, {
+      executionId: teamContext.execution.id,
+    });
+    const scope =
+      disposition === null
+        ? null
+        : getAgentTeamGraphScope(deps.db, disposition.scopeId);
+    if (disposition !== null && scope === null)
+      throw new ApiError(
+        409,
+        "agent_team_compiler_unavailable",
+        "The persisted team compiler scope is unavailable",
+      );
     dynamicTools.push(
       ...buildAgentTeamTools(
         teamContext.request.snapshot,
         teamContext.task.roleId,
-        getAgentTeamGraphRuntimeInputDisposition(deps.db, {
-          executionId: teamContext.execution.id,
-        })?.kind ?? null,
+        disposition?.kind ?? null,
+        scope?.compilerVersion ?? null,
       ),
     );
+  }
   markTurnTraceSpan("runtimeConfig.built");
   if (
     !isDeepStrictEqual(

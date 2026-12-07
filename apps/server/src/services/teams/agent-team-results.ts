@@ -6,6 +6,7 @@ import {
   agentTeamGraphDecisions,
   getAgentTeamGraphScopeByRequest,
   getAgentTeamControllerCurrentReworkDisposition,
+  getAgentTeamControllerCurrentAcceptedOutcomeDisposition,
   afterCommit,
   closeAgentTeamChatLaunchInTransaction,
   getAgentTeamChatLaunchByRequest,
@@ -47,6 +48,7 @@ import {
   projectAgentTeamChatRequestStatus,
   projectAgentTeamChatThreadStatus,
   projectAgentTeamReworkExhaustedDiagnostic,
+  projectAgentTeamAcceptedOutcomeExhaustedDiagnostic,
 } from "./agent-team-chat-status.js";
 
 type TerminalInput = ReturnType<
@@ -134,15 +136,24 @@ function closeExhaustedReworkLaunch(
     decision.capacityState !== "released"
   )
     return;
-  const disposition = getAgentTeamControllerCurrentReworkDisposition(
-    tx,
-    scope.id,
-  );
-  if (disposition?.kind !== "budget-exhausted") return;
-  projectAgentTeamReworkExhaustedDiagnostic(tx, notifier, {
-    scopeId: scope.id,
-    inputId: entry.input.id,
-  });
+  const acceptedDisposition =
+    getAgentTeamControllerCurrentAcceptedOutcomeDisposition(tx, scope.id);
+  if (acceptedDisposition?.kind === "budget-exhausted") {
+    projectAgentTeamAcceptedOutcomeExhaustedDiagnostic(tx, notifier, {
+      scopeId: scope.id,
+      inputId: entry.input.id,
+    });
+  } else {
+    const disposition = getAgentTeamControllerCurrentReworkDisposition(
+      tx,
+      scope.id,
+    );
+    if (disposition?.kind !== "budget-exhausted") return;
+    projectAgentTeamReworkExhaustedDiagnostic(tx, notifier, {
+      scopeId: scope.id,
+      inputId: entry.input.id,
+    });
+  }
   closeAgentTeamChatLaunchInTransaction(tx, {
     launchId: launch.id,
     reason: "launch-failed",
