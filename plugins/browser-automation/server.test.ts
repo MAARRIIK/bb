@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import plugin from "./server.js";
 import { rpcContract } from "./contracts.js";
 
-type FakeTab = { tabId: string; control: { leaseId: string } | null };
+type FakeTab = { tabId: string; threadId?: string; control: { leaseId: string } | null };
 type TabChangeListener = (result: { tabs: FakeTab[] }) => void;
 const leased = { leaseId: "lease" };
 
@@ -1095,5 +1095,86 @@ describe("server live preview", () => {
     } finally {
       await h.harness.lifecycle.dispose();
     }
+  });
+});
+
+
+describe("guarded desktop generation admission", () => {
+  const guardedInput = {
+    threadId: "thread-test",
+    selection: {
+      backend: "desktop",
+      hostId: "desktop-host",
+      instanceId: "desktop",
+      expectedGeneration: "generation",
+      tabId: "existing",
+    },
+  };
+
+  it("returns the exact admitted target without persisting it in legacy session outputs", async () => {
+    const host = await setup();
+    host.setTabs([{ tabId: "existing", threadId: "thread-test", control: leased }]);
+    const reply = rpcContract.open.output.parse(await host.harness.callRpc("open", guardedInput));
+    const { desktopTarget, ...legacySession } = reply;
+    expect(desktopTarget).toEqual({ hostId: "desktop-host", instanceId: "desktop", generation: "generation", tabId: "existing" });
+    expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab")).toEqual([]);
+    expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.acquireControl")).toEqual([[{
+      hostId: "desktop-host", instanceId: "desktop", generation: "generation", threadId: "thread-test", tabIds: ["existing"], controllerLabel: "Browser Automation", ttlMs: 1_800_000,
+    }]]);
+    expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.openConnection")).toEqual([[{
+      hostId: "desktop-host", instanceId: "desktop", generation: "generation", threadId: "thread-test", leaseId: "lease",
+    }]]);
+    const listed = await host.harness.callRpc("list", { threadId: "thread-test" });
+    expect(listed).toEqual([legacySession]);
+    expect(JSON.stringify(listed)).not.toContain("desktopTarget");
+    for (const key of await host.bb.storage.kv.list(""))
+      expect(JSON.stringify(await host.bb.storage.kv.get(key))).not.toContain("desktopTarget");
+    await host.harness.dispose();
+  });
+
+  it("denies mismatched generation before target, host, or persisted-session effects", async () => {
+    const host = await setup();
+    await expect(host.harness.callRpc("open", { ...guardedInput, selection: { ...guardedInput.selection, expectedGeneration: "stale-generation" } })).rejects.toThrow(/generation/);
+    for (const method of ["experimental_desktopBrowsers.createTab", "experimental_desktopBrowsers.acquireControl", "experimental_desktopBrowsers.openConnection"])
+      expect(host.harness.sdk.callsTo(method)).toEqual([]);
+    expect(host.worker).not.toHaveBeenCalled();
+    expect(await host.bb.storage.kv.list("")).toEqual([]);
+    await host.harness.dispose();
+  });
+
+  it("fails admission when the window rotates during asynchronous host preparation", async () => {
+    const host = await setup();
+    let generation = "generation";
+    host.harness.sdk.stub("experimental_desktopBrowsers.listInstances", async () => ({ instances: [{ hostId: "desktop-host", instanceId: "desktop", generation, label: "Window" }] }));
+    host.worker.mockImplementation(async ({ method }) => {
+      if (method === "prepare") {
+        generation = "rotated";
+        return { status: "ready", version: "test", source: "release" };
+      }
+      return null;
+    });
+    host.setTabs([{ tabId: "existing", threadId: "thread-test", control: leased }]);
+    await expect(host.harness.callRpc("open", guardedInput)).rejects.toThrow(/generation changed/);
+    expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.acquireControl")[0]).toMatchObject([{ generation: "generation" }]);
+    expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.releaseControl")[0]).toMatchObject([{ generation: "generation" }]);
+    expect(await host.harness.callRpc("list", { threadId: "thread-test" })).toMatchObject([{ state: "closed" }]);
+    await host.harness.dispose();
+  });
+
+  it("requires the admitted tab to remain owned by the exact thread and lease", async () => {
+    const host = await setup();
+    host.setTabs([{ tabId: "existing", threadId: "foreign-thread", control: leased }]);
+    await expect(host.harness.callRpc("open", guardedInput)).rejects.toThrow(/thread and lease/);
+    expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.releaseControl")).toHaveLength(1);
+    await host.harness.dispose();
+  });
+
+  it("keeps omitted-generation desktop opens on the legacy response shape", async () => {
+    const host = await setup();
+    const reply = await host.open("existing");
+    expect(Object.keys(reply).sort()).toEqual(["backend", "createdAt", "expiresAt", "hostId", "id", "state", "threadId"]);
+    expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.listInstances")).toHaveLength(1);
+    expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.listTabs")).toEqual([]);
+    await host.harness.dispose();
   });
 });

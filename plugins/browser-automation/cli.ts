@@ -117,6 +117,11 @@ export function createBrowserAutomationCli(deps: {
             description:
               "Existing desktop tab to control instead of opening one (desktop backend only)",
           },
+          generation: {
+            type: "string",
+            placeholder: "generation",
+            description: "Require this exact AI IDE window generation (desktop backend only)",
+          },
           headless: {
             type: "boolean",
             description: "Required by the local backend, rejected by desktop",
@@ -131,7 +136,8 @@ export function createBrowserAutomationCli(deps: {
             if (
               !input.options.headless ||
               input.options.desktop !== undefined ||
-              input.options.tab !== undefined
+              input.options.tab !== undefined ||
+              input.options.generation !== undefined
             ) {
               throw new PluginCliError(
                 "Local sessions require --headless and cannot select desktop tabs",
@@ -162,6 +168,9 @@ export function createBrowserAutomationCli(deps: {
                   backend: "desktop",
                   hostId,
                   instanceId,
+                  ...(input.options.generation === undefined
+                    ? {}
+                    : { expectedGeneration: input.options.generation }),
                   ...(input.options.tab === undefined
                     ? {}
                     : { tabId: input.options.tab }),

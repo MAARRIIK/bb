@@ -9,19 +9,19 @@ Use this skill for BB's `deepseek-web` provider. It talks to `https://chat.deeps
 
 ## Connect
 
-The first request in a new DeepSeek Web thread automatically opens its own dedicated tab when exactly one desktop browser is connected on the workspace host. Existing threads retain their own tabs and conversations. If no desktop or several desktops are available, the exchange returns `blocked` with setup guidance; choose a desktop explicitly. The provider, CLI and RPC `exchange` share this rule. Status and workspace execution never auto-connect. An existing stale or disconnected binding still requires explicit recovery.
+Choose an AI IDE window and connect explicitly before sending a request. An unbound exchange is `blocked` even when there is exactly one window. Use the exact host/window/generation snapshot returned by `desktops`; never infer a target, choose a newer generation or auto-connect from an exchange. AI IDE windows share website sessions, so distinct tabs or windows are not account isolation. Existing threads retain their dedicated tabs and conversations.
 
-Open the existing thread's **DeepSeek Web** side-panel action. Choose a connected desktop browser and use **Open browser and connect**. The user completes account sign-in in the revealed browser. Use **Refresh status** after manual interaction. A tab binding means only that the browser is connected; a ready-looking page is not proof of authentication.
+Open the existing thread's **DeepSeek Web** side-panel action. Choose a connected AI IDE window and use **Open browser and connect**. The user completes account sign-in in the revealed browser. Use **Refresh status** after manual interaction. A tab binding means only that the browser is connected; a ready-looking page is not proof of authentication.
 
-If sign-in requires manual browser control, let the user take control and finish the interaction. Then use **Reconnect browser** (`Подключить снова`) or run `connect` with the same desktop instance ID. Reconnection reacquires the existing dedicated tab and conversation; it does not start a new chat. A failed lease can leave the bridge stopped, in which case reconnect the same tab. An inspection error does not require disconnecting. Keep the current binding for this recovery path.
+If sign-in requires manual browser control, let the user take control and finish the interaction. Then use **Reconnect browser** (`Подключить снова`) or run `connect` with the same frozen host/window/generation target. Reconnection reacquires the existing dedicated tab and conversation; it does not start a new chat. A failed lease can leave the bridge stopped, in which case reconnect the same tab. An inspection error does not require disconnecting. Keep the current binding for this recovery path.
 
 New pages wait up to ten seconds for readiness before inserting a draft. An existing conversation redirected to sign-in or verification retains its binding and reports the required manual interaction. After sign-in, restore that conversation's saved URL before continuing; never accept another chat just because authentication completed.
 
 The bridge can resume after its own release or restart with the same provider ID only when the server still has a binding to the existing dedicated tab and chat. After a successful reply, the binding persists the conversation URL, and the browser driver refuses to fill a different chat. If the desktop restarts and its generation changes, explicitly release the stale binding and connect again. Never silently create a replacement chat. This bridge recovery does not restore a binding explicitly removed with **Release browser connection**.
 
-The setup is thread-specific. The provider's typed RPC operations are defined in `src/contracts.ts`: `desktops`, `connect`, `status`, and `disconnect` all take `threadId`; `connect` also takes `instanceId`. Release the binding with **Release browser connection** when requested. This is not account sign-out.
+The setup is thread-specific. The provider's typed RPC operations are defined in `src/contracts.ts`: `desktops`, `connect`, `status`, and `disconnect` all take `threadId`; `connect` also takes `target: { hostId, instanceId, generation }`. Release the binding with **Release browser connection** when requested. This is not account sign-out.
 
-The CLI equivalents are `bb deepseek-web desktops`, `bb deepseek-web connect --desktop <instance-id>`, `bb deepseek-web status`, and `bb deepseek-web disconnect`. Each accepts `--thread <thread-id>`; omission uses the current BB thread. All return JSON. Use the chosen desktop's actual instance ID, rather than a host or tab ID.
+The CLI equivalents are `bb deepseek-web desktops`, `bb deepseek-web connect --host <host-id> --desktop <instance-id> --generation <generation>`, `bb deepseek-web status`, and `bb deepseek-web disconnect`. Each accepts `--thread <thread-id>`; omission uses the current BB thread. All return JSON. Pass all three fields from the chosen window's exact snapshot; host, window and tab IDs are not interchangeable. Connect/release require an original client caller. A missing direct CLI caller is unknown and cannot authorize manual connection changes.
 
 ## Execute and report
 
@@ -38,3 +38,10 @@ If another browser control returns a busy error, resolve the pending approval or
 If login, CAPTCHA, verification, page changes, timeouts, or an uncertain response block the operation, report the concrete reason and let the user complete any required browser interaction. Do not bypass the challenge or automatically resubmit the prompt. Inspect status before a new user-authorized request. Action IDs are not replayed; the turn is bounded to 20 exchanges.
 
 Session forks are unsupported. Do not silently start a replacement conversation or claim that previous context was restored. Do not invent usage measurements or an API model behind `website-current`.
+
+
+## Route records and older receipts
+
+A new connection stores a strict v2 route record with `routeBindingId`, provider, frozen target, tab, current automation session and conversation URL. This ID identifies a browser route, not a signed-in website account. Reconnecting the same route can renew its session without changing its identity or conversation.
+
+Status recovery exposes only `target` and `reason`. For `legacy_manual_reconnect`, use an explicit reconnect to the original target and same owned conversation; reads never migrate or replace it. For `unsupported_binding`, stop and report that the bytes were preserved. Do not silently delete, relabel or dispatch an unknown record. Legacy or mismatched receipts are not returned or automatically replayed. A workspace action approved under one provider cannot continue after a provider change.

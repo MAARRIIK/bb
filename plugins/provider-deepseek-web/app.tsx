@@ -24,14 +24,18 @@ const copy = {
     title: "DeepSeek Web (experimental)",
     intro:
       "Uses chat.deepseek.com without an API key. Sign in manually in the dedicated browser tab. The website's selected model is used; account access and subscription quotas are not verified by BB.",
-    desktop: "Desktop browser",
-    choose: "Choose a connected desktop",
+    desktop: "AI IDE window",
+    choose: "Choose an AI IDE window",
     connect: "Open browser and connect",
     reconnect: "Reconnect browser",
     refresh: "Refresh status",
     disconnect: "Release browser connection",
     disconnected:
-      "The first request opens its own DeepSeek tab automatically when one desktop is connected. Otherwise, choose a desktop here.",
+      "Choose an AI IDE window and connect explicitly before sending a request. AI IDE windows share website sessions; this is not account isolation.",
+    legacy_manual_reconnect:
+      "Reconnect the original AI IDE window explicitly to recover this older connection. Its conversation and saved receipts were preserved.",
+    unsupported_binding:
+      "The saved connection identity is unsupported and was preserved. No browser action or saved response was reused.",
     connected:
       "A dedicated browser tab is connected to this thread. This does not confirm authentication.",
     verification:
@@ -56,14 +60,18 @@ const copy = {
     title: "DeepSeek Web (экспериментальный)",
     intro:
       "Использует chat.deepseek.com без API-ключа. Войди вручную в отдельной вкладке браузера. Работает выбранная на сайте модель; BB не проверяет доступ аккаунта и квоты подписки.",
-    desktop: "Браузер на компьютере",
-    choose: "Выбери подключённый компьютер",
+    desktop: "Окно AI IDE",
+    choose: "Выберите окно AI IDE",
     connect: "Открыть браузер и подключить",
     reconnect: "Подключить снова",
     refresh: "Обновить статус",
     disconnect: "Освободить подключение браузера",
     disconnected:
-      "Первый запрос сам откроет отдельную вкладку DeepSeek, если подключён один компьютер. Иначе выбери компьютер здесь.",
+      "Выберите окно AI IDE и подключитесь явно перед запросом. Окна используют общие сеансы сайтов; это не изоляция аккаунтов.",
+    legacy_manual_reconnect:
+      "Подключитесь явно к исходному окну AI IDE для восстановления старого подключения. Диалог и сохранённые результаты сохранены.",
+    unsupported_binding:
+      "Сохранённое подключение имеет неподдерживаемый формат. Оно сохранено; действия браузера и старые ответы не использованы.",
     connected:
       "Отдельная вкладка браузера подключена к этому диалогу. Это ещё не подтверждает авторизацию.",
     verification:
@@ -94,10 +102,11 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
   const rpc = useRpc<typeof rpcContract>();
   const t = copy[experimental_useInterfaceLanguage()];
   const [desktops, setDesktops] = useState<Desktops>([]);
-  const [instanceId, setInstanceId] = useState("");
+  const [selectionKey, setSelectionKey] = useState("");
   const [status, setStatus] = useState<Status>({
     binding: null,
     inspection: null,
+    recovery: null,
   });
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +129,16 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
           );
         if (nextStatus.status === "fulfilled") {
           setStatus(nextStatus.value);
-          setInstanceId(nextStatus.value.binding?.instanceId ?? "");
+          const binding = nextStatus.value.binding;
+          const original =
+            binding === null
+              ? (nextStatus.value.recovery?.target ?? null)
+              : {
+                  hostId: binding.hostId,
+                  instanceId: binding.instanceId,
+                  generation: binding.generation,
+                };
+          setSelectionKey(original === null ? "" : JSON.stringify(original));
         } else
           setError(
             nextStatus.reason instanceof Error
@@ -141,6 +159,20 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
       active = false;
     };
   }, [rpc, threadId]);
+  const originalTarget =
+    status.binding === null
+      ? (status.recovery?.target ?? null)
+      : {
+          hostId: status.binding.hostId,
+          instanceId: status.binding.instanceId,
+          generation: status.binding.generation,
+        };
+  const selectedTarget =
+    status.binding !== null || status.recovery !== null
+      ? originalTarget
+      : (desktops.find(
+          (desktop) => JSON.stringify(desktop.target) === selectionKey,
+        )?.target ?? null);
   const run = async (action: "connect" | "refresh" | "disconnect") => {
     if (pending.current) return;
     pending.current = true;
@@ -148,11 +180,16 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
     setError(null);
     try {
       if (action === "connect") {
-        const binding = await rpc.call("connect", { threadId, instanceId });
-        setStatus({ binding, inspection: null });
+        if (selectedTarget === null) return;
+        const binding = await rpc.call("connect", {
+          threadId,
+          target: selectedTarget,
+        });
+        setStatus({ binding, inspection: null, recovery: null });
       } else if (action === "disconnect") {
         await rpc.call("disconnect", { threadId });
-        setStatus({ binding: null, inspection: null });
+        setStatus({ binding: null, inspection: null, recovery: null });
+        setSelectionKey("");
         return;
       }
       const [nextStatus, nextDesktops] = await Promise.all([
@@ -178,13 +215,16 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
         {t.desktop}
         <select
           className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-          value={instanceId}
-          disabled={busy || status.binding !== null}
-          onChange={(event) => setInstanceId(event.target.value)}
+          value={selectionKey}
+          disabled={busy || status.binding !== null || status.recovery !== null}
+          onChange={(event) => setSelectionKey(event.target.value)}
         >
           <option value="">{t.choose}</option>
           {desktops.map((desktop) => (
-            <option key={desktop.id} value={desktop.id}>
+            <option
+              key={JSON.stringify(desktop.target)}
+              value={JSON.stringify(desktop.target)}
+            >
               {desktop.label}
             </option>
           ))}
@@ -193,10 +233,14 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
-          disabled={busy || instanceId === ""}
+          disabled={busy || selectedTarget === null}
           onClick={() => void run("connect")}
         >
-          {busy ? t.working : status.binding === null ? t.connect : t.reconnect}
+          {busy
+            ? t.working
+            : status.binding === null && status.recovery === null
+              ? t.connect
+              : t.reconnect}
         </Button>
         <Button
           type="button"
@@ -209,7 +253,9 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
         <Button
           type="button"
           variant="outline"
-          disabled={busy || status.binding === null}
+          disabled={
+            busy || (status.binding === null && status.recovery?.target == null)
+          }
           onClick={() => void run("disconnect")}
         >
           {t.disconnect}
@@ -218,6 +264,11 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
       <p role="status" className="text-sm">
         {status.binding === null ? t.disconnected : t.connected}
       </p>
+      {status.recovery ? (
+        <p role="alert" className="text-sm">
+          {t[status.recovery.reason]}
+        </p>
+      ) : null}
       {status.inspection ? (
         <div className="space-y-1 text-sm">
           <p>{t[status.inspection.status]}</p>

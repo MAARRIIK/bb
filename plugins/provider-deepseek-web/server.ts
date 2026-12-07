@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
 import {
   executionRequestSchema,
+  browserTargetSchema,
   executionStartSchema,
   executionStatusSchema,
   rpcContract,
@@ -65,12 +66,21 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
   });
   bb.rpc.register(rpcContract, {
     desktops: ({ threadId }) => service.desktops(threadId),
-    connect: ({ threadId, instanceId }, ctx) =>
-      service.connect(threadId, instanceId, ctx.experimental_signal),
+    connect: ({ threadId, target }, ctx) =>
+      service.connect(
+        threadId,
+        target,
+        ctx.experimental_signal,
+        ctx.experimental_caller,
+      ),
     status: ({ threadId }, ctx) =>
       service.status(threadId, ctx.experimental_signal),
     disconnect: ({ threadId }, ctx) =>
-      service.disconnect(threadId, ctx.experimental_signal),
+      service.disconnect(
+        threadId,
+        ctx.experimental_signal,
+        ctx.experimental_caller,
+      ),
     exchange: ({ threadId, turnKey, text }, ctx) =>
       service.exchange(threadId, turnKey, text, ctx.experimental_signal),
     execute: ({ threadId, turnKey, actions }, ctx) =>
@@ -188,13 +198,24 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
         }),
         connect: cliCommand({
           summary:
-            "Open a dedicated DeepSeek tab and attach browser automation",
+            "Explicitly connect a dedicated DeepSeek tab to a frozen AI IDE window target",
           options: {
             thread: threadOption,
             desktop: {
               type: "string",
               required: true,
-              description: "Desktop instance ID from desktops",
+              description: "AI IDE window instance ID from desktops",
+            },
+            host: {
+              type: "string",
+              required: true,
+              description: "Frozen host ID from the selected desktops target",
+            },
+            generation: {
+              type: "string",
+              required: true,
+              description:
+                "Frozen generation from the selected desktops target",
             },
           },
           async run(input, ctx) {
@@ -203,8 +224,13 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
               stdout: JSON.stringify(
                 await service.connect(
                   resolveThread(input.options.thread, ctx.threadId),
-                  input.options.desktop,
+                  browserTargetSchema.parse({
+                    hostId: input.options.host,
+                    instanceId: input.options.desktop,
+                    generation: input.options.generation,
+                  }),
                   ctx.signal ?? new AbortController().signal,
+                  ctx.experimental_caller,
                 ),
               ),
             };
@@ -226,12 +252,14 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
           },
         }),
         disconnect: cliCommand({
-          summary: "Release automation without deleting the browser profile",
+          summary:
+            "Release automation without signing out of shared website sessions",
           options: { thread: threadOption },
           async run(input, ctx) {
             await service.disconnect(
               resolveThread(input.options.thread, ctx.threadId),
               ctx.signal ?? new AbortController().signal,
+              ctx.experimental_caller,
             );
             return { exitCode: 0, stdout: "null" };
           },

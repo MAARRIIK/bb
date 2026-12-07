@@ -9,14 +9,32 @@ import {
   exchangeOutputSchema,
 } from "./vocabulary.js";
 
+export const browserTargetSchema = z
+  .object({
+    hostId: z.string().min(1),
+    instanceId: z.string().min(1),
+    generation: z.string().min(1),
+  })
+  .strict();
+const legacyBindingFields = {
+  sessionId: z.uuid(),
+  ...browserTargetSchema.shape,
+  tabId: z.string().min(1),
+  conversationUrl: z.url().nullable(),
+};
+export const legacyBindingSchema = z.object(legacyBindingFields).strict();
 export const bindingSchema = z
   .object({
-    sessionId: z.string().uuid(),
-    hostId: z.string(),
-    instanceId: z.string(),
-    tabId: z.string(),
-    generation: z.string(),
-    conversationUrl: z.string().url().nullable().default(null),
+    ...legacyBindingFields,
+    version: z.literal(2),
+    providerId: z.literal("deepseek-web"),
+    routeBindingId: z.uuid(),
+  })
+  .strict();
+export const recoverySchema = z
+  .object({
+    target: browserTargetSchema.nullable(),
+    reason: z.enum(["legacy_manual_reconnect", "unsupported_binding"]),
   })
   .strict();
 export const threadInput = z.object({ threadId: z.string().min(1) }).strict();
@@ -60,10 +78,12 @@ export const executionStatusSchema = z.discriminatedUnion("state", [
 export const rpcContract = defineRpcContract({
   desktops: {
     input: threadInput,
-    output: z.array(z.object({ id: z.string(), label: z.string() })),
+    output: z.array(
+      z.object({ target: browserTargetSchema, label: z.string() }).strict(),
+    ),
   },
   connect: {
-    input: threadInput.extend({ instanceId: z.string().min(1) }),
+    input: threadInput.extend({ target: browserTargetSchema }).strict(),
     output: bindingSchema,
   },
   status: {
@@ -71,6 +91,7 @@ export const rpcContract = defineRpcContract({
     output: z.object({
       binding: bindingSchema.nullable(),
       inspection: inspectionSchema.nullable(),
+      recovery: recoverySchema.nullable(),
     }),
   },
   disconnect: { input: threadInput, output: z.null() },

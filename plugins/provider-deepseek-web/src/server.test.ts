@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
@@ -93,7 +93,7 @@ async function setup(
               signal: input.signal,
             });
           if (input.method === "open")
-            return { id: ++openCount === 1 ? sessionId : randomUUID() };
+            return browserOpenReply(++openCount === 1 ? sessionId : randomUUID(), input.input);
           if (input.method === "close") return { state: "closed" };
           if (input.method === "run") {
             browserRuns += 1;
@@ -145,36 +145,75 @@ async function pendingApproval(host: ReturnType<typeof createFakePluginHost>) {
   return request;
 }
 
-async function connect(host: ReturnType<typeof createFakePluginHost>) {
+function browserOpenReply(id: string, value: unknown) {
+  const input = z.object({
+    threadId: z.string(),
+    selection: z.object({
+      hostId: z.string(),
+      instanceId: z.string(),
+      expectedGeneration: z.string(),
+      tabId: z.string(),
+    }),
+  }).parse(value);
+  return {
+    id,
+    threadId: input.threadId,
+    hostId: input.selection.hostId,
+    backend: "desktop",
+    state: "ready",
+    createdAt: Date.now(),
+    expiresAt: Date.now() + 60_000,
+    desktopTarget: {
+      hostId: input.selection.hostId,
+      instanceId: input.selection.instanceId,
+      generation: input.selection.expectedGeneration,
+      tabId: input.selection.tabId,
+    },
+  };
+}
+
+const frozenTarget = {
+  hostId: "host-workspace",
+  instanceId: "desktop-one",
+  generation: "generation-one",
+};
+async function connect(
+  host: ReturnType<typeof createFakePluginHost>,
+  connectThreadId = threadId,
+) {
   return host.harness.callRpc("connect", {
-    threadId,
-    instanceId: "desktop-one",
+    threadId: connectThreadId,
+    target: frozenTarget,
   });
 }
 
 describe("DeepSeek Web server policy", () => {
-  it("connects a fresh thread to the only workspace desktop before its first exchange", async () => {
+  it("requires explicit connection before the first exchange and then preserves the chosen conversation", async () => {
     const host = await setup();
     expect(await host.harness.callRpc("status", { threadId })).toEqual({
       binding: null,
       inspection: null,
+      recovery: null,
     });
     const input = { threadId, turnKey, text: "First request in a new chat" };
+    expect(await host.harness.callRpc("exchange", input)).toMatchObject({
+      status: "blocked",
+    });
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toEqual([]);
+    expect(host.browserRuns()).toBe(0);
+    await connect(host);
     expect(await host.harness.callRpc("exchange", input)).toMatchObject({
       status: "reply",
       reply: { kind: "final", text: "Web result" },
     });
     expect(
-      host.harness.sdk.callsTo("experimental_desktopBrowsers.listInstances"),
-    ).toEqual([[{ hostId: "host-workspace" }]]);
-    expect(
       host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
     ).toEqual([
       [
         {
-          hostId: "host-workspace",
-          instanceId: "desktop-one",
-          generation: "generation-one",
+          ...frozenTarget,
           threadId,
           url: "https://chat.deepseek.com",
           presentation: "reveal",
@@ -224,6 +263,7 @@ describe("DeepSeek Web server policy", () => {
       turnKey,
       text: "Original chat",
     });
+    await connect(host, secondThreadId);
     expect(
       await host.harness.callRpc("exchange", {
         threadId: secondThreadId,
@@ -255,6 +295,7 @@ describe("DeepSeek Web server policy", () => {
           backend: "desktop",
           hostId: "host-workspace",
           instanceId: "desktop-one",
+          expectedGeneration: "generation-one",
           tabId: "tab-original",
         },
       },
@@ -264,6 +305,7 @@ describe("DeepSeek Web server policy", () => {
           backend: "desktop",
           hostId: "host-workspace",
           instanceId: "desktop-one",
+          expectedGeneration: "generation-one",
           tabId: "tab-new-thread",
         },
       },
@@ -293,11 +335,12 @@ describe("DeepSeek Web server policy", () => {
         }),
       ).toMatchObject({
         status: "blocked",
-        reason: expect.stringContaining("DeepSeek Web"),
+        reason: expect.stringContaining("Connect explicitly"),
       });
       expect(await host.harness.callRpc("status", { threadId })).toEqual({
         binding: null,
         inspection: null,
+        recovery: null,
       });
       expect(
         host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
@@ -306,7 +349,7 @@ describe("DeepSeek Web server policy", () => {
     },
   );
 
-  it.each(["exchange", "connect"])(
+  it.each(["connect"])(
     "rolls back a new tab when %s is cancelled during creation and permits a clean retry",
     async (operation) => {
       const host = await setup();
@@ -318,10 +361,7 @@ describe("DeepSeek Web server policy", () => {
           return { tab: { tabId: "tab-cancelled" } };
         },
       );
-      const input =
-        operation === "exchange"
-          ? { threadId, turnKey, text: "Cancelled before browser attachment" }
-          : { threadId, instanceId: "desktop-one" };
+      const input = { threadId, target: frozenTarget };
       await expect(
         host.harness.callRpc(operation, input, { signal: controller.signal }),
       ).rejects.toThrow(/aborted/i);
@@ -342,11 +382,13 @@ describe("DeepSeek Web server policy", () => {
       expect(await host.harness.callRpc("status", { threadId })).toEqual({
         binding: null,
         inspection: null,
+        recovery: null,
       });
       host.harness.sdk.stub(
         "experimental_desktopBrowsers.createTab",
         async () => ({ tab: { tabId: "tab-retried" } }),
       );
+      await connect(host);
       expect(
         await host.harness.callRpc("exchange", {
           threadId,
@@ -358,10 +400,27 @@ describe("DeepSeek Web server policy", () => {
     },
   );
 
+  it("rejects an already cancelled unbound exchange without opening any window", async () => {
+    const host = await setup();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      host.harness.callRpc(
+        "exchange",
+        { threadId, turnKey, text: "cancelled" },
+        { signal: controller.signal },
+      ),
+    ).rejects.toThrow(/aborted/i);
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toEqual([]);
+    expect(host.harness.sdk.callsTo("plugins.callRpc")).toEqual([]);
+  });
+
   it("opens only a dedicated desktop tab on the actual workspace host", async () => {
     const host = await setup();
     expect(await host.harness.callRpc("desktops", { threadId })).toEqual([
-      { id: "desktop-one", label: "Desktop" },
+      { target: frozenTarget, label: "Desktop" },
     ]);
     expect(await connect(host)).toMatchObject({
       sessionId: host.sessionId,
@@ -392,6 +451,7 @@ describe("DeepSeek Web server policy", () => {
             backend: "desktop",
             hostId: "host-workspace",
             instanceId: "desktop-one",
+            expectedGeneration: "generation-one",
             tabId: "tab-dedicated",
           },
         },
@@ -460,6 +520,7 @@ describe("DeepSeek Web server policy", () => {
         backend: "desktop",
         hostId: "host-workspace",
         instanceId: "desktop-one",
+        expectedGeneration: "generation-one",
         tabId: "tab-dedicated",
       },
     });
@@ -525,13 +586,13 @@ describe("DeepSeek Web server policy", () => {
       const nextSession = randomUUID();
       host.harness.sdk.stub(
         "plugins.callRpc",
-        async (input: { method: string }) => {
+        async (input: { method: string; input: unknown }) => {
           if (input.method === "close") throw new Error("Close response lost");
           if (input.method === "list")
             return [
               { id: host.sessionId, state: closed ? "closed" : "stopped" },
             ];
-          if (input.method === "open") return { id: nextSession };
+          if (input.method === "open") return browserOpenReply(nextSession, input.input);
           if (input.method === "run") throw new Error("Session stopped");
           throw new Error("Unexpected operation");
         },
@@ -684,6 +745,7 @@ describe("DeepSeek Web server policy", () => {
           conversationUrl: "https://chat.deepseek.com/a/chat/s/preserved",
         }),
         inspection,
+        recovery: null,
       });
       expect(
         host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
@@ -1184,5 +1246,857 @@ describe("DeepSeek Web server policy", () => {
       });
     });
     expect(host.harness.experimental_hostRpcCalls).toHaveLength(1);
+  });
+});
+
+describe("MW2A explicit manual policy on the known exchange API", () => {
+  async function legacyReceipt(host: Awaited<ReturnType<typeof setup>>) {
+    const text = "synthetic old route receipt";
+    const key = `exchanges/${encodeURIComponent(threadId)}/${turnKey}/${createHash("sha256").update(text).digest("hex")}`;
+    const journal = {
+      state: "completed",
+      output: {
+        status: "reply",
+        reply: { kind: "final", text: "synthetic previous scoped content" },
+      },
+    };
+    await host.bb.storage.kv.set(`bindings/${encodeURIComponent(threadId)}`, {
+      sessionId: host.sessionId,
+      hostId: "host-workspace",
+      instanceId: "desktop-one",
+      generation: "generation-one",
+      tabId: "tab-dedicated",
+      conversationUrl: "https://chat.deepseek.com/a/chat/s/preserved",
+    });
+    await host.bb.storage.kv.set(key, journal);
+    return { key, journal, input: { threadId, turnKey, text } };
+  }
+  function expectNoBrowserEffects(host: Awaited<ReturnType<typeof setup>>) {
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toEqual([]);
+    expect(host.harness.sdk.callsTo("plugins.callRpc")).toEqual([]);
+    expect(host.browserRuns()).toBe(0);
+  }
+  it("blocks an unbound exchange even when there is exactly one available window", async () => {
+    const host = await setup();
+    const result = z.object({ status: z.string() }).parse(
+      await host.harness.callRpc("exchange", {
+        threadId,
+        turnKey,
+        text: "no explicit manual connect yet",
+      }),
+    );
+    expect({
+      status: result.status,
+      created: host.harness.sdk.callsTo(
+        "experimental_desktopBrowsers.createTab",
+      ),
+      runs: host.browserRuns(),
+    }).toEqual({ status: "blocked", created: [], runs: 0 });
+    expectNoBrowserEffects(host);
+    expect(
+      await host.bb.storage.kv.get(`bindings/${encodeURIComponent(threadId)}`),
+    ).toBeUndefined();
+  });
+  it("does not return an old completed exchange after the workspace moves to another host", async () => {
+    const host = await setup();
+    const previous = await legacyReceipt(host);
+    host.setWorkspace({ hostId: "different-host" });
+    const result = await host.harness.callRpc("exchange", previous.input);
+    expect(result).toMatchObject({ status: "blocked" });
+    expect(JSON.stringify(result)).not.toContain(
+      "synthetic previous scoped content",
+    );
+    expect(await host.bb.storage.kv.get(previous.key)).toEqual(
+      previous.journal,
+    );
+    expectNoBrowserEffects(host);
+  });
+  it("validates the actual thread provider before returning a cached exchange", async () => {
+    const host = await setup();
+    const previous = await legacyReceipt(host);
+    host.setProvider("codex");
+    await expect(
+      host.harness.callRpc("exchange", previous.input),
+    ).rejects.toThrow(/provider/i);
+    expect(await host.bb.storage.kv.get(previous.key)).toEqual(
+      previous.journal,
+    );
+    expectNoBrowserEffects(host);
+  });
+  it("preserves an unknown legacy exchange without returning its body or dispatching it again", async () => {
+    const host = await setup();
+    const previous = await legacyReceipt(host);
+    const result = await host.harness.callRpc("exchange", previous.input);
+    expect(result).toMatchObject({ status: "blocked" });
+    expect(JSON.stringify(result)).not.toContain(
+      "synthetic previous scoped content",
+    );
+    expect(await host.bb.storage.kv.get(previous.key)).toEqual(
+      previous.journal,
+    );
+    expectNoBrowserEffects(host);
+  });
+  it("keeps reading an unbound status free of browser or connection side effects", async () => {
+    const host = await setup();
+    expect(await host.harness.callRpc("status", { threadId })).toMatchObject({
+      binding: null,
+      inspection: null,
+    });
+    expectNoBrowserEffects(host);
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.listInstances"),
+    ).toEqual([]);
+  });
+});
+
+describe("MW2A frozen v2 manual routes", () => {
+  const bindingKey = `bindings/${encodeURIComponent(threadId)}`;
+  async function seedLegacy(host: Awaited<ReturnType<typeof setup>>) {
+    const value = {
+      sessionId: host.sessionId,
+      ...frozenTarget,
+      tabId: "tab-dedicated",
+      conversationUrl: "https://chat.deepseek.com/a/chat/s/preserved",
+    };
+    await host.bb.storage.kv.set(bindingKey, value);
+    return value;
+  }
+  it("returns the exact window snapshot and persists an explicit v2 route only after client connect", async () => {
+    const host = await setup();
+    expect(await host.harness.callRpc("desktops", { threadId })).toEqual([
+      { target: frozenTarget, label: "Desktop" },
+    ]);
+    expect(await host.bb.storage.kv.get(bindingKey)).toBeUndefined();
+    const route = await connect(host);
+    expect(route).toMatchObject({
+      version: 2,
+      providerId: "deepseek-web",
+      routeBindingId: expect.any(String),
+      ...frozenTarget,
+      tabId: "tab-dedicated",
+      conversationUrl: null,
+    });
+    expect(
+      z.object({ routeBindingId: z.uuid() }).safeParse(route).success,
+    ).toBe(true);
+    expect(await host.bb.storage.kv.get(bindingKey)).toEqual(route);
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toEqual([
+      [
+        {
+          ...frozenTarget,
+          threadId,
+          url: "https://chat.deepseek.com",
+          presentation: "reveal",
+        },
+      ],
+    ]);
+  });
+  it.each(["hostId", "instanceId", "generation"] as const)(
+    "refuses a mismatched selected %s before creating a route",
+    async (field) => {
+      const host = await setup();
+      await expect(
+        host.harness.callRpc("connect", {
+          threadId,
+          target: { ...frozenTarget, [field]: "different" },
+        }),
+      ).rejects.toThrow();
+      expect(
+        host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+      ).toEqual([]);
+      expect(host.harness.sdk.callsTo("plugins.callRpc")).toEqual([]);
+      expect(await host.bb.storage.kv.get(bindingKey)).toBeUndefined();
+    },
+  );
+  it("rejects a generation that rotates after the selection snapshot without substituting the latest target", async () => {
+    const host = await setup();
+    host.harness.sdk.stub(
+      "experimental_desktopBrowsers.listInstances",
+      async () => ({
+        instances: [
+          {
+            ...frozenTarget,
+            generation: "new-generation",
+            label: "Same window",
+          },
+        ],
+      }),
+    );
+    await expect(
+      host.harness.callRpc("connect", { threadId, target: frozenTarget }),
+    ).rejects.toThrow(/generation|unavailable/i);
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toEqual([]);
+    expect(host.harness.sdk.callsTo("plugins.callRpc")).toEqual([]);
+  });
+  it.each(["unrelated-plugin", "provider-deepseek-web"])(
+    "does not let plugin caller %s select a manual route",
+    async (pluginId) => {
+      const host = await setup();
+      await expect(
+        host.harness.callRpc(
+          "connect",
+          { threadId, target: frozenTarget },
+          { experimental_caller: { kind: "plugin", pluginId } },
+        ),
+      ).rejects.toThrow(/explicit client/i);
+      expect(host.harness.sdk.callsTo("threads.get")).toEqual([]);
+      expect(
+        host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+      ).toEqual([]);
+    },
+  );
+  it.each([
+    undefined,
+    { kind: "plugin" as const, pluginId: "unrelated-plugin" },
+  ])(
+    "requires original client provenance for CLI connect (%j)",
+    async (experimental_caller) => {
+      const host = await setup();
+      const result = await host.harness.runCli(
+        [
+          "connect",
+          "--thread",
+          threadId,
+          "--host",
+          frozenTarget.hostId,
+          "--desktop",
+          frozenTarget.instanceId,
+          "--generation",
+          frozenTarget.generation,
+        ],
+        { experimental_caller },
+      );
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toMatch(/explicit client/i);
+      expect(host.harness.sdk.callsTo("threads.get")).toEqual([]);
+      expect(host.harness.sdk.callsTo("plugins.callRpc")).toEqual([]);
+    },
+  );
+  it("maps the same complete frozen target from a real client CLI context", async () => {
+    const host = await setup();
+    const result = await host.harness.runCli(
+      [
+        "connect",
+        "--thread",
+        threadId,
+        "--host",
+        frozenTarget.hostId,
+        "--desktop",
+        frozenTarget.instanceId,
+        "--generation",
+        frozenTarget.generation,
+      ],
+      { experimental_caller: { kind: "client" } },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      version: 2,
+      providerId: "deepseek-web",
+      ...frozenTarget,
+    });
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toEqual([
+      [
+        {
+          ...frozenTarget,
+          threadId,
+          url: "https://chat.deepseek.com",
+          presentation: "reveal",
+        },
+      ],
+    ]);
+  });
+  it("keeps an existing route ID when an explicit same-target reconnect renews the automation session", async () => {
+    const host = await setup();
+    const original = z
+      .object({ routeBindingId: z.uuid(), sessionId: z.uuid() })
+      .parse(await connect(host));
+    const renewed = z
+      .object({ routeBindingId: z.uuid(), sessionId: z.uuid() })
+      .parse(await connect(host));
+    expect(renewed.routeBindingId).toBe(original.routeBindingId);
+    expect(renewed.sessionId).not.toBe(original.sessionId);
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toHaveLength(1);
+  });
+  it("exposes legacy recovery without rewriting its bytes or contacting the browser", async () => {
+    const host = await setup();
+    const legacy = await seedLegacy(host);
+    expect(await host.harness.callRpc("status", { threadId })).toEqual({
+      binding: null,
+      inspection: null,
+      recovery: { target: frozenTarget, reason: "legacy_manual_reconnect" },
+    });
+    expect(await host.bb.storage.kv.get(bindingKey)).toEqual(legacy);
+    expect(host.harness.sdk.callsTo("plugins.callRpc")).toEqual([]);
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toEqual([]);
+  });
+  it("migrates only an explicit original-target legacy reconnect, preserving the owned tab and conversation", async () => {
+    const host = await setup();
+    const legacy = await seedLegacy(host);
+    const nextSession = randomUUID();
+    host.harness.sdk.stub(
+      "plugins.callRpc",
+      async (input: { method: string; input: unknown }) => {
+        if (input.method === "close") return { state: "closed" };
+        if (input.method === "open") return browserOpenReply(nextSession, input.input);
+        throw new Error("Unexpected browser action during migration");
+      },
+    );
+    const result = await connect(host);
+    expect(result).toMatchObject({
+      version: 2,
+      providerId: "deepseek-web",
+      routeBindingId: expect.any(String),
+      sessionId: nextSession,
+      ...frozenTarget,
+      tabId: legacy.tabId,
+      conversationUrl: legacy.conversationUrl,
+    });
+    expect(await host.bb.storage.kv.get(bindingKey)).toEqual(result);
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toEqual([]);
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.closeTab"),
+    ).toEqual([]);
+  });
+  it("does not migrate a legacy tab showing another conversation or silently replace it", async () => {
+    const host = await setup();
+    const legacy = await seedLegacy(host);
+    host.harness.sdk.stub(
+      "experimental_desktopBrowsers.listTabs",
+      async () => ({
+        tabs: [
+          {
+            tabId: legacy.tabId,
+            threadId,
+            url: "https://chat.deepseek.com/a/chat/s/other",
+            title: "Other",
+            control: null,
+            presentation: "reveal" as const,
+          },
+        ],
+      }),
+    );
+    await expect(connect(host)).rejects.toThrow(/original.*conversation/i);
+    expect(await host.bb.storage.kv.get(bindingKey)).toEqual(legacy);
+    expect(host.harness.sdk.callsTo("plugins.callRpc")).toEqual([]);
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toEqual([]);
+  });
+  it("preserves unsupported records without exposing private fields, closing sessions or selecting another window", async () => {
+    const host = await setup();
+    const unknown = {
+      ...frozenTarget,
+      sessionId: host.sessionId,
+      tabId: "tab-dedicated",
+      conversationUrl: null,
+      futureFormat: "synthetic-private-marker",
+    };
+    await host.bb.storage.kv.set(bindingKey, unknown);
+    const result = await host.harness.callRpc("status", { threadId });
+    expect(result).toEqual({
+      binding: null,
+      inspection: null,
+      recovery: { target: null, reason: "unsupported_binding" },
+    });
+    expect(JSON.stringify(result)).not.toContain("synthetic-private-marker");
+    await expect(connect(host)).rejects.toThrow(/unsupported/i);
+    await expect(
+      host.harness.callRpc("disconnect", { threadId }),
+    ).rejects.toThrow(/unsupported/i);
+    expect(await host.bb.storage.kv.get(bindingKey)).toEqual(unknown);
+    expect(host.harness.sdk.callsTo("plugins.callRpc")).toEqual([]);
+    expect(
+      host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+    ).toEqual([]);
+  });
+  it("does not reuse a completed exchange after explicit release creates a new route with the same window and tab IDs", async () => {
+    const host = await setup();
+    const original = z
+      .object({ routeBindingId: z.uuid() })
+      .parse(await connect(host));
+    const input = {
+      threadId,
+      turnKey,
+      text: "same window and tab, different explicit route",
+    };
+    await host.harness.callRpc("exchange", input);
+    await host.harness.callRpc("disconnect", { threadId });
+    const replacement = z
+      .object({ routeBindingId: z.uuid() })
+      .parse(await connect(host));
+    expect(replacement.routeBindingId).not.toBe(original.routeBindingId);
+    const before = host.harness.sdk.callsTo("plugins.callRpc").length;
+    expect(await host.harness.callRpc("exchange", input)).toMatchObject({
+      status: "blocked",
+    });
+    expect(host.harness.sdk.callsTo("plugins.callRpc")).toHaveLength(before);
+    expect(host.browserRuns()).toBe(1);
+  });
+  it.each([{ id: "other-env" }, { path: "/other-workspace" }])(
+    "does not return a v2 receipt across a same-host workspace change %j",
+    async (change) => {
+      const host = await setup();
+      await connect(host);
+      const input = { threadId, turnKey, text: "workspace-bound receipt" };
+      await host.harness.callRpc("exchange", input);
+      const before = host.harness.sdk.callsTo("plugins.callRpc").length;
+      host.setWorkspace(change);
+      expect(await host.harness.callRpc("exchange", input)).toMatchObject({
+        status: "blocked",
+      });
+      expect(host.harness.sdk.callsTo("plugins.callRpc")).toHaveLength(before);
+      expect(host.browserRuns()).toBe(1);
+    },
+  );
+});
+
+describe("MW2A unsupported v2 records and in-flight context changes", () => {
+  it.each(["version", "providerId", "routeBindingId"])(
+    "does not synthesize missing v2 %s or reinterpret the record as legacy",
+    async (field) => {
+      const host = await setup();
+      const current = z
+        .record(z.string(), z.unknown())
+        .parse(await connect(host));
+      const incomplete = Object.fromEntries(
+        Object.entries(current).filter(([key]) => key !== field),
+      );
+      const key = `bindings/${encodeURIComponent(threadId)}`;
+      await host.bb.storage.kv.set(key, incomplete);
+      const before = host.harness.sdk.callsTo("plugins.callRpc").length;
+      expect(await host.harness.callRpc("status", { threadId })).toEqual({
+        binding: null,
+        inspection: null,
+        recovery: { target: null, reason: "unsupported_binding" },
+      });
+      expect(await host.bb.storage.kv.get(key)).toEqual(incomplete);
+      expect(host.harness.sdk.callsTo("plugins.callRpc")).toHaveLength(before);
+    },
+  );
+  it("withholds a fresh browser reply when the workspace changes while the exchange is pending", async () => {
+    const host = await setup();
+    await connect(host);
+    let release!: (value: { exitCode: number; text: string }) => void;
+    const pending = new Promise<{ exitCode: number; text: string }>(
+      (resolve) => {
+        release = resolve;
+      },
+    );
+    const entered = vi.fn();
+    host.harness.sdk.stub(
+      "plugins.callRpc",
+      async (input: { method: string }) => {
+        if (input.method !== "run")
+          throw new Error("Unexpected browser operation");
+        entered();
+        return pending;
+      },
+    );
+    const exchange = host.harness.callRpc("exchange", {
+      threadId,
+      turnKey,
+      text: "pending workspace receipt",
+    });
+    await vi.waitFor(() => expect(entered).toHaveBeenCalledOnce());
+    host.setWorkspace({ path: "/changed-during-exchange" });
+    release({
+      exitCode: 0,
+      text: JSON.stringify({
+        status: "reply",
+        reply: { kind: "final", text: "synthetic stale response body" },
+        conversationUrl: "https://chat.deepseek.com/a/chat/s/preserved",
+      }),
+    });
+    const result = await exchange;
+    expect(result).toMatchObject({ status: "blocked" });
+    expect(JSON.stringify(result)).not.toContain(
+      "synthetic stale response body",
+    );
+    const keys = await host.bb.storage.kv.list(
+      `exchanges/${encodeURIComponent(threadId)}/`,
+    );
+    expect(keys).toHaveLength(1);
+    expect(
+      JSON.stringify(await host.bb.storage.kv.get(keys[0]!)),
+    ).not.toContain("synthetic stale response body");
+    expect(
+      await host.bb.storage.kv.get(`bindings/${encodeURIComponent(threadId)}`),
+    ).toMatchObject({ conversationUrl: null });
+  });
+});
+
+describe("MW2A cached v2 receipt post-await scope", () => {
+  it.each(["provider", "host", "route"])(
+    "revalidates %s after the actual cached journal read resumes",
+    async (change) => {
+      const host = await setup();
+      await connect(host);
+      const input = {
+        threadId,
+        turnKey,
+        text: "pause actual valid v2 cached receipt",
+      };
+      await host.harness.callRpc("exchange", input);
+      const receiptKey = `exchanges/${encodeURIComponent(threadId)}/${turnKey}/${createHash("sha256").update(input.text).digest("hex")}`;
+      const routeKey = `bindings/${encodeURIComponent(threadId)}`;
+      const originalGet = host.bb.storage.kv.get;
+      const previousReceipt = await originalGet<unknown>(receiptKey);
+      const beforeBrowserCalls =
+        host.harness.sdk.callsTo("plugins.callRpc").length;
+      let release!: () => void;
+      const pause = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const entered = vi.fn();
+      let hold = true;
+      const read = vi
+        .spyOn(host.bb.storage.kv, "get")
+        .mockImplementation(async <T>(key: string) => {
+          const value = await originalGet<T>(key);
+          if (key === receiptKey && hold) {
+            hold = false;
+            entered();
+            await pause;
+          }
+          return value;
+        });
+      const outcome = host.harness.callRpc("exchange", input).then(
+        (value) => ({ kind: "value" as const, value }),
+        (error: unknown) => ({ kind: "error" as const, error }),
+      );
+      try {
+        await vi.waitFor(() => expect(entered).toHaveBeenCalledOnce());
+        if (change === "provider") host.setProvider("codex");
+        else if (change === "host")
+          host.setWorkspace({ hostId: "host-after-journal-await" });
+        else {
+          const route = z
+            .record(z.string(), z.unknown())
+            .parse(await originalGet<unknown>(routeKey));
+          await host.bb.storage.kv.set(routeKey, {
+            ...route,
+            routeBindingId: randomUUID(),
+          });
+        }
+        release();
+        const result = await outcome;
+        if (change === "provider")
+          expect(result).toMatchObject({
+            kind: "error",
+            error: expect.objectContaining({
+              message: expect.stringMatching(/provider/i),
+            }),
+          });
+        else
+          expect(result).toMatchObject({
+            kind: "value",
+            value: { status: "blocked" },
+          });
+        expect(JSON.stringify(result)).not.toContain("Web result");
+        expect(await originalGet<unknown>(receiptKey)).toEqual(previousReceipt);
+        expect(host.harness.sdk.callsTo("plugins.callRpc")).toHaveLength(
+          beforeBrowserCalls,
+        );
+        expect(host.browserRuns()).toBe(1);
+      } finally {
+        release();
+        read.mockRestore();
+      }
+    },
+  );
+});
+
+
+describe("MW2A cached action receipt post-await scope", () => {
+  it.each(["provider", "host", "path"])(
+    "refuses %s changes while an actual completed action receipt is read",
+    async (change) => {
+      const host = await setup();
+      const input = {
+        threadId,
+        turnKey,
+        actions: [{ id: "paused-action", kind: "read", path: "file" }],
+      };
+      await host.harness.callRpc("execute", input);
+      const key = `actions/${encodeURIComponent(threadId)}/${turnKey}/paused-action`;
+      const originalGet = host.bb.storage.kv.get;
+      const receipt = await originalGet<unknown>(key);
+      let release!: () => void;
+      const pause = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let hold = true;
+      const entered = vi.fn();
+      const read = vi
+        .spyOn(host.bb.storage.kv, "get")
+        .mockImplementation(async <T>(requested: string) => {
+          const value = await originalGet<T>(requested);
+          if (requested === key && hold) {
+            hold = false;
+            entered();
+            await pause;
+          }
+          return value;
+        });
+      const outcome = host.harness.callRpc("execute", input).then(
+        (value) => ({ kind: "value" as const, value }),
+        (error: unknown) => ({ kind: "error" as const, error }),
+      );
+      try {
+        await vi.waitFor(() => expect(entered).toHaveBeenCalledOnce());
+        if (change === "provider") host.setProvider("codex");
+        else if (change === "host") host.setWorkspace({ hostId: "changed-host" });
+        else host.setWorkspace({ path: "/changed-path" });
+        release();
+        expect(await outcome).toMatchObject({
+          kind: "error",
+          error: expect.objectContaining({
+            message: expect.stringMatching(/provider|workspace/i),
+          }),
+        });
+        expect(await originalGet<unknown>(key)).toEqual(receipt);
+        expect(host.harness.experimental_hostRpcCalls).toHaveLength(1);
+        expect(host.harness.pendingInteractions).toEqual([]);
+      } finally {
+        release();
+        read.mockRestore();
+      }
+    },
+  );
+});
+
+
+describe("MW2A Browser Automation reply identity", () => {
+  it.each(["thread", "host", "generation", "tab"])(
+    "preserves the prior route when a well-formed open reply has another %s identity",
+    async (change) => {
+      const host = await setup();
+      await connect(host);
+      const key = `bindings/${encodeURIComponent(threadId)}`;
+      const previous = await host.bb.storage.kv.get<unknown>(key);
+      host.harness.sdk.stub("plugins.callRpc", async (input: { method: string }) => {
+        if (input.method === "close") return { state: "closed" };
+        if (input.method !== "open") throw new Error("Unexpected operation");
+        return {
+          id: randomUUID(),
+          threadId: change === "thread" ? "another-thread" : threadId,
+          hostId: change === "host" ? "another-host" : frozenTarget.hostId,
+          backend: "desktop",
+          state: "ready",
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 60_000,
+          desktopTarget: {
+            ...frozenTarget,
+            generation: change === "generation" ? "another-generation" : frozenTarget.generation,
+            tabId: change === "tab" ? "another-tab" : "tab-dedicated",
+          },
+        };
+      });
+      await expect(connect(host)).rejects.toThrow(/session|target|identity|thread|generation|host|tab/i);
+      expect(await host.bb.storage.kv.get<unknown>(key)).toEqual(previous);
+      expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab")).toHaveLength(1);
+      expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.closeTab")).toEqual([]);
+    },
+  );
+});
+
+
+describe("MW2A connect cancellation during final workspace validation", () => {
+  it.each([false, true])("preserves binding state after aborting the final workspace await (reconnect %s)", async (reconnect) => {
+    const host = await setup();
+    if (reconnect) await connect(host);
+    const key = `bindings/${encodeURIComponent(threadId)}`;
+    const previous = await host.bb.storage.kv.get<unknown>(key);
+    let release!: () => void;
+    const pause = new Promise<void>((resolve) => { release = resolve; });
+    const entered = vi.fn();
+    let reads = 0;
+    host.harness.sdk.stub("environments.get", async () => {
+      if (++reads === 2) { entered(); await pause; }
+      return { id: "env-workspace", hostId: "host-workspace", path: "/workspace", status: "ready" };
+    });
+    const controller = new AbortController();
+    const outcome = host.harness.callRpc("connect", { threadId, target: frozenTarget }, { signal: controller.signal }).then(
+      (value) => ({ kind: "value" as const, value }),
+      (error: unknown) => ({ kind: "error" as const, error }),
+    );
+    try {
+      await vi.waitFor(() => expect(entered).toHaveBeenCalledOnce());
+      const opens = host.harness.sdk.callsTo("plugins.callRpc").filter(([input]) => z.object({ method: z.string() }).parse(input).method === "open");
+      expect(opens).toHaveLength(reconnect ? 2 : 1);
+      controller.abort();
+      release();
+      const result = await outcome;
+      expect(await host.bb.storage.kv.get<unknown>(key)).toEqual(previous);
+      expect(result).toMatchObject({ kind: "error", error: expect.objectContaining({ message: expect.stringMatching(/abort/i) }) });
+    } finally { release(); }
+  });
+});
+
+
+it("fails closed against an older strict Browser Automation plugin without retrying unguarded", async () => {
+  const host = await setup();
+  const legacyOpen = z.object({
+    threadId: z.string().min(1).max(160),
+    selection: z.object({
+      backend: z.literal("desktop"),
+      hostId: z.string().min(1).max(160),
+      instanceId: z.string().min(1).max(160),
+      tabId: z.string().min(1).max(160).optional(),
+    }).strict(),
+  }).strict();
+  host.harness.sdk.stub("plugins.callRpc", async (input: { method: string; input: unknown }) => {
+    if (input.method !== "open") throw new Error("Unexpected legacy operation");
+    legacyOpen.parse(input.input);
+    throw new Error("An incompatible guarded request must never reach old admission");
+  });
+  await expect(connect(host)).rejects.toThrow(/expectedGeneration|Unrecognized key/i);
+  expect(host.harness.sdk.callsTo("plugins.callRpc")).toHaveLength(1);
+  expect(host.harness.sdk.callsTo("plugins.callRpc")[0]).toMatchObject([{ method: "open", input: { selection: { expectedGeneration: "generation-one" } } }]);
+  expect(await host.bb.storage.kv.get(`bindings/${encodeURIComponent(threadId)}`)).toBeUndefined();
+  expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.closeTab")).toEqual([[{ ...frozenTarget, threadId, tabId: "tab-dedicated" }]]);
+});
+
+
+describe("MW2A admitted session cleanup before binding publication", () => {
+  it.each([
+    { reconnect: false, failure: "abort" },
+    { reconnect: true, failure: "abort" },
+    { reconnect: false, failure: "provider" },
+    { reconnect: true, failure: "provider" },
+    { reconnect: false, failure: "host" },
+    { reconnect: true, failure: "host" },
+    { reconnect: false, failure: "write" },
+    { reconnect: true, failure: "write" },
+  ])("closes only the admitted new session after $failure (reconnect $reconnect)", async ({ reconnect, failure }) => {
+    const host = await setup();
+    if (reconnect) await connect(host);
+    const key = `bindings/${encodeURIComponent(threadId)}`;
+    const previous = await host.bb.storage.kv.get<unknown>(key);
+    const journalKey = `exchanges/${encodeURIComponent(threadId)}/preserved-cleanup-receipt`;
+    const journal = { previousReceipt: "preserve byte-for-byte" };
+    await host.bb.storage.kv.set(journalKey, journal);
+    const nextSession = randomUUID();
+    const live = new Set<string>();
+    const closes: { id: string; signal: AbortSignal | undefined; abortedAtCall: boolean | undefined }[] = [];
+    let opened: ReturnType<typeof browserOpenReply> | undefined;
+    const controller = new AbortController();
+    let release!: () => void;
+    const pause = new Promise<void>((resolve) => { release = resolve; });
+    const entered = vi.fn();
+    if (failure === "abort") {
+      let reads = 0;
+      host.harness.sdk.stub("environments.get", async () => {
+        if (++reads === 2) { entered(); await pause; }
+        return { id: "env-workspace", hostId: "host-workspace", path: "/workspace", status: "ready" };
+      });
+    }
+    host.harness.sdk.stub("plugins.callRpc", async (input: { method: string; input: unknown; signal?: AbortSignal }) => {
+      if (input.method === "close") {
+        const { sessionId } = z.object({ threadId: z.literal(threadId), sessionId: z.uuid() }).parse(input.input);
+        closes.push({ id: sessionId, signal: input.signal, abortedAtCall: input.signal?.aborted });
+        live.delete(sessionId);
+        return { state: "closed" };
+      }
+      if (input.method !== "open") throw new Error("Unexpected cleanup test operation");
+      opened = browserOpenReply(nextSession, input.input);
+      live.add(nextSession);
+      if (failure === "provider") host.setProvider("codex");
+      if (failure === "host") host.setWorkspace({ hostId: "changed-after-admission" });
+      return opened;
+    });
+    const originalSet = host.bb.storage.kv.set;
+    const writes = vi.spyOn(host.bb.storage.kv, "set").mockImplementation(async (requested: string, value: unknown) => {
+      if (failure === "write" && requested === key) throw new Error("Synthetic binding commit failure");
+      await originalSet(requested, value);
+    });
+    const outcome = host.harness.callRpc("connect", { threadId, target: frozenTarget }, { signal: controller.signal }).then(
+      (value) => ({ kind: "value" as const, value }),
+      (error: unknown) => ({ kind: "error" as const, error }),
+    );
+    try {
+      if (failure === "abort") {
+        await vi.waitFor(() => expect(entered).toHaveBeenCalledOnce());
+        expect(live.has(nextSession)).toBe(true);
+        controller.abort();
+        release();
+      }
+      expect(await outcome).toMatchObject({ kind: "error" });
+      expect(opened).toMatchObject({ id: nextSession, threadId, hostId: frozenTarget.hostId, backend: "desktop", state: "ready", desktopTarget: { ...frozenTarget, tabId: "tab-dedicated" } });
+      expect(await host.bb.storage.kv.get<unknown>(key)).toEqual(previous);
+      expect(await host.bb.storage.kv.get(journalKey)).toEqual(journal);
+      expect(live.has(nextSession)).toBe(false);
+      expect(closes.map((entry) => entry.id)).toEqual(reconnect ? [host.sessionId, nextSession] : [nextSession]);
+      const cleanup = closes.find((entry) => entry.id === nextSession);
+      expect(cleanup?.signal).toBeInstanceOf(AbortSignal);
+      expect(cleanup?.abortedAtCall).toBe(false);
+      expect(cleanup?.signal).not.toBe(controller.signal);
+      expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab")).toHaveLength(1);
+      expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.closeTab")).toEqual(reconnect ? [] : [[{ ...frozenTarget, threadId, tabId: "tab-dedicated" }]]);
+    } finally { release(); writes.mockRestore(); }
+  });
+
+  it("does not close an arbitrary foreign session ID from a rejected admission reply", async () => {
+    const host = await setup();
+    await connect(host);
+    const key = `bindings/${encodeURIComponent(threadId)}`;
+    const previous = await host.bb.storage.kv.get<unknown>(key);
+    const foreign = randomUUID();
+    const closed: string[] = [];
+    host.harness.sdk.stub("plugins.callRpc", async (input: { method: string; input: unknown }) => {
+      if (input.method === "close") {
+        closed.push(z.object({ sessionId: z.uuid() }).parse(input.input).sessionId);
+        return { state: "closed" };
+      }
+      if (input.method !== "open") throw new Error("Unexpected foreign admission operation");
+      return { ...browserOpenReply(foreign, input.input), threadId: "foreign-thread" };
+    });
+    await expect(connect(host)).rejects.toThrow(/identity|thread/);
+    expect(closed).toEqual([host.sessionId]);
+    expect(closed).not.toContain(foreign);
+    expect(await host.bb.storage.kv.get<unknown>(key)).toEqual(previous);
+    expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.closeTab")).toEqual([]);
+  });
+
+  it("reports unconfirmed cleanup while preserving the original route when the admitted-session close fails", async () => {
+    const host = await setup();
+    await connect(host);
+    const key = `bindings/${encodeURIComponent(threadId)}`;
+    const previous = await host.bb.storage.kv.get<unknown>(key);
+    const nextSession = randomUUID();
+    const closed: string[] = [];
+    host.harness.sdk.stub("plugins.callRpc", async (input: { method: string; input: unknown; signal?: AbortSignal }) => {
+      if (input.method === "close") {
+        const id = z.object({ sessionId: z.uuid() }).parse(input.input).sessionId;
+        closed.push(id);
+        if (id === nextSession) {
+          expect(input.signal?.aborted).toBe(false);
+          throw new Error("Synthetic cleanup unavailable");
+        }
+        return { state: "closed" };
+      }
+      if (input.method !== "open") throw new Error("Unexpected unconfirmed cleanup operation");
+      const reply = browserOpenReply(nextSession, input.input);
+      host.setWorkspace({ hostId: "changed-after-admission" });
+      return reply;
+    });
+    await expect(connect(host)).rejects.toThrow(/cleanup.*confirm|confirm.*cleanup/i);
+    expect(closed).toEqual([host.sessionId, nextSession]);
+    expect(await host.bb.storage.kv.get<unknown>(key)).toEqual(previous);
+    expect(host.harness.sdk.callsTo("experimental_desktopBrowsers.closeTab")).toEqual([]);
   });
 });

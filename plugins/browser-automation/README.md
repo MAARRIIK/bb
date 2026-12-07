@@ -102,7 +102,7 @@ Desktop sessions attach to an existing browser and do not change its launch flag
 
 Choose both the backend and its host explicitly. There is no silent fallback or
 profile migration. Find desktop instances through BB's core desktop-browser
-CLI/SDK discovery. The selected instance's generation is resolved on opening.
+CLI/SDK discovery. Without an explicit generation guard, the selected instance's generation is resolved on opening.
 
 ```sh
 bb browser-automation open --backend local --headless --machine <host-id> --json
@@ -281,3 +281,17 @@ Build with a current BB CLI: an older installed CLI can successfully bundle the
 sources while stamping old SDK metadata. Inspect `dist/*.meta.json` before any
 future installation or distribution. Generated bundles and declarations are
 ignored. No plugin installation or live core is needed for these checks.
+
+
+Desktop callers that freeze a selected AI IDE window can pass
+`open.selection.expectedGeneration` or CLI `open --generation <generation>`.
+A mismatch is rejected before creating a tab, acquiring browser control, opening
+the host runtime, or persisting a session. The scoped generation is preserved
+through admission and checked again with the thread-owned tab and control lease
+after asynchronous opening. A guarded successful `open` returns a transient
+`desktopTarget: {hostId, instanceId, generation, tabId}` admission snapshot.
+It is not stored in ordinary session/list/status responses and does not prove a
+website account or future liveness. Omitted generation retains legacy opening
+against the currently registered instance. A guarded caller must fail closed
+against an older plugin that does not support this field; never retry unguarded.
+All AI IDE windows currently share the desktop browser cookie jar.

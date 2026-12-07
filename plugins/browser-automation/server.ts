@@ -238,6 +238,25 @@ export default async function browserAutomationPlugin(bb: BbPluginApi) {
       throw new Error(
         "Browser session limit reached; close an existing session",
       );
+    const guardedSelection =
+      input.selection.backend === "desktop" &&
+      input.selection.expectedGeneration !== undefined
+        ? input.selection
+        : null;
+    const guardedInstance = guardedSelection
+      ? (await desktop.listInstances({ hostId: guardedSelection.hostId }))
+          .instances.find(
+            (candidate) =>
+              candidate.hostId === guardedSelection.hostId &&
+              candidate.instanceId === guardedSelection.instanceId &&
+              candidate.generation === guardedSelection.expectedGeneration,
+          )
+      : null;
+    if (guardedSelection && !guardedInstance)
+      throw new Error(
+        "The selected desktop target generation changed or is unavailable; choose the window explicitly again",
+      );
+    signal.throwIfAborted();
     const now = Date.now();
     const session: Session = {
       id: randomUUID(),
@@ -268,9 +287,9 @@ export default async function browserAutomationPlugin(bb: BbPluginApi) {
     try {
       if (input.selection.backend === "desktop") {
         const selection = input.selection;
-        const { instances } = await desktop.listInstances({
-          hostId: selection.hostId,
-        });
+        const { instances } = guardedInstance
+          ? { instances: [guardedInstance] }
+          : await desktop.listInstances({ hostId: selection.hostId });
         const instance = instances.find(
           (candidate) => candidate.instanceId === selection.instanceId,
         );
@@ -281,7 +300,7 @@ export default async function browserAutomationPlugin(bb: BbPluginApi) {
         const scope = {
           hostId: selection.hostId,
           instanceId: instance.instanceId,
-          generation: instance.generation,
+          generation: selection.expectedGeneration ?? instance.generation,
           threadId: input.threadId,
         };
         let tabId = selection.tabId;
@@ -370,6 +389,40 @@ export default async function browserAutomationPlugin(bb: BbPluginApi) {
             },
           }),
         );
+      }
+      if (guardedSelection && record.desktop) {
+        const target = record.desktop;
+        const { instances } = await desktop.listInstances({ hostId: target.hostId });
+        if (!instances.some(
+          (candidate) =>
+            candidate.hostId === target.hostId &&
+            candidate.instanceId === target.instanceId &&
+            candidate.generation === target.generation,
+        ))
+          throw new Error("The desktop target generation changed while opening the session");
+        const { tabs } = await desktop.listTabs({
+          hostId: target.hostId,
+          instanceId: target.instanceId,
+          generation: target.generation,
+          threadId: target.threadId,
+        });
+        signal.throwIfAborted();
+        if (!tabs.some(
+          (tab) =>
+            tab.tabId === target.tabId &&
+            tab.threadId === input.threadId &&
+            tab.control?.leaseId === target.leaseId,
+        ) || session.state !== "ready")
+          throw new Error("The opened desktop target no longer belongs to this thread and lease");
+        return {
+          ...session,
+          desktopTarget: {
+            hostId: target.hostId,
+            instanceId: target.instanceId,
+            generation: target.generation,
+            tabId: target.tabId,
+          },
+        };
       }
       return session;
     } catch (error) {

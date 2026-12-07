@@ -293,3 +293,18 @@ describe("CLI boundaries", () => {
     });
   });
 });
+
+
+it("carries an explicit desktop generation and keeps omission meaningful", async () => {
+  const { requestFor, invoke, execute } = cli();
+  const args = ["open", "--backend", "desktop", "--machine", "host", "--desktop", "window"];
+  const guarded = await requestFor([...args, "--generation", "frozen-generation"]);
+  expect(guarded.input.selection).toEqual({ backend: "desktop", hostId: "host", instanceId: "window", expectedGeneration: "frozen-generation" });
+  expect(rpcContract.open.input.safeParse(guarded.input).success).toBe(true);
+  const legacy = await requestFor(args);
+  expect(legacy.input.selection).toEqual({ backend: "desktop", hostId: "host", instanceId: "window" });
+  const invalid = await invoke(["open", "--backend", "local", "--machine", "host", "--headless", "--generation", "frozen-generation"]);
+  expect(invalid.exitCode).toBe(1);
+  expect(execute).toHaveBeenCalledTimes(2);
+  expect(rpcContract.open.input.safeParse({ threadId: "thread", selection: { backend: "local", hostId: "host", expectedGeneration: "generation" } }).success).toBe(false);
+});

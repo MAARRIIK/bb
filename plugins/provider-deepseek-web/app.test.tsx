@@ -5,7 +5,16 @@ import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 
 const app = await loadPluginApp(() => import("./app"));
 afterEach(cleanup);
+const manualTarget = {
+  hostId: "host_1",
+  instanceId: "desktop_1",
+  generation: "generation_1",
+};
 const binding = {
+  version: 2,
+  providerId: "deepseek-web",
+  routeBindingId: "33333333-3333-4333-8333-333333333333",
+  conversationUrl: null,
   sessionId: "22222222-2222-4222-8222-222222222222",
   hostId: "host_1",
   instanceId: "desktop_1",
@@ -24,10 +33,10 @@ describe("DeepSeek browser setup", () => {
       {
         interfaceLanguage: "ru",
         rpc: {
-          desktops: () => [{ id: "desktop_1", label: "Laptop browser" }],
+          desktops: () => [{ target: manualTarget, label: "Laptop window" }],
           status: () => {
             if (inspectionFails) throw new Error("Browser control expired.");
-            return { binding, inspection: null };
+            return { binding, inspection: null, recovery: null };
           },
           connect,
           disconnect,
@@ -38,9 +47,9 @@ describe("DeepSeek browser setup", () => {
       name: "Подключить снова",
     });
     expect(reconnect.hasAttribute("disabled")).toBe(false);
-    expect(
-      slot.getByLabelText("Браузер на компьютере").hasAttribute("disabled"),
-    ).toBe(true);
+    expect(slot.getByLabelText("Окно AI IDE").hasAttribute("disabled")).toBe(
+      true,
+    );
     inspectionFails = true;
     fireEvent.click(slot.getByRole("button", { name: "Обновить статус" }));
     await slot.findByText("Browser control expired.");
@@ -50,7 +59,7 @@ describe("DeepSeek browser setup", () => {
     await waitFor(() =>
       expect(connect).toHaveBeenCalledExactlyOnceWith({
         threadId: "thr_test",
-        instanceId: "desktop_1",
+        target: manualTarget,
       }),
     );
     await waitFor(() => expect(slot.queryByRole("alert")).toBeNull());
@@ -73,9 +82,10 @@ describe("DeepSeek browser setup", () => {
       {
         interfaceLanguage: "ru",
         rpc: {
-          desktops: () => [{ id: "desktop_1", label: "Laptop browser" }],
+          desktops: () => [{ target: manualTarget, label: "Laptop window" }],
           status: () => ({
             binding: connected ? binding : null,
+            recovery: null,
             inspection: connected
               ? {
                   status: "ready",
@@ -89,20 +99,20 @@ describe("DeepSeek browser setup", () => {
         },
       },
     );
-    await slot.findByRole("option", { name: "Laptop browser" });
+    await slot.findByRole("option", { name: "Laptop window" });
     expect(connect).not.toHaveBeenCalled();
     const open = slot.getByRole("button", {
       name: "Открыть браузер и подключить",
     });
     expect(open.hasAttribute("disabled")).toBe(true);
-    fireEvent.change(slot.getByLabelText("Браузер на компьютере"), {
-      target: { value: "desktop_1" },
+    fireEvent.change(slot.getByLabelText("Окно AI IDE"), {
+      target: { value: JSON.stringify(manualTarget) },
     });
     fireEvent.click(open);
     await slot.findByText("Website detected");
     expect(connect).toHaveBeenCalledExactlyOnceWith({
       threadId: "thr_test",
-      instanceId: "desktop_1",
+      target: manualTarget,
     });
     expect(slot.getByRole("status").textContent).toContain(
       "Это ещё не подтверждает авторизацию.",
@@ -122,7 +132,7 @@ describe("DeepSeek browser setup", () => {
     );
     await waitFor(() =>
       expect(slot.getByRole("status").textContent).toContain(
-        "Первый запрос сам откроет отдельную вкладку DeepSeek",
+        "Выберите окно AI IDE",
       ),
     );
     expect(disconnect).toHaveBeenCalledExactlyOnceWith({
@@ -206,5 +216,143 @@ describe("workspace action approval", () => {
     fireEvent.click(slot.getByRole("button", { name: "Отмена" }));
     await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
     expect(submit).not.toHaveBeenCalled();
+  });
+});
+
+describe("explicit frozen manual route recovery", () => {
+  it("does not silently retarget a selected window when refreshing returns a newer generation", async () => {
+    let generation = manualTarget.generation;
+    let connected = false;
+    const connect = vi.fn(() => {
+      connected = true;
+      return { ...binding, generation };
+    });
+    const slot = renderSlot(
+      app.threadPanelActions[0]!,
+      { threadId: "thr_test", environment: null, params: null },
+      {
+        interfaceLanguage: "ru",
+        rpc: {
+          desktops: () => [
+            {
+              target: { ...manualTarget, generation },
+              label: "Selected window",
+            },
+          ],
+          status: () => ({
+            binding: connected ? { ...binding, generation } : null,
+            inspection: null,
+            recovery: null,
+          }),
+          connect,
+          disconnect: vi.fn(() => null),
+        },
+      },
+    );
+    await slot.findByRole("option", { name: "Selected window" });
+    fireEvent.change(slot.getByLabelText("Окно AI IDE"), {
+      target: { value: JSON.stringify(manualTarget) },
+    });
+    const open = slot.getByRole("button", {
+      name: "Открыть браузер и подключить",
+    });
+    expect(open.hasAttribute("disabled")).toBe(false);
+    generation = "new-generation";
+    fireEvent.click(slot.getByRole("button", { name: "Обновить статус" }));
+    await waitFor(() => expect(open.hasAttribute("disabled")).toBe(true));
+    fireEvent.click(open);
+    expect(connect).not.toHaveBeenCalled();
+    const nextTarget = { ...manualTarget, generation };
+    fireEvent.change(slot.getByLabelText("Окно AI IDE"), {
+      target: { value: JSON.stringify(nextTarget) },
+    });
+    fireEvent.click(open);
+    await waitFor(() =>
+      expect(connect).toHaveBeenCalledExactlyOnceWith({
+        threadId: "thr_test",
+        target: nextTarget,
+      }),
+    );
+  });
+  it("shows legacy recovery and reconnects only its original target after an explicit click", async () => {
+    let migrated = false;
+    const connect = vi.fn(() => {
+      migrated = true;
+      return binding;
+    });
+    const disconnect = vi.fn(() => null);
+    const slot = renderSlot(
+      app.threadPanelActions[0]!,
+      { threadId: "thr_test", environment: null, params: null },
+      {
+        interfaceLanguage: "ru",
+        rpc: {
+          desktops: () => [{ target: manualTarget, label: "Original window" }],
+          status: () =>
+            migrated
+              ? { binding, inspection: null, recovery: null }
+              : {
+                  binding: null,
+                  inspection: null,
+                  recovery: {
+                    target: manualTarget,
+                    reason: "legacy_manual_reconnect",
+                  },
+                },
+          connect,
+          disconnect,
+        },
+      },
+    );
+    await slot.findByText(/исходному окну AI IDE/);
+    expect(connect).not.toHaveBeenCalled();
+    expect(slot.getByLabelText("Окно AI IDE").hasAttribute("disabled")).toBe(
+      true,
+    );
+    fireEvent.click(slot.getByRole("button", { name: "Подключить снова" }));
+    await waitFor(() =>
+      expect(connect).toHaveBeenCalledExactlyOnceWith({
+        threadId: "thr_test",
+        target: manualTarget,
+      }),
+    );
+    expect(disconnect).not.toHaveBeenCalled();
+  });
+  it("does not choose or delete a target for an unsupported saved binding", async () => {
+    const connect = vi.fn();
+    const disconnect = vi.fn();
+    const slot = renderSlot(
+      app.threadPanelActions[0]!,
+      { threadId: "thr_test", environment: null, params: null },
+      {
+        interfaceLanguage: "ru",
+        rpc: {
+          desktops: () => [{ target: manualTarget, label: "Available window" }],
+          status: () => ({
+            binding: null,
+            inspection: null,
+            recovery: { target: null, reason: "unsupported_binding" },
+          }),
+          connect,
+          disconnect,
+        },
+      },
+    );
+    await slot.findByText(/неподдерживаемый формат/);
+    expect(slot.getByLabelText("Окно AI IDE").hasAttribute("disabled")).toBe(
+      true,
+    );
+    expect(
+      slot
+        .getByRole("button", { name: "Подключить снова" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(
+      slot
+        .getByRole("button", { name: "Освободить подключение браузера" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(connect).not.toHaveBeenCalled();
+    expect(disconnect).not.toHaveBeenCalled();
   });
 });

@@ -119,3 +119,17 @@ there and verifies its provenance and digest; it needs npm, network access, and
 Chrome on that host, and can take a minute. Later opens reuse the verified
 install offline. The exact pin and Chrome setup are documented in the plugin
 README. Cloud browsers and arbitrary CDP endpoints are unsupported.
+
+
+Desktop callers that freeze a selected AI IDE window can pass
+`open.selection.expectedGeneration` or CLI `open --generation <generation>`.
+A mismatch is rejected before creating a tab, acquiring browser control, opening
+the host runtime, or persisting a session. The scoped generation is preserved
+through admission and checked again with the thread-owned tab and control lease
+after asynchronous opening. A guarded successful `open` returns a transient
+`desktopTarget: {hostId, instanceId, generation, tabId}` admission snapshot.
+It is not stored in ordinary session/list/status responses and does not prove a
+website account or future liveness. Omitted generation retains legacy opening
+against the currently registered instance. A guarded caller must fail closed
+against an older plugin that does not support this field; never retry unguarded.
+All AI IDE windows currently share the desktop browser cookie jar.

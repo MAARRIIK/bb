@@ -4,7 +4,7 @@ DeepSeek Web runs a BB coding thread through `https://chat.deepseek.com/`, using
 
 ## Connect a thread
 
-Select **DeepSeek Web → Website current model** when creating a thread or in an existing thread. On the first request, BB opens a separate dedicated DeepSeek tab automatically if exactly one desktop browser is connected on the workspace host. Existing threads keep their own tabs and website conversations. Complete sign-in manually if requested; account access is shared by the browser profile, while each BB thread has a separate chat.
+Select **DeepSeek Web → Website current model** when creating a thread or in an existing thread, then choose an AI IDE window in the DeepSeek Web panel and connect explicitly. An unbound exchange is blocked even when only one window is available. The selected host, window and generation are frozen in the request; BB does not choose a newer generation or another window. Existing threads keep their own dedicated tabs and conversations. Complete sign-in manually if requested. AI IDE windows share website sessions; separate tabs do not isolate website accounts.
 
 If no desktop is connected, or several are available, choose one explicitly:
 
@@ -47,7 +47,7 @@ The CLI uses the current BB thread by default. Pass `--thread <thread-id>` to se
 
 ```sh
 bb deepseek-web desktops --thread thr_example
-bb deepseek-web connect --thread thr_example --desktop desktop_instance_id
+bb deepseek-web connect --thread thr_example --host host_id --desktop window_instance_id --generation window_generation
 bb deepseek-web status --thread thr_example
 bb deepseek-web disconnect --thread thr_example
 ```
@@ -56,10 +56,21 @@ The execution commands are `bb deepseek-web exchange --thread <id> --turn <uuid>
 
 The blocking `execute` RPC remains available for quick calls with a 75-second limit. Prefer the async jobs for writes and commands that may wait longer for approval. The native execute tool starts, polls, and cancels async jobs. Async RPC methods `executionStart`, `executionStatus`, and `executionCancel` return `running`, `completed` with results, `failed` with an error, or `cancelled`.
 
-The typed RPC contract lives in `src/contracts.ts`. `desktops`, `connect`, `status`, and `disconnect` take the BB `threadId`; `connect` also takes the chosen `instanceId`. `exchange`, `execute`, and `executionStart` take validated turn keys and actions; `executionStatus` and `executionCancel` take the `threadId` and request UUID. The same approvals apply when actions are initiated programmatically. If release cannot reach an old host, cleanup may need to be confirmed before release can finish; do not force-forget that binding.
+The typed RPC contract lives in `src/contracts.ts`. `desktops`, `connect`, `status`, and `disconnect` take the BB `threadId`; `connect` also takes the frozen `target: { hostId, instanceId, generation }`. `exchange`, `execute`, and `executionStart` take validated turn keys and actions; `executionStatus` and `executionCancel` take the `threadId` and request UUID. The same approvals apply when actions are initiated programmatically. If release cannot reach an old host, cleanup may need to be confirmed before release can finish; do not force-forget that binding.
 
-The CLI and RPC `exchange` use the same first-request connection rule as the provider. With no binding and zero or multiple desktop browsers, they return `blocked` with setup guidance without submitting a website message. `status` and workspace execution never create a connection. Existing stale or disconnected bindings still require explicit recovery; auto-connect does not replace them.
+The provider, CLI and RPC `exchange` all require an explicitly connected route. With no valid route they return `blocked` without opening a window or submitting a website message, including when a single window is available. `status` and workspace execution never create a connection. Legacy or stale bindings require explicit recovery; no route is replaced automatically.
 
 Status reads do not reserve the workspace-action lock. While another operation
 is active, a status reply can contain the existing binding with no inspection;
 it does not claim that the website is ready.
+
+
+## Explicit route identity and recovery
+
+`desktops` returns each window's `{ target: { hostId, instanceId, generation }, label }`. RPC `connect` accepts `{ threadId, target }`; the CLI uses `--host`, `--desktop` and `--generation` from that exact snapshot. Connect and release require an original client caller, including through the CLI route. A missing caller in direct legacy CLI contexts is unknown and is refused for manual connection changes.
+
+New bindings have `version: 2`, a server-created `routeBindingId`, the actual DeepSeek provider, the frozen target, dedicated tab, automation session and conversation URL. This is a route identity, not a website account or quota assertion. An explicit same-route reconnect can renew the automation session while retaining the route and conversation. A target change requires explicit release and selection again.
+
+Status includes `recovery: null` or `{ target, reason }`. `legacy_manual_reconnect` exposes only the older connection's original target; reconnect explicitly to that same owned tab and restore its original conversation before migration. `unsupported_binding` has no target and preserves the unsupported bytes without dispatching or deleting them. Reads never migrate a binding. Legacy or mismatched exchange/action receipts are retained without returning their bodies or replaying effects. Current receipts are checked against the provider, route and workspace before return; provider changes during workspace approval are refused.
+
+Release closes automation and removes a supported route only on explicit client action. It is not website logout and does not clear the shared website sessions. Automatic passwords, credential storage, account isolation and private authentication realms are not implemented here.

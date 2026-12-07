@@ -3,6 +3,14 @@ import { z } from "zod";
 
 export const idSchema = z.string().min(1).max(160);
 export const sessionIdSchema = z.string().uuid();
+export const desktopTargetSchema = z
+  .object({
+    hostId: idSchema,
+    instanceId: idSchema,
+    generation: idSchema,
+    tabId: idSchema,
+  })
+  .strict();
 export const sessionSchema = z
   .object({
     id: sessionIdSchema,
@@ -12,6 +20,7 @@ export const sessionSchema = z
     state: z.enum(["ready", "stopped", "closed"]),
     createdAt: z.number().int(),
     expiresAt: z.number().int(),
+    desktopTarget: desktopTargetSchema.optional(),
   })
   .strict();
 export type Session = z.infer<typeof sessionSchema>;
@@ -23,6 +32,7 @@ export const selectionSchema = z.discriminatedUnion("backend", [
       hostId: idSchema,
       instanceId: idSchema,
       tabId: idSchema.optional(),
+      expectedGeneration: idSchema.optional(),
     })
     .strict(),
 ]);
