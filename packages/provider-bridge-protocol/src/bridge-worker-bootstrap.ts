@@ -14,6 +14,8 @@ import {
   type ProviderBridgeEntry,
 } from "./bridge-kit/provider-bridge-entry.js";
 
+import { providerProfileSignInAdmissionSchema } from "./profile-sign-in.js";
+
 import {
   isAuthBridgeRequestMethod,
   isIssuedAuthRequestId,
@@ -52,6 +54,57 @@ export async function runProviderAuthBridgeWorker(): Promise<void> {
   } catch {
     stop();
   }
+}
+
+function createAuthStartAdmissionGuard(
+  host: ProviderAuthHost,
+): (value: unknown) => boolean {
+  const wallNow = Date.now.bind(Date);
+  const monotonicNow = performance.now.bind(performance);
+  const initialWall = wallNow();
+  const initialMonotonic = monotonicNow();
+  let monotonicFloor = initialMonotonic;
+  let wallFloor = initialWall;
+  let invalid =
+    !Number.isSafeInteger(initialWall) ||
+    initialWall < 0 ||
+    !Number.isFinite(initialMonotonic) ||
+    initialMonotonic < 0;
+  return (value) => {
+    if (invalid) return false;
+    const parsed = providerProfileSignInAdmissionSchema.safeParse(value);
+    if (
+      !parsed.success ||
+      parsed.data.hostId !== host.hostId ||
+      parsed.data.hostSessionId !== host.hostSessionId
+    )
+      return false;
+    const wall = wallNow();
+    const monotonic = monotonicNow();
+    const effectiveWall = Math.max(
+      wall,
+      Math.ceil(initialWall + monotonic - initialMonotonic),
+      wallFloor,
+    );
+    if (
+      !Number.isSafeInteger(wall) ||
+      wall < 0 ||
+      !Number.isFinite(monotonic) ||
+      monotonic < monotonicFloor ||
+      !Number.isSafeInteger(effectiveWall)
+    ) {
+      invalid = true;
+      return false;
+    }
+    monotonicFloor = monotonic;
+    wallFloor = effectiveWall;
+    if (
+      !Number.isSafeInteger(parsed.data.deadlineAt) ||
+      parsed.data.deadlineAt <= effectiveWall
+    )
+      return false;
+    return true;
+  };
 }
 
 function callAuthHook(hook: (() => void) | undefined): void {
@@ -177,6 +230,8 @@ async function runWorker(auth: boolean): Promise<void> {
     if (authHost === null) fail("Provider auth context invalid");
   }
 
+  const authStartAdmissionGuard =
+    authHost === null ? null : createAuthStartAdmissionGuard(authHost);
   const authTransport = auth ? installAuthTransport() : null;
 
   const tempDir = await createPluginProcessTempDir({
@@ -300,6 +355,14 @@ async function runWorker(auth: boolean): Promise<void> {
               method: frame.method,
             });
             try {
+              if (
+                frame.method === "provider/account/profiles/sign-in/start" &&
+                (authStartAdmissionGuard === null ||
+                  !authStartAdmissionGuard(frame.params))
+              ) {
+                authTransport.reject(frame.id);
+                return;
+              }
               entry.handleLine(line);
             } catch {
               authTransport.reject(frame.id);

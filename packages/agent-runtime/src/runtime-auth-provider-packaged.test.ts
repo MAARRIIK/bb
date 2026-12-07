@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
   mkdtemp,
@@ -288,4 +288,136 @@ it("fails with a missing auth bundle without importing the ordinary worker or pr
   await manager.shutdown();
   expect(existsSync(fallbackMarker)).toBe(false);
   expect(existsSync(join(f.root, "imports"))).toBe(false);
+});
+
+it("reuses the exact compiled auth worker for two valid profiles and an exact admission replay", async () => {
+  const root = await mkdtemp(join(tmpdir(), "bb-auth-worker-multi-profile-"));
+  const workerPath = join(
+    bridgeBundleDir,
+    "bb-provider-auth-bridge-worker.mjs",
+  );
+  const expectedDigest = createHash("sha256")
+    .update(await readFile(workerPath))
+    .digest("hex");
+  const artifact = join(root, "multi-profile-provider.mjs");
+  await mkdir(join(root, "home"));
+  await writeFile(
+    artifact,
+    `
+import {appendFileSync,readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {join} from 'node:path';
+let root;
+let starts=0;
+export const experimental_providerBridge={
+experimental_apiVersion:1,
+start(context){root=context.dataDir;appendFileSync(join(root,'imports'),String(process.pid)+'\\n');},
+handleLine(line){
+const request=JSON.parse(line);
+let result;
+if(request.method==='initialize')result={protocolVersion:${PROVIDER_BRIDGE_PROTOCOL_VERSION}};
+else {
+starts++;
+const params=request.params;
+appendFileSync(join(root,'admissions'),JSON.stringify(params)+'\\n');
+result={pid:process.pid,argv:process.argv,digest:createHash('sha256').update(readFileSync(process.argv[1])).digest('hex'),profileId:params.profileId,runId:params.runId,starts};
+}
+process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:request.id,result})+'\\n');
+},
+};
+`,
+  );
+  const trustedHost = { hostId: randomUUID(), hostSessionId: randomUUID() };
+  const launch: AgentRuntimeBridgeLaunch = {
+    pluginId: "multi-profile-synthetic",
+    dataDir: root,
+    source: {
+      kind: "artifact",
+      artifactPath: artifact,
+      digest: createHash("sha256")
+        .update(await readFile(artifact))
+        .digest("hex"),
+    },
+    providerOptions: {},
+    envPassthrough: [],
+    capabilities: {
+      providerInstallation: false,
+      supportsServiceTier: false,
+      permissionModes: ["full"],
+      supportsThreadArchive: false,
+      supportsThreadRename: false,
+      fork: "tip",
+    },
+  };
+  const manager = new RuntimeAuthProviderProcessManager({
+    workspacePath: root,
+    authScope: trustedHost,
+    bridgeBundleDir,
+    bridgeNodeExecutablePath: process.execPath,
+    bridgeNodeEnv: {
+      HOME: join(root, "home"),
+      USERPROFILE: join(root, "home"),
+      XDG_CONFIG_HOME: join(root, "home"),
+      BB_PROVIDER_BRIDGE_RECORD_DIR: "",
+    },
+  });
+  onTestFinished(async () => {
+    try {
+      await manager.shutdown();
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
+  const scope = { providerId: "codex", bridgeLaunch: launch };
+  await manager.ensureProvider(scope);
+  const makeAdmission = () => ({
+    ...trustedHost,
+    providerId: "codex",
+    profileId: "profile_" + randomUUID(),
+    profileFingerprint: "a".repeat(64),
+    runId: randomUUID(),
+    generation: 1,
+    bridgeEpoch: randomUUID(),
+    deadlineAt: Date.now() + 60_000,
+  });
+  const first = makeAdmission();
+  const second = makeAdmission();
+  expect(second.profileId).not.toBe(first.profileId);
+  expect(second.runId).not.toBe(first.runId);
+  const responseSchema = z.object({
+    pid: z.number().int().positive(),
+    argv: z.array(z.string()),
+    digest: z.string(),
+    profileId: z.string(),
+    runId: z.string(),
+    starts: z.number(),
+  });
+  const handle = manager.captureProviderHandle(scope);
+  const results = [];
+  for (const [index, params] of [first, second, first].entries()) {
+    await manager.ensureProvider(scope);
+    expect(manager.captureProviderHandle(scope)).toBe(handle);
+    const result = await manager.request({
+      ...scope,
+      method: "provider/account/profiles/sign-in/start",
+      params,
+      resultSchema: responseSchema,
+    });
+    expect(result.argv[1]).toBe(workerPath);
+    expect(result.digest).toBe(expectedDigest);
+    expect(result.profileId).toBe(params.profileId);
+    expect(result.runId).toBe(params.runId);
+    expect(result.starts).toBe(index + 1);
+    results.push(result);
+  }
+  expect(new Set(results.map((result) => result.pid)).size).toBe(1);
+  expect(
+    (await readFile(join(root, "imports"), "utf8")).trim().split("\n"),
+  ).toEqual([String(results[0]?.pid)]);
+  expect(
+    (await readFile(join(root, "admissions"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line)),
+  ).toEqual([first, second, first]);
 });

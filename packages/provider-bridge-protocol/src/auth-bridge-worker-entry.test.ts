@@ -105,6 +105,7 @@ it.each([true, false])(
   "locks auth privacy with recording=%s before import for the whole worker lifetime",
   async (recording) => {
     const sentinel = randomUUID();
+    const host = { hostId: randomUUID(), hostSessionId: randomUUID() };
     const source = `
     import { spawn } from 'node:child_process';
     import { internal_DO_NOT_USE_recordProviderAuthMetadata, getBridgeRecorder } from ${JSON.stringify(recorderModule)};
@@ -139,10 +140,11 @@ it.each([true, false])(
           jsonrpc: "2.0",
           id: 1,
           method: "provider/account/profiles/sign-in/start",
-          params: { userCode: sentinel },
+          params: admission(host, Date.now() + 60_000, sentinel),
         },
       ],
       recording,
+      { authHost: host },
     );
     expect(result.code).toBe(0);
     expect(
@@ -301,3 +303,170 @@ it("rejects an auth worker without private host scope before import", async () =
   expect(f.stdout).toBe("");
   expect(existsSync(join(f.root, marker))).toBe(false);
 });
+
+function admission(
+  host: { hostId: string; hostSessionId: string },
+  deadlineAt: number,
+  runId = randomUUID(),
+) {
+  return {
+    ...host,
+    providerId: "codex",
+    profileId: "profile_" + randomUUID(),
+    profileFingerprint: "a".repeat(64),
+    runId,
+    generation: 1,
+    bridgeEpoch: randomUUID(),
+    deadlineAt,
+  };
+}
+const syntheticAdmissionArtifact = `
+import {appendFileSync} from 'node:fs';
+import {join} from 'node:path';
+let root;
+const actualNow=Date.now.bind(Date);
+export const experimental_providerBridge = {
+  experimental_apiVersion:1,
+  start(context){root=context.dataDir;},
+  handleLine(line){
+    const request=JSON.parse(line);
+    if(request.method==='initialize'){
+      const stopAt=request.params.blockUntil;
+      if(Number.isSafeInteger(request.params.rollbackWall))Date.now=()=>request.params.rollbackWall;
+      if(Number.isFinite(stopAt))while(actualNow()<stopAt){}
+    }else appendFileSync(join(root,'handled'),request.method+'\\n');
+    process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:request.id,result:{ok:true}})+'\\n');
+  },
+};
+`;
+it.each([false, true])(
+  "rejects a queued first start after the original deadline with artifact wall rollback=%s while preserving cleanup",
+  async (rollbackWall) => {
+    const host = { hostId: randomUUID(), hostSessionId: randomUUID() };
+    const scope = admission(host, Date.now() + 1_000);
+    const result = await run(
+      true,
+      syntheticAdmissionArtifact,
+      [
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            blockUntil: scope.deadlineAt + 25,
+            ...(rollbackWall ? { rollbackWall: scope.deadlineAt - 1_000 } : {}),
+          },
+        },
+        {
+          jsonrpc: "2.0",
+          id: 2,
+          method: "provider/account/profiles/sign-in/start",
+          params: scope,
+        },
+        {
+          jsonrpc: "2.0",
+          id: 3,
+          method: "provider/account/profiles/sign-in/status",
+          params: scope,
+        },
+        {
+          jsonrpc: "2.0",
+          id: 4,
+          method: "provider/account/profiles/sign-in/cancel",
+          params: scope,
+        },
+      ],
+      false,
+      { authHost: host },
+    );
+    expect(result.code).toBe(0);
+    const handled = (await readFile(join(result.root, "handled"), "utf8"))
+      .trim()
+      .split("\n");
+    expect(handled).toEqual([
+      "provider/account/profiles/sign-in/status",
+      "provider/account/profiles/sign-in/cancel",
+    ]);
+    expect(
+      result.stdout
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toEqual([
+      { jsonrpc: "2.0", id: 1, result: { ok: true } },
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        error: { code: -32601, message: "Provider auth request rejected" },
+      },
+      { jsonrpc: "2.0", id: 3, result: { ok: true } },
+      { jsonrpc: "2.0", id: 4, result: { ok: true } },
+    ]);
+  },
+);
+it("forwards distinct future profile admissions and exact replay to the provider without a global start latch", async () => {
+  const host = { hostId: randomUUID(), hostSessionId: randomUUID() };
+  const first = admission(host, Date.now() + 60_000);
+  const second = admission(host, first.deadlineAt);
+  const result = await run(
+    true,
+    syntheticAdmissionArtifact,
+    [first, second, first].map((params, index) => ({
+      jsonrpc: "2.0",
+      id: index + 1,
+      method: "provider/account/profiles/sign-in/start",
+      params,
+    })),
+    false,
+    { authHost: host },
+  );
+  expect(result.code).toBe(0);
+  expect(
+    (await readFile(join(result.root, "handled"), "utf8")).trim().split("\n"),
+  ).toEqual(Array(3).fill("provider/account/profiles/sign-in/start"));
+  expect(
+    result.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line)),
+  ).toEqual(
+    [1, 2, 3].map((id) => ({ jsonrpc: "2.0", id, result: { ok: true } })),
+  );
+});
+it.each(["malformed", "wrong-host", "expired"] as const)(
+  "denies %s first admission before the actual artifact handler",
+  async (kind) => {
+    const host = { hostId: randomUUID(), hostSessionId: randomUUID() };
+    const scope = admission(
+      host,
+      kind === "expired" ? Date.now() - 1 : Date.now() + 60_000,
+    );
+    const params =
+      kind === "malformed"
+        ? { ...scope, unexpected: true }
+        : kind === "wrong-host"
+          ? { ...scope, hostId: randomUUID() }
+          : scope;
+    const result = await run(
+      true,
+      syntheticAdmissionArtifact,
+      [
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "provider/account/profiles/sign-in/start",
+          params,
+        },
+      ],
+      false,
+      { authHost: host },
+    );
+    expect(result.code).toBe(0);
+    expect(existsSync(join(result.root, "handled"))).toBe(false);
+    expect(JSON.parse(result.stdout.trim())).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32601, message: "Provider auth request rejected" },
+    });
+  },
+);
