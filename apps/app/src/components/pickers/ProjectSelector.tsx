@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useInterfaceTranslation } from "@/lib/interface-language";
 import { useComposedRefs } from "@radix-ui/react-compose-refs";
 import { Button } from "@bb/shared-ui/button";
 import {
@@ -69,6 +70,7 @@ export function ProjectSelector({
   defaultOpen,
   modal = false,
 }: ProjectSelectorProps) {
+  const { t } = useInterfaceTranslation();
   const [open, setOpen] = useState(defaultOpen ?? false);
   const [searchQuery, setSearchQuery] = useState("");
   const [highlightedValue, setHighlightedValue] = useState(NO_HIGHLIGHT_VALUE);
@@ -108,18 +110,21 @@ export function ProjectSelector({
   const allProjectsSelected =
     allProjectsValue !== undefined && value === allProjectsValue;
   const fallback =
-    !allowNoProject && !allProjectsSelected && !selected ? projects[0] : null;
+    !allowNoProject && value === null ? projects[0] : null;
+  const unavailable = value !== null && !allProjectsSelected && !selected;
   const noProjectSelected = allowNoProject && value === null;
   const triggerLabel = isLoading
     ? "Loading projects…"
     : (selected?.name ??
       fallback?.name ??
+      (unavailable ? t("Unavailable") : undefined) ??
       (allProjectsSelected ? "All projects" : undefined) ??
       (noProjectSelected ? "No project" : "Work in a project"));
   const compactTriggerLabel = isLoading
     ? "Loading…"
     : (selected?.name ??
       fallback?.name ??
+      (unavailable ? t("Unavailable") : undefined) ??
       (allProjectsSelected ? "All projects" : "No project"));
   const triggerIcon =
     isLoading || selected || fallback || allProjectsSelected

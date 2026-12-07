@@ -117,12 +117,6 @@ describe("ProjectSelector", () => {
       label: "Work in a project",
     },
     {
-      allowNoProject: true,
-      value: "missing",
-      projects: PROJECTS,
-      label: "Work in a project",
-    },
-    {
       allowNoProject: false,
       value: null,
       projects: PROJECTS,
@@ -144,6 +138,49 @@ describe("ProjectSelector", () => {
       ).toBeTruthy();
     },
   );
+
+  it.each([false, true])(
+    "shows an unavailable ID honestly and lets the user select a valid project (allowNoProject=%s)",
+    (allowNoProject) => {
+      const onChange = vi.fn();
+      render(
+        <ProjectSelector
+          projects={PROJECTS}
+          value="missing"
+          onChange={onChange}
+          allowNoProject={allowNoProject}
+          defaultOpen
+          modal={false}
+        />,
+      );
+
+      const trigger = screen.getByRole("button", { name: "Project: Unavailable" });
+      expect(trigger.querySelector("[data-promptbox-full-label]")?.textContent).toBe("Unavailable");
+      expect(trigger.querySelector("[data-promptbox-compact-label]")?.textContent).toBe("Unavailable");
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByRole("option", { name: "Alpha Web" }).getAttribute("aria-current")).toBeNull();
+      fireEvent.click(screen.getByRole("option", { name: "Bravo API" }));
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("proj_bravo");
+    },
+  );
+
+  it("tracks projects with identical names by ID", () => {
+    const onChange = vi.fn();
+    render(
+      <ProjectSelector
+        projects={[{ id: "first", name: "Shared" }, { id: "second", name: "Shared" }]}
+        value="second"
+        onChange={onChange}
+        defaultOpen
+        modal={false}
+      />,
+    );
+    const options = screen.getAllByRole("option", { name: "Shared" });
+    expect(options[0].getAttribute("aria-current")).toBeNull();
+    expect(options[1].getAttribute("aria-current")).toBe("true");
+    fireEvent.click(options[0]);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("first");
+  });
 
   it("exposes the current project separately from keyboard highlight", () => {
     render(
