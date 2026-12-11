@@ -71,3 +71,11 @@ export const providerAccountBindingSnapshotSchema = z
 export type ProviderAccountBindingSnapshot = z.infer<
   typeof providerAccountBindingSnapshotSchema
 >;
+export const providerAccountRefSchema = z.string().min(1).max(256);
+export type ProviderAccountRef = z.infer<typeof providerAccountRefSchema>;
+export const providerAccountDisplayNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .refine((value) => !/[\u0000-\u001f\u007f]/u.test(value));

@@ -31,9 +31,9 @@ const copy = {
     refresh: "Refresh status",
     disconnect: "Release browser connection",
     disconnected:
-      "Choose an AI IDE window and connect explicitly before sending a request. AI IDE windows share website sessions; this is not account isolation.",
+      "Finish manual sign-in in Settings → Providers → WEB profiles, then choose its exact private profile and native window before connecting.",
     legacy_manual_reconnect:
-      "Reconnect the original AI IDE window explicitly to recover this older connection. Its conversation and saved receipts were preserved.",
+      "This shared-session binding was preserved. Disconnect explicitly, finish manual sign-in in a private profile, then connect again.",
     unsupported_binding:
       "The saved connection identity is unsupported and was preserved. No browser action or saved response was reused.",
     connected:
@@ -46,6 +46,10 @@ const copy = {
     verification_required: "Complete the website verification yourself.",
     layout_changed: "The website layout is not recognized.",
     generating: "The website is generating a response.",
+    service_unavailable:
+      "The website reports a limit or unavailable service. Inspect it manually; no automatic retry.",
+    model_unavailable:
+      "The website's selected model is unavailable. No model or account was changed.",
     working: "Working…",
     approval: "Approve workspace actions",
     warning:
@@ -67,9 +71,9 @@ const copy = {
     refresh: "Обновить статус",
     disconnect: "Освободить подключение браузера",
     disconnected:
-      "Выберите окно AI IDE и подключитесь явно перед запросом. Окна используют общие сеансы сайтов; это не изоляция аккаунтов.",
+      "Завершите ручной вход в Настройки → Провайдеры → WEB-профили. Затем явно выберите приватный профиль и окно AI IDE для подключения.",
     legacy_manual_reconnect:
-      "Подключитесь явно к исходному окну AI IDE для восстановления старого подключения. Диалог и сохранённые результаты сохранены.",
+      "Прежнее подключение с общей сессией сохранено. Явно отключите его, завершите ручной вход в приватном профиле и подключитесь заново.",
     unsupported_binding:
       "Сохранённое подключение имеет неподдерживаемый формат. Оно сохранено; действия браузера и старые ответы не использованы.",
     connected:
@@ -82,6 +86,10 @@ const copy = {
     verification_required: "Пройди проверку на сайте самостоятельно.",
     layout_changed: "Страница сайта не распознана.",
     generating: "Сайт формирует ответ.",
+    service_unavailable:
+      "Сайт сообщил о лимите или недоступности. Проверьте его вручную; автоматического повтора нет.",
+    model_unavailable:
+      "Выбранная на сайте модель недоступна. Модель и аккаунт не менялись.",
     working: "Выполняется…",
     approval: "Подтвердить действия в рабочей папке",
     warning:
@@ -100,9 +108,14 @@ function DeepSeekSetup(props: ExperimentalThreadActionTabProps) {
 
 function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
   const rpc = useRpc<typeof rpcContract>();
-  const t = copy[experimental_useInterfaceLanguage()];
+  const language = experimental_useInterfaceLanguage();
+  const t = copy[language];
   const [desktops, setDesktops] = useState<Desktops>([]);
   const [selectionKey, setSelectionKey] = useState("");
+  const [profiles, setProfiles] = useState<
+    Array<{ id: string; label: string; ready: boolean }>
+  >([]);
+  const [profileId, setProfileId] = useState("");
   const [status, setStatus] = useState<Status>({
     binding: null,
     inspection: null,
@@ -111,14 +124,29 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
+  const lifetime = useRef(new AbortController());
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
     let active = true;
     void Promise.allSettled([
       rpc.call("desktops", { threadId }),
       rpc.call("status", { threadId }),
+      rpc.call("profiles", { threadId }),
     ])
-      .then(([nextDesktops, nextStatus]) => {
+      .then(([nextDesktops, nextStatus, nextProfiles]) => {
         if (!active) return;
+        if (nextProfiles.status === "fulfilled")
+          setProfiles(nextProfiles.value);
+        else
+          setError(
+            nextProfiles.reason instanceof Error
+              ? nextProfiles.reason.message
+              : String(nextProfiles.reason),
+          );
         if (nextDesktops.status === "fulfilled")
           setDesktops(nextDesktops.value);
         else
@@ -129,6 +157,8 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
           );
         if (nextStatus.status === "fulfilled") {
           setStatus(nextStatus.value);
+          if (nextStatus.value.binding)
+            setProfileId(nextStatus.value.binding.profile.profileId);
           const binding = nextStatus.value.binding;
           const original =
             binding === null
@@ -178,33 +208,42 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
     pending.current = true;
     setBusy(true);
     setError(null);
+    const signal = lifetime.current.signal;
+    const current = () => !signal.aborted;
     try {
       if (action === "connect") {
         if (selectedTarget === null) return;
         const binding = await rpc.call("connect", {
           threadId,
           target: selectedTarget,
+          profileId,
         });
+        if (!current()) return;
         setStatus({ binding, inspection: null, recovery: null });
       } else if (action === "disconnect") {
         await rpc.call("disconnect", { threadId });
+        if (!current()) return;
         setStatus({ binding: null, inspection: null, recovery: null });
         setSelectionKey("");
         return;
       }
-      const [nextStatus, nextDesktops] = await Promise.all([
+      const [nextStatus, nextDesktops, nextProfiles] = await Promise.all([
         rpc.call("status", { threadId }),
         rpc.call("desktops", { threadId }),
+        rpc.call("profiles", { threadId }),
       ]);
+      if (!current()) return;
       setStatus(nextStatus);
       setDesktops(nextDesktops);
+      setProfiles(nextProfiles);
     } catch (nextError) {
+      if (!current()) return;
       setError(
         nextError instanceof Error ? nextError.message : String(nextError),
       );
     } finally {
       pending.current = false;
-      setBusy(false);
+      if (current()) setBusy(false);
     }
   };
   return (
@@ -231,9 +270,40 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
         </select>
       </label>
       <div className="flex flex-wrap gap-2">
+        <label className="flex min-w-0 flex-col gap-1 text-sm">
+          {language === "ru" ? "Приватный WEB-профиль" : "Private WEB profile"}
+          <select
+            className="w-full rounded border bg-background p-2"
+            value={profileId}
+            disabled={busy || status.binding !== null}
+            onChange={(event) => setProfileId(event.target.value)}
+          >
+            <option value="">
+              {language === "ru"
+                ? "Выберите приватный DeepSeek профиль"
+                : "Choose a private DeepSeek profile"}
+            </option>
+            {profiles.map((profile) => (
+              <option
+                key={profile.id}
+                value={profile.id}
+                disabled={!profile.ready}
+              >
+                {profile.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <Button
           type="button"
-          disabled={busy || selectedTarget === null}
+          disabled={
+            busy ||
+            selectedTarget === null ||
+            !profiles.some(
+              (profile) => profile.id === profileId && profile.ready,
+            ) ||
+            status.recovery !== null
+          }
           onClick={() => void run("connect")}
         >
           {busy

@@ -261,3 +261,17 @@ restart is needed.
   workspace, each a relative path without dot segments.
 - `supportsManualCompaction` (default `false`) shows `/compact` only for agents
   that accept an explicit compaction request.
+
+## Isolated Antigravity on Apple silicon
+
+With Docker Desktop running and both local images built, use
+`bb acp subscriptions isolate work --machine <host-id>`. Omit
+`--machine` to register without opening interactive login. Use a distinct
+lowercase slug for each account. Reusing the same slug reopens the same
+volume on that Docker engine. Select `Antigravity · work` per conversation.
+The provider-acp plugin RPCs are `configureIsolatedAntigravity({name})`
+and `signInIsolatedAntigravity({name, hostId})`. Terminal creation does
+not verify Google login. No Mac project directory is mounted. A profile
+uses persistent Docker volume `bb-agy-home-<slug>`. Removing the custom
+agent does not delete the volume. Anyone with control of Docker on this
+machine can access volumes. This is profile separation, not OS user separation.

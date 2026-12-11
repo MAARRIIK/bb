@@ -199,6 +199,7 @@ const NO_INLINE_EDITOR_SELECTION: ExperimentalComposerSelection = {};
 export type ThreadComposerPermissionPolicy = "editable" | "snapshot";
 
 interface ThreadDetailPromptAreaProps {
+  workspaceLayout?: boolean;
   canRestoreEnvironment: boolean;
   composerId: string;
   isPrimaryComposer: boolean;
@@ -489,6 +490,7 @@ async function runWhileCreatingHandoffThread(
 }
 
 export function ThreadDetailPromptArea({
+  workspaceLayout,
   canRestoreEnvironment,
   composerId,
   isPrimaryComposer,
@@ -647,9 +649,11 @@ export function ThreadDetailPromptArea({
     inlineDraft: inlineEditingQueuedMessage?.draft ?? null,
     inlineSessionRef: inlineDraftSessionRef,
   });
-  const { isSubmitting: isDraftSubmitting, submitDraft } = useDraftSubmission(
-    promptDraft.storageKey,
-  );
+  const {
+    isSubmitting: isDraftSubmitting,
+    submitDraft,
+    identifyRequest,
+  } = useDraftSubmission(promptDraft.storageKey);
   const subscribeInlineQueuedDraft = useComposerHostDraftNotifier(
     inlineEditingQueuedMessage?.draft ?? null,
   );
@@ -1415,7 +1419,8 @@ export function ThreadDetailPromptArea({
           const created = await sendPromptDraft(
             promptDraft,
             submittedDraft,
-            () => createThread.mutateAsync(request),
+            async () =>
+              createThread.mutateAsync(await identifyRequest(request)),
           );
           navigate(
             getThreadRoutePath({
@@ -1429,6 +1434,7 @@ export function ThreadDetailPromptArea({
     },
     [
       createThread,
+      identifyRequest,
       effectiveSelectedModel,
       handoffSeed,
       navigate,
@@ -1509,11 +1515,13 @@ export function ThreadDetailPromptArea({
             execution: followUpExecutionSelection,
           });
           if (request) {
-            await sendMessage.mutateAsync({
-              ...request,
-              ...sendAtFields,
-              ...pluginSubmissionFields,
-            });
+            await sendMessage.mutateAsync(
+              await identifyRequest({
+                ...request,
+                ...sendAtFields,
+                ...pluginSubmissionFields,
+              }),
+            );
             if (!isQueuingMessage) {
               setFullHistoryThreadId(null);
             }
@@ -1530,6 +1538,7 @@ export function ThreadDetailPromptArea({
     [
       compactFirst,
       createHandoffThread,
+      identifyRequest,
       effectiveSelectedModel,
       destinationBlocked,
       teamMode,
@@ -1581,12 +1590,14 @@ export function ThreadDetailPromptArea({
             setIsFollowUpShortcutSending,
             async () => {
               try {
-                await sendPromptDraft(promptDraft, submittedDraft, () =>
-                  sendMessage.mutateAsync({
-                    ...shortcutRequest.request,
-                    ...sendAtFields,
-                    ...pluginSubmissionFields,
-                  }),
+                await sendPromptDraft(promptDraft, submittedDraft, async () =>
+                  sendMessage.mutateAsync(
+                    await identifyRequest({
+                      ...shortcutRequest.request,
+                      ...sendAtFields,
+                      ...pluginSubmissionFields,
+                    }),
+                  ),
                 );
               } catch (nextError) {
                 throw reportMutationError({
@@ -1624,6 +1635,7 @@ export function ThreadDetailPromptArea({
     },
     [
       canSubmitModifierShortcut,
+      identifyRequest,
       followUpExecutionSelection,
       promptDraft,
       queuedMessagesRef,
@@ -2618,6 +2630,7 @@ export function ThreadDetailPromptArea({
     >
       {(queueWithModelAction) => (
         <FollowUpPromptBox
+          workspaceLayout={workspaceLayout}
           id={composerId}
           attachments={bottomAttachmentsConfig}
           stack={pendingInteractionNode ? pendingInteractionStack : promptStack}

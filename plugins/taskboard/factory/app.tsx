@@ -366,7 +366,7 @@ function awaitsApproval(run: FactoryRun | null | undefined) {
   return run?.kind === 'build' && run.buildResult?.verdict === 'needs_input';
 }
 
-function FactoryThreadProgressContent({ threadId, isCompactViewport }: { threadId: string; isCompactViewport: boolean }) {
+function FactoryThreadProgressContent({ threadId }: { threadId: string }) {
   const rpc = useRpc<TaskboardRpcContract>();
   const [record, setRecord] = useState<FactoryRecord | null>(null);
   const [open, setOpen] = useState(false);
@@ -391,11 +391,11 @@ function FactoryThreadProgressContent({ threadId, isCompactViewport }: { threadI
     run?.status === 'running' && run.steps.length ? `${completed}/${run.steps.length}` : run ? runStatus(run) : 'Coordinator pending';
   const role = run ? labels[run.kind] : 'Coordinator';
   return <>
-    <span title={`${role}: ${error ?? record.automationError ?? run?.error ?? run?.activity ?? headerStatus}`}><Button size="sm" variant="ghost" className={`tb-progress-trigger ${isCompactViewport ? 'size-7 p-0' : 'max-w-48'}`}
+    <span title={`${role}: ${error ?? record.automationError ?? run?.error ?? run?.activity ?? headerStatus}`}><Button size="sm" variant="ghost" className={'tb-progress-trigger size-7 p-0 sm:h-auto sm:w-auto sm:max-w-48 sm:px-2'}
       data-tone={error || record.automationError ? 'attention' : run ? tone(run) : 'neutral'}
       aria-label={`Task progress: ${role}, ${headerStatus}`} onClick={() => setOpen(true)}>
       <Icon name={error || record.automationError || run && (tone(run) === 'attention' || tone(run) === 'failed') ? 'AlertCircle' : 'AiContentGenerator01'} className="size-3.5 shrink-0" />
-      {!isCompactViewport && <span className="truncate">{role} · {headerStatus}</span>}
+      {<span className="hidden truncate sm:inline">{role} · {headerStatus}</span>}
     </Button></span>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="tb-progress-ui max-h-[80vh] overflow-y-auto">
       <DialogTitle>Task progress</DialogTitle>
@@ -412,7 +412,7 @@ function FactoryThreadProgressContent({ threadId, isCompactViewport }: { threadI
   </>;
 }
 
-export function FactoryThreadProgress(props: { threadId: string; isCompactViewport: boolean }) {
+export function FactoryThreadProgress(props: { threadId: string }) {
   const { values } = useSettings();
   return values?.showThreadHeaderProgress === false
     ? null

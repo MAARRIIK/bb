@@ -16,54 +16,25 @@ import { BrainIcon } from "./brain.js";
 const COPY = {
   ru: {
     heading: "Что будем создавать?",
-    subtitle:
-      "Работайте с кодом, запускайте задачи и проверяйте результат в одном пространстве.",
-    project: "Проект",
-    projects: "Проекты",
+    workspace: "Рабочее пространство",
     tools: "Инструменты",
     customize: "Настроить навигацию",
     newThread: "Новый диалог",
     search: "Поиск",
-    quickActions: "Начать задачу",
-    code: "Разобрать код",
-    fix: "Исправить ошибку",
-    test: "Написать тест",
-    review: "Сделать ревью",
-    prompts: {
-      code: "Разбери архитектуру текущего проекта и объясни основные компоненты и связи между ними.",
-      fix: "Помоги найти и исправить ошибку в текущем проекте. Начни с анализа доступного контекста и укажи, каких данных не хватает.",
-      test: "Предложи и напиши тесты для выбранного кода. Сначала изучи существующие тесты и соглашения проекта.",
-      review:
-        "Проведи ревью текущих изменений: найди ошибки и возможные регрессии, укажи файлы и объясни последствия.",
-    },
   },
   en: {
     heading: "What should we build?",
-    subtitle:
-      "Work with code, run tasks and review the result in one workspace.",
-    project: "Project",
-    projects: "Projects",
+    workspace: "Workspace",
     tools: "Tools",
     customize: "Customize navigation",
     newThread: "New thread",
     search: "Search",
-    quickActions: "Start a task",
-    code: "Explore code",
-    fix: "Fix a bug",
-    test: "Write tests",
-    review: "Review changes",
-    prompts: {
-      code: "Explore the current project's architecture and explain its main components and how they fit together.",
-      fix: "Help find and fix a bug in the current project. Start with the available context and identify any missing information.",
-      test: "Suggest and write tests for the selected code. First inspect the project's existing tests and conventions.",
-      review:
-        "Review the current changes for bugs and regressions. Point to the affected files and explain the impact.",
-    },
   },
 } as const;
 
 export function Welcome({ projectId }: PluginHomepageSectionProps) {
-  const copy = COPY[useInterfaceLanguage()];
+  const language = useInterfaceLanguage();
+  const copy = COPY[language];
   const composer = useComposer();
   const { projects } = useSidebarThreads();
   const selectedId =
@@ -71,56 +42,22 @@ export function Welcome({ projectId }: PluginHomepageSectionProps) {
       ? (composer.selection?.projectId ?? composer.scope.projectId ?? projectId)
       : projectId;
   const project = projects.find((item) => item.id === selectedId);
-  const actions = [
-    { id: "code", icon: "Code" },
-    { id: "fix", icon: "Bug" },
-    { id: "test", icon: "CircleCheck" },
-    { id: "review", icon: "GitPullRequest" },
-  ] as const;
-
   if (composer.scope.kind !== "new-thread") return null;
-
   return (
-    <>
-      <div className="tg-hero">
-        <h1>{copy.heading}</h1>
-        <p>{copy.subtitle}</p>
-        {project && !project.isPersonal ? (
-          <div className="tg-project-context">
-            <Icon name="Folder" className="tg-icon" aria-hidden />
-            <span>
-              {copy.project}: {project.name}
-            </span>
-          </div>
-        ) : null}
+    <div className="tg-hero">
+      <div className="tg-eyebrow">
+        <span aria-hidden className="tg-workspace-dot" />
+        {project && !project.isPersonal ? project.name : copy.newThread} /{" "}
+        {language === "ru" ? "рабочее пространство" : "workspace"}
       </div>
-      <div
-        className="tg-quick-actions"
-        role="group"
-        aria-label={copy.quickActions}
-      >
-        {actions.map(({ id, icon }) => (
-          <button
-            key={id}
-            type="button"
-            className="tg-quick-action"
-            disabled={composer.isSubmitting}
-            onClick={() => {
-              composer.insert(copy.prompts[id], { at: "end", block: true });
-              composer.focus();
-            }}
-          >
-            <Icon name={icon} className="tg-icon" aria-hidden />
-            {copy[id]}
-          </button>
-        ))}
-      </div>
-    </>
+      <h1>{copy.heading}</h1>
+    </div>
   );
 }
 
 function NavigationRow({ item }: { item: ExperimentalSidebarNavigationItem }) {
-  const copy = COPY[useInterfaceLanguage()];
+  const language = useInterfaceLanguage();
+  const copy = COPY[language];
   const { activeItemId, actions } = useSidebarNavigation();
   const split = useNavigationSplit(item.id);
   const label =
@@ -128,7 +65,25 @@ function NavigationRow({ item }: { item: ExperimentalSidebarNavigationItem }) {
       ? copy.newThread
       : item.action.kind === "search-threads"
         ? copy.search
-        : item.label;
+        : item.action.kind === "experimental_open-workspace"
+          ? (language === "ru"
+              ? {
+                  teams: "Команды",
+                  models: "Модели и аккаунты",
+                  usage: "Расход и лимиты",
+                  diagnostics: "Диагностика",
+                  browser: "Браузер",
+                }
+              : {
+                  teams: "Teams",
+                  models: "Models and accounts",
+                  usage: "Usage and limits",
+                  diagnostics: "Diagnostics",
+                  browser: "Browser",
+                })[item.action.page]
+          : item.id === "__bb__/automations" && language === "ru"
+            ? "Автоматизации"
+            : item.label;
   const accessibleLabel = [label, item.badge?.label, item.shortcut?.label]
     .filter(Boolean)
     .join(", ");
@@ -150,7 +105,17 @@ function NavigationRow({ item }: { item: ExperimentalSidebarNavigationItem }) {
         });
       }}
     >
-      <NavigationIcon icon={item.icon} className="tg-icon" />
+      {item.id === "__bb__/teams" || item.id === "__bb__/diagnostics" ? (
+        <Icon
+          name={`tailgrids-ide/${item.id === "__bb__/teams" ? "team" : "diagnostics"}`}
+          className="tg-icon"
+          aria-hidden
+        />
+      ) : item.id === "__bb__/automations" ? (
+        <Icon name="Clock" className="tg-icon" aria-hidden />
+      ) : (
+        <NavigationIcon icon={item.icon} className="tg-icon" />
+      )}
       <span className="tg-nav-label">{label}</span>
       {item.badge ? (
         <span className="tg-nav-badge" data-tone={item.badge.tone} aria-hidden>
@@ -168,14 +133,34 @@ function NavigationRow({ item }: { item: ExperimentalSidebarNavigationItem }) {
 }
 
 export function WorkspaceNavigation() {
-  const copy = COPY[useInterfaceLanguage()];
+  const language = useInterfaceLanguage();
+  const copy = COPY[language];
   const { items, actions } = useSidebarNavigation();
   const primary = items.filter(
     (item) =>
       item.isVisible &&
       (item.action.kind === "new-thread" ||
-        item.action.kind === "search-threads"),
+        item.action.kind === "search-threads" ||
+        item.action.kind === "experimental_open-workspace" ||
+        item.id === "__bb__/automations"),
   );
+  const order = [
+    "__bb__/new-thread",
+    "__bb__/search-threads",
+    "__bb__/teams",
+    "__bb__/models",
+    "__bb__/automations",
+    "__bb__/usage",
+    "__bb__/diagnostics",
+    "__bb__/browser",
+  ];
+  primary.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  const quickActions = primary.filter(
+    (item) =>
+      item.action.kind === "new-thread" ||
+      item.action.kind === "search-threads",
+  );
+  const destinations = primary.filter((item) => !quickActions.includes(item));
   const secondary = items.filter((item) => !primary.includes(item));
   const attention = secondary.some(
     (item) =>
@@ -192,13 +177,31 @@ export function WorkspaceNavigation() {
         </span>
       </div>
       <div className="tg-primary-navigation">
-        {primary.map((item) => (
+        {quickActions.map((item) => (
           <NavigationRow key={item.id} item={item} />
         ))}
       </div>
+      {destinations.length > 0 ? (
+        <details className="tg-tools tg-workspace">
+          <summary aria-label={copy.workspace}>
+            <Icon name="LayoutGrid" className="tg-icon" aria-hidden />
+            <span>{copy.workspace}</span>
+            <Icon
+              name="ChevronDown"
+              className="tg-icon tg-tools-chevron"
+              aria-hidden
+            />
+          </summary>
+          <div className="tg-tools-items">
+            {destinations.map((item) => (
+              <NavigationRow key={item.id} item={item} />
+            ))}
+          </div>
+        </details>
+      ) : null}
       <details className="tg-tools">
         <summary>
-          <Icon name="SlidersHorizontal" className="tg-icon" aria-hidden />
+          <Icon name="Layers" className="tg-icon" aria-hidden />
           <span>{copy.tools}</span>
           {attention ? (
             <span
@@ -235,7 +238,6 @@ export function WorkspaceNavigation() {
           </button>
         </div>
       </details>
-      <div className="tg-section-label">{copy.projects}</div>
     </div>
   );
 }
@@ -245,13 +247,14 @@ export default definePluginApp((app) => {
     id: "workspace",
     title: "TailGrids Workspace",
     description:
-      "New thread, search and projects, with other destinations under Tools.",
+      "Workspace navigation with teams, models, automations, usage and diagnostics.",
     placement: "list",
     component: WorkspaceNavigation,
   });
   app.slots.homepageSection({
     id: "welcome",
     title: "Workspace",
+    experimental_placement: "before-composer",
     component: Welcome,
   });
 });

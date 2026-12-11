@@ -1,4 +1,5 @@
 import { toString as cronstrueToString } from "cronstrue";
+import "cronstrue/locales/ru";
 import type { AutomationTrigger } from "../src/rpc-types";
 
 export const PERSONAL_PROJECT_ID = "proj_personal";
@@ -84,9 +85,24 @@ function formatCronCadence(cron: string): string {
     .trim();
 }
 
-export function formatAutomationTrigger(trigger: AutomationTrigger): string {
+export function formatAutomationTrigger(
+  trigger: AutomationTrigger,
+  locale: "en" | "ru" = "en",
+): string {
   if (trigger.triggerType === "once") {
-    return "One time";
+    return locale === "ru" ? "Однократно" : "One time";
+  }
+  if (locale === "ru") {
+    if (trigger.cron === "0 10 * * 1-5") return "Каждый будний день · 10:00";
+    if (trigger.cron === "0 18 * * *") return "Каждый день · 18:00";
+    try {
+      return cronstrueToString(trigger.cron, {
+        locale: "ru",
+        use24HourTimeFormat: true,
+      });
+    } catch {
+      return "Особое расписание";
+    }
   }
   return formatCronCadence(trigger.cron);
 }

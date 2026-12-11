@@ -13,6 +13,7 @@ import type {
   PermissionMode,
   PromptInput,
   ProviderAccountBindingSnapshot,
+  AgentTeamWorkspaceSnapshot,
 } from "@bb/domain";
 import { projects, threads } from "./schema.js";
 
@@ -74,6 +75,7 @@ export const agentTeamRequests = sqliteTable(
       .references(() => threads.id, { onDelete: "cascade" }),
     originEnvironmentId: text("origin_environment_id"),
     originHostId: text("origin_host_id"),
+    workspaceSnapshot: text("workspace_snapshot", { mode: "json" }).$type<AgentTeamWorkspaceSnapshot>(),
     originRequestId: text("origin_request_id").notNull(),
     idempotencyKey: text("idempotency_key").notNull(),
     input: text("input", { mode: "json" }).$type<PromptInput[]>().notNull(),

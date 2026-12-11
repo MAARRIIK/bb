@@ -112,6 +112,10 @@ export function AppSidebar({
   const navigate = useNavigate();
   const closeOnMobile = useCloseMobileSidebar();
   const { isCompactViewport, open, openMobile } = useSidebar();
+  const workspace =
+    navigation.kind === "plugin" &&
+    navigation.slot.pluginId === "tailgrids-ide";
+  const workspaceRailCollapsed = workspace && !isCompactViewport && !open;
   const isThreadListVisible =
     !isBodyHidden && (isCompactViewport ? openMobile : open);
   const [isFooterCustomizing, setFooterCustomizing] = useState(false);
@@ -287,6 +291,10 @@ export function AppSidebar({
         )}
       >
         <PluginSidebarFooterItems
+          settingsMenu={
+            navigation.kind === "plugin" &&
+            navigation.slot.pluginId === "tailgrids-ide"
+          }
           onCustomize={() => {
             pluginSidebarFooter.dismiss();
             setNavigationCustomizing(false);
@@ -349,7 +357,9 @@ export function AppSidebar({
           ) : undefined
         }
       />
-      {placement === "list" ? navigationRegion("shrink-0") : null}
+      {placement === "list" && !workspaceRailCollapsed
+        ? navigationRegion("shrink-0")
+        : null}
       <SidebarContent>
         <ThreadActionSurfaceVisibility visible={isThreadListVisible}>
           <PluginThreadList
@@ -382,7 +392,7 @@ export function AppSidebar({
           />
         )}
       </div>
-      {placement === "list" ? footer : null}
+      {placement === "list" && !workspaceRailCollapsed ? footer : null}
       <SidebarResizeHandle
         testId="app-sidebar-resize-handle"
         isResizing={isResizing}
@@ -400,8 +410,20 @@ export function AppSidebar({
         onOpenCustomize={navigationCustomize.open}
         splitEnabled
       >
-        <Sidebar ref={sidebarRef}>
+        <Sidebar
+          ref={sidebarRef}
+          data-workspace-sidebar={workspace ? "" : undefined}
+        >
           <div className="grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto]">
+            {workspaceRailCollapsed ? (
+              <div
+                data-workspace-navigation-rail=""
+                className="col-start-1 row-span-2 flex h-full w-[66px] flex-col"
+              >
+                {navigationRegion("min-h-0 flex-1")}
+                {footer}
+              </div>
+            ) : null}
             {placement === "rail"
               ? navigationRegion(
                   cn(
@@ -413,6 +435,7 @@ export function AppSidebar({
                 )
               : null}
             <SidebarCollapsibleBody
+              fullWidth={workspace}
               data-testid="nav-rail-sidebar-body"
               className={cn(
                 "col-start-2 row-start-1",
@@ -464,6 +487,21 @@ export function AppSidebar({
             ) : null}
           </div>
         </Sidebar>
+        {workspace && isCompactViewport ? (
+          <div
+            data-workspace-compact-rail=""
+            data-workspace-navigation-rail=""
+            inert={openMobile || undefined}
+          >
+            {navigationRegion("min-h-0 flex-1")}
+            <div className="mt-auto flex justify-center py-2">
+              <NavRailSettingsButton
+                isSettingsActive={isSettingsActive}
+                settingsRoutePath={settingsRoutePath}
+              />
+            </div>
+          </div>
+        ) : null}
       </SidebarNavigationModelProvider>
     </SidebarThreadShortcutKeysContext.Provider>
   );

@@ -16,6 +16,7 @@ import {
 } from "@bb/domain/internal-provider-auth-keeper";
 import {
   claimProviderAccountProfileAuthCaptureInTransaction,
+  settleProviderAccountProfileAuthQuiescentOrphanInTransaction,
   createConnection,
   migrate,
   acknowledgeProviderAccountProfileAuthKeeperResourceInTransaction,
@@ -185,6 +186,51 @@ function fixture(contextReady = true) {
 }
 
 describe("provider profile auth keeper evidence boundaries", () => {
+  it("keeps an unproven uncertain native owner reserved", () => {
+    const f = fixture();
+    const run = f.dispatch();
+    const uncertain = f.tx((tx) => markProviderAccountProfileAuthUncertainInTransaction(tx, {
+      run: f.ref(run), now: f.now + 3,
+    }));
+    expect(() => f.tx((tx) => settleProviderAccountProfileAuthQuiescentOrphanInTransaction(tx, {
+      run: f.ref(uncertain), now: f.now + 4,
+    }))).toThrow();
+    expect(getActiveProviderAccountProfileAuthRun(f.db, f.scope)).toEqual(uncertain);
+  });
+
+  it("settles only the current quarantined capture proof and preserves its exact retirement CAS", () => {
+    const f = fixture();
+    const run = f.dispatch();
+    const retired = f.tx((tx) => recordProviderAccountProfileAuthKeeperRetirementInTransaction(tx, {
+      run: f.ref(run), evidence: f.retirement(run), cleanupClaim: null,
+      state: "awaiting_capture", now: f.now + 4,
+    })).run;
+    const captured = f.tx((tx) => claimProviderAccountProfileAuthCaptureInTransaction(tx, {
+      run: f.ref(retired), now: f.now + 5, leaseUntil: f.now + 20_000,
+    })).run;
+    expect(() => f.tx((tx) => settleProviderAccountProfileAuthQuiescentOrphanInTransaction(tx, {
+      run: f.ref(captured), now: f.now + 6,
+    }))).toThrow();
+    const newEpoch = "99999999-9999-4999-8999-999999999999";
+    const [quarantined] = f.tx((tx) => quarantineProviderAccountProfileAuthRunsInTransaction(tx, {
+      ownerServerEpoch: newEpoch, now: f.now + 7, limit: 128,
+    }));
+    if (quarantined === undefined) throw new Error("Missing quarantined run");
+    expect(() => f.tx((tx) => settleProviderAccountProfileAuthQuiescentOrphanInTransaction(tx, {
+      run: f.ref(captured), now: f.now + 8,
+    }))).toThrow();
+    const settled = f.tx((tx) => settleProviderAccountProfileAuthQuiescentOrphanInTransaction(tx, {
+      run: providerAccountProfileAuthRunRef(quarantined, newEpoch), now: f.now + 8,
+    }));
+    expect(settled).toMatchObject({
+      phase: "failed", releasedAt: f.now + 8, keeperRetirementProof: retired.keeperRetirementProof,
+      captureClaimToken: null, captureLeaseUntil: null,
+    });
+    expect(getActiveProviderAccountProfileAuthRun(f.db, f.scope)).toBeNull();
+    expect(f.tx((tx) => settleProviderAccountProfileAuthQuiescentOrphanInTransaction(tx, {
+      run: providerAccountProfileAuthRunRef(settled, newEpoch), now: f.now + 9,
+    }))).toEqual(settled);
+  });
   it("retains exclusion when cancellation follows a successful context", () => {
     const f = fixture();
     const cancelled = f.tx((connection) =>

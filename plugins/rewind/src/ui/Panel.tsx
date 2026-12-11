@@ -3,7 +3,7 @@
 // restore history with Undo.
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import type { JsonValue, PluginThreadPanelProps } from "@get-bb/plugin-sdk/app";
+import type { JsonValue, ExperimentalThreadActionTabProps } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { turnEffectsSentence } from "../effect-text";
@@ -313,7 +313,7 @@ function WorkspaceNotices({ list }: { list: ListResult }) {
   return notices.length === 0 ? null : <div className="space-y-2">{notices}</div>;
 }
 
-export function CheckpointsPanel({ threadId, params }: PluginThreadPanelProps) {
+export function CheckpointsPanel({ threadId, params }: ExperimentalThreadActionTabProps) {
   const rpc = useRewindRpc();
   const focus = useMemo(() => parseFocus(params), [params]);
   const list = useLoadable(threadId, () => rpc.call("list", { threadId, limit: 400 }), "list");

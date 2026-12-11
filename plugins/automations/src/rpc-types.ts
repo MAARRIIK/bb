@@ -154,9 +154,13 @@ export const automationTriggerSchema = z.discriminatedUnion("triggerType", [
 ]);
 export type AutomationTrigger = z.infer<typeof automationTriggerSchema>;
 
+export const automationAssignedTeamSchema = z
+  .object({ teamId: z.string().min(1), revision: z.number().int().positive() })
+  .strict();
 const automationAgentExecutionSchema = z
   .object({
     mode: z.literal("agent"),
+    team: automationAssignedTeamSchema.optional(),
     prompt: z.string().min(1),
     providerId: z.string().min(1),
     model: z.string().min(1),
@@ -295,6 +299,7 @@ const agentExecutionTargetSchema = z.discriminatedUnion("type", [
 
 const agentExecutionUpdateSchema = z
   .object({
+    team: automationAssignedTeamSchema.nullable().optional(),
     prompt: z.string().min(1).optional(),
     providerId: z.string().min(1).optional(),
     model: z.string().min(1).optional(),
@@ -306,6 +311,7 @@ const agentExecutionUpdateSchema = z
   .strict()
   .refine(
     (value) =>
+      value.team !== undefined ||
       value.prompt !== undefined ||
       value.providerId !== undefined ||
       value.model !== undefined ||

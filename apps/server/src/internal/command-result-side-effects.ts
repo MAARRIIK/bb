@@ -1,4 +1,4 @@
-import type { DbNotifier, DbTransaction, ThreadStopState } from "@bb/db";
+import type { DbNotifier, DbTransaction, ThreadStopOwner, ThreadStopState } from "@bb/db";
 import type {
   HostDaemonCommand,
   HostDaemonCommandResult,
@@ -21,6 +21,7 @@ export interface HostDaemonCommandExecutionRecord {
   createdAt: number;
   hostId: string;
   id: string;
+  threadStopOwner?: ThreadStopOwner | null;
   managedStopRecovery?: {
     threadId: string;
     nativeStopRequestedAt: number;

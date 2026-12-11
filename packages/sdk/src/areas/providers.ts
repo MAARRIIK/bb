@@ -4,9 +4,16 @@ import type {
   ProviderProfileSignInRunRequest,
   ProviderProfileSignInResponse,
   ProviderAccountBindingScope,
+  ProviderAccountProfilesScope,
+  ProviderAccountRegistryResponse,
+  ProviderAccountRegistryReadScope,
+  ProviderAccountRegistryRenameRequest,
+  ProviderAccountRegistryEntryRequest,
+  ProviderAccountRegistryDefaultRequest,
   ProviderAccountProfilesListResponse,
   ProviderAccountProfileCreateResponse,
   ProviderAccountProfileRevokeResponse,
+  ProviderAccountProfileLogoutRequest,
   ProviderAccountBindingInfo,
   ProviderAccountBindingCaptureResponse,
   SystemExecutionOptionsResponse,
@@ -47,6 +54,13 @@ export type ProviderModelsArgs = (
       hostId?: never;
       projectId?: never;
     }
+  | {
+      hostId: string;
+      projectId: string;
+      providerId: string;
+      accountBindingId: string;
+      environmentId?: never;
+    }
 ) & {
   preferCached?: boolean;
   selectedModel?: string;
@@ -77,6 +91,9 @@ export type ProviderCaptureAccountArgs = ProviderAccountBindingArgs &
   );
 
 export interface ExperimentalProviderProfileSignInArea {
+  continue(
+    args: ProviderProfileSignInRunRequest & { signal?: AbortSignal },
+  ): Promise<ProviderProfileSignInResponse>;
   start(
     args: ProviderProfileSignInStartRequest & { signal?: AbortSignal },
   ): Promise<ProviderProfileSignInResponse>;
@@ -92,12 +109,24 @@ export interface ExperimentalProviderProfileSignInArea {
 }
 
 export interface ExperimentalProviderAccountProfilesArea {
+  logout(
+    args: ProviderAccountProfileLogoutRequest & {
+      providerId: string;
+      signal?: AbortSignal;
+    },
+  ): Promise<ProviderProfileSignInResponse>;
   signIn: ExperimentalProviderProfileSignInArea;
   list(
-    args: ProviderAccountBindingArgs,
+    args: ProviderAccountProfilesScope & {
+      providerId: string;
+      signal?: AbortSignal;
+    },
   ): Promise<ProviderAccountProfilesListResponse>;
   create(
-    args: ProviderAccountBindingArgs,
+    args: ProviderAccountProfilesScope & {
+      providerId: string;
+      signal?: AbortSignal;
+    },
   ): Promise<ProviderAccountProfileCreateResponse>;
   revoke(
     args: ProviderAccountBindingArgs & {
@@ -110,7 +139,27 @@ export interface ExperimentalProviderAccountProfilesArea {
 export type ProviderListResult = SystemProviderInfo[];
 export type ProviderModelsResult = SystemExecutionOptionsResponse;
 
+type RegistryArgs<T> = T & { providerId: string; signal?: AbortSignal };
+export interface ExperimentalProviderAccountRegistryArea {
+  list(
+    args: RegistryArgs<ProviderAccountRegistryReadScope>,
+  ): Promise<ProviderAccountRegistryResponse>;
+  rename(
+    args: RegistryArgs<ProviderAccountRegistryRenameRequest>,
+  ): Promise<ProviderAccountRegistryResponse>;
+  remove(
+    args: RegistryArgs<ProviderAccountRegistryEntryRequest>,
+  ): Promise<ProviderAccountRegistryResponse>;
+  restore(
+    args: RegistryArgs<ProviderAccountRegistryEntryRequest>,
+  ): Promise<ProviderAccountRegistryResponse>;
+  setDefault(
+    args: RegistryArgs<ProviderAccountRegistryDefaultRequest>,
+  ): Promise<ProviderAccountRegistryResponse>;
+}
+
 export interface ProvidersArea {
+  experimental_accountRegistry: ExperimentalProviderAccountRegistryArea;
   experimental_accountProfiles: ExperimentalProviderAccountProfilesArea;
   accountBindings(
     args: ProviderAccountBindingArgs,
@@ -130,8 +179,75 @@ export interface ProvidersArea {
 export function createProvidersArea(args: CreateSdkAreaArgs): ProvidersArea {
   const { transport } = args;
   return {
+    experimental_accountRegistry: {
+      list({ providerId, signal, ...query }) {
+        return transport.readJson(
+          transport.api.v1.system.providers[":id"]["account-registry"].$get(
+            { param: { id: providerId }, query },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
+      rename({ providerId, signal, ...json }) {
+        return transport.readJson(
+          transport.api.v1.system.providers[":id"][
+            "account-registry"
+          ].rename.$post(
+            { param: { id: providerId }, json },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
+      remove({ providerId, signal, ...json }) {
+        return transport.readJson(
+          transport.api.v1.system.providers[":id"][
+            "account-registry"
+          ].remove.$post(
+            { param: { id: providerId }, json },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
+      restore({ providerId, signal, ...json }) {
+        return transport.readJson(
+          transport.api.v1.system.providers[":id"][
+            "account-registry"
+          ].restore.$post(
+            { param: { id: providerId }, json },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
+      setDefault({ providerId, signal, ...json }) {
+        return transport.readJson(
+          transport.api.v1.system.providers[":id"][
+            "account-registry"
+          ].default.$post(
+            { param: { id: providerId }, json },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
+    },
     experimental_accountProfiles: {
+      logout({ providerId, signal, ...json }) {
+        return transport.readJson(
+          transport.api.v1.system.providers[":id"][
+            "account-profiles"
+          ].logout.$post(
+            { param: { id: providerId }, json },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
       signIn: {
+        continue({ runId, signal }) {
+          return transport.readJson(
+            transport.api.v1.system.providers.codex["account-profiles"][
+              "sign-in"
+            ].continue.$post({ json: { runId } }, ...signalRequestArgs(signal)),
+          );
+        },
         start({
           environmentId,
           expectedHostId,
@@ -177,18 +293,18 @@ export function createProvidersArea(args: CreateSdkAreaArgs): ProvidersArea {
           );
         },
       },
-      list({ providerId, environmentId, signal }) {
+      list({ providerId, signal, ...query }) {
         return transport.readJson(
           transport.api.v1.system.providers[":id"]["account-profiles"].$get(
-            { param: { id: providerId }, query: { environmentId } },
+            { param: { id: providerId }, query },
             ...signalRequestArgs(signal),
           ),
         );
       },
-      create({ providerId, environmentId, signal }) {
+      create({ providerId, signal, ...json }) {
         return transport.readJson(
           transport.api.v1.system.providers[":id"]["account-profiles"].$post(
-            { param: { id: providerId }, json: { environmentId } },
+            { param: { id: providerId }, json },
             ...signalRequestArgs(signal),
           ),
         );

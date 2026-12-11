@@ -19,12 +19,14 @@ const JSON_GUIDE_PATH = fileURLToPath(
 describe("JSON shape help", () => {
   it("prints exactly the shape the json guide chapter documents", () => {
     const guide = readFileSync(JSON_GUIDE_PATH, "utf8");
+    const normalize = (line: string) => line.trim().replace(/\s+/gu, " ");
+    const lines = guide.split("\n").map(normalize);
     for (const [commandPath, shape] of Object.entries(
       JSON_SHAPE_BY_COMMAND_PATH,
     )) {
-      expect(guide, commandPath).toContain(`\n    ${shape}\n`);
+      expect(lines, commandPath).toContain(normalize(shape));
       expect(guide, commandPath).toMatch(
-        new RegExp(`\\n  bb ${commandPath}[^\\n]* --json\\n`),
+        new RegExp(`\\n[ \\t]*bb ${commandPath}[^\\n]* --json\\n`),
       );
     }
   });

@@ -402,6 +402,11 @@ describe("queuedMessageCountdownInstant", () => {
 describe("team capacity waits", () => {
   it.each([
     {
+      scope: "workspace",
+      english: "Workspace is owned by another executor",
+      russian: "Рабочая папка занята другим исполнителем",
+    },
+    {
       scope: "team",
       english: "Waiting for team capacity",
       russian: "Команда занята · ожидание свободного места",

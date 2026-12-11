@@ -1,4 +1,27 @@
 import {
+  quotaResetTargetInputSchema,
+  quotaResetManualSchema,
+  quotaResetReconcileSchema,
+  quotaResetPolicyInputSchema,
+  type QuotaResetState,
+  type QuotaResetManual,
+  type QuotaResetTargets,
+  type QuotaResetPolicyInput,
+} from "./api/quota.js";
+import type {
+  QuotaResetTarget,
+  QuotaResetRecord,
+  QuotaAutoPolicy,
+} from "@bb/domain";
+import {
+  quotaReadSchema,
+  quotaLedgerInputSchema,
+  type QuotaRead,
+  type QuotaInventory,
+  type QuotaLedger,
+} from "./api/quota.js";
+import type { QuotaSnapshot } from "@bb/domain";
+import {
   providerProfileSignInStartRequestSchema,
   providerProfileSignInRunRequestSchema,
   type ProviderProfileSignInStartRequest,
@@ -14,6 +37,9 @@ import {
   type StopThreadRequest,
 } from "./api/threads.js";
 import {
+  archiveAgentTeamRequestSchema,
+  type ArchiveAgentTeamRequest,
+  type ArchiveAgentTeamResponse,
   saveAgentTeamRequestSchema,
   setProjectAgentTeamRequestSchema,
   type SaveAgentTeamRequest,
@@ -22,11 +48,24 @@ import {
   type ProjectAgentTeamBinding,
   type AgentTeamDestination,
 } from "./api/agent-teams.js";
-import type { AgentTeamDefinition } from "@bb/domain";
+import type { AgentTeamActivity, AgentTeamDefinition } from "@bb/domain";
 import {
   providerAccountBindingScopeSchema,
+  providerAccountProfilesScopeSchema,
+  type ProviderAccountProfilesScope,
   providerAccountBindingCaptureRequestSchema,
   providerAccountProfileRevokeRequestSchema,
+  providerAccountProfileLogoutRequestSchema,
+  type ProviderAccountProfileLogoutRequest,
+  providerAccountRegistryReadScopeSchema,
+  providerAccountRegistryRenameRequestSchema,
+  providerAccountRegistryEntryRequestSchema,
+  providerAccountRegistryDefaultRequestSchema,
+  type ProviderAccountRegistryReadScope,
+  type ProviderAccountRegistryResponse,
+  type ProviderAccountRegistryRenameRequest,
+  type ProviderAccountRegistryEntryRequest,
+  type ProviderAccountRegistryDefaultRequest,
   type ProviderAccountBindingCaptureRequest,
   type ProviderAccountProfilesListResponse,
   type ProviderAccountProfileCreateResponse,
@@ -488,6 +527,131 @@ type PathThreadInteractionId = {
 };
 
 export const publicApiRoutes = {
+  quota: {
+    resetTargets: defineRoute({
+      path: "/quota/reset/targets",
+      method: "post",
+      request: jsonRequest<{}, Record<string, never>>(z.object({}).strict()),
+      response: jsonResponse<QuotaResetTargets>(),
+    }),
+    resetState: defineRoute({
+      path: "/quota/reset/state",
+      method: "post",
+      request: jsonRequest<{}, { target: QuotaResetTarget }>(
+        quotaResetTargetInputSchema,
+      ),
+      response: jsonResponse<QuotaResetState>(),
+    }),
+    resetManual: defineRoute({
+      path: "/quota/reset/manual",
+      method: "post",
+      request: jsonRequest<{}, QuotaResetManual>(quotaResetManualSchema),
+      response: jsonResponse<QuotaResetRecord | null>(),
+    }),
+    resetReconcile: defineRoute({
+      path: "/quota/reset/reconcile",
+      method: "post",
+      request: jsonRequest<
+        {},
+        { target: QuotaResetTarget; idempotencyKey: string }
+      >(quotaResetReconcileSchema),
+      response: jsonResponse<QuotaResetRecord | null>(),
+    }),
+    resetPolicy: defineRoute({
+      path: "/quota/reset/policy",
+      method: "post",
+      request: jsonRequest<{}, QuotaResetPolicyInput>(
+        quotaResetPolicyInputSchema,
+      ),
+      response: jsonResponse<QuotaAutoPolicy>(),
+    }),
+
+    inventory: defineRoute({
+      path: "/quota/inventory",
+      method: "post",
+      request: jsonRequest<{}, Record<string, never>>(z.object({}).strict()),
+      response: jsonResponse<QuotaInventory>(),
+    }),
+    read: defineRoute({
+      path: "/quota/read",
+      method: "post",
+      request: jsonRequest<{}, QuotaRead>(quotaReadSchema),
+      response: jsonResponse<QuotaSnapshot>(),
+    }),
+    ledger: defineRoute({
+      path: "/quota/ledger",
+      method: "post",
+      request: jsonRequest<{}, { accountRef: string; limit: number }>(
+        quotaLedgerInputSchema,
+      ),
+      response: jsonResponse<QuotaLedger>(),
+    }),
+  },
+  ideTools: {
+    preferencesExport: defineRoute({
+      path: "/ide-tools/preferences/export",
+      method: "post",
+      request: jsonRequest<{}, Record<string, never>>(z.object({}).strict()),
+      response: jsonResponse<PortableSnapshot>(),
+    }),
+    preferencesApply: defineRoute({
+      path: "/ide-tools/preferences/apply",
+      method: "post",
+      request: jsonRequest<{}, PortableApply>(portableApplySchema),
+      response: jsonResponse<PortableSnapshot>(),
+    }),
+    preferencesReset: defineRoute({
+      path: "/ide-tools/preferences/reset",
+      method: "post",
+      request: jsonRequest<{}, PortableReset>(portableResetSchema),
+      response: jsonResponse<PortableSnapshot>(),
+    }),
+    prepare: defineRoute({
+      path: "/ide-tools/prepare",
+      method: "post",
+      request: jsonRequest<{}, HelperPrepare>(helperPrepareSchema),
+      response: jsonResponse<HelperProposal>(),
+    }),
+    search: defineRoute({
+      path: "/ide-tools/search",
+      method: "post",
+      request: jsonRequest<{}, IdeSearch>(ideSearchSchema),
+      response: jsonResponse<IdeSearchResult>(),
+    }),
+    diagnostics: defineRoute({
+      path: "/ide-tools/diagnostics",
+      method: "post",
+      request: jsonRequest<{}, { threadId: string }>(diagnosticInputSchema),
+      response: jsonResponse<DiagnosticExport>(),
+    }),
+  },
+  webConnections: {
+    catalog: defineRoute({
+      path: "/web-connections/catalog",
+      method: "get",
+      request: noRequest(),
+      response:
+        jsonResponse<import("./api/web-connections.js").WebCatalogResponse>(),
+    }),
+    list: defineRoute({
+      path: "/web-connections/list",
+      method: "post",
+      request: jsonRequest<{}, { hostId: string }>(webProfilesListInputSchema),
+      response: jsonResponse<{ profiles: WebProfile[] }>(),
+    }),
+    create: defineRoute({
+      path: "/web-connections/create",
+      method: "post",
+      request: jsonRequest<{}, WebProfileCreate>(webProfileCreateSchema),
+      response: jsonResponse<WebProfile>(),
+    }),
+    action: defineRoute({
+      path: "/web-connections/action",
+      method: "post",
+      request: jsonRequest<{}, WebProfileAction>(webProfileActionSchema),
+      response: jsonResponse<WebProfile>(),
+    }),
+  },
   promptHistory: {
     list: defineRoute({
       path: "/prompt-history",
@@ -499,6 +663,24 @@ export const publicApiRoutes = {
     }),
   },
   agentTeams: {
+    archive: defineRoute({
+      path: "/projects/:id/agent-teams/:teamId/archive",
+      method: "post",
+      request: jsonRequest<
+        { param: { id: string; teamId: string } },
+        ArchiveAgentTeamRequest
+      >(archiveAgentTeamRequestSchema),
+      response: jsonResponse<ArchiveAgentTeamResponse>(),
+    }),
+    activity: defineRoute({
+      path: "/threads/:id/team-activity",
+      method: "get",
+      request: noRequest<{
+        param: { id: string };
+        query: { requestId?: string; cursor?: string; limit?: string };
+      }>(),
+      response: jsonResponse<AgentTeamActivity | null>(),
+    }),
     destination: defineRoute({
       path: "/threads/:id/team-destination",
       method: "get",
@@ -2275,6 +2457,46 @@ export const publicApiRoutes = {
       ),
       response: jsonResponse<SystemProviderCatalogEntry[]>(),
     }),
+    providerAccountRegistry: defineRoute({
+      path: "/system/providers/:id/account-registry",
+      method: "get",
+      request: queryRequest<PathId, ProviderAccountRegistryReadScope>(
+        providerAccountRegistryReadScopeSchema,
+      ),
+      response: jsonResponse<ProviderAccountRegistryResponse>(),
+    }),
+    providerAccountRegistryRename: defineRoute({
+      path: "/system/providers/:id/account-registry/rename",
+      method: "post",
+      request: jsonRequest<PathId, ProviderAccountRegistryRenameRequest>(
+        providerAccountRegistryRenameRequestSchema,
+      ),
+      response: jsonResponse<ProviderAccountRegistryResponse>(),
+    }),
+    providerAccountRegistryRemove: defineRoute({
+      path: "/system/providers/:id/account-registry/remove",
+      method: "post",
+      request: jsonRequest<PathId, ProviderAccountRegistryEntryRequest>(
+        providerAccountRegistryEntryRequestSchema,
+      ),
+      response: jsonResponse<ProviderAccountRegistryResponse>(),
+    }),
+    providerAccountRegistryRestore: defineRoute({
+      path: "/system/providers/:id/account-registry/restore",
+      method: "post",
+      request: jsonRequest<PathId, ProviderAccountRegistryEntryRequest>(
+        providerAccountRegistryEntryRequestSchema,
+      ),
+      response: jsonResponse<ProviderAccountRegistryResponse>(),
+    }),
+    providerAccountRegistryDefault: defineRoute({
+      path: "/system/providers/:id/account-registry/default",
+      method: "post",
+      request: jsonRequest<PathId, ProviderAccountRegistryDefaultRequest>(
+        providerAccountRegistryDefaultRequestSchema,
+      ),
+      response: jsonResponse<ProviderAccountRegistryResponse>(),
+    }),
     providerAccountBindings: defineRoute({
       path: "/system/providers/:id/account-bindings",
       method: "get",
@@ -2298,6 +2520,14 @@ export const publicApiRoutes = {
       method: "post",
       request: jsonRequest<EmptyInput, ProviderProfileSignInStartRequest>(
         providerProfileSignInStartRequestSchema,
+      ),
+      response: jsonResponse<ProviderProfileSignInResponse>(),
+    }),
+    providerProfileSignInContinue: defineRoute({
+      path: "/system/providers/codex/account-profiles/sign-in/continue",
+      method: "post",
+      request: jsonRequest<EmptyInput, ProviderProfileSignInRunRequest>(
+        providerProfileSignInRunRequestSchema,
       ),
       response: jsonResponse<ProviderProfileSignInResponse>(),
     }),
@@ -2328,18 +2558,26 @@ export const publicApiRoutes = {
     providerAccountProfiles: defineRoute({
       path: "/system/providers/:id/account-profiles",
       method: "get",
-      request: queryRequest<PathId, ProviderAccountBindingScope>(
-        providerAccountBindingScopeSchema,
+      request: queryRequest<PathId, ProviderAccountProfilesScope>(
+        providerAccountProfilesScopeSchema,
       ),
       response: jsonResponse<ProviderAccountProfilesListResponse>(),
     }),
     providerAccountProfileCreate: defineRoute({
       path: "/system/providers/:id/account-profiles",
       method: "post",
-      request: jsonRequest<PathId, ProviderAccountBindingScope>(
-        providerAccountBindingScopeSchema,
+      request: jsonRequest<PathId, ProviderAccountProfilesScope>(
+        providerAccountProfilesScopeSchema,
       ),
       response: jsonResponse<ProviderAccountProfileCreateResponse>(),
+    }),
+    providerAccountProfileLogout: defineRoute({
+      path: "/system/providers/:id/account-profiles/logout",
+      method: "post",
+      request: jsonRequest<PathId, ProviderAccountProfileLogoutRequest>(
+        providerAccountProfileLogoutRequestSchema,
+      ),
+      response: jsonResponse<ProviderProfileSignInResponse>(),
     }),
     providerAccountProfileRevoke: defineRoute({
       path: "/system/providers/:id/account-profiles/revoke",
@@ -2455,3 +2693,29 @@ export type PublicApiSchema = ApiSchemaFromRouteDescriptors<
 >;
 
 export type PublicApiRoutes = Hono<{}, PublicApiSchema, "/">;
+import {
+  webProfilesListInputSchema,
+  webProfileCreateSchema,
+  webProfileActionSchema,
+  type WebProfileCreate,
+  type WebProfileAction,
+} from "./api/web-connections.js";
+import {
+  helperPrepareSchema,
+  ideSearchSchema,
+  diagnosticInputSchema,
+  type HelperPrepare,
+  type HelperProposal,
+  type IdeSearch,
+  type IdeSearchResult,
+  type DiagnosticExport,
+} from "./api/ide-tools.js";
+import {
+  portableApplySchema,
+  portableResetSchema,
+  type PortableSnapshot,
+  type PortableApply,
+  type PortableReset,
+} from "./api/portable-preferences.js";
+import type { WebProfile } from "@bb/domain";
+import { z } from "zod";

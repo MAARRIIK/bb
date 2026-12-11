@@ -14,6 +14,7 @@ export const providerProfileSignInRunRequestSchema = z.strictObject({
 });
 export const providerProfileSignInResponseSchema = z
   .strictObject({
+    operation: z.literal("logout").optional(),
     runId: token,
     hostId: token,
     providerId: z.literal("codex"),
@@ -29,6 +30,7 @@ export const providerProfileSignInResponseSchema = z
       "awaiting_capture",
       "capturing",
       "captured",
+      "logged_out",
       "cancelled",
       "expired",
       "failed",
@@ -61,6 +63,21 @@ export const providerProfileSignInResponseSchema = z
     prompt: providerProfileSignInDevicePromptSchema.optional(),
   })
   .superRefine((value, context) => {
+    if (
+      (value.state === "logged_out" &&
+        (value.operation !== "logout" ||
+          !value.quiescent ||
+          value.capturedBindingId !== null)) ||
+      (value.operation === "logout" &&
+        (value.prompt !== undefined ||
+          ["waiting", "awaiting_capture", "capturing", "captured"].includes(
+            value.state,
+          )))
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Auth state does not match the admitted operation",
+      });
     if (
       value.prompt !== undefined &&
       (value.state !== "waiting" || value.quiescent)

@@ -5,6 +5,7 @@ import {
   getAgentTeam,
   projectAgentTeamBindings,
   saveAgentTeamDefinition,
+  archiveAgentTeamDefinition,
   getProviderAccountBinding,
   getHost,
   setProjectAgentTeam,
@@ -13,6 +14,7 @@ import {
 import { agentTeamDefinitionSchema } from "@bb/domain";
 import type {
   SaveAgentTeamRequest,
+  ArchiveAgentTeamRequest,
   SetProjectAgentTeamRequest,
   ProjectAgentTeamsResponse,
 } from "@bb/server-contract";
@@ -83,6 +85,26 @@ export function saveProjectAgentTeam(
       "Team must belong to this project",
     );
   const previous = getAgentTeam(db, args.definition.id);
+  if (
+    "execution" in args.definition &&
+    args.definition.execution.graph.version === 2
+  ) {
+    for (const node of args.definition.execution.graph.nodes) {
+      const role = args.definition.roles.find(
+        (item) => item.id === node.roleId,
+      );
+      if (
+        node.kind === "controller"
+          ? node.roleId !== args.definition.entryRoleId
+          : role?.kind !== "worker"
+      )
+        throw new ApiError(
+          400,
+          "agent_team_invalid",
+          "The controller must use the chief role and stages must use worker roles",
+        );
+    }
+  }
   if (previous !== null && previous.projectId !== projectId)
     throw new ApiError(404, "agent_team_not_found", "Team not found");
   for (const role of args.definition.roles) {
@@ -137,5 +159,17 @@ export function configureProjectAgentTeam(
       },
       { behavior: "immediate" },
     ),
+  );
+}
+
+export function archiveProjectAgentTeam(
+  db: DbConnection,
+  projectId: string,
+  teamId: string,
+  args: ArchiveAgentTeamRequest,
+) {
+  requirePublicStandardProject(db, projectId);
+  return configurationOperation(() =>
+    archiveAgentTeamDefinition(db, { projectId, teamId, ...args }),
   );
 }

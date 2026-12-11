@@ -1,6 +1,7 @@
 export type {
   ProviderAccountProfileSelector,
   ProviderAccountProfileId,
+  ProviderAccountRef,
   CallerExecutionInputSource,
   ContextSnapshot,
   ContextCategory,
@@ -19,11 +20,17 @@ export type {
   ProviderProfileSignInRunRequest,
   ProviderProfileSignInResponse,
   ProviderAccountBindingInfo,
+  ProviderAccountRegistryResponse,
+  ProviderAccountRegistryScope,
+  ProviderAccountRegistryRenameRequest,
+  ProviderAccountRegistryEntryRequest,
+  ProviderAccountRegistryDefaultRequest,
   ProviderAccountBindingCaptureRequest,
   ProviderAccountProfileInfo,
   ProviderAccountProfilesListResponse,
   ProviderAccountProfileCreateResponse,
   ProviderAccountProfileRevokeRequest,
+  ProviderAccountProfileLogoutRequest,
   ProviderAccountProfileRevokeResponse,
   ProviderAccountBindingCaptureResponse,
   CreateExecutionInputSources,
@@ -59,7 +66,46 @@ export type * from "./areas/thread-sections.js";
 export type * from "./areas/threads.js";
 export type * from "./areas/provider-switch.js";
 export type * from "./areas/desktop-browsers.js";
+export type {
+  ExperimentalWebConnectionsArea,
+  WebProfile,
+  WebProviderId,
+  WebProfileCreate,
+  WebProfileAction,
+} from "./areas/web-connections.js";
 export type * from "./areas/server.js";
 
 export type { OwnerAuthStatus, OwnerAuthLogin } from "@bb/server-contract";
 export type { ExperimentalOwnerAuthArea } from "./areas/owner-auth.js";
+export type {
+  ExperimentalIdeToolsArea,
+  HelperPrepare,
+  HelperProposal,
+  IdeSearch,
+  IdeSearchResult,
+  DiagnosticExport,
+  PortableSnapshot,
+  PortablePreferences,
+  PortableApply,
+  PortableReset,
+} from "./areas/ide-tools.js";
+
+export type {
+  ExperimentalQuotaArea,
+  QuotaRead,
+  QuotaInventory,
+  QuotaLedger,
+  QuotaTarget,
+  QuotaSnapshot,
+  QuotaWindow,
+} from "./areas/quota.js";
+
+export type {
+  QuotaResetState,
+  QuotaResetManual,
+  QuotaResetTargets,
+  QuotaResetPolicyInput,
+  QuotaResetTarget,
+  QuotaAutoPolicy,
+  QuotaResetRecord,
+} from "./areas/quota.js";

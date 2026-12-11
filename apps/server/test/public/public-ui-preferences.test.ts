@@ -30,6 +30,95 @@ async function resetPreference(
 }
 
 describe("public ui preferences", () => {
+  it("persists model menu overrides with revision protection and rejects malformed replacements", async () => {
+    await withTestHarness(async (harness) => {
+      const key = "experimental_modelMenu";
+      const value = [
+        {
+          providerId: "codex",
+          modelId: "model-a",
+          visible: false,
+          favorite: true,
+        },
+      ];
+      expect(
+        await readJson(
+          await putPreference(harness, key, { expectedRevision: 0, value }),
+        ),
+      ).toMatchObject({ revision: 1, value });
+      expect(
+        (await putPreference(harness, key, { expectedRevision: 0, value: [] }))
+          .status,
+      ).toBe(409);
+      expect(
+        (
+          await putPreference(harness, key, {
+            expectedRevision: 1,
+            value: [{ ...value[0], visible: "false" }],
+          })
+        ).status,
+      ).toBe(400);
+      expect(await readJson(await listPreferences(harness))).toMatchObject({
+        preferences: { [key]: { revision: 1, value } },
+      });
+      expect(
+        (
+          await putPreference(harness, key, {
+            expectedRevision: 1,
+            value: [value[0], { ...value[0], visible: true }],
+          })
+        ).status,
+      ).toBe(400);
+      expect(await readJson(await listPreferences(harness))).toMatchObject({
+        preferences: { [key]: { revision: 1, value } },
+      });
+    });
+  });
+  it("persists bounded canvas coordinates and rejects stale or invalid replacements without losing the layout", async () => {
+    await withTestHarness(async (harness) => {
+      const key = "experimental_teamCanvasLayouts";
+      const value = [
+        {
+          projectId: "project-a",
+          teamId: "team-a",
+          links:[{id:"edge",start:{side:"right",offset:0.23},end:{side:"left",offset:0.86},via:{x:700,y:120}}],
+          roles: [{ roleId: "lead", x: 335, y: 20 }],
+        },
+      ];
+      const saved = await putPreference(harness, key, {
+        expectedRevision: 0,
+        value,
+      });
+      expect(saved.status).toBe(200);
+      expect(await readJson(saved)).toMatchObject({ revision: 1, value });
+      expect(
+        (await putPreference(harness, key, { expectedRevision: 0, value: [] }))
+          .status,
+      ).toBe(409);
+      for(const start of [{side:"right",offset:1.2},{side:"center",offset:0.5}]) {
+        expect((await putPreference(harness,key,{expectedRevision:1,value:[{...value[0],links:[{id:"edge",start}]}]})).status).toBe(400);
+      }
+      for (const x of [-1, 10001, "335", null]) {
+        const invalid = [
+          { ...value[0]!, roles: [{ roleId: "lead", x, y: 20 }] },
+        ];
+        expect(
+          (
+            await putPreference(harness, key, {
+              expectedRevision: 1,
+              value: invalid,
+            })
+          ).status,
+        ).toBe(400);
+      }
+      expect(await readJson(await listPreferences(harness))).toMatchObject({
+        preferences: { [key]: { revision: 1, value } },
+      });
+      expect(await readJson(await resetPreference(harness, key))).toMatchObject(
+        { revision: 2, value: [] },
+      );
+    });
+  });
   it.each(["__automatic__", "__builtin__", "inbox/inbox"])(
     "keeps thread list selection %s, reading legacy built-in as the bundled plugin",
     async (previous) => {

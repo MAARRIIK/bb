@@ -1,4 +1,6 @@
 import { flushSync } from "react-dom";
+import { WorkspaceModelControl } from "@/components/pickers/WorkspaceModelControl";
+import { useInterfaceTranslation } from "@/lib/interface-language";
 import { Icon, type IconName } from "@bb/shared-ui/icon";
 import { Button } from "@bb/shared-ui/button";
 import {
@@ -163,6 +165,7 @@ type ContextWindowUsage = ComponentProps<
 >["usage"];
 
 export interface FollowUpPromptBoxProps extends InternalComposerInputSlots {
+  workspaceLayout?: boolean;
   id?: string;
   attachments: AttachmentsConfig;
   stack: ReactNode | null;
@@ -236,6 +239,7 @@ function FollowUpPromptBoxStackOnly({
 }
 
 function FollowUpPromptBoxWithComposer({
+  workspaceLayout = false,
   id,
   attachments,
   stack,
@@ -265,6 +269,8 @@ function FollowUpPromptBoxWithComposer({
   pendingInteraction = null,
   internal_DO_NOT_USE_queueWithModelAction,
 }: FollowUpPromptBoxWithComposerProps) {
+  const { language } = useInterfaceTranslation();
+  const ru = language === "ru";
   const submitMode = composer.submitMode;
   const hasPendingInteraction =
     pendingInteraction !== null && pendingInteraction !== undefined;
@@ -646,6 +652,7 @@ function FollowUpPromptBoxWithComposer({
     () =>
       execution.teamDestination !== undefined ? null : (
         <PermissionModePicker
+          iconOnly={workspaceLayout}
           value={permission.value}
           options={permission.options}
           onChange={permission.onChange}
@@ -665,6 +672,7 @@ function FollowUpPromptBoxWithComposer({
       permissionDisplayOverride,
       permissionPickerDisabledByPlanMode,
       permissionPickerDisabled,
+      workspaceLayout,
     ],
   );
   const positionKeeper = useBottomAnchoredScroll()?.positionKeeper ?? null;
@@ -712,6 +720,8 @@ function FollowUpPromptBoxWithComposer({
       ref={composerInteractionRef}
       className="relative z-20"
       data-follow-up-composer=""
+      data-workspace-follow-up={workspaceLayout ? "" : undefined}
+      data-task-context-layout={workspaceLayout || undefined}
       data-follow-up-composer-expanded={isEditorExpanded ? "" : undefined}
       data-follow-up-composer-footer-visible={
         isCompactViewport && isEditorExpanded ? "" : undefined
@@ -735,7 +745,13 @@ function FollowUpPromptBoxWithComposer({
         scrollToBottomOnSubmit={submitMode.kind !== "queue"}
         history={composer.history}
         focusEndKey={focusEndKey}
-        placeholder={composer.promptPlaceholder}
+        placeholder={
+          workspaceLayout
+            ? ru
+              ? "Продолжить работу…"
+              : "Continue working…"
+            : composer.promptPlaceholder
+        }
         mentionMenuPlacement="top"
         submission={{
           label: composer.submitLabel,
@@ -815,7 +831,21 @@ function FollowUpPromptBoxWithComposer({
             </div>
           ) : null
         }
-        executionControls={executionControls}
+        executionControls={
+          workspaceLayout ? (
+            <>
+              <span data-workspace-permission-control="">
+                {permissionControl}
+              </span>
+              <WorkspaceModelControl accountControl={null}>
+                {executionControls}
+                {sessionOptionsControl}
+              </WorkspaceModelControl>
+            </>
+          ) : (
+            executionControls
+          )
+        }
         internal_DO_NOT_USE_queueWithModelAction={
           internal_DO_NOT_USE_queueWithModelAction
         }
@@ -826,11 +856,16 @@ function FollowUpPromptBoxWithComposer({
           className="mt-1 flex min-h-6 max-h-6 select-none max-md:mt-0 max-md:pointer-coarse:min-h-11 max-md:pointer-coarse:max-h-11 items-center justify-between gap-2 overflow-hidden pl-[15px] pr-3.5 opacity-100 transition-[max-height,min-height,margin-top,opacity] duration-[180ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
         >
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+            {workspaceLayout ? (
+              <span data-workspace-submit-hint="">
+                {ru ? "↵ Отправить · ⇧↵ Новая строка" : "↵ Send · ⇧↵ New line"}
+              </span>
+            ) : null}
             {isCompactViewport ? compactEnvironmentSummary : environmentSummary}
           </div>
           <div className="flex shrink-0 items-center gap-2 max-md:gap-0">
-            {sessionOptionsControl}
-            {permissionControl}
+            {workspaceLayout ? null : sessionOptionsControl}
+            {workspaceLayout ? null : permissionControl}
             {contextWindowUsage ? (
               <ThreadContextWindowIndicator usage={contextWindowUsage} />
             ) : null}

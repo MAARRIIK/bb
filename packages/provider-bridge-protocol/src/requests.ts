@@ -21,6 +21,7 @@ export const BRIDGE_REQUEST_METHODS = {
   providerAccountProfilesCreate: "provider/account/profiles/create",
   providerAccountProfilesRevoke: "provider/account/profiles/revoke",
   providerUsage: "provider/usage",
+  providerQuotaReset: "provider/quota/reset",
   providerInstallationStatus: "provider/installation/status",
   providerInstallationRun: "provider/installation/run",
   threadStart: "thread/start",

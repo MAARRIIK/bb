@@ -117,6 +117,40 @@ afterEach(() => {
 });
 
 describe("PluginSidebarFooterItems", () => {
+  it("keeps native actions accessible through the workspace settings menu without changing preferences", async () => {
+    const store = createStore();
+    const run = vi.fn();
+    const before = store.get(sidebarFooterHiddenAtom);
+    const view = renderWithProviders(
+      <SidebarMenu>
+        <PluginSidebarFooterItems
+          settingsMenu
+          onCustomize={vi.fn()}
+          activeDisclosureKey={null}
+          onDisclosureCommand={vi.fn()}
+          builtInActions={[
+            { id: "settings", onActivate: run },
+            { id: "mobile", onActivate: run },
+            { id: "report-bug", onActivate: run },
+          ]}
+        />
+      </SidebarMenu>,
+      store,
+    );
+    expect(view.container.querySelectorAll("[data-footer-item]")).toHaveLength(
+      0,
+    );
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Settings and actions" }),
+      { button: 0, ctrlKey: false, pointerType: "mouse" },
+    );
+    expect(
+      await screen.findByRole("menuitem", { name: "Mobile apps" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mobile apps" }));
+    expect(run).toHaveBeenCalledOnce();
+    expect(store.get(sidebarFooterHiddenAtom)).toEqual(before);
+  });
   it("fills the footer to its measured capacity and keeps overflow in More when an icon is removed", () => {
     setPluginSlotRegistrations(
       "example",

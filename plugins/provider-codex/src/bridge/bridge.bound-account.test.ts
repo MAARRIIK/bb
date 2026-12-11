@@ -653,3 +653,86 @@ it("waits for the pending main child to exit before acknowledging Stop", async (
   expect((await constructing).error).toBeDefined();
   expect((await logs()).some((entry) => entry.kind === "dispatch")).toBe(false);
 });
+
+it("routes the version-gated banked reset through the actual bound native child, reconciles the same key and rejects a released session", async () => {
+  await script({ bankedReset: true });
+  expect((await start()).error).toBeUndefined();
+  const call = async (
+    id: number,
+    params: Parameters<typeof harness.sendRequest>[2],
+  ) => {
+    harness.sendRequest(id, "provider/quota/reset", params);
+    return harness.waitForResponse(id);
+  };
+  const initial = await call(501, {
+    action: "read",
+    threadId: "bound-thread",
+    binding: binding(),
+  });
+  expect(initial.error).toBeUndefined();
+  const {
+    internal_DO_NOT_USE_quotaNativeAnswerSchema: quotaNativeAnswerSchema,
+  } = await import("@get-bb/plugin-sdk/provider-bridge");
+  const read = quotaNativeAnswerSchema.parse(initial.result);
+  if (!read.supported) throw new Error(read.reason);
+  expect(read.observation.availableCount).toBe(2);
+  expect(read.observation.windows[1].usedPercent).toBe(27);
+  const now = Date.now(),
+    proof = {
+      billing: read.billing,
+      admittedTransport: read.observation.transportLease,
+      currentLease: read.lease,
+      intent: {
+        idempotencyKey: "00000000-0000-4000-8000-000000000091",
+        creditId: "fixture-credit",
+        coverage: "codexRateLimits",
+      },
+      state: "admitted",
+      admittedAt: now,
+      reconcileDeadlineAt: now + 60000,
+      eligibility: {
+        creditId: "fixture-credit",
+        coverage: "codexRateLimits",
+        status: "available",
+        grantedAt: Math.floor(now / 1000) - 10,
+        observedAt: read.observation.observedAt,
+        availableCount: 2,
+        expiresAt: null,
+      },
+    };
+  const consumed = quotaNativeAnswerSchema.parse(
+    (await call(502, { action: "consume", threadId: "bound-thread", proof }))
+      .result,
+  );
+  expect(consumed.supported).toBe(true);
+  if (!consumed.supported) throw new Error(consumed.reason);
+  expect(consumed.result?.status).toBe("confirmed");
+  expect(consumed.observation.availableCount).toBe(1);
+  const reconciled = quotaNativeAnswerSchema.parse(
+    (
+      await call(503, {
+        action: "reconcile",
+        threadId: "bound-thread",
+        proof: { ...proof, state: "uncertain", currentLease: consumed.lease },
+      })
+    ).result,
+  );
+  if (!reconciled.supported) throw new Error(reconciled.reason);
+  expect(reconciled.result?.outcome).toBe("alreadyRedeemed");
+  expect(reconciled.observation.availableCount).toBe(1);
+  harness.sendRequest(504, "thread/discard", {
+    threadId: "bound-thread",
+    providerThreadId: "provider-bound",
+    accountBinding: binding(),
+  });
+  await harness.waitForResponse(504);
+  expect(
+    (
+      await call(505, {
+        action: "read",
+        threadId: "bound-thread",
+        binding: binding(),
+      })
+    ).result,
+  ).toEqual({ supported: false, reason: "session_unavailable" });
+});

@@ -57,7 +57,7 @@
     "skills": []
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node --conditions=source --import tsx ../../scripts/build-official-plugins.mjs advisor",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "verify": "npm run typecheck && npm test && npm run build",

@@ -115,6 +115,43 @@ describe("bb provider account", () => {
       },
     });
   });
+  it("previews an exact account catalog on the explicitly selected machine and project before provisioning", async () => {
+    const get = vi.fn(async () => ({
+      providers: [],
+      models: [],
+      selectedOnlyModels: [],
+      modelLoadError: null,
+    }));
+    stubServerApi({
+      "v1.system.execution-options.$get": get,
+      "v1.hosts.$get": vi.fn(async () => [
+        { id: "host-a", name: "Machine A", status: "connected" },
+      ]),
+    });
+    await runCommand(
+      [
+        "provider",
+        "models",
+        "codex",
+        "--machine",
+        "host-a",
+        "--project",
+        "project-a",
+        "--account-binding",
+        "binding-a",
+        "--json",
+      ],
+      register,
+    );
+    expect(get).toHaveBeenCalledWith({
+      query: {
+        hostId: "host-a",
+        projectId: "project-a",
+        providerId: "codex",
+        accountBindingId: "binding-a",
+      },
+    });
+  });
   it("forwards a binding only when the caller selects it during spawn", async () => {
     const post = vi.fn(async () =>
       makeThread({ id: "thread", projectId: "project", providerId: "codex" }),

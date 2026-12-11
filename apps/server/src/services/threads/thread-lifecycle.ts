@@ -1,4 +1,7 @@
 import { assertAgentTeamControlHasExecution } from "../teams/agent-team-thread-ownership.js";
+import { sameThreadStopOwner } from "./thread-stop-owner.js";
+import { settleAgentTeamBranchStopCommandResult } from "../teams/agent-team-branch-stop-command.js";
+import { reconcileAgentTeamBranchStop } from "../teams/agent-team-branch-stop-reconcile.js";
 import { assertProviderThreadExecution } from "./thread-execution-guard.js";
 import {
   requireCurrentProviderSession,
@@ -24,6 +27,7 @@ import {
   getThread,
   readThreadRunState,
   getAgentTeamExecutionStopByThread,
+  hasPendingAgentTeamControllerRawBranchNativeStop,
   settleAgentTeamExecutionStopInTransaction,
   hasStoredProviderTurnCompletedSince,
   hasStoredThreadInterruptedSince,
@@ -42,6 +46,7 @@ import {
   markThreadStorageDeleted,
   requestThreadPurge,
   type TurnStartDeadlineCandidate,
+  type ThreadStopOwner,
 } from "@bb/db";
 import {
   STALE_TURN_ERROR_CODE,
@@ -462,6 +467,15 @@ export function settleThreadStopCommandResult(
   args: SettleCommandResultArgs<ThreadStopCommand, "thread.stop">,
 ): CommandResultSideEffectsResult {
   const { command, report } = args;
+  const branch = settleAgentTeamBranchStopCommandResult(args.deps.db, args);
+  if (branch.kind === "handled") {
+    if (!branch.acked) return emptyCommandResultSideEffects();
+    return { postCommitActions: [{ run: (deps) =>
+      reconcileAgentTeamBranchStop(deps, { stopOperationId: branch.stopOperationId, now: Date.now() }) }] };
+  }
+  const currentOwner = readThreadRunState(args.deps.db, command.threadId).stop?.owner ?? null;
+  if (!sameThreadStopOwner(args.execution.threadStopOwner ?? null, currentOwner))
+    return emptyCommandResultSideEffects();
   const teamStop = getAgentTeamExecutionStopByThread(
     args.deps.db,
     command.threadId,
@@ -969,23 +983,25 @@ async function requestThreadStop(
   deps: LoggedPendingInteractionWorkSessionDeps,
   threadId: string,
   options: { skipSendStop: boolean },
-): Promise<ThreadLifecycleOutcome> {
+): Promise<ThreadLifecycleOutcome & { stopOwner: ThreadStopOwner | null }> {
   const notifications = new NotificationBuffer();
   const result = deps.db.transaction(
-    (tx) =>
-      requestThreadStopInTransaction(
+    (tx) => {
+      const prepared = requestThreadStopInTransaction(
         { ...deps, db: tx, hub: notifications },
         threadId,
-      ),
+      );
+      return { prepared, stopOwner: readThreadRunState(tx, threadId).stop?.owner ?? null };
+    },
     { behavior: "immediate" },
   );
   notifications.flushInto(deps.hub);
   await finishThreadStopRequest(deps, {
     threadId,
-    result,
+    result: result.prepared,
     skipSendStop: options.skipSendStop,
   });
-  return result.outcomes[0]!;
+  return { ...result.prepared.outcomes[0]!, stopOwner: result.stopOwner };
 }
 
 export async function finishThreadStopRequest(
@@ -1134,10 +1150,22 @@ async function stopThreadUntilSettled(
       skipSendStop: true,
     });
     if (requested.stopRoute === "pre-start") {
-      return null;
+      if (!hasPendingAgentTeamControllerRawBranchNativeStop(deps.db, threadId))
+        return null;
+      const released = await runAwaitedThreadStopCommand(deps, {
+        expectedOwner: requested.stopOwner,
+        command: buildThreadStopCommand({
+          source, aimedAt: null, environmentId: environment.id,
+          hostId: environment.hostId, intent: "release", threadId,
+        }),
+        hostId: environment.hostId,
+      });
+      if (released.result?.activeTurnRetained === true) continue;
+      return released.failure;
     }
     if (requested.stopRoute === "live") {
       const interrupted = await runAwaitedThreadStopCommand(deps, {
+        expectedOwner: requested.stopOwner,
         command: buildThreadStopCommand({
           source,
           aimedAt: round === 0 ? threadStopAim(deps.db, threadId) : null,
@@ -1163,6 +1191,7 @@ async function stopThreadUntilSettled(
       return interrupted.failure;
     }
     const released = await runAwaitedThreadStopCommand(deps, {
+      expectedOwner: requested.stopOwner,
       command: buildThreadStopCommand({
         source,
         aimedAt: null,
@@ -1183,6 +1212,7 @@ async function stopThreadUntilSettled(
       );
       if (!isLiveStatus(threadId, deps)) {
         const interrupted = await runAwaitedThreadStopCommand(deps, {
+          expectedOwner: requested.stopOwner,
           command: buildThreadStopCommand({
             source,
             aimedAt: null,
@@ -1213,15 +1243,16 @@ async function stopThreadUntilSettled(
 
 async function runAwaitedThreadStopCommand(
   deps: LoggedPendingInteractionWorkSessionDeps,
-  args: { command: ThreadStopCommand; hostId: string },
+  args: { command: ThreadStopCommand; hostId: string; expectedOwner: ThreadStopOwner | null },
 ): Promise<AwaitedThreadStopOutcome> {
   try {
-    const execution =
-      args.command.intent === "release"
-        ? deps.db.transaction(
+    const execution = deps.db.transaction(
             (tx) => {
               const execution = createLiveHostCommandExecution(args.hostId);
               const marker = readThreadRunState(tx, args.command.threadId).stop;
+              if (!sameThreadStopOwner(marker?.owner ?? null, args.expectedOwner))
+                throw new ApiError(409, "thread_stop_superseded", "This Stop operation was replaced before dispatch");
+              execution.threadStopOwner = args.expectedOwner === null ? null : { ...args.expectedOwner };
               const receipt = getAgentTeamExecutionStopByThread(
                 tx,
                 args.command.threadId,
@@ -1229,6 +1260,7 @@ async function runAwaitedThreadStopCommand(
               const current = getThread(tx, args.command.threadId);
               const source = args.command.source;
               if (
+                args.command.intent === "release" &&
                 marker !== null &&
                 marker.ackedAt === null &&
                 receipt !== null &&
@@ -1254,8 +1286,7 @@ async function runAwaitedThreadStopCommand(
               return execution;
             },
             { behavior: "immediate" },
-          )
-        : createLiveHostCommandExecution(args.hostId);
+          );
     const result = await runLiveHostCommand(deps, {
       command: args.command,
       execution,

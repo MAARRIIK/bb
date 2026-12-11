@@ -13,6 +13,8 @@ const methods = new Set([
   "account/login/cancel",
   "account/login/completed",
   "account/updated",
+  "account/logout",
+  "account/read",
 ]);
 
 export const AUTH_BRIDGE_REQUEST_METHODS = [

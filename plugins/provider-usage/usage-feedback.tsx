@@ -1,3 +1,4 @@
+import { useUsageText } from "./usage-locale.js";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type { UsageMachine, UsageProvider } from "./usage-schema.js";
@@ -41,6 +42,7 @@ export function UsageFeedback({
   loading?: boolean;
   className?: string;
 }) {
+  const t = useUsageText();
   return (
     <div
       role="status"
@@ -57,7 +59,7 @@ export function UsageFeedback({
           className="mt-0.5 size-3.5 shrink-0"
         />
       )}
-      <span className="min-w-0 flex-1">{message}</span>
+      <span className="min-w-0 flex-1">{t(message)}</span>
     </div>
   );
 }

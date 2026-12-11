@@ -330,6 +330,10 @@ function PromptVariant({
           setExecution({
             ...execution,
             ...update,
+            team:
+              update.team === null
+                ? undefined
+                : (update.team ?? execution.team),
             serviceTier: update.serviceTier ?? undefined,
           });
           setEditing(false);

@@ -293,6 +293,37 @@ function resolveAutomationUpdate(
   };
 }
 
+migrations.push(
+  "CREATE TABLE automation_team_dispatches (run_id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)",
+);
+export function getAutomationTeamDispatch(
+  db: Db,
+  runId: string,
+): string | null {
+  const row = db
+    .prepare("SELECT payload FROM automation_team_dispatches WHERE run_id = ?")
+    .get(runId) as { payload: string } | undefined;
+  return row?.payload ?? null;
+}
+export function saveAutomationTeamDispatch(
+  db: Db,
+  runId: string,
+  payload: string,
+) {
+  db.transaction(() => {
+    const row = db
+      .prepare(
+        "SELECT a.enabled, r.trigger FROM automation_runs r JOIN automations a ON a.id=r.automation_id WHERE r.id = ?",
+      )
+      .get(runId) as { enabled: number; trigger: string } | undefined;
+    if (!row || (row.trigger === "schedule" && row.enabled !== 1))
+      throw new Error("Automation disabled before dispatch");
+    db.prepare(
+      "INSERT INTO automation_team_dispatches (run_id,payload) VALUES (?,?) ON CONFLICT(run_id) DO NOTHING",
+    ).run(runId, payload);
+  }).immediate();
+}
+
 export function parseAutomationTrigger(
   triggerConfig: string,
 ): AutomationTrigger {
@@ -623,6 +654,10 @@ export function deleteAutomation(
 ): boolean {
   const existing = getAutomationForProject(db, args);
   if (!existing) return false;
+  statement(
+    db,
+    `DELETE FROM automation_team_dispatches WHERE run_id IN (SELECT id FROM automation_runs WHERE automation_id = ?)`,
+  ).run(args.automationId);
   statement(db, `DELETE FROM automation_runs WHERE automation_id = ?`).run(
     args.automationId,
   );

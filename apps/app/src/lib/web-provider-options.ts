@@ -1,13 +1,5 @@
-export const WEB_PROVIDER_OPTIONS = [
-  { id: "claude-web", label: "Claude Web", url: "https://claude.ai/login" },
-  { id: "kimi-web", label: "Kimi Web", url: "https://www.kimi.com/" },
-  { id: "qwen-web", label: "Qwen Web", url: "https://chat.qwen.ai/auth" },
-  {
-    id: "deepseek-web",
-    label: "DeepSeek Web",
-    url: "https://chat.deepseek.com/sign_in",
-  },
-] as const;
+import { webProviderCatalog } from "@bb/domain";
+export const WEB_PROVIDER_OPTIONS = webProviderCatalog.map(provider=>({id:provider.id,label:provider.label,url:provider.loginUrl,route:provider.route,reason:provider.reason}));
 export function isWebProvider(id: string) {
   return WEB_PROVIDER_OPTIONS.some((provider) => provider.id === id);
 }

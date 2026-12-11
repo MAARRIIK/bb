@@ -36,6 +36,12 @@ export const SETTINGS_SEARCH_INDEX: Record<
   SettingsSectionId,
   SettingsSearchSection
 > = {
+  "ide-tools":{keywords:["helper","assistant","search","diagnostics","export","помощник","поиск","диагностика"],settings:[
+    {title:"Помощник IDE",keywords:["context","draft","proposal"]},
+    {title:"Поиск в проекте и машине",keywords:["scope","files","threads"]},
+    {title:"Переносимые настройки интерфейса",keywords:["reset","import","export","preferences"]},
+    {title:"Диагностика и безопасный export",keywords:["privacy","redaction"]},
+  ]},
   general: {
     keywords: ["preferences"],
     settings: [

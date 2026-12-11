@@ -1,5 +1,9 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { listRunningAutomationRuns, migrations } from "./data.js";
+import {
+  listRunningAutomationRuns,
+  migrations,
+  getAutomationTeamDispatch,
+} from "./data.js";
 import { ingestLegacyImport } from "./legacy-import.js";
 import { pluginDataDirFromDb } from "./path.js";
 import { automationRpcContract, createRpcHandlers } from "./rpc.js";
@@ -43,6 +47,16 @@ export default async function plugin(bb: BbPluginApi) {
       let serverHostId: string | null = null;
       while (!signal.aborted) {
         try {
+          uncheckedRuns = new Set([
+            ...uncheckedRuns,
+            ...listRunningAutomationRuns(db)
+              .filter(
+                (run) =>
+                  run.threadId === null &&
+                  getAutomationTeamDispatch(db, run.id) !== null,
+              )
+              .map((run) => run.id),
+          ]);
           if (uncheckedRuns.size > 0) {
             uncheckedRuns = await reconcileRunningAutomationRuns(
               bb,

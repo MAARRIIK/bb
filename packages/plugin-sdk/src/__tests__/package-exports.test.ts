@@ -49,6 +49,8 @@ describe("packed plugin SDK exports", () => {
       "./internal/rpc-tags",
       "./internal/rpc-query-host",
       "./process",
+      "./provider-bridge/pi",
+      "./provider-bridge/pi-ui",
     ]);
 
     for (const entry of Object.values(packageJson.exports)) {

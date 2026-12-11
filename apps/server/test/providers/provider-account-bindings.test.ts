@@ -5,6 +5,7 @@ import {
   captureProviderAccountBindingInTransaction,
   environments,
   getProviderAccountBindingSnapshot,
+  getProjectSourceByHost,
   hosts,
   projects,
   providerAccountBindings,
@@ -157,7 +158,7 @@ function revoke(harness: TestAppHarness, bindingId: string): void {
 }
 
 describe("provider account binding service", () => {
-  it.each(["picker", "thread-validation"] as const)(
+  it.each(["picker", "placement-picker", "thread-validation"] as const)(
     "keeps %s on its selected account instead of an unbound catalog",
     async (kind) => {
       await withTestHarness(async (harness) => {
@@ -179,18 +180,26 @@ describe("provider account binding service", () => {
           providerId: PROVIDER_ID,
         };
         const result =
-          kind === "picker"
+          kind === "placement-picker"
             ? await resolveSystemExecutionOptions(harness.deps, {
-                ...query,
+                hostId: context.host.id,
+                projectId: context.project.id,
+                providerId: PROVIDER_ID,
                 accountBindingId: binding.bindingId,
                 preferCached: "true",
               })
-            : await resolveSystemExecutionOptionsForValidation(
-                harness.deps,
-                query,
-                "bound-model",
-                context.thread.id,
-              );
+            : kind === "picker"
+              ? await resolveSystemExecutionOptions(harness.deps, {
+                  ...query,
+                  accountBindingId: binding.bindingId,
+                  preferCached: "true",
+                })
+              : await resolveSystemExecutionOptionsForValidation(
+                  harness.deps,
+                  query,
+                  "bound-model",
+                  context.thread.id,
+                );
         expect(result.models.map((model) => model.model)).toEqual([
           "bound-model",
         ]);
@@ -202,7 +211,14 @@ describe("provider account binding service", () => {
         expect(rpc.requests[0]!.command).toMatchObject({
           type: "provider.list_models",
           accountBinding: binding,
-          cwd: context.environment.path,
+          cwd:
+            kind === "placement-picker"
+              ? getProjectSourceByHost(
+                  harness.db,
+                  context.project.id,
+                  context.host.id,
+                )?.path
+              : context.environment.path,
         });
       });
     },

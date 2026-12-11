@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   experimental_Icon as RegisteredIcon,
+  experimental_useInterfaceLanguage,
   type PluginThreadActionEntry,
 } from "@get-bb/plugin-sdk/app";
 import {
@@ -30,6 +31,11 @@ function ThreadQuickActionButton({
 }) {
   const [isRunning, setIsRunning] = useState(false);
   const { action } = entry;
+  const language = experimental_useInterfaceLanguage();
+  const label =
+    language === "ru" && action.label === "Archive"
+      ? "Архивировать"
+      : action.label;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -38,7 +44,7 @@ function ThreadQuickActionButton({
           variant="ghost"
           size="icon"
           className={cn("rounded-md p-0", className)}
-          aria-label={action.label}
+          aria-label={label}
           data-thread-action={entry.key}
           disabled={action.disabled || isRunning}
           onClick={(event) => {
@@ -54,7 +60,7 @@ function ThreadQuickActionButton({
           />
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="bottom">{action.label}</TooltipContent>
+      <TooltipContent side="bottom">{label}</TooltipContent>
     </Tooltip>
   );
 }

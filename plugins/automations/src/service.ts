@@ -499,6 +499,7 @@ function applyAgentExecutionUpdate(
 
   const next = {
     ...execution,
+    ...(update.team !== undefined ? { team: update.team ?? undefined } : {}),
     ...(update.prompt !== undefined ? { prompt: update.prompt } : {}),
     ...(update.providerId !== undefined
       ? { providerId: update.providerId }

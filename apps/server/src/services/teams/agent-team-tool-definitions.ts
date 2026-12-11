@@ -132,7 +132,7 @@ export const AGENT_TEAM_TOOLS: DynamicTool[] = [
   {
     name: AGENT_TEAM_TOOL_NAMES.results,
     description:
-      "Read a bounded page of child results and confirmed cancellations included in your current team continuation. An admitted rework stage also receives its exact rejected predecessor and full original business activation in reworkContext; other stages cannot read that source. Use the independent returned cursors to inspect additional pages. Reports remain unverified until explicitly reviewed with managed_verify.",
+      "Read a bounded page of child results and confirmed cancellations included in your current team continuation. An admitted rework stage also receives its exact rejected predecessor and full original business activation in reworkContext; other stages cannot read that source. A current final input reads only the frozen finalSourceContext sourceResultIds and full original business specification; this includes the exact fork-producing report and settled member reports. Final source access does not permit new dispatch or delegation. Use the independent returned cursors to inspect additional pages. Child reports remain unverified until explicitly reviewed with managed_verify.",
     inputSchema: z.toJSONSchema(agentTeamResultsInputSchema),
     presentation: {
       label: {
@@ -172,6 +172,8 @@ export function buildAgentTeamTools(
     | "controller-sequential-v1"
     | "controller-sequential-rework-v1"
     | "controller-sequential-cycles-v1"
+    | "controller-fanout-v1"
+    | "controller-regions-v1"
     | null,
 ): DynamicTool[] {
   const role = definition.roles.find((entry) => entry.id === roleId);
@@ -184,14 +186,18 @@ export function buildAgentTeamTools(
       graphInputPurpose === "controller-review"
         ? tool.name === AGENT_TEAM_TOOL_NAMES.results ||
           tool.name === AGENT_TEAM_TOOL_NAMES.verify
-        : graphInputPurpose === "controller-bootstrap" ||
+        : graphInputPurpose === "controller-finalize" &&
+            compilerVersion === "controller-fanout-v1"
+          ? tool.name === AGENT_TEAM_TOOL_NAMES.results
+          : graphInputPurpose === "controller-bootstrap" ||
             graphInputPurpose === "controller-wait"
           ? tool.name === AGENT_TEAM_TOOL_NAMES.graphDispatch
           : false,
     ).map((tool) =>
       tool.name === AGENT_TEAM_TOOL_NAMES.verify &&
       graphInputPurpose === "controller-review" &&
-      compilerVersion === "controller-sequential-cycles-v1"
+      (compilerVersion === "controller-sequential-cycles-v1" ||
+        compilerVersion === "controller-fanout-v1" || compilerVersion === "controller-regions-v1")
         ? {
             ...tool,
             description:

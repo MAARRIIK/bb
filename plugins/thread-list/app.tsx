@@ -31,7 +31,35 @@ function ThreadList({
   );
 }
 
+function WorkspaceThreadList(props: PluginThreadListProps) {
+  useSidebarThreadReveal();
+  return (
+    <CompactViewportOverrideProvider
+      isCompactViewport={props.isCompactViewport}
+    >
+      <TooltipProvider>
+        <PreferencesSync />
+        <ThreadSelectionProvider activeThreadId={props.activeThreadId}>
+          <ProjectList
+            activeThreadId={props.activeThreadId}
+            onProjectSelect={props.onNavigate}
+            workspace
+            onCreateProject={props.experimental_onCreateProject}
+          />
+        </ThreadSelectionProvider>
+      </TooltipProvider>
+    </CompactViewportOverrideProvider>
+  );
+}
+
 export default definePluginApp((app) => {
+  app.slots.experimental_threadList({
+    id: "workspace",
+    title: "Workspace projects and conversations",
+    description:
+      "Project conversations and recent threads using the native sidebar actions.",
+    component: WorkspaceThreadList,
+  });
   app.slots.experimental_threadList({
     id: "thread-list",
     title: "Thread list",

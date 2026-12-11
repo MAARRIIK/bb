@@ -16,6 +16,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import {
@@ -244,7 +245,9 @@ describe("ThreadDetailPromptArea published composer host", () => {
       fireEvent.click(screen.getByRole("button", { name: "Submit composer" }));
     });
 
-    expect(mocks.sendMessageMutateAsync).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(mocks.sendMessageMutateAsync).toHaveBeenCalledTimes(1),
+    );
     expect(mocks.sendMessageMutateAsync.mock.calls[0]?.[0]).toMatchObject({
       input: [{ type: "text", text: "Ship it", mentions: [] }],
     });

@@ -24,6 +24,7 @@ import {
 import {
   acceptAgentTeamRequestInTransaction,
   getAgentTeamRequest,
+  saveAgentTeamDefinition,
   agentTeamTaskExecutions,
   agentTeamChatIntents,
   agentTeamChatLaunches,
@@ -601,6 +602,7 @@ describe("public project agent team configuration", () => {
         const listPath = `/api/v1/projects/${f.projectId}/agent-teams`;
         for (const [path, method, body] of [
           [listPath, "GET", undefined],
+          [`/api/v1/threads/${f.thread.id}/team-activity`, "GET", undefined],
           [`${listPath}/${f.definition.id}`, "GET", undefined],
           [
             listPath,
@@ -774,5 +776,175 @@ describe("public project agent team configuration", () => {
         f.sdk.destination({ threadId: "missing-thread" }),
       ).rejects.toMatchObject({ status: 404 });
     });
+  });
+});
+
+it("archives only an unbound current team through SDK while preserving accepted snapshots and rejecting other scopes", async () => {
+  await withTestHarness(async (harness) => {
+    const f = fixture(harness);
+    await f.sdk.save({
+      projectId: f.projectId,
+      definition: f.definition,
+      expectedRevision: null,
+    });
+    const binding = await f.sdk.bind({
+      projectId: f.projectId,
+      teamId: f.definition.id,
+      expectedTeamRevision: 1,
+      expectedRevision: null,
+    });
+    const accepted = harness.db.transaction((tx) =>
+      acceptAgentTeamRequestInTransaction(tx, {
+        projectId: f.projectId,
+        originThreadId: f.thread.id,
+        originRequestId: "archive-source",
+        idempotencyKey: "archive-source",
+        input: [{ type: "text", text: "preserved work", mentions: [] }],
+        permissionCeiling: "accept-edits",
+      }),
+    );
+    await expect(
+      f.sdk.archive({
+        projectId: f.projectId,
+        teamId: f.definition.id,
+        expectedRevision: 1,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await f.sdk.bind({
+      projectId: f.projectId,
+      teamId: null,
+      expectedTeamRevision: null,
+      expectedRevision: binding!.revision,
+    });
+    await expect(
+      f.sdk.archive({
+        projectId: f.projectId,
+        teamId: f.definition.id,
+        expectedRevision: 2,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const other = fixture(harness);
+    await expect(
+      f.sdk.archive({
+        projectId: other.projectId,
+        teamId: f.definition.id,
+        expectedRevision: 1,
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    const denied = await harness.app.request(
+      "/api/v1/projects/" +
+        f.projectId +
+        "/agent-teams/" +
+        f.definition.id +
+        "/archive",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-bb-gate-auth": "machine",
+        },
+        body: JSON.stringify({ expectedRevision: 1 }),
+      },
+    );
+    expect(denied.status).toBe(403);
+    expect(
+      await f.sdk.archive({
+        projectId: f.projectId,
+        teamId: f.definition.id,
+        expectedRevision: 1,
+      }),
+    ).toEqual({ teamId: f.definition.id, revision: 1, archived: true });
+    expect((await f.sdk.list({ projectId: f.projectId })).teams).toEqual([]);
+    expect(
+      getAgentTeamRequest(harness.db, accepted.request.id)?.snapshot,
+    ).toEqual(f.definition);
+    expect(getAgentTeamRequest(harness.db, accepted.request.id)?.status).toBe(
+      accepted.request.status,
+    );
+    await expect(
+      f.sdk.get({ projectId: f.projectId, teamId: f.definition.id }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      f.sdk.archive({
+        projectId: f.projectId,
+        teamId: f.definition.id,
+        expectedRevision: 1,
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+});
+it("validates controller role authority on new saves while keeping old graph drafts readable", async () => {
+  await withTestHarness(async (harness) => {
+    const f = fixture(harness);
+    const legacy = executableGraphDefinition(f);
+    if (!("execution" in legacy)) throw new Error("Missing graph");
+    const definition = agentTeamDefinitionSchema.parse({
+      ...legacy,
+      roles: [
+        ...legacy.roles,
+        { ...legacy.roles[0]!, id: "worker", kind: "worker", name: "Worker" },
+      ],
+      execution: {
+        mode: "graph-v1",
+        graph: {
+          ...legacy.execution.graph,
+          version: 2,
+          nodes: [
+            { id: "entry", roleId: "worker", kind: "controller" },
+            { id: "stage", roleId: "lead", kind: "stage" },
+          ],
+          edges: [
+            {
+              id: "dispatch",
+              producer: "controller-dispatch",
+              from: { kind: "controller", nodeId: "entry" },
+              to: { kind: "stage", nodeId: "stage" },
+            },
+          ],
+          controllerPolicy: {
+            dispatch: "explicit-command",
+            arrival: "reuse-current-review",
+            delegationAuthority: "accepted-request-ceiling",
+            finalization: "same-review-or-explicit-final-input",
+          },
+        },
+      },
+    });
+    await expect(
+      f.sdk.save({
+        projectId: f.projectId,
+        definition,
+        expectedRevision: null,
+      }),
+    ).rejects.toMatchObject({ status: 400, code: "agent_team_invalid" });
+    saveAgentTeamDefinition(harness.db, { definition, expectedRevision: null });
+    expect(
+      await f.sdk.get({ projectId: f.projectId, teamId: definition.id }),
+    ).toEqual(definition);
+    expect((await f.sdk.list({ projectId: f.projectId })).teams).toEqual([
+      definition,
+    ]);
+    if (!("execution" in definition)) throw new Error("Missing graph");
+    const repaired = agentTeamDefinitionSchema.parse({
+      ...definition,
+      revision: 2,
+      execution: {
+        ...definition.execution,
+        graph: {
+          ...definition.execution.graph,
+          nodes: [
+            { id: "entry", roleId: "lead", kind: "controller" },
+            { id: "stage", roleId: "worker", kind: "stage" },
+          ],
+        },
+      },
+    });
+    expect(
+      await f.sdk.save({
+        projectId: f.projectId,
+        definition: repaired,
+        expectedRevision: 1,
+      }),
+    ).toEqual(repaired);
   });
 });

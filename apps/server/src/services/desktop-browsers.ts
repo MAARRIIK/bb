@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { webProfileForRoute } from "./web-connections.js";
 import {
   getSessionById,
   getStoredThreadTabs,
@@ -273,9 +274,10 @@ export async function createDesktopBrowserTab(
     command: {
       type: "desktop.browser.create_tab",
       ...scopeCommand(input),
-      tabId: randomUUID(),
+      tabId: (input.webProfileId ? "web-private:" : "")+randomUUID(),
       url: input.url,
       presentation: input.presentation,
+      ...(input.webProfileId ? {webProfile:webProfileForRoute(deps,input.webProfileId,input.hostId)} : {}),
     },
   });
   try {

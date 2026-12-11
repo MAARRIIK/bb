@@ -32,7 +32,11 @@ import {
   sidebarNavigationProviderAtom,
   type ResolvedSidebarNavigation,
 } from "@/components/sidebar/sidebarNavigationProvider";
-import { resetPluginSlotStoreForTest } from "@/lib/plugin-slots";
+import {
+  resetPluginSlotStoreForTest,
+  setPluginSlotRegistrations,
+} from "@/lib/plugin-slots";
+import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
 import { registerNavigationPlugin } from "@/test/fixtures/navigation-plugin";
 import { AppLayoutSidebar } from "./AppLayoutSidebar";
 import { resolveRouteSidebar } from "./routeSidebar";
@@ -193,6 +197,42 @@ function getRail(): HTMLElement {
 }
 
 describe("AppLayoutSidebar", () => {
+  it("keeps workspace navigation on settings routes and retains native resource sidebars", () => {
+    setPluginSlotRegistrations(
+      "tailgrids-ide",
+      makePluginRegistrationSet({
+        experimentalSidebarNavigations: [
+          {
+            id: "workspace",
+            title: "Workspace",
+            description: "Workspace",
+            placement: "list",
+            component: () => null,
+          },
+        ],
+      }),
+    );
+    const store = createStore();
+    store.set(sidebarNavigationProviderAtom, "tailgrids-ide/workspace");
+    render(
+      <Provider store={store}>
+        <CompactViewportOverrideProvider isCompactViewport={false}>
+          <SidebarProvider>
+            <SidebarModeHarness />
+          </SidebarProvider>
+        </CompactViewportOverrideProvider>
+      </Provider>,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Change route without closing" }),
+    );
+    expect(getAppSidebarBody().hidden).toBe(false);
+    expect(screen.queryByTestId("settings-sidebar-body")).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Navigate to plugins" }),
+    );
+    expect(screen.getByTestId("plugins-sidebar-body")).toBeTruthy();
+  });
   it("holds the body of a closing compact drawer until it has settled, keeping one panel, the rail, and the app sidebar mounted", () => {
     vi.useFakeTimers();
     render(

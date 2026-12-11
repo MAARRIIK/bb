@@ -2489,6 +2489,79 @@ describe("dispatchCommand", () => {
     );
   });
 
+  it("routes reset only to the unique existing thread runtime and never creates a maintenance runtime", async () => {
+    const runtime = createRuntime(),
+      create = vi.fn(() => runtime),
+      manager = new RuntimeManager({
+        createRuntime: create,
+        provisionWorkspace: async () => createWorkspace(),
+      });
+    await manager.ensureEnvironment({
+      environmentId: "reset-env",
+      workspacePath: WORKSPACE_PATH,
+    });
+    runtime.setIdle("reset-thread");
+    runtime.providerQuotaReset = vi.fn(async () => ({
+      supported: false as const,
+      reason: "unsupported_contract" as const,
+    }));
+    const request = {
+      action: "read" as const,
+      threadId: "reset-thread",
+      binding: {
+        bindingId: "binding",
+        revision: 1,
+        hostId: "host",
+        providerId: "codex",
+        identity: {
+          evidenceVersion: 1 as const,
+          routeMode: "nativeDirect" as const,
+          assurance: "ephemeral-auth-owner-v1" as const,
+          profile: { kind: "current" as const, fingerprint: "a".repeat(64) },
+          account: { id: "account", userId: "user" },
+        },
+      },
+    };
+    const options = makeDispatchOptions({ runtimeManager: manager });
+    expect(
+      await dispatchOnlineRpcCommand(
+        { type: "provider.quota_reset", providerId: "codex", request },
+        options,
+        new AbortController().signal,
+      ),
+    ).toEqual({ supported: false, reason: "unsupported_contract" });
+    expect(runtime.providerQuotaReset).toHaveBeenCalledExactlyOnceWith({
+      providerId: "codex",
+      request,
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(
+      await dispatchOnlineRpcCommand(
+        {
+          type: "provider.quota_reset",
+          providerId: "codex",
+          request: { ...request, threadId: "missing" },
+        },
+        options,
+        new AbortController().signal,
+      ),
+    ).toEqual({ supported: false, reason: "session_unavailable" });
+    expect(runtime.providerQuotaReset).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(1);
+    await manager.ensureEnvironment({
+      environmentId: "ambiguous-env",
+      workspacePath: WORKSPACE_PATH,
+    });
+    expect(
+      await dispatchOnlineRpcCommand(
+        { type: "provider.quota_reset", providerId: "codex", request },
+        options,
+        new AbortController().signal,
+      ),
+    ).toEqual({ supported: false, reason: "session_unavailable" });
+    expect(runtime.providerQuotaReset).toHaveBeenCalledTimes(1);
+  });
+
   it("routes provider health and usage to the targeted bridge runtime", async () => {
     const runtime = createRuntime();
     const manager = new RuntimeManager({

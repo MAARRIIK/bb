@@ -11,6 +11,7 @@ import {
 } from "@bb/shared-ui/dropdown-menu";
 import { LIST_HOVER_TRANSITION } from "@bb/shared-ui/motion";
 import { cn } from "@bb/shared-ui/lib/utils";
+import { useWorkspaceModelControl } from "./WorkspaceModelControl";
 import {
   OPTION_BASE_CLASS_NAME,
   OPTION_INTERACTIVE_CLASS_NAME,
@@ -76,6 +77,7 @@ export function OptionPicker<T extends string>({
   showChevronWhenDisabled,
   trigger: customTrigger,
 }: OptionPickerProps<T>) {
+  const workspaceModelControl = useWorkspaceModelControl();
   const selectedOption = options.find((option) => option.value === value);
   const selectedTone = displayOverride ? "default" : selectedOption?.tone;
   const selectedIsWarning = selectedTone === "warning";
@@ -145,8 +147,13 @@ export function OptionPicker<T extends string>({
     <DropdownMenu defaultOpen={defaultOpen} modal={modal}>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
       <DropdownMenuContent
+        data-workspace-account-menu-owner={workspaceModelControl?.ownerId}
         align={align}
-        className={cn(OPTION_MENU_CONTENT_CLASS_NAME, contentClassName)}
+        className={cn(
+          OPTION_MENU_CONTENT_CLASS_NAME,
+          workspaceModelControl && "workspace-account-menu",
+          contentClassName,
+        )}
         mobileTitle={label}
       >
         <DropdownMenuLabel>{label}</DropdownMenuLabel>

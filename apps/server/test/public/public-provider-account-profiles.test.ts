@@ -10,8 +10,12 @@ import {
   providerAccountProfileAuthRuns,
   getProviderAccountProfileRevocation,
   listActiveProviderAccountBindings,
+  getProviderAccountBinding,
 } from "@bb/db";
-import type { ProviderCurrentAccountIdentity, ProviderAccountProfileSelector } from "@bb/domain";
+import type {
+  ProviderCurrentAccountIdentity,
+  ProviderAccountProfileSelector,
+} from "@bb/domain";
 import { createBbSdk } from "@bb/sdk/core";
 import { createHttpTransport } from "@bb/sdk/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,7 +23,11 @@ import { setPluginAgentContributions } from "../../src/services/plugins/plugin-a
 import { registerHostRpcResponder } from "../helpers/host-rpc.js";
 import { requireRegistration } from "../helpers/provider-model-catalogs.js";
 import { seedPrimaryHost, seedThreadFixture } from "../helpers/seed.js";
-import { createTestAppHarness, withTestHarness, type TestAppHarness } from "../helpers/test-app.js";
+import {
+  createTestAppHarness,
+  withTestHarness,
+  type TestAppHarness,
+} from "../helpers/test-app.js";
 
 const PROVIDER = "account-profiles-test";
 const profiles = [
@@ -27,7 +35,9 @@ const profiles = [
   "profile_00000000-0000-4000-8000-000000000002",
   "profile_00000000-0000-4000-8000-000000000003",
 ] as const;
-function identity(selector: ProviderAccountProfileSelector): ProviderCurrentAccountIdentity {
+function identity(
+  selector: ProviderAccountProfileSelector,
+): ProviderCurrentAccountIdentity {
   return {
     evidenceVersion: 1,
     routeMode: "nativeDirect",
@@ -36,7 +46,7 @@ function identity(selector: ProviderAccountProfileSelector): ProviderCurrentAcco
     account: { id: "private-account", userId: "private-user" },
   };
 }
-function fixture(harness: TestAppHarness) {
+function fixture(harness: TestAppHarness, supported = true) {
   const original = requireRegistration(harness, "codex");
   harness.deps.providerRegistry.register({
     ...original,
@@ -45,8 +55,8 @@ function fixture(harness: TestAppHarness) {
       id: PROVIDER,
       maintenance: {
         ...original.info.maintenance,
-        experimental_currentAccount: true,
-        experimental_accountProfiles: true,
+        experimental_currentAccount: supported,
+        experimental_accountProfiles: supported,
       },
     },
   });
@@ -102,6 +112,183 @@ function denyEnvironmentResolution() {
 afterEach(() => setPluginAgentContributions(undefined));
 
 describe("registered account profiles public API", () => {
+  it("pins profile list and create before any host RPC and keeps legacy workspace-only callers compatible", async () => {
+    await withTestHarness(async (harness) => {
+      const f = fixture(harness);
+      const rpc = registerHostRpcResponder(harness, {
+        hostId: f.host.id,
+        sessionId: f.session.id,
+        handle: ({ command }) => {
+          if (command.type === "provider.account.profiles.list")
+            return { ok: true, result: [] };
+          if (command.type === "provider.account.profiles.create")
+            return { ok: true, result: { profileId: profiles[0] } };
+          throw new Error("Unexpected native operation");
+        },
+      });
+      const api = sdk(harness).providers.experimental_accountProfiles;
+      for (const operation of ["list", "create"] as const)
+        await expect(
+          api[operation]({ ...f.scope, expectedHostId: "stale-host" }),
+        ).rejects.toMatchObject({
+          status: 409,
+          code: "account_profile_host_changed",
+        });
+      expect(rpc.requests).toHaveLength(0);
+      expect(
+        (await api.list({ ...f.scope, expectedHostId: f.host.id })).hostId,
+      ).toBe(f.host.id);
+      expect(
+        (await api.create({ ...f.scope, expectedHostId: f.host.id })).profileId,
+      ).toBe(profiles[0]);
+      await api.list(f.scope);
+      expect(rpc.requests).toHaveLength(3);
+    });
+  });
+  it("uses the owner SDK registry for isolated metadata changes without native calls or paid-route changes", async () => {
+    await withTestHarness(async (harness) => {
+      const f = fixture(harness);
+      const rpc = registerHostRpcResponder(harness, {
+        hostId: f.host.id,
+        sessionId: f.session.id,
+        handle: ({ command }) => {
+          if (command.type !== "provider.account.current")
+            throw new Error("Unexpected native action");
+          return {
+            ok: true,
+            result: identity(command.accountProfile ?? { kind: "current" }),
+          };
+        },
+      });
+      const api = sdk(harness).providers;
+      const captured = [];
+      for (const profileId of profiles)
+        captured.push(
+          (
+            await api.captureCurrentAccount({
+              ...f.scope,
+              accountProfile: { kind: "registered", profileId },
+              expectedHostId: f.host.id,
+            })
+          ).binding,
+        );
+      const refs = captured.map((binding) => binding.bindingId);
+      const [a, b, c] = refs;
+      const before = [b!, c!].map((id) =>
+        getProviderAccountBinding(harness.db, id),
+      );
+      const registrations = harness.deps.providerRegistry
+        .list()
+        .map((entry) => entry.info);
+      const resolve = denyEnvironmentResolution();
+      const registry = api.experimental_accountRegistry;
+      const scope = { ...f.scope, expectedHostId: f.host.id };
+      expect((await registry.list(scope)).capabilities).toEqual({
+        accountBinding: true,
+        isolatedProfiles: true,
+        registryMetadata: true,
+        logout: false,
+      });
+      expect((await registry.list(scope)).policy.signIn).toMatchObject({
+        providerSupported: false,
+        publicStartEnabled: false,
+        startBlocker: "provider_unsupported",
+      });
+      await registry.rename({
+        ...scope,
+        accountRef: a!,
+        displayName: "  Main  ",
+      });
+      await registry.setDefault({ ...scope, accountRef: a! });
+      const removed = await registry.remove({ ...scope, accountRef: a! });
+      expect(removed.defaultAccountRef).toBe(a);
+      expect(removed.entries.find((row) => row.accountRef === a)).toMatchObject(
+        { displayName: "Main", isDefault: true, removedAt: expect.any(Number) },
+      );
+      expect(
+        (await api.accountBindings(f.scope)).map((row) => row.bindingId),
+      ).toEqual(expect.arrayContaining([b, c]));
+      expect(
+        (await api.accountBindings(f.scope)).map((row) => row.bindingId),
+      ).not.toContain(a);
+      await expect(
+        registry.setDefault({ ...scope, accountRef: a! }),
+      ).rejects.toMatchObject({ status: 409 });
+      const restored = await registry.restore({ ...scope, accountRef: a! });
+      expect(
+        restored.entries.find((row) => row.accountRef === a),
+      ).toMatchObject({
+        accountRef: a,
+        bindingId: a,
+        removedAt: null,
+        displayName: "Main",
+      });
+      await registry.rename({ ...scope, accountRef: a!, displayName: null });
+      expect(
+        (await registry.setDefault({ ...scope, accountRef: null }))
+          .defaultAccountRef,
+      ).toBeNull();
+      expect(
+        [b!, c!].map((id) => getProviderAccountBinding(harness.db, id)),
+      ).toEqual(before);
+      await expect(
+        registry.rename({
+          ...scope,
+          expectedHostId: "another-host",
+          accountRef: a!,
+          displayName: "bad",
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      for (const displayName of ["", "bad\nlabel", "x".repeat(121)])
+        await expect(
+          registry.rename({ ...scope, accountRef: a!, displayName }),
+        ).rejects.toMatchObject({ status: 400 });
+      for (const secret of [
+        "private-account",
+        "private-user",
+        "fingerprint",
+        "identity",
+        "dataDir",
+        "canonicalHome",
+      ])
+        expect(JSON.stringify(restored)).not.toContain(secret);
+      expect(rpc.requests).toHaveLength(3);
+      expect(resolve).not.toHaveBeenCalled();
+      expect(
+        harness.deps.providerRegistry.list().map((entry) => entry.info),
+      ).toEqual(registrations);
+      const response = await harness.app.request(
+        `/api/v1/system/providers/${PROVIDER}/account-registry?environmentId=${f.environment.id}&expectedHostId=${f.host.id}`,
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    });
+  });
+
+  it("reports unsupported adapter capabilities without guessing a registered profile or changing its connection", async () => {
+    await withTestHarness(async (harness) => {
+      const f = fixture(harness, false);
+      const rpc = registerHostRpcResponder(harness, {
+        hostId: f.host.id,
+        sessionId: f.session.id,
+        handle: () => {
+          throw new Error("Unsupported adapters must not be probed");
+        },
+      });
+      const registry = sdk(harness).providers.experimental_accountRegistry;
+      const scope = { ...f.scope, expectedHostId: f.host.id };
+      expect((await registry.list(scope)).capabilities).toEqual({
+        accountBinding: false,
+        isolatedProfiles: false,
+        registryMetadata: false,
+        logout: false,
+      });
+      await expect(
+        registry.setDefault({ ...scope, accountRef: "missing" }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(rpc.requests).toEqual([]);
+    });
+  });
   it("keeps three profiles and current capture distinct through the actual SDK and HTTP routes", async () => {
     await withTestHarness(async (harness) => {
       const f = fixture(harness);
@@ -271,7 +458,9 @@ describe("registered account profiles public API", () => {
           accountProfile: selected,
           expectedHostId: f.host.id,
         };
-        expect((await post(harness, "account-bindings/capture", body)).status).toBe(200);
+        expect(
+          (await post(harness, "account-bindings/capture", body)).status,
+        ).toBe(200);
         const accepted = bindings(harness, f.host.id);
         changed = true;
         const response = await post(harness, "account-bindings/capture", body);
@@ -307,7 +496,9 @@ describe("registered account profiles public API", () => {
         environmentId: f.environment.id,
         accountProfile: { kind: "registered", profileId: profiles[0] },
       };
-      expect((await post(harness, "account-bindings/capture", body)).status).toBe(400);
+      expect(
+        (await post(harness, "account-bindings/capture", body)).status,
+      ).toBe(400);
       expect(
         (
           await post(harness, "account-bindings/capture", {
@@ -384,7 +575,9 @@ describe("registered account profiles public API", () => {
         profileId: profiles[0],
         expectedHostId: f.host.id,
       };
-      await expect(api.experimental_accountProfiles.revoke(request)).rejects.toMatchObject({
+      await expect(
+        api.experimental_accountProfiles.revoke(request),
+      ).rejects.toMatchObject({
         status: 409,
       });
       const tombstone = getProviderAccountProfileRevocation(harness.db, {
@@ -393,7 +586,9 @@ describe("registered account profiles public API", () => {
         profileId: profiles[0],
       });
       expect(tombstone?.appliedAt).toBeNull();
-      expect((await api.experimental_accountProfiles.list(f.scope)).profiles[0]).toEqual({
+      expect(
+        (await api.experimental_accountProfiles.list(f.scope)).profiles[0],
+      ).toEqual({
         profileId: profiles[0],
         state: "revoking",
       });
@@ -406,7 +601,9 @@ describe("registered account profiles public API", () => {
         }),
       ).rejects.toMatchObject({ status: 409 });
       expect(rpc.requests).toHaveLength(count);
-      expect(await api.experimental_accountProfiles.revoke(request)).toMatchObject({
+      expect(
+        await api.experimental_accountProfiles.revoke(request),
+      ).toMatchObject({
         ok: true,
         state: "revoked",
         profileId: profiles[0],
@@ -422,7 +619,9 @@ describe("registered account profiles public API", () => {
         requestedAt: tombstone?.requestedAt,
         appliedAt: expect.any(Number),
       });
-      expect((await api.experimental_accountProfiles.list(f.scope)).profiles[0]).toEqual({
+      expect(
+        (await api.experimental_accountProfiles.list(f.scope)).profiles[0],
+      ).toEqual({
         profileId: profiles[0],
         state: "revoked",
       });
@@ -617,7 +816,8 @@ describe("registered account profiles public API", () => {
                 ok: true,
                 result: identity(command.accountProfile ?? { kind: "current" }),
               };
-            if (command.type === "provider.account.profiles.list") return { ok: true, result: [] };
+            if (command.type === "provider.account.profiles.list")
+              return { ok: true, result: [] };
             if (command.type === "provider.account.profiles.create")
               return { ok: true, result: { profileId: profiles[0] } };
             return { ok: true, result: { ok: true } };
@@ -636,10 +836,33 @@ describe("registered account profiles public API", () => {
           expectedHostId: f.host.id,
         };
         const listPath = `/api/v1/system/providers/${PROVIDER}/account-profiles?environmentId=${f.environment.id}`;
-        expect((await harness.app.request(listPath, { headers: machine })).status).toBe(403);
         expect(
-          (await post(harness, "account-profiles", { environmentId: f.environment.id }, machine))
+          (await harness.app.request(listPath, { headers: machine })).status,
+        ).toBe(403);
+        const registryPath = `/api/v1/system/providers/${PROVIDER}/account-registry`;
+        expect(
+          (await harness.app.request(registryPath, { headers: machine }))
             .status,
+        ).toBe(403);
+        for (const operation of ["rename", "remove", "restore", "default"]) {
+          const denied = await post(
+            harness,
+            "account-registry/" + operation,
+            {},
+            machine,
+          );
+          expect(denied.status).toBe(403);
+          expect(denied.headers.get("cache-control")).toBe("no-store");
+        }
+        expect(
+          (
+            await post(
+              harness,
+              "account-profiles",
+              { environmentId: f.environment.id },
+              machine,
+            )
+          ).status,
         ).toBe(403);
         expect(
           (
@@ -655,9 +878,10 @@ describe("registered account profiles public API", () => {
             )
           ).status,
         ).toBe(403);
-        expect((await post(harness, "account-bindings/capture", registered, machine)).status).toBe(
-          403,
-        );
+        expect(
+          (await post(harness, "account-bindings/capture", registered, machine))
+            .status,
+        ).toBe(403);
         expect(
           (
             await post(
@@ -689,14 +913,23 @@ describe("registered account profiles public API", () => {
         expect(login.status).toBe(200);
         const cookie = login.headers.get("set-cookie")!.split(";", 1)[0]!;
         const owner = { cookie };
-        expect((await harness.app.request(listPath, { headers: owner })).status).toBe(200);
         expect(
-          (await post(harness, "account-profiles", { environmentId: f.environment.id }, owner))
+          (await harness.app.request(listPath, { headers: owner })).status,
+        ).toBe(200);
+        expect(
+          (
+            await post(
+              harness,
+              "account-profiles",
+              { environmentId: f.environment.id },
+              owner,
+            )
+          ).status,
+        ).toBe(200);
+        expect(
+          (await post(harness, "account-bindings/capture", registered, owner))
             .status,
         ).toBe(200);
-        expect((await post(harness, "account-bindings/capture", registered, owner)).status).toBe(
-          200,
-        );
         expect(
           (
             await post(
@@ -777,11 +1010,15 @@ it.each(["before_rpc", "during_rpc"] as const)(
       });
       expect(bindings(harness, f.host.id)).toEqual([]);
       expect(rpc.requests).toHaveLength(timing === "before_rpc" ? 0 : 1);
-      expect(getActiveProviderAccountProfileAuthRun(harness.db, scope)).toMatchObject({
+      expect(
+        getActiveProviderAccountProfileAuthRun(harness.db, scope),
+      ).toMatchObject({
         phase: "preparing",
         releasedAt: null,
       });
-      const current = await sdk(harness).providers.captureCurrentAccount(f.scope);
+      const current = await sdk(harness).providers.captureCurrentAccount(
+        f.scope,
+      );
       expect(current.binding).toMatchObject({
         profileKind: "current",
         profileId: null,

@@ -4,12 +4,12 @@ import {
   useBbContext,
   useBbNavigate,
   useComposer,
-  useComposerView,
+  experimental_useAppPanel,
   useRpc,
   type PluginAppBuilder,
   type PluginNewThreadPanelProps,
-  type PluginThreadPanelProps,
-  type PluginThreadHeaderActionProps
+  type ExperimentalThreadActionTabProps,
+  type ExperimentalThreadHeaderRowProps
 } from '@get-bb/plugin-sdk/app';
 import { preparationRpc, sandboxHtml, type Preparation } from './contract.js';
 import { taskboardRpcContract, type WorkItem } from '../contract.js';
@@ -92,11 +92,10 @@ function ArmPreparation({
 }) {
   const rpc = useRpc<typeof preparationRpc>();
   const composer = useComposer();
-  const view = useComposerView();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const projectId =
-    view.scope.kind === 'new-thread' ? view.scope.projectId : null;
+    composer.scope.kind === 'new-thread' ? composer.scope.projectId : null;
   const arm = async () => {
     if (!projectId || !composer.text.trim() || busy) return;
     setBusy(true);
@@ -105,11 +104,11 @@ function ArmPreparation({
         projectId,
         request: composer.text.trim()
       });
-      composer.insertMention({
+      composer.insert({
         provider: 'preparation',
         id: p.id,
         label: 'Prepare work'
-      });
+      }, { at: 'end', block: true });
       composer.focus();
       setStatus('Attached. Send your message normally to begin.');
       onCreated?.(p);
@@ -119,14 +118,14 @@ function ArmPreparation({
       setBusy(false);
     }
   };
-  if (view.scope.kind !== 'new-thread') return null;
+  if (composer.scope.kind !== 'new-thread') return null;
   return (
     <span className="prep-arm">
       <Button
         type="button"
         size="sm"
         variant="outline"
-        disabled={busy || !projectId || view.draft.isEmpty}
+        disabled={busy || !projectId || composer.isEmpty}
         onClick={() => void arm()}
       >
         {busy ? 'Attaching…' : 'Prepare work'}
@@ -247,7 +246,7 @@ function PrepareNewBody({ projectId }: PluginNewThreadPanelProps) {
     </div>
   );
 }
-function PrepareThread({ threadId }: PluginThreadPanelProps) {
+function PrepareThread({ threadId }: ExperimentalThreadActionTabProps) {
   const rpc = useRpc<typeof preparationRpc>();
   const [p, setP] = useState<Preparation | null>(null);
   const [error, setError] = useState('');
@@ -269,7 +268,7 @@ function PrepareThread({ threadId }: PluginThreadPanelProps) {
       clearInterval(t);
     };
   }, [threadId, rpc]);
-  return p?.threadId === threadId ? (
+  return p !== null && p.threadId === threadId ? (
     <PreparationWorkspace
       key={`${p.projectId}:${p.id}`}
       id={p.id}
@@ -285,9 +284,9 @@ function PrepareThread({ threadId }: PluginThreadPanelProps) {
     </div>
   );
 }
-function PrepareHeader({ threadId }: PluginThreadHeaderActionProps) {
+function PrepareHeader({ threadId }: ExperimentalThreadHeaderRowProps) {
   const rpc = useRpc<typeof preparationRpc>();
-  const nav = useBbNavigate();
+  const panel = experimental_useAppPanel();
   const opened = useRef<string | null>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -299,7 +298,7 @@ function PrepareHeader({ threadId }: PluginThreadHeaderActionProps) {
           if (!alive) return;
           setVisible(Boolean(p));
           if (p && opened.current !== threadId) {
-            if (nav.openThreadPanel({ actionId, title: 'Prepare work' }))
+            if (panel.openTab({ tab: { id: actionId, context: { kind: 'thread' }, availability: 'action' }, title: 'Prepare work' }))
               opened.current = threadId;
           }
         })
@@ -310,13 +309,13 @@ function PrepareHeader({ threadId }: PluginThreadHeaderActionProps) {
       alive = false;
       clearInterval(t);
     };
-  }, [rpc, nav, threadId]);
+  }, [rpc, panel, threadId]);
   return visible ? (
     <Button
       type="button"
       variant="ghost"
       size="sm"
-      onClick={() => nav.openThreadPanel({ actionId, title: 'Prepare work' })}
+      onClick={() => panel.openTab({ tab: { id: actionId, context: { kind: 'thread' }, availability: 'action' }, title: 'Prepare work' })}
     >
       Prepare work
     </Button>
@@ -1068,16 +1067,17 @@ export function registerPreparationApp(app: PluginAppBuilder) {
     component: PrepareNew,
     layout: 'flush'
   });
-  app.slots.threadPanelAction({
+  app.slots.experimental_tab({
+    context: { kind: 'thread' },
+    availability: 'action',
     id: actionId,
     title: 'Prepare work',
     icon: 'Target',
     component: PrepareThread,
     layout: 'flush'
   });
-  app.slots.experimental_threadHeaderAction({
+  app.slots.experimental_threadHeaderRow({
     id: 'prepare-work-header',
-    title: 'Prepare work',
     component: PrepareHeader
   });
 }

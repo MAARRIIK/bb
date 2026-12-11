@@ -48,3 +48,36 @@ it("ships generic custom instructions without personal machine data or credentia
       `Private data pattern ${index} in bundled instructions`,
     ).toBe(false);
 });
+
+it("keeps every distributed profile setting free of populated credential keys and personal runtime references", () => {
+  const snapshot: unknown = JSON.parse(
+    readFileSync(
+      new URL("../../src/assets/personal-profile.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const credentialKey =
+    /^(?:apiKey|api_key|accessToken|refreshToken|authToken|password|secret|authorization|credential)$/iu;
+  const privateValue =
+    /\/(?:Users|home)\/[^\s/]+\/|\b(?:host|thr)_[a-z0-9]+\b|\bsk-[A-Za-z0-9_-]{20,}\b|\bgh[pousr]_[A-Za-z0-9]{20,}\b|\bAIza[A-Za-z0-9_-]{30,}\b/iu;
+  const inspect = (value: unknown, path: string): void => {
+    if (typeof value === "string") {
+      expect(
+        privateValue.test(value),
+        `Private runtime reference at ${path}`,
+      ).toBe(false);
+    } else if (Array.isArray(value)) {
+      value.forEach((item, index) => inspect(item, `${path}[${index}]`));
+    } else if (value !== null && typeof value === "object") {
+      for (const [key, item] of Object.entries(value)) {
+        if (credentialKey.test(key))
+          expect(
+            typeof item === "string" && item.length > 0,
+            `Populated credential at ${path}.${key}`,
+          ).toBe(false);
+        inspect(item, `${path}.${key}`);
+      }
+    }
+  };
+  inspect(snapshot, "profile");
+});

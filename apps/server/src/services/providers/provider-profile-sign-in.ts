@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   captureProviderAccountBindingInTransaction,
   acknowledgeProviderAccountProfileAuthKeeperResourceInTransaction,
+  settleProviderAccountProfileAuthQuiescentOrphanInTransaction,
   claimProviderAccountProfileAuthCaptureInTransaction,
   claimProviderAccountProfileAuthDispatchInTransaction,
   claimProviderAccountProfileAuthKeeperCleanupInTransaction,
@@ -58,6 +59,7 @@ const startSchema = z.strictObject({
   providerId: z.literal("codex"),
   profileId: providerAccountProfileIdSchema,
   clientRequestId: token,
+  operation: z.literal("logout").optional(),
 });
 const runSchema = z.strictObject({ runId: token });
 type StartArgs = z.infer<typeof startSchema>;
@@ -86,9 +88,12 @@ function hashKeeper(domain: string, value: unknown): string {
     .digest("hex");
 }
 function hashLaunch(value: unknown): string {
-  return createHash("sha256").update(internalProviderAuthKeeperCanonicalJson(value)).digest("hex");
+  return createHash("sha256")
+    .update(internalProviderAuthKeeperCanonicalJson(value))
+    .digest("hex");
 }
 export type ProviderProfileSignInResult = {
+  operation?: "logout";
   runId: string;
   hostId: string;
   providerId: "codex";
@@ -127,13 +132,18 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   return parsed.data;
 }
 
-function metadata(run: ProviderAccountProfileAuthRun): ProviderProfileSignInResult {
+function metadata(
+  run: ProviderAccountProfileAuthRun,
+): ProviderProfileSignInResult {
   if (run.providerId !== "codex") throw new SignInFailure();
   const keeper = providerAccountProfileAuthKeeperMetadata(run);
   const proofKnown =
-    keeper.attempt !== null && keeper.lease !== null && keeper.retirementProof !== null;
+    keeper.attempt !== null &&
+    keeper.lease !== null &&
+    keeper.retirementProof !== null;
   const unsafeCapture =
-    !proofKnown && (run.phase === "awaiting_capture" || run.phase === "capturing");
+    !proofKnown &&
+    (run.phase === "awaiting_capture" || run.phase === "capturing");
   const neverDispatched =
     keeper.attempt !== null &&
     run.contextDispatchClaimedAt === null &&
@@ -141,6 +151,7 @@ function metadata(run: ProviderAccountProfileAuthRun): ProviderProfileSignInResu
     run.reason === "not_dispatched";
   return {
     runId: run.runId,
+    ...(run.operation === "logout" ? { operation: "logout" as const } : {}),
     hostId: run.hostId,
     providerId: run.providerId,
     profileId: run.profileId,
@@ -159,6 +170,7 @@ export function createProviderProfileSignInService(
     ownerServerEpoch: string;
     enabled?: boolean;
     allowStart?: boolean;
+    requireSupportedPlatform?: boolean;
     isActive?: () => boolean;
   },
 ) {
@@ -187,7 +199,10 @@ export function createProviderProfileSignInService(
     if (run === null || run.providerId !== "codex") throw new SignInFailure();
     return run;
   };
-  const requireSession = (run: ProviderAccountProfileAuthRun, cleanup: boolean): void => {
+  const requireSession = (
+    run: ProviderAccountProfileAuthRun,
+    cleanup: boolean,
+  ): void => {
     const host = getHost(deps.db, run.hostId);
     const session = getSessionById(deps.db, { sessionId: run.hostSessionId });
     const attempt = providerAccountProfileAuthKeeperMetadata(run).attempt;
@@ -225,10 +240,15 @@ export function createProviderProfileSignInService(
     Extract<SignInCommand, { type: "provider.profile.signin.start" }>,
     "type" | "bridgeLaunch" | "attemptPinHash" | "leasePinHash"
   > => {
-    if (run.providerId !== "codex" || run.bridgeEpoch === null || run.profileFingerprint === null)
+    if (
+      run.providerId !== "codex" ||
+      run.bridgeEpoch === null ||
+      run.profileFingerprint === null
+    )
       throw new SignInFailure();
     return {
       hostId: run.hostId,
+      ...(run.operation === "logout" ? { operation: "logout" as const } : {}),
       hostSessionId: run.hostSessionId,
       providerId: run.providerId,
       profileId: run.profileId,
@@ -270,7 +290,8 @@ export function createProviderProfileSignInService(
   const currentAuthority = (hostId: string) => {
     const sessionId = deps.hub.getDaemonSessionIdForHost(hostId);
     const host = getHost(deps.db, hostId);
-    const session = sessionId === null ? null : getSessionById(deps.db, { sessionId });
+    const session =
+      sessionId === null ? null : getSessionById(deps.db, { sessionId });
     if (
       !isActive() ||
       host === null ||
@@ -292,8 +313,11 @@ export function createProviderProfileSignInService(
       currentDaemonIncarnation: session.instanceId,
     });
   };
-  const requireSameAuthority = (expected: ReturnType<typeof currentAuthority>): void => {
-    if (!isDeepStrictEqual(currentAuthority(expected.hostId), expected)) throw new SignInFailure();
+  const requireSameAuthority = (
+    expected: ReturnType<typeof currentAuthority>,
+  ): void => {
+    if (!isDeepStrictEqual(currentAuthority(expected.hostId), expected))
+      throw new SignInFailure();
   };
   const requireKeeperResponse = (
     run: ProviderAccountProfileAuthRun,
@@ -309,11 +333,16 @@ export function createProviderProfileSignInService(
   };
   const bridgeLaunchFor = (run: ProviderAccountProfileAuthRun) => {
     const selected = attempt(run);
-    const launch = structuredClone(requireBridgeLaunchForProviderId(deps, run.providerId));
-    if (hashLaunch(launch) !== selected.attemptPin.launchDigest) throw new SignInFailure();
+    const launch = structuredClone(
+      requireBridgeLaunchForProviderId(deps, run.providerId),
+    );
+    if (hashLaunch(launch) !== selected.attemptPin.launchDigest)
+      throw new SignInFailure();
     return launch;
   };
-  const acknowledgeResource = async (run: ProviderAccountProfileAuthRun): Promise<boolean> => {
+  const acknowledgeResource = async (
+    run: ProviderAccountProfileAuthRun,
+  ): Promise<boolean> => {
     try {
       const selected = resource(run);
       const proof = selected.keeper.retirementProof;
@@ -344,15 +373,17 @@ export function createProviderProfileSignInService(
         result.retirementCasId !== proof.retirementCas.retirementCasId
       )
         return false;
-      transaction((tx) => acknowledgeProviderAccountProfileAuthKeeperResourceInTransaction(tx, {
-        runId: run.runId,
-        generation: run.generation,
-        attemptPinHash: selected.attemptPinHash,
-        leasePinHash: selected.leasePinHash,
-        retirementCas: proof.retirementCas,
-        currentAuthority: authority,
-        now: Date.now(),
-      }));
+      transaction((tx) =>
+        acknowledgeProviderAccountProfileAuthKeeperResourceInTransaction(tx, {
+          runId: run.runId,
+          generation: run.generation,
+          attemptPinHash: selected.attemptPinHash,
+          leasePinHash: selected.leasePinHash,
+          retirementCas: proof.retirementCas,
+          currentAuthority: authority,
+          now: Date.now(),
+        }),
+      );
       return true;
     } catch {
       return false;
@@ -408,15 +439,17 @@ export function createProviderProfileSignInService(
       const retirementEvidence = result.keeper.retirementEvidence;
       if (retirementEvidence !== null) {
         const state =
-          result.kind === "view" && result.view.state === "awaiting_capture"
-            ? "awaiting_capture"
-            : run.cancelRequestedAt !== null ||
-                (result.kind === "view" && result.view.state === "cancelled")
-              ? "cancelled"
-              : Date.now() >= run.deadlineAt ||
-                  (result.kind === "view" && result.view.state === "expired")
-                ? "expired"
-                : "failed";
+          result.kind === "view" && result.view.state === "logged_out"
+            ? "logged_out"
+            : result.kind === "view" && result.view.state === "awaiting_capture"
+              ? "awaiting_capture"
+              : run.cancelRequestedAt !== null ||
+                  (result.kind === "view" && result.view.state === "cancelled")
+                ? "cancelled"
+                : Date.now() >= run.deadlineAt ||
+                    (result.kind === "view" && result.view.state === "expired")
+                  ? "expired"
+                  : "failed";
         run = transaction((tx) =>
           recordProviderAccountProfileAuthKeeperRetirementInTransaction(tx, {
             run: ref(run),
@@ -443,7 +476,11 @@ export function createProviderProfileSignInService(
         }),
       );
       const response = metadata(observed.run);
-      if (observed.canReturnPrompt && view.state === "waiting" && view.prompt !== undefined)
+      if (
+        observed.canReturnPrompt &&
+        view.state === "waiting" &&
+        view.prompt !== undefined
+      )
         response.prompt = {
           kind: "device-code",
           verificationUrl: view.prompt.verificationUrl,
@@ -451,7 +488,10 @@ export function createProviderProfileSignInService(
         };
       return response;
     } catch {
-      if (providerAccountProfileAuthKeeperMetadata(run).retirementProof === null) uncertain(run);
+      if (
+        providerAccountProfileAuthKeeperMetadata(run).retirementProof === null
+      )
+        uncertain(run);
       throw new SignInFailure();
     }
   };
@@ -460,7 +500,19 @@ export function createProviderProfileSignInService(
   ): Promise<ProviderAccountProfileAuthRun> => {
     let run = initial;
     try {
-      if (providerAccountProfileAuthKeeperMetadata(run).retirementProof !== null) {
+      if (
+        providerAccountProfileAuthKeeperMetadata(run).retirementProof !== null
+      ) {
+        if (
+          run.releasedAt === null &&
+          ["uncertain", "closing"].includes(run.phase)
+        )
+          run = transaction((tx) =>
+            settleProviderAccountProfileAuthQuiescentOrphanInTransaction(tx, {
+              run: ref(run),
+              now: Date.now(),
+            }),
+          );
         await acknowledgeResource(run);
         return run;
       }
@@ -483,20 +535,24 @@ export function createProviderProfileSignInService(
       requireSameAuthority(authority);
       type FoundKeeper = Extract<
         HostDaemonRpcResultForCommand<
-          Extract<HostDaemonRpcCommand, { type: "provider.profile.signin.discover" }>
+          Extract<
+            HostDaemonRpcCommand,
+            { type: "provider.profile.signin.discover" }
+          >
         >,
         { kind: "found" }
       >["keeper"];
       let target: FoundKeeper;
       if (found.kind === "found") target = found.keeper;
       else if (found.kind === "none") {
-        const renewalAuthority = getProviderAccountProfileAuthCleanupPreparationRenewalAuthority(
-          deps.db,
-          {
-            run: ref(run),
-            now: Date.now(),
-          },
-        );
+        const renewalAuthority =
+          getProviderAccountProfileAuthCleanupPreparationRenewalAuthority(
+            deps.db,
+            {
+              run: ref(run),
+              now: Date.now(),
+            },
+          );
         const prepared = await withHostCleanup(deps, run.hostId, () =>
           callHostOnlineRpc(deps, {
             hostId: run.hostId,
@@ -523,21 +579,28 @@ export function createProviderProfileSignInService(
       if (
         target.attemptPinHash !== selected.attemptPinHash ||
         target.leasePinHash !==
-          hashKeeper(INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.leasePin, target.leasePin) ||
+          hashKeeper(
+            INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.leasePin,
+            target.leasePin,
+          ) ||
         target.leasePin.attemptPinHash !== selected.attemptPinHash
       )
         return run;
       const bindingObservation = target.bindingObservation;
       if (
         bindingObservation.kind === "uncertain" &&
-        (run.dispatchClaimedAt !== null || selected.keeper.bindingIntent !== null)
+        (run.dispatchClaimedAt !== null ||
+          selected.keeper.bindingIntent !== null)
       )
         return run;
       const targetBinding =
-        bindingObservation.kind === "observed" ? bindingObservation.binding : null;
+        bindingObservation.kind === "observed"
+          ? bindingObservation.binding
+          : null;
       if (
         (targetBinding === null && selected.keeper.bindingAck !== null) ||
-        (targetBinding !== null && !isDeepStrictEqual(targetBinding, selected.keeper.bindingIntent))
+        (targetBinding !== null &&
+          !isDeepStrictEqual(targetBinding, selected.keeper.bindingIntent))
       )
         return run;
       run = transaction((tx) =>
@@ -600,7 +663,34 @@ export function createProviderProfileSignInService(
     }
   };
 
+  const status = (input: RunArgs): Promise<ProviderProfileSignInResult> =>
+    boundary(async () => {
+      const run = load(parse(runSchema, input).runId);
+      const keeper = providerAccountProfileAuthKeeperMetadata(run);
+      if (keeper.retirementProof !== null) return metadata(await recover(run));
+      if (run.releasedAt === null && run.ownerServerEpoch !== ownerServerEpoch)
+        return {
+          ...metadata(run),
+          state: "uncertain",
+          reason: "server_restart",
+        };
+      if (keeper.attempt === null) return metadata(run);
+      if (
+        run.releasedAt === null &&
+        (run.phase === "uncertain" || run.phase === "closing")
+      )
+        return metadata(await recover(run));
+      if (
+        run.releasedAt !== null ||
+        run.dispatchClaimedAt === null ||
+        run.phase === "capturing"
+      )
+        return metadata(run);
+      return observe(run, "provider.profile.signin.status");
+    });
   return {
+    status,
+    continue: status,
     start: (input: StartArgs): Promise<ProviderProfileSignInResult> =>
       boundary(async () => {
         if (!allowStart) throw new SignInFailure();
@@ -612,7 +702,10 @@ export function createProviderProfileSignInService(
           clientRequestId: args.clientRequestId,
         });
         if (replay !== null) {
-          if (replay.environmentId !== args.environmentId)
+          if (
+            replay.environmentId !== args.environmentId ||
+            replay.operation !== (args.operation ?? "sign-in")
+          )
             throw new SignInFailure("provider_profile_signin_conflict");
           return metadata(replay);
         }
@@ -621,17 +714,40 @@ export function createProviderProfileSignInService(
           providerId: args.providerId,
           threadId: null,
         };
-        const context = requireProviderAccountBindingContext(deps, deps.db, scope, "profiles");
-        if (context.hostId !== args.expectedHostId || context.sessionId === null)
+        const context = requireProviderAccountBindingContext(
+          deps,
+          deps.db,
+          scope,
+          "profiles",
+        );
+        if (
+          context.hostId !== args.expectedHostId ||
+          context.sessionId === null
+        )
           throw new SignInFailure("provider_profile_signin_conflict");
         const sessionId = context.sessionId;
+        const platform = deps.hub.getDaemonPlatformForHost(context.hostId);
+        if (
+          options.requireSupportedPlatform &&
+          platform !== "darwin" &&
+          platform !== "linux" &&
+          platform !== "wsl"
+        )
+          throw new SignInFailure();
         const bridgeLaunch = structuredClone(
           requireBridgeLaunchForProviderId(deps, args.providerId),
         );
         const launchDigest = hashLaunch(bridgeLaunch);
         const authority = currentAuthority(context.hostId);
-        if (authority.currentHostSessionId !== sessionId) throw new SignInFailure();
-        requireSameProviderAccountBindingContext(deps, deps.db, scope, context, "profiles");
+        if (authority.currentHostSessionId !== sessionId)
+          throw new SignInFailure();
+        requireSameProviderAccountBindingContext(
+          deps,
+          deps.db,
+          scope,
+          context,
+          "profiles",
+        );
         requireSameAuthority(authority);
         const now = Date.now();
         const prepared = publishProviderAccountProfileAuthRun(deps.db, {
@@ -645,9 +761,11 @@ export function createProviderProfileSignInService(
           ownerServerEpoch,
           deadlineAt: now + 15 * 60_000,
           launchDigest,
+          ...(args.operation ? { operation: args.operation } : {}),
           now,
         });
-        if (!prepared.created || !prepared.contextClaimed) return metadata(prepared.run);
+        if (!prepared.created || !prepared.contextClaimed)
+          return metadata(prepared.run);
         let run = prepared.run;
         try {
           requireSession(run, false);
@@ -680,7 +798,13 @@ export function createProviderProfileSignInService(
           )
             throw new SignInFailure();
           run = transaction((tx) => {
-            requireSameProviderAccountBindingContext(deps, tx, scope, context, "profiles");
+            requireSameProviderAccountBindingContext(
+              deps,
+              tx,
+              scope,
+              context,
+              "profiles",
+            );
             return freezeProviderAccountProfileAuthContextInTransaction(tx, {
               run: ref(run),
               bridgeEpoch: result.context.bridgeEpoch,
@@ -690,7 +814,13 @@ export function createProviderProfileSignInService(
             });
           });
           const claimed = transaction((tx) => {
-            requireSameProviderAccountBindingContext(deps, tx, scope, context, "profiles");
+            requireSameProviderAccountBindingContext(
+              deps,
+              tx,
+              scope,
+              context,
+              "profiles",
+            );
             return claimProviderAccountProfileAuthDispatchInTransaction(tx, {
               run: ref(run),
               now: Date.now(),
@@ -704,23 +834,6 @@ export function createProviderProfileSignInService(
         }
         return observe(run, "provider.profile.signin.start");
       }),
-    status: (input: RunArgs): Promise<ProviderProfileSignInResult> =>
-      boundary(async () => {
-        const run = load(parse(runSchema, input).runId);
-        const keeper = providerAccountProfileAuthKeeperMetadata(run);
-        if (keeper.retirementProof !== null) {
-          await acknowledgeResource(run);
-          return metadata(run);
-        }
-        if (run.releasedAt === null && run.ownerServerEpoch !== ownerServerEpoch)
-          return { ...metadata(run), state: "uncertain", reason: "server_restart" };
-        if (keeper.attempt === null) return metadata(run);
-        if (run.releasedAt === null && (run.phase === "uncertain" || run.phase === "closing"))
-          return metadata(await recover(run));
-        if (run.releasedAt !== null || run.dispatchClaimedAt === null || run.phase === "capturing")
-          return metadata(run);
-        return observe(run, "provider.profile.signin.status");
-      }),
     cancel: (input: RunArgs): Promise<ProviderProfileSignInResult> =>
       boundary(async () => {
         let run = load(parse(runSchema, input).runId);
@@ -729,7 +842,11 @@ export function createProviderProfileSignInService(
           return metadata(run);
         }
         if (run.ownerServerEpoch !== ownerServerEpoch)
-          return { ...metadata(run), state: "uncertain", reason: "server_restart" };
+          return {
+            ...metadata(run),
+            state: "uncertain",
+            reason: "server_restart",
+          };
         run = transaction((tx) =>
           requestProviderAccountProfileAuthCancellationInTransaction(tx, {
             run: ref(run),
@@ -777,7 +894,12 @@ export function createProviderProfileSignInService(
           providerId: run.providerId,
           threadId: null,
         };
-        const context = requireProviderAccountBindingContext(deps, deps.db, scope, "identity");
+        const context = requireProviderAccountBindingContext(
+          deps,
+          deps.db,
+          scope,
+          "identity",
+        );
         requireProviderAccountBindingContext(deps, deps.db, scope, "profiles");
         if (
           context.hostId !== run.hostId ||
@@ -786,7 +908,13 @@ export function createProviderProfileSignInService(
         )
           throw new SignInFailure();
         const claimed = transaction((tx) => {
-          requireSameProviderAccountBindingContext(deps, tx, scope, context, "identity");
+          requireSameProviderAccountBindingContext(
+            deps,
+            tx,
+            scope,
+            context,
+            "identity",
+          );
           requireProviderAccountBindingContext(deps, tx, scope, "profiles");
           const now = Date.now();
           return claimProviderAccountProfileAuthCaptureInTransaction(tx, {
@@ -805,7 +933,10 @@ export function createProviderProfileSignInService(
               type: "provider.account.current",
               providerId: run.providerId,
               cwd: context.cwd,
-              bridgeLaunch: requireBridgeLaunchForProviderId(deps, run.providerId),
+              bridgeLaunch: requireBridgeLaunchForProviderId(
+                deps,
+                run.providerId,
+              ),
               contributedEnv: [],
               accountBinding: null,
               accountProfile: { kind: "registered", profileId: run.profileId },
@@ -813,7 +944,13 @@ export function createProviderProfileSignInService(
           });
           requireSession(run, false);
           return transaction((tx) => {
-            requireSameProviderAccountBindingContext(deps, tx, scope, context, "identity");
+            requireSameProviderAccountBindingContext(
+              deps,
+              tx,
+              scope,
+              context,
+              "identity",
+            );
             requireProviderAccountBindingContext(deps, tx, scope, "profiles");
             return captureProviderAccountBindingInTransaction(tx, {
               hostId: run.hostId,
@@ -831,9 +968,14 @@ export function createProviderProfileSignInService(
       boundary(async () => {
         const runs = listProviderAccountProfileAuthRecoveryPage(deps.db, args);
         for (let offset = 0; offset < runs.length; offset += 4) {
-          await Promise.allSettled(runs.slice(offset, offset + 4).map((run) => recover(run)));
+          await Promise.allSettled(
+            runs.slice(offset, offset + 4).map((run) => recover(run)),
+          );
         }
-        return { nextAfterRunId: runs.at(-1)?.runId ?? null, count: runs.length };
+        return {
+          nextAfterRunId: runs.at(-1)?.runId ?? null,
+          count: runs.length,
+        };
       }),
     quarantine: (args: { limit?: number } = {}) =>
       boundary(() =>
@@ -848,4 +990,6 @@ export function createProviderProfileSignInService(
   };
 }
 
-export type ProviderProfileSignInService = ReturnType<typeof createProviderProfileSignInService>;
+export type ProviderProfileSignInService = ReturnType<
+  typeof createProviderProfileSignInService
+>;

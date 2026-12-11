@@ -1,4 +1,5 @@
 import { Command } from "commander";
+import { agentTeamDefinitionSchema } from "@bb/domain";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,6 +71,7 @@ const PLACEHOLDER_BY_ARGUMENT: Record<string, string> = {
   action: "set",
   message: "1",
   messageId: "1",
+  profileId: "profile_00000000-0000-4000-8000-000000000001",
 };
 
 const PLACEHOLDER_BY_OPTION: Record<string, string> = {
@@ -82,9 +84,67 @@ const PLACEHOLDER_BY_OPTION: Record<string, string> = {
   "--project": IDS.project,
   "--operation-id": "00000000-0000-4000-8000-000000000012",
   "--preview-file": "provider-review.json",
+  "--revision": "1",
+  "--team-revision": "1",
+  "--binding-revision": "none",
+  "--client-file": "team.json",
+  "--revisions": "revisions.json",
+  "--request": "00000000-0000-4000-8000-000000000012",
 };
 
 const ARGUMENTS_BY_COMMAND: Record<string, readonly string[]> = {
+  "quota reset consume": [
+    "--thread",
+    IDS.thread,
+    "--account",
+    "account",
+    "--request",
+    "00000000-0000-4000-8000-000000000012",
+    "--confirm",
+  ],
+  "quota read": [
+    "--target",
+    JSON.stringify({
+      machineId: IDS.host,
+      pluginId: "pool",
+      resourceId: "resource",
+      providerId: "codex",
+      accountKey: "account",
+    }),
+  ],
+  "ide preferences import": [
+    "preferences.json",
+    "--revisions",
+    "revisions.json",
+  ],
+  "web create": [
+    "--host",
+    IDS.host,
+    "--provider",
+    "kimi-web",
+    "--name",
+    "fixture",
+  ],
+  ...Object.fromEntries(
+    ["login", "finish", "cancel", "status", "logout"].map((operation) => [
+      "web " + operation,
+      [
+        "00000000-0000-4000-8000-000000000001",
+        "--revision",
+        "1",
+        ...(operation === "login"
+          ? [
+              "--host",
+              IDS.host,
+              "--desktop",
+              "desktop",
+              "--generation",
+              "generation",
+            ]
+          : []),
+      ],
+    ]),
+  ),
   "browser import-cookies": [
     "--host",
     IDS.host,
@@ -580,6 +640,56 @@ describe("every command against failing server responses", () => {
     previousCwd = process.cwd();
     scratch = mkdtempSync(join(tmpdir(), "bb-cli-failing-server-"));
     process.chdir(scratch);
+    const revisions = {
+      "threadContextCard.pinned": 0,
+      "sidebar.updates.providerCli": 0,
+    };
+    writeFileSync("revisions.json", JSON.stringify(revisions));
+    writeFileSync(
+      "preferences.json",
+      JSON.stringify({
+        schemaVersion: 1,
+        values: {
+          "threadContextCard.pinned": true,
+          "sidebar.updates.providerCli": false,
+        },
+      }),
+    );
+    writeFileSync(
+      "team.json",
+      JSON.stringify({
+        expectedRevision: null,
+        definition: agentTeamDefinitionSchema.parse({
+          id: "guard-team",
+          projectId: IDS.project,
+          name: "Guard team",
+          revision: 1,
+          entryRoleId: "lead",
+          instructions: { rules: "", revision: 0 },
+          limits: { maxConcurrentExecutions: 1, maxTasks: 1, maxDepth: 0 },
+          roles: [
+            {
+              id: "lead",
+              name: "Lead",
+              kind: "orchestrator",
+              providerId: "codex",
+              model: "model",
+              reasoningLevel: "medium",
+              permissionMode: "accept-edits",
+              accountBindingId: null,
+              instructions: { systemPrompt: "", rules: "", revision: 0 },
+              delegation: {
+                enabled: false,
+                allowedRoleIds: [],
+                maxChildren: 0,
+                maxConcurrentChildren: 0,
+              },
+            },
+          ],
+          edges: [],
+        }),
+      }),
+    );
     writeFileSync(
       "provider-review.json",
       JSON.stringify({

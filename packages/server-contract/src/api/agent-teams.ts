@@ -61,3 +61,18 @@ export const agentTeamDestinationSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 export type AgentTeamDestination = z.infer<typeof agentTeamDestinationSchema>;
+
+export const archiveAgentTeamRequestSchema = z.strictObject({
+  expectedRevision: revision,
+});
+export const archiveAgentTeamResponseSchema = z.strictObject({
+  teamId: z.string().min(1),
+  revision,
+  archived: z.literal(true),
+});
+export type ArchiveAgentTeamRequest = z.infer<
+  typeof archiveAgentTeamRequestSchema
+>;
+export type ArchiveAgentTeamResponse = z.infer<
+  typeof archiveAgentTeamResponseSchema
+>;

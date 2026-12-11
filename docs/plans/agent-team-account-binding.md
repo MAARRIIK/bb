@@ -22,9 +22,9 @@ Role launch, delegation, queued admission, continuation and runtime preparation 
 
 ## Shared surfaces
 
-The existing server, SDK and CLI share explicit capture/list services. Listing is metadata-only, works offline and returns at most 200 active records for the environment's host and provider. Capture requires a ready environment and compatible connected host. Ordinary creation remains unbound when the selection is omitted; source-bound forks retain their source identity.
+The existing server, SDK and CLI share explicit capture/list services. Listing is metadata-only, works offline and returns at most 200 active records for the environment's host and provider. Capture requires a ready environment and compatible connected host. Future root creation uses a configured host/provider account registry default when selection is omitted; otherwise it remains unbound. Explicit null bypasses the registry default. Source-bound forks retain their source identity.
 
-Account-selected model requests use the same confirmed account service and bypass the unbound host catalog cache. Creation uses that catalog for default, selected model and option checks without a provider fallback. UI composition and full multi-account management remain M5 and M2b work.
+Account-selected model requests use the same confirmed account service and bypass the unbound host catalog cache. Creation uses that catalog for default, selected model and option checks without a provider fallback. M2b.03 adds owner-only registry metadata, soft removal/restore and future-only defaults on stable binding references. UI composition remains M5 work; live-provider acceptance is separate.
 
 ## Verified evidence
 

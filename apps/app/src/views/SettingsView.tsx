@@ -2,6 +2,7 @@ import { ApplicationLinkApprovalsSettings } from "@/components/settings/Applicat
 import { OwnerSessionSettingsSection } from "@/components/settings/OwnerSessionSettingsSection";
 import { LanguageSettingsSection } from "@/components/settings/LanguageSettingsSection";
 import { useInterfaceTranslation } from "@/lib/interface-language";
+import { WorkspaceSettingsFrame } from "./WorkspaceSettingsFrame";
 import { MobileAppSection } from "@/components/settings/MobileAppSection";
 import { MachineEnvironmentSettings } from "@/components/settings/MachineEnvironmentSettings";
 import { MachineAccessSettings } from "@/components/settings/MachineAccessSettings";
@@ -43,7 +44,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@bb/shared-ui/dropdown-menu";
-import { PageShell } from "@/components/ui/page-shell.js";
 import {
   SettingsSection,
   SettingsWithControl,
@@ -1351,21 +1351,25 @@ export function SettingsView() {
     const pluginId = matchPath(SETTINGS_PLUGIN_ROUTE_PATH, location.pathname)
       ?.params.pluginId;
     return (
-      <div className="-mx-4 -mt-4 flex min-h-0 flex-1 flex-col overflow-hidden md:-mx-5 md:-mt-5">
-        {pluginId ? (
-          <PluginDetailPaneView pluginId={pluginId} />
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col pt-4 md:pt-5">
-            <PluginsOverview mode="installed" />
-          </div>
-        )}
-      </div>
+      <WorkspaceSettingsFrame flush>
+        <div className="-mx-4 -mt-4 flex min-h-0 flex-1 flex-col overflow-hidden md:-mx-5 md:-mt-5">
+          {pluginId ? (
+            <PluginDetailPaneView pluginId={pluginId} />
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col pt-4 md:pt-5">
+              <PluginsOverview mode="installed" />
+            </div>
+          )}
+        </div>
+      </WorkspaceSettingsFrame>
     );
   }
 
   let content: ReactNode = null;
   if (activePluginId !== null) {
     content = <PluginSettingsPage pluginId={activePluginId} />;
+  } else if (activeSection === "ide-tools") {
+    content = <IdeToolsSettings />;
   } else if (activeSection === "providers") {
     content = (
       <ProvidersSettingsSection
@@ -1580,9 +1584,6 @@ export function SettingsView() {
     );
   }
 
-  return (
-    <PageShell contentClassName="pt-4 md:pt-5">
-      <div className="mx-auto w-full max-w-3xl space-y-10">{content}</div>
-    </PageShell>
-  );
+  return <WorkspaceSettingsFrame>{content}</WorkspaceSettingsFrame>;
 }
+import { IdeToolsSettings } from "@/components/settings/IdeToolsSettings";

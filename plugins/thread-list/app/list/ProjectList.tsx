@@ -19,9 +19,11 @@ import {
 } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { toast } from "sonner";
+import { Icon } from "@/components/ui/icon";
 import type { SidebarThread } from "../model/sidebar-thread.js";
 import {
   experimental_useProviders,
+  experimental_useInterfaceLanguage,
   useBbNavigate,
   useSdk,
 } from "@get-bb/plugin-sdk/app";
@@ -32,9 +34,13 @@ import {
 } from "../rows/SidebarInlineRename.js";
 import { useDialogState } from "@/components/ui/use-dialog-state";
 import { ThreadRowNavigationProvider } from "../rows/threadRowNavigation.js";
-import { SidebarProvidersContext } from "../rows/ThreadRow.js";
+import {
+  SidebarProvidersContext,
+  WorkspaceSidebarPresentationContext,
+} from "../rows/ThreadRow.js";
 import {
   buildProjectThreadGroups,
+  buildWorkspaceThreadItems,
   buildSectionGroupItem,
   getProjectThreadItemDescendants,
   type ProjectThreadNode,
@@ -85,6 +91,7 @@ import {
 } from "../model/sidebar-section-order.js";
 import {
   SortableProjectRow,
+  WorkspaceProjectRow,
   type ProjectListRowModel,
 } from "./ProjectListProjects.js";
 import {
@@ -134,10 +141,13 @@ import {
 export interface ProjectListProps {
   activeThreadId: string | null;
   onProjectSelect?: () => void;
+  workspace?: boolean;
+  onCreateProject?: () => void;
 }
 
 interface ProjectListShellProps {
   children: ReactNode;
+  workspace?: boolean;
 }
 
 interface ProjectListNavigationLoadingRowProps {
@@ -373,11 +383,17 @@ function ProjectListNavigationLoadingRow({
   );
 }
 
-export function ProjectListShell({ children }: ProjectListShellProps) {
+export function ProjectListShell({
+  children,
+  workspace = false,
+}: ProjectListShellProps) {
   return (
     <ThreadRowNavigationProvider>
       <SidebarContentElementProvider>
-        <SidebarStickyStack data-sidebar-sticky-density="compact-actions">
+        <SidebarStickyStack
+          data-sidebar-sticky-density="compact-actions"
+          data-workspace-thread-list={workspace ? "" : undefined}
+        >
           <SidebarGroupContent>{children}</SidebarGroupContent>
         </SidebarStickyStack>
       </SidebarContentElementProvider>
@@ -498,6 +514,8 @@ function useGroupedModeThreadDnd({
 
 interface ProjectModeSectionsProps
   extends BuiltInSectionRenderState, GroupedModePinnedProps {
+  workspace?: boolean;
+  onCreateProject?: () => void;
   collapsedEnvironmentIds: Set<string>;
   collapsedThreadIds: Set<string>;
   compareThreads: ThreadComparator;
@@ -516,6 +534,8 @@ interface ProjectModeSectionsProps
 }
 
 function ProjectModeSections({
+  workspace = false,
+  onCreateProject,
   collapsedEnvironmentIds,
   collapsedSectionIds,
   collapsedThreadIds,
@@ -540,9 +560,29 @@ function ProjectModeSections({
   threads,
   threadsSection,
 }: ProjectModeSectionsProps) {
-  const groupThreadsByEnvironment = useAtomValue(
+  const language = experimental_useInterfaceLanguage();
+  const [expandedWorkspaceLists, setExpandedWorkspaceLists] = useState<
+    ReadonlySet<string>
+  >(new Set());
+  const expandWorkspaceList = (id: string) =>
+    setExpandedWorkspaceLists((current) => new Set([...current, id]));
+  const moreWorkspaceThreads = (id: string, count: number) =>
+    workspace &&
+    count > (id === "threads" ? 8 : 5) &&
+    !expandedWorkspaceLists.has(id) ? (
+      <button
+        data-workspace-show-threads=""
+        type="button"
+        onClick={() => expandWorkspaceList(id)}
+      >
+        {language === "ru" ? "Все диалоги" : "All conversations"} ({count})
+      </button>
+    ) : null;
+  const savedGroupThreadsByEnvironment = useAtomValue(
     sidebarGroupThreadsByEnvironmentAtom,
   );
+  const groupThreadsByEnvironment =
+    !workspace && savedGroupThreadsByEnvironment;
   const [collapsedProjectIdList, setCollapsedProjectIdList] = useAtom(
     collapsedProjectIdsAtom,
   );
@@ -623,20 +663,45 @@ function ProjectModeSections({
     hasThreadsSection: personalThreads.length > 0 || projectRows.length === 0,
     showPinnedSection,
   });
-  const reorderDisabled = order.length < 2;
+  const reorderDisabled = workspace || order.length < 2;
+  const firstProjectSection = order.find((id) => projectRowsBySectionId.has(id));
+  const projectHeading = workspace ? (
+    <div data-workspace-project-heading="">
+      <span>{language === "ru" ? "Проекты" : "Projects"}</span>
+      <button type="button" disabled={!onCreateProject} onClick={onCreateProject}
+        aria-label={language === "ru" ? "Создать проект" : "Create project"}>
+        <Icon name="Plus" aria-hidden />
+      </button>
+    </div>
+  ) : null;
+  const ProjectRowView = workspace ? WorkspaceProjectRow : SortableProjectRow;
   const personalItems = useMemo(
     () =>
-      buildProjectThreadGroups(
-        personalThreads,
-        compareThreads,
-        groupThreadsByEnvironment,
-      ),
-    [compareThreads, groupThreadsByEnvironment, personalThreads],
+      workspace
+        ? buildWorkspaceThreadItems(
+            personalThreads,
+            compareThreads,
+            expandedWorkspaceLists.has("threads") ? personalThreads.length : 8,
+            selectedThreadId,
+          )
+        : buildProjectThreadGroups(
+            personalThreads,
+            compareThreads,
+            groupThreadsByEnvironment,
+          ),
+    [
+      compareThreads,
+      groupThreadsByEnvironment,
+      personalThreads,
+      workspace,
+      expandedWorkspaceLists,
+      selectedThreadId,
+    ],
   );
   const projectGroups = useMemo(
     () =>
-      projectRows.map((row) =>
-        buildGroupSectionItem(
+      projectRows.map((row) => {
+        const group = buildGroupSectionItem(
           row.project.id,
           buildSidebarEntitySectionId("project", row.project.id),
           row.project.name,
@@ -645,9 +710,26 @@ function ProjectModeSections({
             : EMPTY_THREAD_LIST,
           compareThreads,
           groupThreadsByEnvironment,
-        ),
-      ),
-    [compareThreads, groupThreadsByEnvironment, projectRows],
+        );
+        if (workspace && row.threadListState.status === "ready")
+          group.group.items = buildWorkspaceThreadItems(
+            row.threadListState.threads,
+            compareThreads,
+            expandedWorkspaceLists.has(row.project.id)
+              ? row.threadListState.threads.length
+              : 5,
+            selectedThreadId,
+          );
+        return group;
+      }),
+    [
+      compareThreads,
+      groupThreadsByEnvironment,
+      projectRows,
+      workspace,
+      expandedWorkspaceLists,
+      selectedThreadId,
+    ],
   );
   const projectItemsByProjectId = useMemo(
     () =>
@@ -687,22 +769,25 @@ function ProjectModeSections({
       ...threadsSection,
       collapsedThreads: personalThreads,
       content: (
-        <ProjectThreadTree
-          projectId={personalProjectId ?? undefined}
-          dndParentKey={CHRONOLOGICAL_CONTAINER_ID}
-          rootItems={personalItems}
-          threadListState={getProjectThreadListState({
-            status,
-            threads: personalThreads,
-          })}
-          selectedThreadId={selectedThreadId}
-          collapsedThreadIds={collapsedThreadIds}
-          collapsedEnvironmentIds={collapsedEnvironmentIds}
-          compareThreads={compareThreads}
-          onProjectSelect={onProjectSelect}
-          onToggleThreadCollapsed={onToggleThreadCollapsed}
-          onToggleEnvironmentCollapsed={onToggleEnvironmentCollapsed}
-        />
+        <>
+          <ProjectThreadTree
+            projectId={personalProjectId ?? undefined}
+            dndParentKey={CHRONOLOGICAL_CONTAINER_ID}
+            rootItems={personalItems}
+            threadListState={getProjectThreadListState({
+              status,
+              threads: personalThreads,
+            })}
+            selectedThreadId={selectedThreadId}
+            collapsedThreadIds={collapsedThreadIds}
+            collapsedEnvironmentIds={collapsedEnvironmentIds}
+            compareThreads={compareThreads}
+            onProjectSelect={onProjectSelect}
+            onToggleThreadCollapsed={onToggleThreadCollapsed}
+            onToggleEnvironmentCollapsed={onToggleEnvironmentCollapsed}
+          />
+          {moreWorkspaceThreads("threads", personalThreads.length)}
+        </>
       ),
     },
   };
@@ -774,7 +859,10 @@ function ProjectModeSections({
       label="Projects"
       selectedThreadId={selectedThreadId}
     >
-      <ReorderableSidebarSectionOrderList order={order} threadDnd={threadDnd}>
+      <ReorderableSidebarSectionOrderList
+        order={order}
+        threadDnd={workspace ? null : threadDnd}
+      >
         {(sectionId, consumeClickSuppression) => {
           const builtInSection = renderBuiltInSidebarSection({
             sectionId,
@@ -788,6 +876,7 @@ function ProjectModeSections({
           if (builtInSection !== undefined) {
             return sectionId === "threads" ? (
               <ThreadListVisibilityGroupScope key={sectionId} id={sectionId}>
+                {firstProjectSection === undefined ? projectHeading : null}
                 {builtInSection}
               </ThreadListVisibilityGroupScope>
             ) : (
@@ -798,7 +887,8 @@ function ProjectModeSections({
           if (!row) return null;
           return (
             <ThreadListVisibilityGroupScope key={sectionId} id={sectionId}>
-              <SortableProjectRow
+              {sectionId === firstProjectSection ? projectHeading : null}
+              <ProjectRowView
                 sortableId={sectionId}
                 project={row.project}
                 rootItems={projectItemsByProjectId.get(row.project.id)}
@@ -817,6 +907,14 @@ function ProjectModeSections({
                 reorderDisabled={reorderDisabled}
                 consumeProjectClickSuppression={consumeClickSuppression}
               />
+              {!collapsedProjectIds.has(row.project.id) &&
+              row.threadListState.status === "ready"
+                ? moreWorkspaceThreads(
+                    row.project.id,
+                    row.threadListState.threads.filter(isSidebarProjectThread)
+                      .length,
+                  )
+                : null}
             </ThreadListVisibilityGroupScope>
           );
         }}
@@ -1308,7 +1406,11 @@ function toThreadListStatus(
 function ProjectListComponent({
   activeThreadId,
   onProjectSelect,
+  workspace = false,
+  onCreateProject,
 }: ProjectListProps) {
+  const language = experimental_useInterfaceLanguage();
+  const russian = language === "ru";
   const sdk = useSdk();
   const navigate = useBbNavigate();
   const { providers } = experimental_useProviders();
@@ -1660,14 +1762,19 @@ function ProjectListComponent({
   );
   const pinnedSection: BuiltInSidebarSectionOptions = {
     collapsedThreads: pinnedSectionThreads,
-    label: "Pinned",
+    label: workspace && russian ? "Закреплённые" : "Pinned",
     content: pinnedSectionContent,
     actions: renderSectionDisplayOptions("pinned", "Pinned"),
     actionsOpen: isSectionDisplayOptionsOpen("pinned"),
   };
+  const threadsSectionLabel = workspace
+    ? russian
+      ? "Диалоги"
+      : "Conversations"
+    : "Threads";
   const threadsSection = {
-    label: "Threads",
-    actions: renderSectionDisplayOptions("threads", "Threads"),
+    label: threadsSectionLabel,
+    actions: renderSectionDisplayOptions("threads", threadsSectionLabel),
     actionsOpen: isSectionDisplayOptionsOpen("threads"),
   } satisfies Omit<BuiltInSidebarSectionOptions, "content">;
   const sectionCreateDialog = (
@@ -1712,10 +1819,10 @@ function ProjectListComponent({
         isCreatingSection: isCreateThreadSectionPending,
       }}
     >
-      <ProjectListShell>
+      <ProjectListShell workspace={workspace}>
         <SidebarDraftPresenceSync />
         <ActiveSidebarModeSections
-          mode={organizationMode}
+          mode={workspace ? "project" : organizationMode}
           renderMachine={() => (
             <MachineModeSections
               threads={threads}
@@ -1777,6 +1884,8 @@ function ProjectListComponent({
           )}
           renderProject={() => (
             <ProjectModeSections
+              workspace={workspace}
+              onCreateProject={onCreateProject}
               personalProjectId={personalProjectId}
               projects={projects}
               threads={threads}
@@ -1847,8 +1956,12 @@ function ProjectListComponent({
 
 export const ProjectList = memo(function ProjectList(props: ProjectListProps) {
   return (
-    <SidebarRenameProvider>
-      <ProjectListComponent {...props} />
-    </SidebarRenameProvider>
+    <WorkspaceSidebarPresentationContext.Provider
+      value={props.workspace === true}
+    >
+      <SidebarRenameProvider>
+        <ProjectListComponent {...props} />
+      </SidebarRenameProvider>
+    </WorkspaceSidebarPresentationContext.Provider>
   );
 });

@@ -473,6 +473,100 @@ describe("useSystemExecutionOptions", () => {
     models: [CODEX_MODEL],
   };
   const pendingForever = () => new Promise<never>(() => {});
+  it("does not borrow ambient or previous-account catalogs and keeps a late account response isolated", async () => {
+    const client = createQueryClientTestHarness().queryClient;
+    client.setQueryData(
+      systemExecutionOptionsQueryKey({
+        environmentId: "env",
+        hostId: null,
+        providerId: "codex",
+      }),
+      CODEX_CATALOG,
+    );
+    const resolvers = new Map<
+      string,
+      (value: SystemExecutionOptionsResponse) => void
+    >();
+    vi.mocked(sdk.system.executionOptions).mockImplementation(
+      (args) =>
+        new Promise((resolve) => {
+          if (!args?.accountBindingId)
+            throw new Error(
+              "Ambient catalog requested for an account selection",
+            );
+          resolvers.set(args.accountBindingId, resolve);
+        }),
+    );
+    const a = observe(
+      client,
+      liveSystemExecutionOptionsQueryOptions({
+        environmentId: "env",
+        providerId: "codex",
+        accountBindingId: "account-a",
+      }),
+    );
+    expect(a.getCurrentResult().data).toBeUndefined();
+    expect(a.getCurrentResult().isPlaceholderData).toBe(false);
+    await vi.waitFor(() => expect(resolvers.has("account-a")).toBe(true));
+    a.setOptions(
+      liveSystemExecutionOptionsQueryOptions({
+        environmentId: "env",
+        providerId: "codex",
+        accountBindingId: "account-b",
+      }),
+    );
+    expect(a.getCurrentResult().data).toBeUndefined();
+    await vi.waitFor(() => expect(resolvers.has("account-b")).toBe(true));
+    const b = {
+      ...CODEX_CATALOG,
+      models: [{ ...CODEX_MODEL, model: "private-b" }],
+    };
+    resolvers.get("account-b")!(b);
+    await vi.waitFor(() =>
+      expect(a.getCurrentResult().data?.models[0]?.model).toBe("private-b"),
+    );
+    resolvers.get("account-a")!({
+      ...CODEX_CATALOG,
+      models: [{ ...CODEX_MODEL, model: "late-a" }],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(a.getCurrentResult().data?.models[0]?.model).toBe("private-b");
+    expect(
+      client.getQueryData(
+        systemExecutionOptionsQueryKey({
+          environmentId: "env",
+          hostId: null,
+          providerId: "codex",
+        }),
+      ),
+    ).toEqual(CODEX_CATALOG);
+  });
+
+  it("never stores an account catalog as the ambient last-known catalog", async () => {
+    vi.mocked(sdk.system.executionOptions).mockResolvedValue({
+      ...CODEX_CATALOG,
+      models: [{ ...CODEX_MODEL, model: "private-profile-model" }],
+    });
+    const client = createQueryClientTestHarness().queryClient;
+    await client.fetchQuery(
+      liveSystemExecutionOptionsQueryOptions({
+        environmentId: "env",
+        providerId: "codex",
+        accountBindingId: "private-account",
+      }),
+    );
+    vi.mocked(sdk.system.executionOptions).mockImplementation(pendingForever);
+    const ambient = observe(
+      client,
+      liveSystemExecutionOptionsQueryOptions({
+        environmentId: "env",
+        providerId: "codex",
+      }),
+    );
+    expect(ambient.getCurrentResult().data?.models ?? []).not.toContainEqual(
+      expect.objectContaining({ model: "private-profile-model" }),
+    );
+  });
 
   async function warmExecutionOptions(
     args: Parameters<typeof liveSystemExecutionOptionsQueryOptions>[0],

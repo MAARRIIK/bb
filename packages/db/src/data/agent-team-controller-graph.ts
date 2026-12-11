@@ -1,3 +1,4 @@
+import { requireAgentTeamWorkspace } from "./agent-team-workspaces.js";
 import { z } from "zod";
 import {
   and,
@@ -19,6 +20,14 @@ import {
   compileAgentTeamControllerReworkVertical,
   compileAgentTeamControllerCyclesVertical,
   compileAgentTeamControllerFanoutVertical,
+  compileAgentTeamControllerRegions,
+  buildAgentTeamControllerRegionsStageInstructions,
+  type AgentTeamCompiledControllerRegions,
+  agentTeamRegionStateSchema,
+  createAgentTeamRegionState,
+  requireAgentTeamRegionVisit,
+  advanceAgentTeamRegion,
+  cancelAgentTeamRegionBranch,
   buildAgentTeamControllerFanoutStageInstructions,
   type AgentTeamCompiledControllerFanoutVertical,
   buildAgentTeamControllerCyclesStageInstructions,
@@ -33,11 +42,13 @@ import {
   clientTurnRequestIdSchema,
   resolvedThreadExecutionOptionsSchema,
   promptInputSchema,
+  threadEventTurnStatusSchema,
   type AgentTeamCompiledControllerVertical,
   type AgentTeamCompiledControllerReworkVertical,
   type AgentTeamControllerGraphDefinition,
   type ClientTurnRequestId,
   type ProviderSessionSource,
+  type SystemThreadInterruptedReason,
 } from "@bb/domain";
 import {
   rootConnectionOf,
@@ -78,6 +89,8 @@ import {
   getAgentTeamReadyYieldOutcomes,
   verifyAgentTeamResultInTransaction,
   getAgentTeamResultByInput,
+  getAgentTeamTurnFinalMessage,
+  normalizeAgentTeamResultOutput,
   listReadyCancellationsForTasks,
   enqueueAgentTeamContinuationInTransaction,
 } from "./agent-teams.js";
@@ -89,9 +102,12 @@ import {
 import {
   createQueuedThreadMessageInTransaction,
   getQueuedThreadMessage,
+  refreshQueuedTaskDependencyWaitsInTransaction,
   type CreateQueuedThreadMessageInput,
 } from "./queued-thread-messages.js";
 import { getThread } from "./threads.js";
+import { getActiveStoredTurnId, hasRootStoredTurnStarted } from "./events.js";
+import { getStoredTurnCompletionForProviderSession } from "./queued-task-runs.js";
 
 import {
   completeAgentTeamFanoutReviewDisposition,
@@ -99,10 +115,419 @@ import {
   parseAgentTeamFanoutScopeState,
   parseAgentTeamFanoutBranchMetadata,
   parseAgentTeamFanoutAdmissionLease,
+  parseAgentTeamFanoutBranchReviewStopReceipt,
   hashAgentTeamFanoutActivationIntent,
   type AgentTeamFanoutState,
   type AgentTeamFanoutReceiptDraft,
+  completeAgentTeamFanoutFinalSnapshot,
+  completeAgentTeamFanoutFinalSourceManifest,
+  completeAgentTeamFanoutFinalEnvelope,
+  parseAgentTeamFanoutFinalEnvelope,
 } from "./agent-team-controller-fanout-state.js";
+
+import { readThreadRunState } from "./thread-run-state.js";
+
+function isRegionScope(db: DbQueryConnection, scopeId: string): boolean {
+  return db.select({ version: agentTeamGraphScopes.compilerVersion }).from(agentTeamGraphScopes)
+    .where(eq(agentTeamGraphScopes.id, scopeId)).get()?.version === "controller-regions-v1";
+}
+function regionState(scope: Scope) {
+  if (scope.compilerVersion !== "controller-regions-v1" || scope.regionState === null)
+    throw new AgentTeamStateError("conflict", "Region scope has no persisted state");
+  return agentTeamRegionStateSchema.parse(scope.regionState);
+}
+function liveRegionVisit(scope: Scope, visitId: string) {
+  try { return requireAgentTeamRegionVisit(regionState(scope), visitId); }
+  catch (error) {
+    if (error instanceof Error && error.message === "Controller region: stale_visit")
+      throw new AgentTeamStateError("stopped", "Region branch visit is retired");
+    throw error;
+  }
+}
+function prepareRegionBranchStop(tx: DbTransaction, taskId: string, now: number) {
+  const found = tx.select({ scope: agentTeamGraphScopes, decision: agentTeamGraphDecisions }).from(agentTeamGraphDecisions)
+    .innerJoin(agentTeamGraphScopes, eq(agentTeamGraphScopes.id, agentTeamGraphDecisions.scopeId))
+    .where(and(eq(agentTeamGraphScopes.compilerVersion, "controller-regions-v1"),
+      eq(agentTeamGraphDecisions.targetKind, "stage"), eq(agentTeamGraphDecisions.targetTaskId, taskId))).get();
+  if (!found) return;
+  const state = regionState(found.scope);
+  const visit = state.visits.find((item) => item.id === found.decision.id);
+  if (!visit) throw new AgentTeamStateError("conflict", "Region Stop has no owned visit");
+  const branch = state.branches.find((item) => item.id === visit.branchId)!;
+  if (branch.phase === "closed" || branch.epoch !== visit.branchEpoch)
+    throw new AgentTeamStateError("conflict", "branch_closed");
+  if (state.phase !== "failed") saveRegionState(tx, found.scope, cancelAgentTeamRegionBranch(state, branch.id, branch.epoch), now);
+}
+function pendingRegionNativeStop(db: DbQueryConnection, threadId: string) {
+  const found = db.select({ scope: agentTeamGraphScopes, execution: agentTeamTaskExecutions })
+    .from(agentTeamTaskExecutions).innerJoin(agentTeamTasks, eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId))
+    .innerJoin(agentTeamGraphScopes, and(eq(agentTeamGraphScopes.requestId, agentTeamTasks.requestId),
+      eq(agentTeamGraphScopes.requestGeneration, agentTeamTaskExecutions.requestGeneration)))
+    .where(and(eq(agentTeamGraphScopes.compilerVersion, "controller-regions-v1"),
+      isNull(agentTeamGraphScopes.closedAt), eq(agentTeamTaskExecutions.threadId, threadId))).get();
+  if (!found || found.execution.stopRequestedAt === null) return false;
+  const run = db.select({ run: queuedTaskRuns }).from(queuedTaskRuns)
+    .innerJoin(agentTeamManagedInputs, eq(agentTeamManagedInputs.queuedMessageId, queuedTaskRuns.queuedMessageId))
+    .where(eq(agentTeamManagedInputs.executionId, found.execution.id))
+    .orderBy(desc(agentTeamManagedInputs.createdAt), desc(agentTeamManagedInputs.id)).get()?.run;
+  if (!run || run.requestId === null || run.originalRequestId === null) return false;
+  if (run.turnId === null) {
+    const dispatch = db.select().from(threadRunDispatches).where(and(eq(threadRunDispatches.threadId, threadId),
+      eq(threadRunDispatches.requestId, run.requestId))).get();
+    if (dispatch?.state === "not-started") return false;
+  } else if (run.providerId !== null && hasRootStoredTurnStarted(db, { threadId, turnId: run.turnId }) &&
+    getStoredTurnCompletionForProviderSession(db, { threadId, turnId: run.turnId,
+      source: { providerId: run.providerId, providerSessionId: run.providerSessionId } }) !== null) return false;
+  return true;
+}
+
+function saveRegionState(tx: DbTransaction, scope: Scope, state: ReturnType<typeof regionState>, now: number) {
+  const changed = tx.update(agentTeamGraphScopes).set({ regionState: state, updatedAt: now })
+    .where(and(eq(agentTeamGraphScopes.id, scope.id),
+      eq(agentTeamGraphScopes.cancelEpoch, scope.cancelEpoch),
+      sql`${agentTeamGraphScopes.regionState} IS ${scope.regionState === null ? null : JSON.stringify(scope.regionState)}`)).run().changes;
+  if (changed !== 1) throw new AgentTeamStateError("conflict", "Region state changed concurrently");
+}
+function regionVerificationSourceHash(
+  raw: ReturnType<typeof loadControllerRawStageResult>,
+  review: typeof agentTeamManagedInputs.$inferSelect,
+  run: typeof queuedTaskRuns.$inferSelect,
+  outcome: "success" | "failure" | "rework",
+  evidence: ControllerVerificationArgs["evidence"],
+) {
+  if (raw.run.originalRequestId === null || run.originalRequestId === null)
+    throw new AgentTeamStateError("conflict", "Region source has no original request-issued admission");
+  return hashAgentTeamGraphPayload({
+    version: 1,
+    verification: controllerVerificationSourceHash(raw, raw.result, review, run, outcome, evidence),
+    workerOriginalRequestId: raw.run.originalRequestId,
+    chiefOriginalRequestId: run.originalRequestId,
+  });
+}
+function regionSourceHash(db: DbQueryConnection, scopeId: string, receipt: ReturnType<typeof regionState>["receipts"][number]) {
+  const raw = loadControllerRawStageResult(db, receipt.resultId, Date.now(), true);
+  const review = getAgentTeamManagedInput(db, receipt.reviewInputId);
+  const run = review === null ? undefined : db.select().from(queuedTaskRuns)
+    .where(eq(queuedTaskRuns.queuedMessageId, review.queuedMessageId)).get();
+  const control = db.select().from(agentTeamGraphDecisions).where(eq(agentTeamGraphDecisions.targetInputId, receipt.reviewInputId)).get();
+  if (raw.scope.id !== scopeId || !review || !run || !control || control.kind !== "review" ||
+    control.sourceResultId !== raw.result.id || control.sourceInputId !== raw.input.id ||
+    review.resultIds.length !== 1 || review.resultIds[0] !== raw.result.id ||
+    raw.stageDecision.id !== receipt.visitId || raw.result.verifierInputId !== review.id ||
+    raw.result.verdict !== (receipt.outcome === "rework" ? "rejected" : "accepted"))
+    throw new AgentTeamStateError("conflict", "Region receipt lost its exact verified source");
+  if (raw.result.evidence === null) throw new AgentTeamStateError("conflict", "Verified region source has no evidence");
+  return regionVerificationSourceHash(raw, review, run, receipt.outcome, raw.result.evidence);
+}
+function requireRegionProducerSettled(db: DbQueryConnection, scope: Scope, receipt: ReturnType<typeof regionState>["receipts"][number]) {
+  if (regionSourceHash(db, scope.id, receipt) !== receipt.sourceHash)
+    throw new AgentTeamStateError("conflict", "Region receipt source hash changed");
+  const input = getAgentTeamManagedInput(db, receipt.reviewInputId)!;
+  const run = db.select().from(queuedTaskRuns).where(eq(queuedTaskRuns.queuedMessageId, input.queuedMessageId)).get();
+  const producer = db.select().from(agentTeamGraphDecisions).where(eq(agentTeamGraphDecisions.targetInputId, input.id)).get();
+  if (!run || run.state !== "succeeded" || !producer || producer.capacityState !== "released" ||
+    (scope.currentControlInputId === input.id && !threadQuiescent(db, scope.controlThreadId, undefined, input.id)))
+    throw new AgentTeamStateError("stopped", "Region producing chief has not successfully settled");
+}
+function requireRegionDecision(db: DbQueryConnection, decision: Decision, now: number) {
+  const context = requireScopeWork(db, decision.scopeId, now, true);
+  const { scope, definition, request, compiled } = context;
+  if (compiled.version !== "controller-regions-v1") throw new AgentTeamStateError("invalid", "Wrong region compiler");
+  const state = regionState(scope);
+  const task = getAgentTeamTask(db, decision.targetTaskId);
+  const role = definition.roles.find((item) => item.id === decision.targetRoleId);
+  if (!task || !role || !["reserved", "bound"].includes(decision.state) ||
+    decision.requestGeneration !== scope.requestGeneration || decision.ownerGeneration !== scope.ownerGeneration ||
+    decision.cancelEpoch !== scope.cancelEpoch || decision.graphHash !== scope.graphHash ||
+    decision.targetTaskGeneration !== task.generation || task.requestId !== request.id || task.roleId !== role.id ||
+    task.permissionCeiling !== role.permissionMode ||
+    decision.targetRoleHash !== targetRoleHash(context, role.id) || decision.payloadHash !== hashAgentTeamGraphPayload(decision.input) ||
+    decision.targetQueuedMessageId === null)
+    throw new AgentTeamStateError("conflict", "Region decision lost its frozen target");
+  if (decision.targetKind === "stage") {
+    const { visit } = liveRegionVisit(scope, decision.id);
+    if (visit.nodeId !== decision.targetNodeId || task.parentTaskId !== scope.ownerTaskId || task.depth !== 1 ||
+      compiled.stages.find((node) => node.nodeId === visit.nodeId)?.roleId !== role.id)
+      throw new AgentTeamStateError("conflict", "Region decision lost its visit and branch");
+    const producer = state.receipts.find((receipt) => receipt.successorIds.includes(decision.id));
+    if (!producer || decision.sourceResultId !== producer.resultId || decision.verifierInputId !== producer.reviewInputId ||
+      decision.sourceInputId !== producer.reviewInputId || decision.sourceHash !== producer.sourceHash)
+      throw new AgentTeamStateError("conflict", "Region successor has no exact producing receipt");
+    const source = state.visits.find((item) => item.id === producer.visitId);
+    const edge = compiled.outcomes.find((item) => item.sourceNodeId === source?.nodeId &&
+      item.trigger === producer.outcome && item.target.nodeId === visit.nodeId);
+    if (!edge || decision.edgeId !== edge.edgeId) throw new AgentTeamStateError("conflict", "Region successor edge changed");
+    requireRegionProducerSettled(db, scope, producer);
+  } else {
+    const owner = state.controls.find((item) => item.decisionId === decision.id);
+    if (!owner || decision.targetTaskId !== scope.ownerTaskId || decision.targetThreadId !== scope.controlThreadId ||
+      decision.waitEpoch !== scope.waitEpoch || decision.targetNodeId !== null ||
+      (decision.state === "reserved" && scope.currentControlInputId !== owner.previousInputId) ||
+      (decision.state === "bound" && scope.currentControlInputId !== decision.targetInputId))
+      throw new AgentTeamStateError("conflict", "Region control lost its exact current owner");
+    if (decision.kind === "review") {
+      const raw = loadControllerRawStageResult(db, decision.sourceResultId!, now, true);
+      const visit = state.visits.find((item) => item.id === owner.sourceVisitId);
+      if (!visit || visit.id !== raw.stageDecision.id || decision.sourceInputId !== raw.input.id ||
+        decision.sourceHash !== reviewSourceHash(raw) ||
+        (decision.state === "reserved" && (state.phase !== "open" || visit.phase !== "open")))
+        throw new AgentTeamStateError("conflict", "Region review has no exact raw visit");
+    } else if (decision.kind === "finalize") {
+      if (state.phase !== "complete" || state.branches.some((branch) => !["arrived", "closed"].includes(branch.phase)) ||
+        state.forks.some((fork) => fork.phase !== "fired"))
+        throw new AgentTeamStateError("stopped", "Region final requires every selected branch and join");
+      const receipt = state.receipts.find((item) => item.visitId === owner.sourceVisitId && item.disposition === "complete");
+      if (!receipt || decision.sourceHash !== receipt.sourceHash || decision.sourceResultId !== receipt.resultId)
+        throw new AgentTeamStateError("conflict", "Region final lost its complete receipt");
+      requireRegionProducerSettled(db, scope, receipt);
+      for (const source of state.receipts) requireRegionProducerSettled(db, scope, source);
+      const active = db.select({ id: agentTeamGraphDecisions.id }).from(agentTeamGraphDecisions)
+        .where(and(eq(agentTeamGraphDecisions.scopeId, scope.id), eq(agentTeamGraphDecisions.targetKind, "stage"),
+          eq(agentTeamGraphDecisions.capacityState, "held"))).get();
+      if (active) throw new AgentTeamStateError("stopped", "Region final still has admitted stage work");
+    } else throw new AgentTeamStateError("invalid", "Unsupported region control producer");
+    if (decision.state === "reserved" && !threadQuiescent(db, scope.controlThreadId))
+      throw new AgentTeamStateError("stopped", "Region chief is still running");
+  }
+  const accountBinding = requireAgentTeamRoleAccountBinding(db, { request, roleId: role.id });
+  if (!accountBinding) throw new AgentTeamStateError("stopped", "Region role account is unavailable");
+  const workspace = requireAgentTeamWorkspace(db, request, role.id);
+  const target = getThread(db, decision.targetThreadId);
+  if (target !== null && (target.projectId !== request.projectId || target.environmentId !== workspace.environmentId ||
+    target.providerId !== role.providerId || target.executionKind !== "provider" ||
+    target.parentThreadId !== (decision.targetKind === "control" ? request.originThreadId : scope.controlThreadId) ||
+    target.lifecycleOwnerThreadId !== target.parentThreadId || target.sourceThreadId !== null || target.originKind !== null ||
+    target.deletedAt !== null || target.archivedAt !== null))
+    throw new AgentTeamStateError("conflict", "Region target thread lineage changed");
+  const execution = getAgentTeamExecutionByThread(db, scope.controlThreadId);
+  if (!execution) throw new AgentTeamStateError("conflict", "Region requires its original chief execution");
+  if (decision.sourceResultId === null) throw new AgentTeamStateError("conflict", "Region decision has no source result");
+  const raw = loadControllerRawStageResult(db, decision.sourceResultId, now, true);
+  const result = raw.result;
+  const launch = db.select().from(agentTeamChatLaunches).where(eq(agentTeamChatLaunches.requestId, request.id)).get();
+  const owner = state.controls.find((item) => item.decisionId === decision.id);
+  return { ...raw, ...context, decision, task, role, accountBinding, execution, result,
+    queuedMessageId: decision.targetQueuedMessageId, environmentId: workspace.environmentId!, hostId: workspace.hostId!,
+    serviceTier: launch?.entryServiceTier ?? "default", clientLanguage: launch?.clientLanguage ?? null,
+    previousControlInputId: owner?.previousInputId ?? scope.currentControlInputId!,
+    instructions: decision.targetKind === "control" ? controlInstructions(context) :
+      buildAgentTeamControllerRegionsStageInstructions({ definition, requestPermissionCeiling: compiled.requestPermissionCeiling,
+        stageNodeId: decision.targetNodeId!, descendantRoleIds: [] }),
+  };
+}
+function reserveRegionReview(tx: DbTransaction, raw: ReturnType<typeof loadControllerRawStageResult>, now: number) {
+  const { scope, result, stageDecision, compiled } = raw;
+  const previous = tx.select().from(agentTeamGraphDecisions).where(and(eq(agentTeamGraphDecisions.scopeId, scope.id),
+    eq(agentTeamGraphDecisions.kind, "review"), eq(agentTeamGraphDecisions.sourceResultId, result.id))).get();
+  if (previous) {
+    if (previous.sourceHash !== reviewSourceHash(raw)) throw new AgentTeamStateError("conflict", "Region raw review source changed");
+    return { scope, decision: previous, created: false };
+  }
+  const state = regionState(scope);
+  liveRegionVisit(scope, stageDecision.id);
+  const pending = tx.select({ id: agentTeamGraphDecisions.id }).from(agentTeamGraphDecisions)
+    .where(and(eq(agentTeamGraphDecisions.scopeId, scope.id), eq(agentTeamGraphDecisions.targetKind, "control"),
+      eq(agentTeamGraphDecisions.state, "reserved"))).get();
+  if (result.verdict !== "unverified" || scope.phase !== "blocked" || scope.currentControlInputId === null || pending ||
+    !threadQuiescent(tx, scope.controlThreadId) || !threadQuiescent(tx, raw.execution.threadId, undefined, raw.input.id))
+    throw new AgentTeamStateError("stopped", "Region raw report waits for its serial chief review");
+  settleAgentTeamControllerStageTransportInTransaction(tx, { inputId: raw.input.id, now });
+  if (getDecision(tx, stageDecision.id).capacityState !== "released")
+    throw new AgentTeamStateError("stopped", "Region raw source still holds native capacity");
+  if (scope.controlTurnCount >= raw.definition.execution.graph.limits.maxControlTurns)
+    throw new AgentTeamStateError("limit", "Region control budget exhausted");
+  const input = [{ type: "text" as const, mentions: [], text: "Review exact raw result " + result.id +
+    ". Use managed_results and managed_verify; choose success/failure explicitly or reject for bounded rework." }];
+  const decision = tx.insert(agentTeamGraphDecisions).values({
+    id: "team_graph_decision_" + nanoid(), scopeId: scope.id, decisionKey: reviewKey(result.id, scope.cancelEpoch),
+    kind: "review", targetKind: "control", state: "reserved", capacityState: "dormant",
+    requestGeneration: scope.requestGeneration, ownerGeneration: scope.ownerGeneration, waitEpoch: scope.waitEpoch + 1,
+    cancelEpoch: scope.cancelEpoch, graphHash: scope.graphHash, sourceInputId: raw.input.id, sourceResultId: result.id,
+    verifierInputId: null, edgeId: null, sourceHash: reviewSourceHash(raw), targetNodeId: null,
+    targetRoleId: compiled.controller.roleId, targetRoleHash: targetRoleHash(raw, compiled.controller.roleId),
+    targetTaskId: scope.ownerTaskId, targetTaskGeneration: scope.ownerGeneration, targetThreadId: scope.controlThreadId,
+    targetQueuedMessageId: createQueuedThreadMessageId(), targetInputId: null,
+    input, payloadHash: hashAgentTeamGraphPayload(input), createdAt: now, updatedAt: now,
+  }).returning().get();
+  state.controls.push({ decisionId: decision.id, kind: "review", previousInputId: scope.currentControlInputId, sourceVisitId: stageDecision.id });
+  state.revision++;
+  saveRegionState(tx, scope, state, now);
+  tx.update(agentTeamGraphScopes).set({ waitEpoch: decision.waitEpoch }).where(eq(agentTeamGraphScopes.id, scope.id)).run();
+  return { scope: { ...scope, waitEpoch: decision.waitEpoch, regionState: state }, decision: getDecision(tx, decision.id), created: true };
+}
+function regionVerificationOwnership(db: DbQueryConnection, args: ControllerVerificationArgs) {
+  if (args.verifier.kind !== "managed-input") return null;
+  const selected = db.select({ id: agentTeamGraphDecisions.id }).from(agentTeamGraphDecisions)
+    .innerJoin(agentTeamGraphScopes, eq(agentTeamGraphScopes.id, agentTeamGraphDecisions.scopeId))
+    .where(and(eq(agentTeamGraphDecisions.targetInputId, args.verifier.inputId),
+      eq(agentTeamGraphDecisions.kind, "review"), eq(agentTeamGraphScopes.compilerVersion, "controller-regions-v1"))).get();
+  if (!selected) return null;
+  const purpose = getAgentTeamGraphInputDisposition(db, args.verifier.inputId);
+  if (purpose?.kind !== "controller-review") return null;
+  const context = requireAgentTeamControllerScopeContext(db, purpose.scopeId);
+  if (context.compiled.version !== "controller-regions-v1") return null;
+  const decision = getDecision(db, purpose.decisionId);
+  const raw = loadControllerRawStageResult(db, args.resultId, Date.now(), true);
+  const review = getAgentTeamManagedInput(db, args.verifier.inputId);
+  const execution = review === null ? undefined : db.select().from(agentTeamTaskExecutions).where(eq(agentTeamTaskExecutions.id, review.executionId)).get();
+  const run = review === null ? undefined : db.select().from(queuedTaskRuns).where(eq(queuedTaskRuns.queuedMessageId, review.queuedMessageId)).get();
+  if (!review || !execution || !run || run.requestId === null || run.turnId === null || run.providerId === null ||
+    decision.scopeId !== raw.scope.id || decision.sourceResultId !== raw.result.id || decision.sourceInputId !== raw.input.id ||
+    decision.targetInputId !== review.id || review.resultIds.length !== 1 || review.resultIds[0] !== raw.result.id ||
+    review.cancellationIds.length || execution.taskId !== context.scope.ownerTaskId || execution.threadId !== context.scope.controlThreadId ||
+    review.taskGeneration !== context.scope.ownerGeneration || review.requestGeneration !== context.scope.requestGeneration)
+    throw new AgentTeamStateError("conflict", "Region verification lost exact review membership");
+  if (args.verdict === "accepted" ? args.outcome !== "success" && args.outcome !== "failure" : Object.hasOwn(args, "outcome"))
+    throw new AgentTeamStateError("invalid", "Region accepted review requires success/failure; rejected review forbids outcome");
+  const outcome = args.verdict === "rejected" ? "rework" as const : args.outcome!;
+  const sourceHash = regionVerificationSourceHash(raw, review, run, outcome, args.evidence);
+  const state = regionState(context.scope);
+  const receipt = state.receipts.find((item) => item.visitId === raw.stageDecision.id);
+  if (receipt) {
+    if (receipt.resultId !== raw.result.id || receipt.reviewInputId !== review.id || receipt.sourceHash !== sourceHash || receipt.outcome !== outcome)
+      throw new AgentTeamStateError("conflict", "Region verdict receipt is immutable");
+  } else {
+    liveRegionVisit(context.scope, raw.stageDecision.id);
+    if (context.scope.currentControlInputId !== review.id || context.scope.waitEpoch !== decision.waitEpoch ||
+      context.scope.phase !== "active" || run.state !== "running" || review.yieldRequestedAt !== null ||
+      raw.result.verdict !== "unverified" || raw.stageDecision.capacityState !== "released")
+      throw new AgentTeamStateError("stopped", "Only the current admitted region review may produce work");
+  }
+  return { ...context, compiled: context.compiled, raw, review, run, decision, outcome, sourceHash, receipt, state, evidence: args.evidence };
+}
+function recordRegionVerification(tx: DbTransaction, ownership: NonNullable<ReturnType<typeof regionVerificationOwnership>>, now: number) {
+  if (ownership.receipt) return;
+  const { scope, raw, review, compiled } = ownership;
+  const taskCount = tx.select({ count: count() }).from(agentTeamTasks).where(eq(agentTeamTasks.requestId, scope.requestId)).get()!.count;
+  const planned = advanceAgentTeamRegion({ compiled, state: ownership.state, visitId: raw.stageDecision.id,
+    resultId: raw.result.id, reviewInputId: review.id, sourceHash: ownership.sourceHash, outcome: ownership.outcome,
+    taskCount,
+    createVisitId: () => "team_graph_decision_" + nanoid() });
+  const targets = planned.visits;
+  if (taskCount + targets.length > ownership.definition.limits.maxTasks)
+    throw new AgentTeamStateError("limit", "Region successor tasks exceed the accepted request limit");
+  for (const visit of targets) {
+    const node = compiled.stages.find((item) => item.nodeId === visit.nodeId)!;
+    const edge = compiled.outcomes.find((item) => item.sourceNodeId === raw.stageDecision.targetNodeId &&
+      item.trigger === ownership.outcome && item.target.nodeId === visit.nodeId);
+    if (!edge) throw new AgentTeamStateError("conflict", "Region successor has no exact selected edge");
+    const role = ownership.definition.roles.find((item) => item.id === node.roleId)!;
+    requireAgentTeamRoleAccountBinding(tx, { request: ownership.request, roleId: role.id });
+    const sources = visit.sourceVisitIds.map((id) => {
+      const receipt = planned.state.receipts.find((item) => item.visitId === id);
+      if (!receipt) throw new AgentTeamStateError("conflict", "Region join lost an exact arrival receipt");
+      const result = tx.select().from(agentTeamTaskResults).where(eq(agentTeamTaskResults.id, receipt.resultId)).get();
+      if (!result || (result.verdict === "unverified" && result.id !== raw.result.id)) throw new AgentTeamStateError("conflict", "Region source is unverified");
+      if (result.id !== raw.result.id && regionSourceHash(tx, scope.id, receipt) !== receipt.sourceHash)
+        throw new AgentTeamStateError("conflict", "Region join arrival source changed");
+      return { resultId: result.id, outcome: receipt.outcome, evidence: result.id === raw.result.id ? ownership.evidence : result.evidence, output: result.output };
+    });
+    const bootstrap = getDecision(tx, planned.state.visits[0]!.id);
+    const prompt = "Execute stage " + visit.nodeId + " for the exact accepted business specification.\n" +
+      getAgentTeamTask(tx, bootstrap.targetTaskId)!.prompt + "\nVerified incoming sources:\n" + JSON.stringify(sources);
+    if (prompt.length > 100000) throw new AgentTeamStateError("limit", "Exact region sources exceed the stage prompt limit");
+    const task = tx.insert(agentTeamTasks).values({ id: "team_task_" + nanoid(), requestId: scope.requestId,
+      parentTaskId: scope.ownerTaskId, roleId: role.id, delegationKey: "region:" + visit.id, prompt, depth: 1,
+      permissionCeiling: role.permissionMode, status: "accepted", generation: 0, result: null, createdAt: now, updatedAt: now }).returning().get();
+    const input = [{ type: "text" as const, text: prompt, mentions: [] }];
+    tx.insert(agentTeamGraphDecisions).values({ id: visit.id, scopeId: scope.id, decisionKey: "region:" + visit.id,
+      kind: "result-edge", targetKind: "stage", state: "reserved", capacityState: "dormant",
+      requestGeneration: scope.requestGeneration, ownerGeneration: scope.ownerGeneration, waitEpoch: scope.waitEpoch,
+      cancelEpoch: scope.cancelEpoch, graphHash: scope.graphHash, sourceInputId: review.id, sourceResultId: raw.result.id,
+      verifierInputId: review.id, edgeId: edge.edgeId, sourceHash: ownership.sourceHash, targetNodeId: visit.nodeId,
+      targetRoleId: role.id, targetRoleHash: targetRoleHash(ownership, role.id), targetTaskId: task.id, targetTaskGeneration: 0,
+      targetThreadId: createThreadId(), targetQueuedMessageId: createQueuedThreadMessageId(), targetInputId: null,
+      input, payloadHash: hashAgentTeamGraphPayload(input), createdAt: now, updatedAt: now }).run();
+  }
+  if (planned.state.phase === "complete") {
+    const id = "team_graph_decision_" + nanoid();
+    const input = [{ type: "text" as const, mentions: [], text: "All selected region branches and joins have explicit verified outcomes. " +
+      "Finalize the original objective in this same conversation using the checked evidence. Do not start new work." }];
+    tx.insert(agentTeamGraphDecisions).values({ id, scopeId: scope.id, decisionKey: "region-final:" + scope.cancelEpoch,
+      kind: "finalize", targetKind: "control", state: "reserved", capacityState: "dormant",
+      requestGeneration: scope.requestGeneration, ownerGeneration: scope.ownerGeneration, waitEpoch: scope.waitEpoch + 1,
+      cancelEpoch: scope.cancelEpoch, graphHash: scope.graphHash, sourceInputId: review.id, sourceResultId: raw.result.id,
+      verifierInputId: review.id, edgeId: null, sourceHash: ownership.sourceHash, targetNodeId: null,
+      targetRoleId: compiled.controller.roleId, targetRoleHash: targetRoleHash(ownership, compiled.controller.roleId),
+      targetTaskId: scope.ownerTaskId, targetTaskGeneration: scope.ownerGeneration, targetThreadId: scope.controlThreadId,
+      targetQueuedMessageId: createQueuedThreadMessageId(), targetInputId: null, input, payloadHash: hashAgentTeamGraphPayload(input),
+      createdAt: now, updatedAt: now }).run();
+    planned.state.controls.push({ decisionId: id, kind: "finalize", previousInputId: review.id, sourceVisitId: raw.stageDecision.id });
+  }
+  saveRegionState(tx, scope, planned.state, now);
+  tx.update(agentTeamGraphScopes).set({ transitionCount: planned.state.transitions, updatedAt: now }).where(eq(agentTeamGraphScopes.id, scope.id)).run();
+}
+function reconcileRegionControl(tx: DbTransaction, inputId: string, disposition: NonNullable<ReturnType<typeof getAgentTeamGraphInputDisposition>>, now: number) {
+  const { scope, request, task } = requireAgentTeamControllerScopeContext(tx, disposition.scopeId);
+  if (scope.closedAt !== null || scope.phase === "cancel_pending" || scope.requestGeneration !== request.generation || scope.ownerGeneration !== task.generation)
+    return { handled: true, decisionIds: [], wakeThreadIds: [] };
+  const input = getAgentTeamManagedInput(tx, inputId)!;
+  const run = tx.select().from(queuedTaskRuns).where(eq(queuedTaskRuns.queuedMessageId, input.queuedMessageId)).get();
+  if (scope.currentControlInputId !== inputId || !run || !["succeeded", "failed", "cancelled"].includes(run.state) ||
+    !threadQuiescent(tx, scope.controlThreadId, undefined, inputId)) return { handled: true, decisionIds: [], wakeThreadIds: [] };
+  if (scope.phase === "finalizing" && disposition.kind === "controller-review") {
+    const pending = tx.select().from(agentTeamGraphDecisions).where(and(eq(agentTeamGraphDecisions.scopeId, scope.id),
+      eq(agentTeamGraphDecisions.kind, "finalize"), eq(agentTeamGraphDecisions.state, "reserved"))).all();
+    return { handled: true, decisionIds: pending.map((decision) => decision.id), wakeThreadIds: [] };
+  }
+  tx.update(agentTeamGraphDecisions).set({ capacityState: "released", updatedAt: now })
+    .where(eq(agentTeamGraphDecisions.id, disposition.decisionId)).run();
+  if (disposition.kind === "controller-finalize")
+    return { handled: run.state !== "succeeded", decisionIds: [], wakeThreadIds: [] };
+  const state = regionState(scope);
+  const receipt = state.receipts.find((item) => item.reviewInputId === inputId);
+  if (run.state !== "succeeded") {
+    state.phase = "failed"; state.failure = "chief-native-failed"; state.revision++;
+    saveRegionState(tx, scope, state, now);
+  }
+  const final = state.phase === "complete" && receipt?.disposition === "complete" && run.state === "succeeded";
+  tx.update(agentTeamGraphScopes).set({ phase: final ? "finalizing" : "blocked",
+    waitEpoch: final ? scope.waitEpoch + 1 : scope.waitEpoch, updatedAt: now }).where(eq(agentTeamGraphScopes.id, scope.id)).run();
+  const finals = final ? tx.select().from(agentTeamGraphDecisions).where(and(eq(agentTeamGraphDecisions.scopeId, scope.id),
+    eq(agentTeamGraphDecisions.kind, "finalize"))).all().map((decision) => decision.id) : [];
+  return { handled: true, decisionIds: run.state === "succeeded" ? [...(receipt?.successorIds ?? []), ...finals] : [], wakeThreadIds: [] };
+}
+function assertRegionManagedInput(tx: DbTransaction, inputId: string, disposition: NonNullable<ReturnType<typeof getAgentTeamGraphInputDisposition>>) {
+  const input = getAgentTeamManagedInput(tx, inputId)!;
+  if (disposition.kind === "stage" || disposition.kind === "manual-descendant") {
+    const chain = requireAgentTeamControllerManagedInputChain(tx, inputId);
+    requireGraphInputLeaf(tx, inputId, chain.execution.id);
+    const context = requireAgentTeamControllerStageTaskContext(tx, chain.execution.taskId, Date.now());
+    if (chain.execution.stopRequestedAt !== null) throw new AgentTeamStateError("stopped", "Region execution has a Stop intent");
+    liveRegionVisit(context.scope, context.decision.id);
+    requireAgentTeamRoleAccountBinding(tx, { request: context.request, roleId: context.task.roleId, threadId: chain.execution.threadId });
+    if (input.kind === "child-results" && context.decision.capacityState !== "held")
+      assertAgentTeamControllerYieldChildrenQuiescent(tx, input.idempotencyKey.slice(6), input.queuedMessageId);
+    return;
+  }
+  const context = disposition.kind === "controller-bootstrap" || disposition.kind === "controller-wait"
+    ? requireControllerDecisionForPhase(tx, { decisionId: disposition.decisionId, now: Date.now() }, null)
+    : requireRegionDecision(tx, getDecision(tx, disposition.decisionId), Date.now());
+  if (context.decision.state !== "bound" || context.decision.targetInputId !== inputId ||
+    context.scope.currentControlInputId !== inputId || context.scope.waitEpoch !== context.decision.waitEpoch)
+    throw new AgentTeamStateError("stopped", "Region control input lost its current epoch");
+}
+function recordRegionAdmission(tx: DbTransaction, args: {
+  changedQueuedMessageIds: readonly string[]; threadId: string; now: number;
+}) {
+  for (const queueId of args.changedQueuedMessageIds) {
+    const input = tx.select({ input: agentTeamManagedInputs }).from(agentTeamManagedInputs)
+      .innerJoin(agentTeamTaskExecutions, eq(agentTeamTaskExecutions.id, agentTeamManagedInputs.executionId))
+      .innerJoin(agentTeamTasks, eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId))
+      .innerJoin(agentTeamGraphScopes, and(eq(agentTeamGraphScopes.requestId, agentTeamTasks.requestId),
+        eq(agentTeamGraphScopes.requestGeneration, agentTeamTaskExecutions.requestGeneration)))
+      .where(and(eq(agentTeamManagedInputs.queuedMessageId, queueId), eq(agentTeamGraphScopes.compilerVersion, "controller-regions-v1"))).get()?.input;
+    if (!input) continue;
+    const purpose = getAgentTeamGraphInputDisposition(tx, input.id);
+    if (!purpose || purpose.kind === "manual-descendant") continue;
+    if (!isRegionScope(tx, purpose.scopeId)) continue;
+    const decision = getDecision(tx, purpose.decisionId);
+    if (decision.targetThreadId !== args.threadId) throw new AgentTeamStateError("conflict", "Region admission thread changed");
+    tx.update(agentTeamGraphDecisions).set({ capacityState: "held", updatedAt: args.now })
+      .where(and(eq(agentTeamGraphDecisions.id, decision.id), inArray(agentTeamGraphDecisions.capacityState, ["dormant", "released", "held"]))).run();
+  }
+}
+
 
 type Scope = typeof agentTeamGraphScopes.$inferSelect;
 type CompilerVersion = NonNullable<Scope["compilerVersion"]>;
@@ -110,7 +535,8 @@ type CompiledController =
   | AgentTeamCompiledControllerVertical
   | AgentTeamCompiledControllerReworkVertical
   | AgentTeamCompiledControllerCyclesVertical
-  | AgentTeamCompiledControllerFanoutVertical;
+  | AgentTeamCompiledControllerFanoutVertical
+  | AgentTeamCompiledControllerRegions;
 type Decision = typeof agentTeamGraphDecisions.$inferSelect;
 type Request = NonNullable<ReturnType<typeof getAgentTeamRequest>>;
 type Task = NonNullable<ReturnType<typeof getAgentTeamTask>>;
@@ -141,7 +567,9 @@ function compile(
     );
   try {
     return (
-      version === "controller-fanout-v1"
+      version === "controller-regions-v1"
+        ? compileAgentTeamControllerRegions
+        : version === "controller-fanout-v1"
         ? compileAgentTeamControllerFanoutVertical
         : version === "controller-sequential-cycles-v1"
           ? compileAgentTeamControllerCyclesVertical
@@ -457,7 +885,9 @@ function stageInstructions(
   args: Parameters<typeof buildAgentTeamControllerStageInstructions>[0],
 ) {
   return (
-    compiled.version === "controller-fanout-v1"
+    compiled.version === "controller-regions-v1"
+      ? buildAgentTeamControllerRegionsStageInstructions
+      : compiled.version === "controller-fanout-v1"
       ? buildAgentTeamControllerFanoutStageInstructions
       : compiled.version === "controller-sequential-cycles-v1"
         ? buildAgentTeamControllerCyclesStageInstructions
@@ -473,6 +903,14 @@ function controlInstructions(
   const rules = [
     context.definition.instructions.rules,
     context.role.instructions.rules,
+    ...(context.compiled.version === "controller-regions-v1" ? [
+      "On controller-review, inspect only the exact managed_results membership and verify its business outcome success/failure, or reject for configured bounded self-rework. End this native review turn after verification; the server atomically reserves all matching edges or records exhaustion. A waiting join is not final. Joins correlate only selected members of one fork instance, close their child branches and resume the parent branch. Do not dispatch or emit a root report from review. Only the server-issued controller-finalize input authorizes the final report in this same conversation.",
+    ] : []),
+    ...(context.compiled.version === "controller-fanout-v1"
+      ? [
+          "For an accepted stage report on controller-review, managed_verify requires your explicit business outcome success or failure supported by evidence, independent of raw native transport status; rejected review forbids outcome and uses only its configured rework policy. End this current native review turn after any committed fork-reserved, branch-arrived, controller-return, rework-reserved, or exhausted disposition; never create a root report or manually dispatch from review. A branch-arrived disposition covers only its own branch and is not final; the next server-selected review waits for actual chief native settlement. On controller-finalize, read only your owned managed_results plus canonical spec/source proof and emit the explicit final report; managed_verify, dispatch, delegate, and yield are forbidden on final.",
+        ]
+      : []),
     ...(context.compiled.version === "controller-sequential-cycles-v1"
       ? [
           "For an accepted stage report, managed_verify requires your explicit business outcome success or failure supported by evidence, independent of raw native succeeded or failed. Rejected review forbids outcome and uses only its explicit self-rework route. Each call returns an immutable acceptedOutcomeDisposition or reworkDisposition. End this current native review turn after any reserved, controller-return, or budget-exhausted disposition; never create a root report or dispatch from a blocked review. Full canonical specification and verified source reports are available through paginated managed_results stage context.",
@@ -497,6 +935,7 @@ function controlInstructions(
     );
   return { systemPrompt, rules, utf16Length };
 }
+
 export function getAgentTeamGraphRuntimeInstructions(
   db: DbQueryConnection,
   args: { executionId: string },
@@ -879,6 +1318,9 @@ export function recordAgentTeamControllerDispatchInTransaction(
     })
     .returning()
     .get();
+  if (compiled.version === "controller-regions-v1") {
+    saveRegionState(tx, scope, createAgentTeamRegionState(decision.id, decision.targetNodeId!, compiled.dispatch.edgeId), args.now);
+  }
   if (compiled.version === "controller-fanout-v1") {
     const provenance = {
       version: 1 as const,
@@ -1334,6 +1776,8 @@ function requireControllerDecisionForPhase(
   coldIssued: FanoutColdIssuedProof | null,
 ) {
   const decision = getDecision(db, args.decisionId);
+  if (isRegionScope(db, decision.scopeId) &&
+    decision.kind !== "bootstrap" && decision.kind !== "controller-dispatch") return requireRegionDecision(db, decision, args.now);
   if (decision.kind === "review")
     return requireControllerReviewDecision(db, decision, args.now);
   if (decision.kind === "result-edge" || decision.kind === "finalize")
@@ -1448,6 +1892,7 @@ function requireControllerDecisionForPhase(
       "stopped",
       "Controller target requires its accepted explicit account",
     );
+  const workspace = requireAgentTeamWorkspace(db, request, role.id);
   const target = getThread(db, decision.targetThreadId);
   if (target !== null) {
     const parent =
@@ -1457,7 +1902,7 @@ function requireControllerDecisionForPhase(
     const lifetime = parent;
     if (
       target.projectId !== request.projectId ||
-      target.environmentId !== scope.originEnvironmentId ||
+      target.environmentId !== workspace.environmentId ||
       target.providerId !== role.providerId ||
       target.executionKind !== "provider" ||
       target.parentThreadId !== parent ||
@@ -1479,7 +1924,7 @@ function requireControllerDecisionForPhase(
         existing !== null ||
         !pendingStartupMatches(
           target.startupContext,
-          scope.originEnvironmentId,
+          workspace.environmentId!,
           decision.payloadHash,
         ) ||
         db
@@ -1520,8 +1965,8 @@ function requireControllerDecisionForPhase(
     accountBinding,
     definition,
     queuedMessageId: decision.targetQueuedMessageId,
-    environmentId: scope.originEnvironmentId,
-    hostId: scope.originHostId,
+    environmentId: workspace.environmentId!,
+    hostId: workspace.hostId!,
     serviceTier: launch?.entryServiceTier ?? "default",
     clientLanguage: launch?.clientLanguage ?? null,
     instructions,
@@ -1564,7 +2009,7 @@ export function holdAgentTeamControllerDecisionCapacityInTransaction(
       )
       .run();
   }
-  if (scope.compilerVersion === "controller-fanout-v1")
+  if (scope.compilerVersion === "controller-fanout-v1" || scope.compilerVersion === "controller-regions-v1")
     return { decision: getDecision(tx, decision.id), created: false };
   const held = tx
     .select({ count: count() })
@@ -1612,7 +2057,7 @@ export function assertAgentTeamGraphQueuedInputInTransaction(
   if (
     decision.state !== "reserved" ||
     decision.capacityState !==
-      (context.scope.compilerVersion === "controller-fanout-v1"
+      ((context.scope.compilerVersion === "controller-fanout-v1" || context.scope.compilerVersion === "controller-regions-v1")
         ? "dormant"
         : "held") ||
     input.id !== decision.targetQueuedMessageId ||
@@ -1788,7 +2233,7 @@ export function bindAgentTeamGraphDecisionInTransaction(
       state: "bound",
       targetInputId: input.id,
       capacityState:
-        scope.compilerVersion === "controller-fanout-v1" ? "dormant" : "held",
+        (scope.compilerVersion === "controller-fanout-v1" || scope.compilerVersion === "controller-regions-v1") ? "dormant" : "held",
       updatedAt: args.now,
     })
     .where(
@@ -2439,6 +2884,8 @@ export function assertAgentTeamControllerManagedInputInTransaction(
 ): void {
   const disposition = getAgentTeamGraphInputDisposition(tx, inputId);
   if (disposition === null) return;
+  if (isRegionScope(tx, disposition.scopeId))
+    return assertRegionManagedInput(tx, inputId, disposition);
   if (
     disposition.kind === "stage" ||
     disposition.kind === "manual-descendant"
@@ -2573,6 +3020,9 @@ export function settleAgentTeamControllerStageTransportInTransaction(
       ),
     )
     .get()?.decision;
+  const rawStop = decision?.branchRootDecisionId == null ? null : getDecision(tx, decision.branchRootDecisionId).branchState?.stop;
+  if (rawStop != null && rawStop.reviewStopOperationId === null)
+    return reconcileAgentTeamControllerRawBranchStopInTransaction(tx, { taskId: selectedExecution.taskId, now: args.now });
   if (
     decision === undefined ||
     decision.capacityState !== "held" ||
@@ -3137,7 +3587,7 @@ function requireControllerRawStageResult(
     context.compiled.version === "controller-fanout-v1" &&
     context.stageDecision.kind === "result-edge"
   )
-    requireFanoutStageBranch(db, context, context.stageDecision);
+    requireFanoutStageBranch(db, context, context.stageDecision, resultId);
   return context;
 }
 function requireFanoutIssuedReviewSource(
@@ -3296,6 +3746,8 @@ function requireFanoutProducingReviewOwnership(
       "stopped",
       "Fork source has not retained its exact successful producing chief settlement",
     );
+  requireFanoutReviewVisitAuthority(db, ownership);
+  if (ownership.stage.id !== ownership.canonical.id) requireFanoutMemberConsumedReview(db, ownership);
   const { scope } = ownership;
   const currentInputId = scope.currentControlInputId;
   if (currentInputId === null)
@@ -3344,7 +3796,10 @@ function requireFanoutProducingReviewOwnership(
       successor.ownerGeneration !== scope.ownerGeneration ||
       successor.cancelEpoch !== scope.cancelEpoch ||
       successor.graphHash !== scope.graphHash ||
-      successor.waitEpoch !== scope.waitEpoch ||
+      (successor.waitEpoch !== scope.waitEpoch &&
+        !hasExactBranchStopPendingAnchor(db, ownership, successor) &&
+        !hasExactSettledMemberPendingAnchor(db, ownership, successor, current) &&
+        !hasExactReworkPendingAnchor(db, ownership, successor, current)) ||
       successor.waitEpoch <= producer.waitEpoch ||
       successor.targetQueuedMessageId !== current.queuedMessageId ||
       current.executionId !== ownership.reviewExecution.id ||
@@ -3367,8 +3822,16 @@ function requireSelectedFanoutReview(
   context: ReturnType<typeof requireControllerRawStageResult>,
   decision: Decision,
 ) {
+  const { stageDecision } = context;
+  const branch = requireFanoutStageBranch(db, context, stageDecision, context.result.id);
+  return requireSelectedFanoutReviewToken(context, decision, branch);
+}
+function requireSelectedFanoutReviewToken(
+  context: ReturnType<typeof requireControllerRawStageResult>,
+  decision: Decision,
+  branch: ReturnType<typeof requireFanoutStageBranch>,
+): string {
   const { scope, stageDecision } = context;
-  const branch = requireFanoutStageBranch(db, context, stageDecision);
   const state = parseAgentTeamFanoutScopeState(
     scope.fanoutState,
     "controller-fanout-v1",
@@ -3448,7 +3911,9 @@ function activatePendingControllerReviewInTransaction(
     )
     .limit(2)
     .all();
-  const producer = previous[0];
+  const currentDecision = previous[0];
+  const stopAnchor = currentDecision === undefined ? null : settledBranchReviewStopAnchor(tx, currentDecision);
+  const producer = stopAnchor?.fork ?? currentDecision;
   if (
     current === null ||
     previous.length !== 1 ||
@@ -3480,7 +3945,7 @@ function activatePendingControllerReviewInTransaction(
       ? { outcome: stored.receipt.trigger }
       : {}),
     evidence: source.evidence,
-    verifier: { kind: "managed-input", inputId: current.id },
+    verifier: { kind: "managed-input", inputId: producer.targetInputId! },
   };
   const ownership = requireFanoutProducingReviewOwnership(
     tx,
@@ -3488,7 +3953,8 @@ function activatePendingControllerReviewInTransaction(
     verification,
   );
   const receipt = requireCommittedFanoutReceipt(tx, ownership, verification);
-  if (receipt.receipt.kind !== "fork-reserved")
+  if (receipt.receipt.kind !== "rework-reserved" &&
+    forkReceiptForSettledFanoutAnchor(tx, ownership, receipt.receipt) === null)
     return { decision: null, created: false };
   const { state } = requireFanoutLedger(tx, ownership);
   const selectedTokens = state.tokens.filter(
@@ -3730,10 +4196,271 @@ function activatePendingControllerReviewInTransaction(
   return { decision: getDecision(tx, selected.id), created: true };
 }
 
+export function hasPendingAgentTeamControllerRawBranchNativeStop(db: DbQueryConnection, threadId: string): boolean {
+  if (pendingRegionNativeStop(db, threadId)) return true;
+  const stages = db.select({ stage: agentTeamGraphDecisions }).from(agentTeamGraphDecisions)
+    .innerJoin(agentTeamGraphScopes, eq(agentTeamGraphScopes.id, agentTeamGraphDecisions.scopeId))
+    .where(and(eq(agentTeamGraphDecisions.targetThreadId, threadId),
+      eq(agentTeamGraphDecisions.targetKind, "stage"), eq(agentTeamGraphScopes.compilerVersion, "controller-fanout-v1"),
+      isNull(agentTeamGraphScopes.closedAt), notInArray(agentTeamGraphScopes.phase, ["closed", "cancel_pending"])))
+    .limit(2).all();
+  if (stages.length !== 1) return false;
+  const stage = stages[0]!.stage;
+  const stop = stage.branchRootDecisionId === null ? null : getDecision(db, stage.branchRootDecisionId).branchState?.stop;
+  if (stop == null || stop.reviewStopOperationId !== null || stop.state !== "requested") return false;
+  const authority = rawBranchStopAuthority(db, stage, stop.operationId, stop.requestedAt, stop.retiredBranchEpoch);
+  if (authority.hash !== stop.sourceProofHash)
+    throw new AgentTeamStateError("conflict", "Raw native Stop lost captured branch authority");
+  if (authority.lease.admission === null) return false;
+  const dispatch = authority.run.requestId === null ? undefined : db.select().from(threadRunDispatches)
+    .where(and(eq(threadRunDispatches.requestId, authority.run.requestId), eq(threadRunDispatches.threadId, threadId))).get();
+  return dispatch?.state !== "not-started";
+}
+
+function exactRawBranchTaskCancellation(db: DbQueryConnection, stage: Decision, task: Task, generation: number): boolean {
+  if (task.status !== "cancelled" || task.generation !== generation + 1 || stage.branchRootDecisionId === null) return false;
+  const stop = getDecision(db, stage.branchRootDecisionId).branchState?.stop;
+  if (stop == null || stop.reviewStopOperationId !== null) return false;
+  const authority = rawBranchStopAuthority(db, stage, stop.operationId, stop.requestedAt, stop.retiredBranchEpoch);
+  if (authority.hash !== stop.sourceProofHash) return false;
+  const cancellation = db.select().from(agentTeamTaskCancellations).where(and(
+    eq(agentTeamTaskCancellations.taskId, task.id), eq(agentTeamTaskCancellations.taskGeneration, generation),
+    eq(agentTeamTaskCancellations.cancelledGeneration, task.generation),
+    eq(agentTeamTaskCancellations.requestGeneration, stage.requestGeneration),
+    eq(agentTeamTaskCancellations.executionId, authority.execution.id),
+  )).get();
+  return cancellation !== undefined && authority.execution.stopRequestedAt !== null &&
+    cancellation.stopRequestedAt === authority.execution.stopRequestedAt;
+}
+
+export function listAgentTeamControllerRawBranchStopWakeThreadIds(db: DbQueryConnection, taskId: string): string[] {
+  const stage = db.select().from(agentTeamGraphDecisions).where(and(
+    eq(agentTeamGraphDecisions.targetTaskId, taskId), eq(agentTeamGraphDecisions.targetKind, "stage"),
+  )).get();
+  if (stage?.branchRootDecisionId == null) return [];
+  const stop = getDecision(db, stage.branchRootDecisionId).branchState?.stop;
+  if (stop?.state !== "settled" || stop.reviewStopOperationId !== null) return [];
+  const authority = rawBranchStopAuthority(db, stage, stop.operationId, stop.requestedAt, stop.retiredBranchEpoch);
+  if (authority.hash !== stop.sourceProofHash) throw new AgentTeamStateError("conflict", "Raw Stop wake lost source authority");
+  if (stage.branchProvenance?.kind !== "fork-member") return [];
+  const fork = getAgentTeamFanoutReviewHashes(getDecision(db, stage.branchProvenance.forkReviewDecisionId).reviewFanoutDisposition).receipt;
+  if (fork.kind !== "fork-reserved" || fork.membershipHash !== stage.branchProvenance.membershipHash)
+    throw new AgentTeamStateError("conflict", "Raw Stop wake lost its immutable fork membership");
+  return db.select({ threadId: agentTeamGraphDecisions.targetThreadId }).from(agentTeamGraphDecisions).where(and(
+    eq(agentTeamGraphDecisions.scopeId, stage.scopeId), eq(agentTeamGraphDecisions.targetKind, "stage"),
+    inArray(agentTeamGraphDecisions.id, fork.members.map((member) => member.targetDecisionId)),
+    eq(agentTeamGraphDecisions.state, "bound"), eq(agentTeamGraphDecisions.capacityState, "dormant"),
+  )).all().map((entry) => entry.threadId);
+}
+
+function rawBranchStopAuthority(db: DbQueryConnection, stage: Decision,
+  operationId: string, requestedAt: number, retiredBranchEpoch: number) {
+  const context = requireAgentTeamControllerScopeContext(db, stage.scopeId);
+  const { scope } = context;
+  const branch = parseAgentTeamFanoutBranchMetadata(stage);
+  const root = getDecision(db, branch.rootDecisionId);
+  const rootBranch = parseAgentTeamFanoutBranchMetadata(root);
+  const input = stage.targetInputId === null ? null : getAgentTeamManagedInput(db, stage.targetInputId);
+  const execution = input === null ? undefined : db.select().from(agentTeamTaskExecutions)
+    .where(eq(agentTeamTaskExecutions.id, input.executionId)).get();
+  const run = input === null ? undefined : db.select().from(queuedTaskRuns)
+    .where(eq(queuedTaskRuns.queuedMessageId, input.queuedMessageId)).get();
+  const lease = parseAgentTeamFanoutAdmissionLease(stage.admissionLease);
+  const state = parseAgentTeamFanoutScopeState(scope.fanoutState, "controller-fanout-v1");
+  const token = state.tokens.find((entry) => entry.spec.kind === "review" && entry.spec.stageDecisionId === stage.id);
+  if (context.compiled.version !== "controller-fanout-v1" || branch.provenance.kind !== "fork-member" ||
+    rootBranch.state === null || root.scopeId !== scope.id || rootBranch.state.currentVisitDecisionId !== stage.id ||
+    hashAgentTeamGraphPayload(root.branchProvenance) !== hashAgentTeamGraphPayload(stage.branchProvenance) ||
+    stage.requestGeneration !== scope.requestGeneration || stage.ownerGeneration !== scope.ownerGeneration ||
+    stage.cancelEpoch !== scope.cancelEpoch || stage.graphHash !== scope.graphHash ||
+    root.requestGeneration !== scope.requestGeneration || root.ownerGeneration !== scope.ownerGeneration ||
+    root.cancelEpoch !== scope.cancelEpoch || root.graphHash !== scope.graphHash ||
+    stage.targetTaskId === scope.ownerTaskId || input === null || execution === undefined || run === undefined ||
+    input.kind !== "initial" || input.queuedMessageId !== stage.targetQueuedMessageId ||
+    input.taskGeneration !== stage.targetTaskGeneration || input.requestGeneration !== scope.requestGeneration ||
+    execution.taskId !== stage.targetTaskId || execution.threadId !== stage.targetThreadId ||
+    execution.taskGeneration !== stage.targetTaskGeneration || execution.requestGeneration !== scope.requestGeneration ||
+    execution.queuedMessageId !== input.queuedMessageId || execution.queuedContentHash !== input.queuedContentHash ||
+    hashAgentTeamGraphPayload(stage.input) !== stage.payloadHash ||
+    run.threadId !== execution.threadId || lease.intent.kind !== "stage" ||
+    lease.intent.decisionId !== stage.id || lease.intent.queuedMessageId !== stage.targetQueuedMessageId ||
+    lease.intent.payloadHash !== stage.payloadHash || lease.intent.ownerSourceHash !== stage.sourceHash ||
+    lease.intent.readyOrdinal !== stage.readyOrdinal || lease.binding.inputId !== input.id ||
+    lease.binding.executionId !== execution.id || lease.binding.queuedMessageId !== input.queuedMessageId ||
+    lease.intent.stageDecisionId !== stage.id || lease.intent.branchRootDecisionId !== root.id ||
+    lease.intent.branchEpoch !== retiredBranchEpoch || lease.stop !== null ||
+    token?.spec.kind !== "review" || token.spec.branchRootDecisionId !== root.id ||
+    token.spec.branchEpoch !== retiredBranchEpoch || token.spec.scopeCancelEpoch !== scope.cancelEpoch)
+    throw new AgentTeamStateError("conflict", "Raw branch Stop lost its exact source, binding or token");
+  if (lease.admission === null ? run.requestId !== null || run.originalRequestId !== null ||
+    run.providerId !== null || run.providerSessionId !== null || run.turnId !== null :
+    lease.admission.kind !== "stage" || lease.admission.stageDecisionId !== stage.id ||
+    lease.admission.inputId !== input.id || lease.admission.executionId !== execution.id ||
+    lease.admission.originalRequestId !== run.originalRequestId || lease.admission.requestId !== run.requestId ||
+    lease.admission.providerId !== run.providerId || lease.admission.providerSessionId !== run.providerSessionId)
+    throw new AgentTeamStateError("conflict", "Raw branch Stop native admission identity changed");
+  requireGraphInputLeaf(db, input.id, execution.id);
+  const hash = hashAgentTeamGraphPayload({
+    domain: "agent-team-fanout-raw-branch-stop", version: 1, operationId, requestedAt, retiredBranchEpoch,
+    scope: { id: scope.id, graphHash: scope.graphHash, compiledPlanHash: scope.compiledPlanHash,
+      requestId: scope.requestId, requestGeneration: scope.requestGeneration, ownerTaskId: scope.ownerTaskId,
+      ownerGeneration: scope.ownerGeneration, cancelEpoch: scope.cancelEpoch },
+    stage: { id: stage.id, payloadHash: stage.payloadHash, sourceHash: stage.sourceHash,
+      targetTaskId: stage.targetTaskId, targetThreadId: stage.targetThreadId,
+      targetRoleId: stage.targetRoleId, targetRoleHash: stage.targetRoleHash,
+      taskGeneration: stage.targetTaskGeneration, branchProvenance: stage.branchProvenance },
+    input: { id: input.id, queuedMessageId: input.queuedMessageId, queuedContentHash: input.queuedContentHash,
+      executionId: input.executionId, taskGeneration: input.taskGeneration, requestGeneration: input.requestGeneration },
+    lease, tokenSpec: token.spec,
+  });
+  return { context, root, branch: rootBranch.state, input, execution, run, lease, state, token, hash };
+}
+
+export function prepareAgentTeamControllerRawBranchStopInTransaction(
+  tx: DbTransaction, args: { taskId: string; operationId: string; now: number },
+): boolean {
+  requireNow(args.now);
+  prepareRegionBranchStop(tx, args.taskId, args.now);
+  const stages = tx.select({ stage: agentTeamGraphDecisions }).from(agentTeamGraphDecisions)
+    .innerJoin(agentTeamGraphScopes, eq(agentTeamGraphScopes.id, agentTeamGraphDecisions.scopeId))
+    .where(and(eq(agentTeamGraphDecisions.targetTaskId, args.taskId),
+      eq(agentTeamGraphDecisions.targetKind, "stage"),
+      eq(agentTeamGraphScopes.compilerVersion, "controller-fanout-v1"),
+      isNull(agentTeamGraphScopes.closedAt))).limit(2).all();
+  if (stages.length === 0) return false;
+  if (stages.length !== 1) throw new AgentTeamStateError("conflict", "Raw branch Stop has ambiguous visits");
+  const stage = stages[0]!.stage;
+  if (stage.branchProvenance?.kind !== "fork-member" || stage.branchRootDecisionId === null) return false;
+  const root = getDecision(tx, stage.branchRootDecisionId);
+  const prior = root.branchState?.stop;
+  if (prior !== null && prior !== undefined) {
+    if (prior.reviewStopOperationId !== null) return false;
+    const authority = rawBranchStopAuthority(tx, stage, prior.operationId, prior.requestedAt, prior.retiredBranchEpoch);
+    if (authority.hash !== prior.sourceProofHash)
+      throw new AgentTeamStateError("conflict", "Raw branch Stop cannot recapture its source");
+    return true;
+  }
+  const context = requireScopeWork(tx, stage.scopeId, args.now);
+  const live = requireFanoutStageBranch(tx, context, stage);
+  if (stage.state !== "bound" || live.rootMetadata.state?.phase !== "open")
+    throw new AgentTeamStateError("stopped", "Raw branch Stop requires the exact current worker visit");
+  const branch = live.rootMetadata.state;
+  const authority = rawBranchStopAuthority(tx, stage, args.operationId, args.now, branch.branchCancelEpoch);
+  if (authority.token.state !== "reserved" || authority.token.binding?.kind === "input")
+    throw new AgentTeamStateError("stopped", "Raw branch Stop cannot supersede an issued chief review");
+  if (authority.token.binding !== null) {
+    const review = getDecision(tx, authority.token.binding.controlDecisionId);
+    if (review.state !== "reserved" || review.targetInputId !== null || review.capacityState !== "dormant")
+      throw new AgentTeamStateError("conflict", "Raw branch Stop pending review ownership changed");
+    tx.update(agentTeamGraphDecisions).set({ state: "cancelled", capacityState: "released", updatedAt: args.now })
+      .where(eq(agentTeamGraphDecisions.id, review.id)).run();
+  }
+  const stop = { version: 1 as const, purpose: "graph-branch" as const, operationId: args.operationId,
+    branchRootDecisionId: root.id, retiredBranchEpoch: branch.branchCancelEpoch,
+    newBranchEpoch: branch.branchCancelEpoch + 1, sourceProofHash: authority.hash,
+    targetVisitDecisionIds: [stage.id], reviewStopOperationId: null, requestedAt: args.now, state: "requested" as const };
+  const failure = { version: 1 as const, reason: "branch-cancelled" as const, sourceDecisionId: stage.id,
+    sourceInputId: authority.input.id, sourceProofHash: authority.hash, branchRootDecisionId: root.id,
+    scopeCancelEpoch: context.scope.cancelEpoch, branchEpoch: stop.newBranchEpoch, decidedAt: args.now };
+  const nextBranch = { ...branch, revision: branch.revision + 1, branchCancelEpoch: stop.newBranchEpoch,
+    phase: "cancel-pending" as const, stop, failure };
+  parseAgentTeamFanoutBranchMetadata({ ...root, branchState: nextBranch });
+  const nextState = parseAgentTeamFanoutScopeState({ ...authority.state, revision: authority.state.revision + 1,
+    aggregateFailure: authority.state.aggregateFailure ?? failure }, "controller-fanout-v1");
+  tx.update(agentTeamGraphDecisions).set({ state: "cancel_pending", updatedAt: args.now })
+    .where(eq(agentTeamGraphDecisions.id, stage.id)).run();
+  const retired = tx.update(agentTeamGraphDecisions).set({ branchState: nextBranch, updatedAt: args.now }).where(and(
+    eq(agentTeamGraphDecisions.id, root.id), sql`${agentTeamGraphDecisions.branchState} = ${JSON.stringify(root.branchState)}`,
+  )).run().changes;
+  const fenced = tx.update(agentTeamGraphScopes).set({ fanoutState: nextState, updatedAt: args.now }).where(and(
+    eq(agentTeamGraphScopes.id, context.scope.id),
+    sql`${agentTeamGraphScopes.fanoutState} = ${JSON.stringify(context.scope.fanoutState)}`,
+  )).run().changes;
+  if (retired !== 1 || fenced !== 1) throw new AgentTeamStateError("conflict", "Raw branch Stop lost source CAS");
+  return true;
+}
+
+export function reconcileAgentTeamControllerRawBranchStopInTransaction(
+  tx: DbTransaction, args: { taskId: string; now: number },
+): boolean {
+  requireNow(args.now);
+  const stages = tx.select({ stage: agentTeamGraphDecisions }).from(agentTeamGraphDecisions)
+    .innerJoin(agentTeamGraphScopes, eq(agentTeamGraphScopes.id, agentTeamGraphDecisions.scopeId))
+    .where(and(eq(agentTeamGraphDecisions.targetTaskId, args.taskId),
+      eq(agentTeamGraphDecisions.targetKind, "stage"),
+      eq(agentTeamGraphScopes.compilerVersion, "controller-fanout-v1"), isNull(agentTeamGraphScopes.closedAt)))
+    .limit(2).all();
+  if (stages.length !== 1) return false;
+  const stage = stages[0]!.stage;
+  const root = stage.branchRootDecisionId === null ? null : getDecision(tx, stage.branchRootDecisionId);
+  const stop = root?.branchState?.stop;
+  if (stop == null || stop.reviewStopOperationId !== null) return false;
+  const authority = rawBranchStopAuthority(tx, stage, stop.operationId, stop.requestedAt, stop.retiredBranchEpoch);
+  const { branch, input, execution, run, state, token, context } = authority;
+  if (stop.sourceProofHash !== authority.hash || branch.branchCancelEpoch !== stop.newBranchEpoch ||
+    stop.targetVisitDecisionIds.length !== 1 || stop.targetVisitDecisionIds[0] !== stage.id ||
+    branch.failure?.sourceProofHash !== authority.hash || branch.failure.sourceDecisionId !== stage.id ||
+    branch.failure.sourceInputId !== input.id)
+    throw new AgentTeamStateError("conflict", "Raw branch Stop lost its durable authority");
+  if (stop.state === "settled") return false;
+  const cancellation = listReadyCancellationsForTasks(tx, [args.taskId], context.scope.requestGeneration)
+    .find((receipt) => receipt.executionId === execution.id && receipt.taskGeneration === execution.taskGeneration);
+  if (execution.stopRequestedAt === null || !["succeeded", "failed", "cancelled"].includes(run.state) ||
+    !threadQuiescent(tx, execution.threadId, undefined, input.id)) return false;
+  const notAdmitted = authority.lease.admission === null && cancellation?.delivery.kind === "not-admitted";
+  if (!notAdmitted && (execution.stopSettledAt === null || execution.stopSettledAt < execution.stopRequestedAt ||
+    execution.stopOutcome === null || execution.stopProviderId !== run.providerId ||
+    execution.stopProviderSessionId !== run.providerSessionId)) return false;
+  if (!notAdmitted) {
+    if (run.turnId === null) {
+      const dispatch = tx.select().from(threadRunDispatches).where(and(
+        eq(threadRunDispatches.requestId, run.requestId!), eq(threadRunDispatches.threadId, execution.threadId),
+      )).get();
+      if (dispatch?.state !== "not-started") return false;
+    } else {
+      const completed = getStoredTurnCompletionForProviderSession(tx, {
+        threadId: execution.threadId, turnId: run.turnId,
+        source: { providerId: run.providerId!, providerSessionId: run.providerSessionId },
+      });
+      if (completed === null || !hasRootStoredTurnStarted(tx, { threadId: execution.threadId, turnId: run.turnId })) return false;
+      let value: unknown;
+      try { value = JSON.parse(completed.data); } catch { return false; }
+      const terminal = z.object({ status: z.enum(["completed", "interrupted", "failed"]) }).safeParse(value);
+      if (!terminal.success) return false;
+    }
+  }
+  if (token.state !== "reserved")
+    throw new AgentTeamStateError("conflict", "Raw branch Stop lost its unconsumed review token");
+  const nextState = parseAgentTeamFanoutScopeState({ ...state, revision: state.revision + 1,
+    tokens: state.tokens.map((entry) => entry.spec.tokenKey !== token.spec.tokenKey ? entry : {
+      spec: entry.spec, state: "released", release: {
+        kind: notAdmitted ? "not-admitted-owned-review" : "worker-stop-ack",
+        operationId: stop.operationId, sourceProofHash: authority.hash,
+        scopeCancelEpoch: context.scope.cancelEpoch, branchEpoch: stop.retiredBranchEpoch,
+        ownedDecisionId: stage.id, ownedInputId: input.id, settledAt: args.now,
+      },
+    }),
+  }, "controller-fanout-v1");
+  tx.update(agentTeamGraphDecisions).set({ capacityState: "released", state: "cancelled", updatedAt: args.now })
+    .where(eq(agentTeamGraphDecisions.id, stage.id)).run();
+  const settled = tx.update(agentTeamGraphDecisions).set({ branchState: {
+    ...branch, revision: branch.revision + 1, phase: "settled", stop: { ...stop, state: "settled" },
+  }, updatedAt: args.now }).where(and(eq(agentTeamGraphDecisions.id, authority.root.id),
+    sql`${agentTeamGraphDecisions.branchState} = ${JSON.stringify(authority.root.branchState)}`,
+  )).run().changes;
+  const released = tx.update(agentTeamGraphScopes).set({ fanoutState: nextState, updatedAt: args.now }).where(and(
+    eq(agentTeamGraphScopes.id, context.scope.id),
+    sql`${agentTeamGraphScopes.fanoutState} = ${JSON.stringify(context.scope.fanoutState)}`,
+  )).run().changes;
+  if (settled !== 1 || released !== 1) throw new AgentTeamStateError("conflict", "Raw branch Stop settlement lost CAS");
+  return true;
+}
+
 function requireFanoutStageBranch(
   db: DbQueryConnection,
   context: ReturnType<typeof requireScopeWork>,
   stage: Decision,
+  settledRawResultId: string | null = null,
 ) {
   const metadata = parseAgentTeamFanoutBranchMetadata(stage);
   const root = getDecision(db, metadata.rootDecisionId);
@@ -3758,6 +4485,10 @@ function requireFanoutStageBranch(
       "conflict",
       "Fanout raw source is outside its exact current live branch",
     );
+  if (stage.id !== root.id) {
+    requireFanoutReworkDecision(db, stage, Date.now(), null, settledRawResultId);
+    return { metadata, root, rootMetadata };
+  }
   if (metadata.provenance.kind === "prefix") {
     if (
       stage.kind !== "controller-dispatch" ||
@@ -3839,12 +4570,8 @@ function reservePendingControllerReviewInTransaction(
   now: number,
 ) {
   const { scope, result, stageDecision, task, compiled } = context;
-  const branch = requireFanoutStageBranch(tx, context, stageDecision);
-  if (branch.metadata.provenance.kind !== "fork-member")
-    throw new AgentTeamStateError(
-      "invalid",
-      "Pending branch review requires an actual fork member source",
-    );
+  const branch = requireFanoutStageBranch(tx, context, stageDecision, result.id);
+
   const key = reviewKey(result.id, scope.cancelEpoch);
   const sourceHash = reviewSourceHash(context);
   const input = [
@@ -4028,6 +4755,7 @@ export function reserveAgentTeamControllerReviewInTransaction(
   requireNow(args.now);
   const context = requireControllerRawStageResult(tx, args.resultId, args.now);
   const { scope, result, stageDecision, task, compiled } = context;
+  if (compiled.version === "controller-regions-v1") return reserveRegionReview(tx, context, args.now);
   if (
     compiled.version === "controller-fanout-v1" &&
     stageDecision.kind === "result-edge"
@@ -4194,6 +4922,8 @@ function requireControllerReviewDecision(
   decision: Decision,
   now: number,
 ) {
+  if (isRegionScope(db, decision.scopeId))
+    return requireRegionDecision(db, decision, now);
   if (decision.sourceResultId === null)
     throw new AgentTeamStateError(
       "conflict",
@@ -4315,10 +5045,14 @@ export function bindAgentTeamControllerControlInputInTransaction(
   args: { decisionId: string; now: number },
 ) {
   const decision = getDecision(tx, args.decisionId);
-  const context =
-    decision.kind === "finalize"
+  const finalContext = decision.kind === "finalize" &&
+    requireAgentTeamControllerScopeContext(tx, decision.scopeId).compiled.version === "controller-fanout-v1"
+    ? requireFanoutFinalDecision(tx, decision, args.now) : null;
+  const context = finalContext ?? (
+    isRegionScope(tx, decision.scopeId)
+      ? requireRegionDecision(tx, decision, args.now) : decision.kind === "finalize"
       ? requireControllerOutcomeDecision(tx, decision, args.now)
-      : requireControllerReviewDecision(tx, decision, args.now);
+      : requireControllerReviewDecision(tx, decision, args.now));
   const { execution, scope, role, accountBinding } = context;
   if (decision.targetInputId !== null) {
     const input = getAgentTeamManagedInput(tx, decision.targetInputId);
@@ -4406,7 +5140,7 @@ export function bindAgentTeamControllerControlInputInTransaction(
       state: "bound",
       targetInputId: input.id,
       capacityState:
-        scope.compilerVersion === "controller-fanout-v1" ? "dormant" : "held",
+        (scope.compilerVersion === "controller-fanout-v1" || scope.compilerVersion === "controller-regions-v1") ? "dormant" : "held",
       updatedAt: args.now,
     })
     .where(
@@ -4453,8 +5187,10 @@ export function bindAgentTeamControllerControlInputInTransaction(
       "conflict",
       "Controller current review ownership changed during binding",
     );
-  if (scope.compilerVersion === "controller-fanout-v1")
-    bindFanoutAdmissionLeaseInTransaction(tx, decision.id, input, args.now);
+  if (scope.compilerVersion === "controller-fanout-v1") {
+    if (finalContext !== null) bindFanoutFinalLeaseInTransaction(tx, getDecision(tx, decision.id), input, args.now, finalContext);
+    else bindFanoutAdmissionLeaseInTransaction(tx, decision.id, input, args.now);
+  }
   tx.update(agentTeamTasks)
     .set({ status: "queued", updatedAt: args.now })
     .where(eq(agentTeamTasks.id, scope.ownerTaskId))
@@ -4576,6 +5312,12 @@ export function listAgentTeamControllerResultsNeedingReview(
         result.id,
         Date.now(),
       );
+      if (context.compiled.version === "controller-regions-v1") {
+        const state = regionState(context.scope);
+        return state.phase === "open" && state.visits.some((visit) => visit.id === context.stageDecision.id && visit.phase === "open") &&
+          context.scope.phase === "blocked" && threadQuiescent(db, context.scope.controlThreadId) &&
+          threadQuiescent(db, context.execution.threadId, undefined, context.input.id) ? [{ resultId: result.id }] : [];
+      }
       return context.scope.phase === "blocked" &&
         context.scope.waitEpoch === context.stageDecision.waitEpoch &&
         context.scope.currentControlInputId ===
@@ -6090,7 +6832,9 @@ function fanoutStageSourceBranch(
       "conflict",
       "Fanout source lost its complete canonical business specification",
     );
-  const ancestry: AgentTeamControllerStageSourceContext["ancestry"] = [];
+  const ancestry: AgentTeamControllerStageSourceContext["ancestry"] = fanoutOwnReworkAncestors(
+    db, scope.id, branch.root.id, decision.id, context.definition.execution.graph.limits.maxControlTurns,
+  );
   if (branch.metadata.provenance.kind === "fork-member") {
     const producer = getDecision(
       db,
@@ -6113,6 +6857,9 @@ function fanoutStageSourceBranch(
       resultId: receipt.sourceResultId,
       verificationSourceHash: receipt.verificationSourceHash,
     });
+    const source = getDecision(db, receipt.sourceStageDecisionId);
+    ancestry.push(...fanoutOwnReworkAncestors(db, scope.id, canonical.id, source.id,
+      context.definition.execution.graph.limits.maxControlTurns));
   }
   return {
     canonicalSpecification: {
@@ -6128,6 +6875,45 @@ function fanoutStageSourceBranch(
     ancestry,
   };
 }
+function regionStageSourceBranch(
+  db: DbQueryConnection,
+  context: ReturnType<typeof requireAgentTeamControllerStageTaskContext>,
+) {
+  const { scope, decision } = context;
+  const state = regionState(scope);
+  const { visit } = liveRegionVisit(scope, decision.id);
+  if (decision.capacityState !== "held")
+    throw new AgentTeamStateError("stopped", "Region source requires an admitted stage");
+  const canonical = getDecision(db, state.visits[0]!.id);
+  const task = getAgentTeamTask(db, canonical.targetTaskId)!;
+  const activation = getAgentTeamTask(db, decision.targetTaskId)!;
+  const ancestry: AgentTeamControllerStageSourceContext["ancestry"] = [];
+  const seen = new Set<string>();
+  const pending = [...visit.sourceVisitIds].sort((a, b) =>
+    Number(state.receipts.find((item) => item.visitId === b)?.resultId === decision.sourceResultId) -
+    Number(state.receipts.find((item) => item.visitId === a)?.resultId === decision.sourceResultId));
+  for (let index = 0; index < pending.length; index++) {
+    const id = pending[index]!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const source = state.visits.find((item) => item.id === id);
+    const receipt = state.receipts.find((item) => item.visitId === id);
+    if (!source || !receipt)
+      throw new AgentTeamStateError("conflict", "Region source ancestry lost a verified visit");
+    requireRegionProducerSettled(db, scope, receipt);
+    const review = db.select().from(agentTeamGraphDecisions)
+      .where(eq(agentTeamGraphDecisions.targetInputId, receipt.reviewInputId)).get();
+    if (!review) throw new AgentTeamStateError("conflict", "Region source ancestry lost its verifier");
+    ancestry.push({ stageDecisionId: id, reviewDecisionId: review.id,
+      resultId: receipt.resultId, verificationSourceHash: receipt.sourceHash });
+    pending.push(...source.sourceVisitIds.filter((parent) => !seen.has(parent)));
+  }
+  return {
+    canonicalSpecification: { stageDecisionId: canonical.id, taskId: task.id, prompt: task.prompt },
+    activation: { stageDecisionId: decision.id, taskId: activation.id, prompt: activation.prompt },
+    ancestry,
+  };
+}
 function requireStageSourceAccess(db: DbQueryConnection, inputId: string) {
   const disposition = getAgentTeamGraphInputDisposition(db, inputId);
   if (disposition?.kind !== "stage") return null;
@@ -6139,7 +6925,8 @@ function requireStageSourceAccess(db: DbQueryConnection, inputId: string) {
   );
   if (
     context.compiled.version !== "controller-sequential-cycles-v1" &&
-    context.compiled.version !== "controller-fanout-v1"
+    context.compiled.version !== "controller-fanout-v1" &&
+    context.compiled.version !== "controller-regions-v1"
   )
     return null;
   if (context.decision.targetInputId !== chain.initial.id)
@@ -6192,7 +6979,7 @@ function requireStageSourceAccess(db: DbQueryConnection, inputId: string) {
       lease.binding.queuedMessageId !== chain.input.queuedMessageId ||
       lease.admission === null ||
       lease.admission.kind !== "stage" ||
-      lease.admission.requestId !== run.requestId ||
+      lease.admission.requestId !== lease.admission.originalRequestId ||
       lease.admission.originalRequestId !== run.originalRequestId ||
       lease.admission.providerId !== run.providerId ||
       lease.admission.providerSessionId !== run.providerSessionId
@@ -6203,7 +6990,9 @@ function requireStageSourceAccess(db: DbQueryConnection, inputId: string) {
       );
   }
   const branch =
-    context.compiled.version === "controller-fanout-v1"
+    context.compiled.version === "controller-regions-v1"
+      ? regionStageSourceBranch(db, context)
+      : context.compiled.version === "controller-fanout-v1"
       ? fanoutStageSourceBranch(db, context)
       : stageBranch(db, context, context.decision);
   return { context, chain, branch };
@@ -6225,6 +7014,9 @@ export function getAgentTeamControllerStageSourceContext(
       .where(eq(agentTeamTaskResults.id, nearest.resultId))
       .get();
     const receipt = parseAcceptedReceipt(producer);
+    const regionReceipt = context.compiled.version === "controller-regions-v1"
+      ? regionState(context.scope).receipts.find((item) => item.resultId === nearest.resultId)
+      : null;
     const fanoutReceipt =
       context.compiled.version === "controller-fanout-v1"
         ? getAgentTeamFanoutReviewHashes(producer.reviewFanoutDisposition)
@@ -6247,13 +7039,14 @@ export function getAgentTeamControllerStageSourceContext(
       sourceInputId: result.inputId,
       verifierInputId: producer.targetInputId,
       edgeId:
-        fanoutReceipt?.kind === "fork-reserved"
+        regionReceipt ? context.decision.edgeId! : fanoutReceipt?.kind === "fork-reserved"
           ? context.decision.edgeId!
+          : fanoutReceipt?.kind === "rework-reserved" ? fanoutReceipt.edgeId
           : (receipt?.edgeId ?? parseReworkReceipt(producer)!.edgeId),
       verificationSourceHash: nearest.verificationSourceHash,
       verdict: result.verdict,
       businessOutcome:
-        fanoutReceipt?.verdict === "accepted"
+        regionReceipt ? (regionReceipt.outcome === "rework" ? null : regionReceipt.outcome) : fanoutReceipt?.verdict === "accepted"
           ? fanoutReceipt.trigger
           : (receipt?.trigger ?? null),
     };
@@ -6549,6 +7342,8 @@ export function assertAgentTeamControllerVerificationAuthority(
   db: DbQueryConnection,
   args: ControllerVerificationArgs,
 ): void {
+  const region = regionVerificationOwnership(db, args);
+  if (region !== null) return;
   const fanout = fanoutVerificationOwnership(db, args);
   if (fanout !== null) {
     if (fanout.result.verdict !== "unverified")
@@ -7848,6 +8643,7 @@ export function recordAgentTeamControllerInputAdmittedInTransaction(
 ): void {
   if (args.changedQueuedMessageIds.length === 0) return;
   requireNow(args.now);
+  recordRegionAdmission(tx, args);
   const requiredInputs = tx
     .select({
       canonicalRun: queuedTaskRuns,
@@ -8038,6 +8834,8 @@ export function recordAgentTeamControllerInputAdmittedInTransaction(
       threadId: args.threadId,
     });
     const control = decision.targetKind === "control";
+    if (!control && hasUnsettledCurrentBranchReviewStop(tx, context.scope))
+      throw new AgentTeamStateError("stopped", "Successor native admission waits for exact current branch review Stop settlement");
     const held = tx
       .select({ value: count() })
       .from(agentTeamGraphDecisions)
@@ -8063,7 +8861,7 @@ export function recordAgentTeamControllerInputAdmittedInTransaction(
       );
     let sourceVisitId: string | null = null;
     let branchEpoch: number | null = null;
-    if (lease.intent.kind !== "bootstrap") {
+    if (lease.intent.kind !== "bootstrap" && lease.intent.kind !== "final") {
       const root = getDecision(tx, lease.intent.branchRootDecisionId);
       const metadata = parseAgentTeamFanoutBranchMetadata(root);
       if (
@@ -8102,7 +8900,7 @@ export function recordAgentTeamControllerInputAdmittedInTransaction(
       control &&
       (context.scope.currentControlInputId !== input.id ||
         context.scope.waitEpoch !== decision.waitEpoch ||
-        context.scope.phase !== "active" ||
+        context.scope.phase !== (lease.intent.kind === "final" ? "finalizing" : "active") ||
         lease.intent.kind === "stage")
     )
       throw new AgentTeamStateError(
@@ -8110,7 +8908,26 @@ export function recordAgentTeamControllerInputAdmittedInTransaction(
         "Fanout chief admission is not its exact current control input",
       );
     if (control) {
-      if (lease.intent.kind === "review" && lease.intent.tokenKey !== null) {
+      if (lease.intent.kind === "final") {
+        const finalIntent = lease.intent;
+        const token = state.tokens.find((entry) => entry.spec.tokenKey === finalIntent.tokenKey);
+        const envelope = parseAgentTeamFanoutFinalEnvelope(finalIntent.snapshot);
+        const owner = getDecision(tx, fanoutFinalOwnerId(envelope));
+        const receipt = getAgentTeamFanoutReviewHashes(owner.reviewFanoutDisposition).receipt;
+        const specs = receipt.kind === "fork-reserved" ? receipt.tokenSpecs
+          : receipt.kind === "controller-return" ? [receipt.tokenSpec] : [];
+        if (decision.kind !== "finalize" || decision.targetKind !== "control" ||
+          lease.intent.currentChiefInputId !== decision.verifierInputId ||
+          lease.intent.currentChiefResultId !== decision.sourceResultId ||
+          lease.intent.ownerSourceHash !== envelope.snapshotHash || decision.sourceHash !== envelope.snapshotHash ||
+          token?.state !== "reserved" || token.spec.kind !== "final" || token.spec.scopeCancelEpoch !== context.scope.cancelEpoch ||
+          token.binding?.kind !== "input" || token.binding.controlDecisionId !== decision.id ||
+          token.binding.inputId !== input.id || token.binding.queuedMessageId !== input.queuedMessageId ||
+          owner.scopeId !== context.scope.id ||
+          !specs.some((spec) => hashAgentTeamGraphPayload(spec) === hashAgentTeamGraphPayload(token.spec)))
+          throw new AgentTeamStateError("conflict", "Final request-issued hook cannot consume another visit or final token");
+        expectedOwnerSourceHash = envelope.snapshotHash;
+      } else if (lease.intent.kind === "review" && lease.intent.tokenKey !== null) {
         const key = lease.intent.tokenKey;
         const token = state.tokens.find((token) => token.spec.tokenKey === key);
         if (
@@ -8203,7 +9020,7 @@ export function recordAgentTeamControllerInputAdmittedInTransaction(
         (token) => token.state === "reserved",
       ).length;
       const consuming =
-        lease.intent.kind === "review" && lease.intent.tokenKey !== null
+        (lease.intent.kind === "final" || (lease.intent.kind === "review" && lease.intent.tokenKey !== null))
           ? 1
           : 0;
       if (
@@ -8255,8 +9072,7 @@ export function recordAgentTeamControllerInputAdmittedInTransaction(
           };
     if (
       control &&
-      lease.intent.kind === "review" &&
-      lease.intent.tokenKey !== null
+      (lease.intent.kind === "final" || (lease.intent.kind === "review" && lease.intent.tokenKey !== null))
     ) {
       const key = lease.intent.tokenKey;
       tokens = state.tokens.map((token) =>
@@ -8361,6 +9177,7 @@ export function recordAgentTeamControllerInputAdmittedInTransaction(
         "conflict",
         "Fanout actual control count differs from request-issued queue rows",
       );
+    if (lease.intent.kind === "final") requireFanoutFinalDecision(tx, getDecision(tx, decision.id), args.now);
   }
 }
 
@@ -8378,7 +9195,12 @@ function fanoutVerificationOwnership(
       "stopped",
       "Fanout verification requires its exact current chief input",
     );
-  return collectFanoutVerificationOwnership(db, args, purpose);
+  const ownership = collectFanoutVerificationOwnership(db, args, purpose);
+  if (ownership !== null) {
+    requireFanoutReviewVisitAuthority(db, ownership);
+    if (ownership.stage.id !== ownership.canonical.id) requireFanoutMemberConsumedReview(db, ownership);
+  }
+  return ownership;
 }
 function collectFanoutVerificationOwnership(
   db: DbQueryConnection,
@@ -8538,7 +9360,6 @@ function collectFanoutVerificationOwnership(
   const rootMetadata = parseAgentTeamFanoutBranchMetadata(root);
   if (
     rootMetadata.state === null ||
-    rootMetadata.state.currentVisitDecisionId !== stage.id ||
     hashAgentTeamGraphPayload(root.branchProvenance) !==
       hashAgentTeamGraphPayload(stage.branchProvenance) ||
     rootMetadata.state.branchCancelEpoch !==
@@ -8548,29 +9369,29 @@ function collectFanoutVerificationOwnership(
       "conflict",
       "Fanout review source is not its exact current branch visit",
     );
-  if (
-    stage.kind !== "controller-dispatch" ||
-    branch.provenance.kind !== "prefix" ||
-    stage.id !== branch.provenance.originalBusinessRootDecisionId
-  )
+  const member = branch.provenance.kind === "fork-member";
+  if (member ? stage.kind !== "result-edge"
+    : stage.id === root.id ? stage.kind !== "controller-dispatch" : stage.kind !== "result-edge")
     throw new AgentTeamStateError(
       "stopped",
-      "Fanout member review activation is not enabled by this atomic reservation unit",
+      "Fanout review requires its initial prefix or exact accepted original member return",
     );
-  const canonicalTask = getAgentTeamTask(db, root.targetTaskId);
+  const canonical = getDecision(db, branch.provenance.originalBusinessRootDecisionId);
+  const canonicalTask = getAgentTeamTask(db, canonical.targetTaskId);
   if (
-    canonicalTask === null ||
-    root.targetRoleId !== compiled.dispatch.targetRoleId ||
-    root.targetNodeId !== compiled.dispatch.targetNodeId ||
-    root.payloadHash !==
-      hashAgentTeamGraphPayload([
-        { type: "text", text: canonicalTask.prompt, mentions: [] },
-      ])
+    canonicalTask === null || canonical.scopeId !== context.scope.id ||
+    canonical.kind !== "controller-dispatch" || canonical.targetKind !== "stage" ||
+    canonical.requestGeneration !== context.scope.requestGeneration ||
+    canonical.ownerGeneration !== context.scope.ownerGeneration || canonical.cancelEpoch !== context.scope.cancelEpoch ||
+    canonical.graphHash !== context.scope.graphHash || canonical.targetTaskGeneration !== canonicalTask.generation ||
+    canonicalTask.requestId !== context.request.id || canonicalTask.parentTaskId !== context.scope.ownerTaskId ||
+    canonicalTask.roleId !== canonical.targetRoleId ||
+    canonical.targetRoleId !== compiled.dispatch.targetRoleId || canonical.targetNodeId !== compiled.dispatch.targetNodeId ||
+    canonical.targetRoleHash !== targetRoleHash(context, canonicalTask.roleId) ||
+    canonical.payloadHash !== hashAgentTeamGraphPayload(canonical.input) ||
+    canonical.payloadHash !== hashAgentTeamGraphPayload([{ type: "text", text: canonicalTask.prompt, mentions: [] }])
   )
-    throw new AgentTeamStateError(
-      "conflict",
-      "Fanout canonical business activation differs from initial dispatch",
-    );
+    throw new AgentTeamStateError("conflict", "Fanout canonical business activation differs from initial dispatch");
   const sourceReviewHash = hashAgentTeamGraphPayload({
     kind: "review",
     scopeId: context.scope.id,
@@ -8605,6 +9426,8 @@ function collectFanoutVerificationOwnership(
             edge.trigger === args.outcome,
         )
       : [];
+  if (member && args.verdict === "accepted" && (selected.length !== 1 || selected[0]?.target.kind !== "controller"))
+    throw new AgentTeamStateError("stopped", "Member verdict requires one compiled direct controller return");
   const selectedEdgeSetHash = hashAgentTeamGraphPayload({
     domain: "agent-team-fanout-selected-outcome",
     version: 1,
@@ -8614,13 +9437,53 @@ function collectFanoutVerificationOwnership(
     ...(args.verdict === "accepted" ? { outcome: args.outcome } : {}),
     edges: selected,
   });
-  const verificationSourceHash = hashAgentTeamGraphPayload({
+  const baseVerificationSourceHash = fanoutVerificationSourceHash({
+    scope: context.scope, canonical, canonicalTask, result, chain, review, reviewDecision, reviewRun,
+    root, branch: rootMetadata, selectedEdgeSetHash,
+  }, args, sourceReviewHash);
+  const stored = reviewDecision.reviewFanoutDisposition;
+  const verificationSourceHash = stored?.kind === "rework-reserved"
+    ? fanoutReworkVerificationHash(baseVerificationSourceHash, stored.edgeId, stored.nextReworkOrdinal,
+      fanoutReworkTargetProjection(db, getDecision(db, stored.targetDecisionId)))
+    : baseVerificationSourceHash;
+  const ownership = {
+    ...context,
+    compiled,
+    canonical,
+    result,
+    stage,
+    sourceTask,
+    chain,
+    sourceRun,
+    review,
+    reviewDecision,
+    reviewExecution,
+    reviewRun,
+    root,
+    branch: rootMetadata,
+    canonicalTask,
+    selected,
+    selectedEdgeSetHash,
+    verificationSourceHash,
+  };
+  return ownership;
+}
+function fanoutVerificationSourceHash(
+  context: Pick<NonNullable<ReturnType<typeof collectFanoutVerificationOwnership>>,
+    "scope" | "canonical" | "canonicalTask" | "result" | "chain" | "review" | "reviewDecision" | "reviewRun" | "root" | "branch" | "selectedEdgeSetHash">,
+  args: ControllerVerificationArgs,
+  sourceReviewHash: string,
+): string {
+  const { canonical, canonicalTask, result, review, reviewDecision, reviewRun, root, selectedEdgeSetHash } = context;
+  const branchState = context.branch.state;
+  if (branchState === null) throw new AgentTeamStateError("conflict", "Verification hash lost current branch state");
+  return hashAgentTeamGraphPayload({
     domain: "agent-team-fanout-verification",
     version: 1,
     scopeId: context.scope.id,
     compiledPlanHash: context.scope.compiledPlanHash,
     businessSpecification: {
-      rootDecisionId: root.id,
+      rootDecisionId: canonical.id,
       taskId: canonicalTask.id,
       prompt: canonicalTask.prompt,
     },
@@ -8650,32 +9513,981 @@ function collectFanoutVerificationOwnership(
       providerSessionId: reviewRun.providerSessionId,
     },
     branchRootDecisionId: root.id,
-    branchEpoch: rootMetadata.state.branchCancelEpoch,
+    branchEpoch: branchState.branchCancelEpoch,
     verdict: args.verdict,
     ...(args.verdict === "accepted" ? { outcome: args.outcome } : {}),
     selectedEdgeSetHash,
     evidence: args.evidence,
   });
+}
+
+type FanoutMemberArrival = Extract<NonNullable<Decision["reviewFanoutDisposition"]>, { kind: "branch-arrived" }>;
+
+function requireFanoutMemberOriginalFork(
+  db: DbQueryConnection,
+  context: NonNullable<ReturnType<typeof collectFanoutVerificationOwnership>>,
+): Extract<NonNullable<Decision["reviewFanoutDisposition"]>, { kind: "fork-reserved" }> {
+  const provenance = context.branch.provenance;
+  if (provenance.kind !== "fork-member")
+    throw new AgentTeamStateError("conflict", "Member arrival requires immutable fork provenance");
+  const producer = getDecision(db, provenance.forkReviewDecisionId);
+  const stored = getAgentTeamFanoutReviewHashes(producer.reviewFanoutDisposition);
+  const source = db.select().from(agentTeamTaskResults)
+    .where(eq(agentTeamTaskResults.id, stored.receipt.sourceResultId)).get();
+  if (source === undefined || source.evidence === null || producer.targetInputId === null)
+    throw new AgentTeamStateError("conflict", "Member arrival lost its original verified fork source");
+  const verification: ControllerVerificationArgs = {
+    resultId: source.id, verdict: stored.receipt.verdict,
+    ...(stored.receipt.verdict === "accepted" ? { outcome: stored.receipt.trigger } : {}),
+    evidence: source.evidence, verifier: { kind: "managed-input", inputId: producer.targetInputId },
+  };
+  const original = requireFanoutProducingReviewOwnership(db, producer, verification);
+  const committed = requireCommittedFanoutReceipt(db, original, verification);
+  const receipt = committed.receipt;
+  if (receipt.kind !== "fork-reserved" ||
+    receipt.originalBusinessRootDecisionId !== context.canonical.id ||
+    receipt.membershipHash !== provenance.membershipHash ||
+    receipt.inheritedPrefixReworks !== provenance.inheritedPrefixReworks ||
+    !receipt.members.some((member) => member.targetDecisionId === context.root.id &&
+      member.branchRootDecisionId === context.root.id && member.ordinal === provenance.ordinal))
+    throw new AgentTeamStateError("conflict", "Member arrival differs from its complete original fork membership");
+  return receipt;
+}
+
+function requireFanoutMemberConsumedReview(db: DbQueryConnection, context: FanoutReviewOwnership): void {
+  const { state } = requireFanoutLedger(db, context);
+  if (context.branch.provenance.kind === "fork-member") {
+    const fork = requireFanoutMemberOriginalFork(db, context);
+    validateFanoutMemberConsumedReview(db, context, fork, state);
+  } else validateFanoutVisitConsumedReview(db, context, state);
+}
+function validateFanoutMemberConsumedReview(db: DbQueryConnection, context: FanoutReviewOwnership,
+  fork: Extract<FanoutReviewReceipt, { kind: "fork-reserved" }>, state: AgentTeamFanoutState): void {
+  const provenance = context.branch.provenance;
+  if (provenance.kind !== "fork-member" || provenance.membershipHash !== fork.membershipHash ||
+    provenance.inheritedPrefixReworks !== fork.inheritedPrefixReworks ||
+    !fork.members.some((member) => member.branchRootDecisionId === context.root.id && member.ordinal === provenance.ordinal))
+    throw new AgentTeamStateError("conflict", "Visit review lost its original fork branch membership");
+  validateFanoutVisitConsumedReview(db, context, state);
+}
+function validateFanoutVisitConsumedReview(db: DbQueryConnection, context: FanoutReviewOwnership,
+  state: AgentTeamFanoutState): void {
+  const lease = parseAgentTeamFanoutAdmissionLease(context.reviewDecision.admissionLease);
+  const token = state.tokens.find((entry) => entry.spec.kind === "review" && entry.spec.stageDecisionId === context.stage.id);
+  if (token?.state !== "consumed" || token.spec.kind !== "review")
+    throw new AgentTeamStateError("conflict", "Visit verdict has no exact consumed review token");
+  const ownerId = token.spec.owner.kind === "fork" ? token.spec.owner.forkReviewDecisionId : token.spec.owner.ownerReviewDecisionId;
+  const owner = getDecision(db, ownerId);
+  const hashes = getAgentTeamFanoutReviewHashes(owner.reviewFanoutDisposition);
+  const receipt = hashes.receipt;
+  const specs = receipt.kind === "fork-reserved" ? receipt.tokenSpecs : receipt.kind === "rework-reserved" ? [receipt.tokenSpec] : [];
+  const branch = context.branch.state;
+  if (branch === null || branch.stop !== null || owner.scopeId !== context.scope.id || owner.kind !== "review" ||
+    !specs.some((spec) => hashAgentTeamGraphPayload(spec) === hashAgentTeamGraphPayload(token.spec)) ||
+    token.spec.sourceReceiptHash !== hashes.authorityHash || token.spec.branchRootDecisionId !== context.root.id ||
+    token.spec.branchEpoch !== branch.branchCancelEpoch || token.spec.scopeCancelEpoch !== context.scope.cancelEpoch ||
+    (receipt.kind === "rework-reserved" && (receipt.targetDecisionId !== context.stage.id ||
+      receipt.originalBusinessRootDecisionId !== context.canonical.id || receipt.sourceBranchRootDecisionId !== context.root.id ||
+      context.stage.sourceHash !== hashes.payloadHash)) ||
+    lease.intent.kind !== "review" || lease.intent.tokenKey !== token.spec.tokenKey ||
+    lease.intentHash !== hashAgentTeamFanoutActivationIntent(lease.intent) ||
+    lease.intent.decisionId !== context.reviewDecision.id || lease.intent.queuedMessageId !== context.review.queuedMessageId ||
+    lease.intent.payloadHash !== context.reviewDecision.payloadHash || lease.intent.ownerSourceHash !== hashes.payloadHash ||
+    lease.intent.branchRootDecisionId !== context.root.id || lease.intent.branchEpoch !== branch.branchCancelEpoch ||
+    lease.intent.chiefEpoch !== context.reviewDecision.waitEpoch ||
+    context.reviewDecision.branchRootDecisionId !== context.root.id ||
+    hashAgentTeamGraphPayload(context.reviewDecision.branchProvenance) !== hashAgentTeamGraphPayload(context.stage.branchProvenance) ||
+    lease.binding.inputId !== context.review.id || lease.binding.queuedMessageId !== context.review.queuedMessageId ||
+    lease.binding.executionId !== context.reviewExecution.id || lease.admission === null ||
+    hashAgentTeamGraphPayload(token.admission) !== hashAgentTeamGraphPayload(lease.admission) ||
+    token.admission.kind !== "control" || token.admission.controlDecisionId !== context.reviewDecision.id ||
+    token.admission.inputId !== context.review.id || token.admission.queuedMessageId !== context.review.queuedMessageId ||
+    token.admission.executionId !== context.reviewExecution.id || token.admission.originalRequestId !== context.reviewRun.originalRequestId ||
+    token.admission.requestId !== token.admission.originalRequestId || token.admission.providerId !== context.reviewRun.providerId ||
+    token.admission.providerSessionId !== context.reviewRun.providerSessionId ||
+    token.admission.requestGeneration !== context.scope.requestGeneration || token.admission.scopeCancelEpoch !== context.scope.cancelEpoch ||
+    token.admission.chiefEpoch !== context.reviewDecision.waitEpoch || token.admission.branchEpoch !== branch.branchCancelEpoch ||
+    token.admission.readyOrdinal !== lease.binding.readyOrdinal)
+    throw new AgentTeamStateError("conflict", "Visit verdict differs from its immutable owning review receipt and native admission");
+  requireAgentTeamRoleAccountBinding(db, { request: context.request, roleId: context.stage.targetRoleId, threadId: context.stage.targetThreadId });
+  requireAgentTeamRoleAccountBinding(db, { request: context.request, roleId: context.compiled.controller.roleId, threadId: context.scope.controlThreadId });
+}
+
+function fanoutArrivalNativeSources(
+  db: DbQueryConnection,
+  context: NonNullable<ReturnType<typeof collectFanoutVerificationOwnership>>,
+): Pick<FanoutMemberArrival["arrival"], "rawNativeSource" | "reviewNativeSource"> {
+  const { scope, result, reviewRun, sourceRun, review, reviewDecision, reviewExecution, chain, stage, root, branch } = context;
+  const originalRequestId = sourceRun.originalRequestId;
+  const reviewOriginalRequestId = reviewRun.originalRequestId;
+  const reviewRequestId = reviewRun.requestId;
+  const reviewTurnId = reviewRun.turnId;
+  const reviewProviderId = reviewRun.providerId;
+  if (branch.state === null ||
+    result.outputEventSequence === null || result.turnId === null ||
+    originalRequestId === null || reviewOriginalRequestId === null || reviewRequestId === null ||
+    reviewTurnId === null || reviewProviderId === null)
+    throw new AgentTeamStateError("conflict", "Member arrival requires actual raw event and exact admitted return source");
+  const event = getAgentTeamTurnFinalMessage(db, {
+    threadId: chain.execution.threadId, turnId: result.turnId,
+    source: { providerId: result.providerId, providerSessionId: result.providerSessionId },
+  });
+  if (event === null || event.sequence !== result.outputEventSequence)
+    throw new AgentTeamStateError("conflict", "Member arrival raw event proof is unavailable");
+  let value: unknown;
+  try { value = JSON.parse(event.data); }
+  catch { throw new AgentTeamStateError("conflict", "Member arrival raw event payload is malformed"); }
+  const message = z.object({ item: z.object({ type: z.literal("agentMessage"), text: z.string() }) }).safeParse(value);
+  if (!message.success)
+    throw new AgentTeamStateError("conflict", "Member arrival raw event has no canonical native output");
+  const output = normalizeAgentTeamResultOutput(message.data.item.text);
+  if (output.output !== result.output || output.outputTruncated !== result.outputTruncated)
+    throw new AgentTeamStateError("conflict", "Member arrival raw output differs from canonical native event");
+  const identity = {
+    scopeId: scope.id, compiledPlanHash: scope.compiledPlanHash, graphHash: scope.graphHash,
+    requestGeneration: scope.requestGeneration, ownerGeneration: scope.ownerGeneration,
+    scopeCancelEpoch: scope.cancelEpoch, branchRootDecisionId: root.id, branchEpoch: branch.state.branchCancelEpoch,
+  };
+  const raw = {
+    originalRequestId, requestId: result.actualRequestId, turnId: result.turnId,
+    providerId: result.providerId, providerSessionId: result.providerSessionId,
+    eventSequence: result.outputEventSequence, outputHash: hashAgentTeamGraphPayload(message.data.item.text),
+    outputTruncated: result.outputTruncated,
+  };
+  const chief = {
+    reviewDecisionId: reviewDecision.id, inputId: review.id,
+    originalRequestId: reviewOriginalRequestId, requestId: reviewRequestId, turnId: reviewTurnId,
+    providerId: reviewProviderId, providerSessionId: reviewRun.providerSessionId,
+  };
   return {
-    ...context,
-    compiled,
-    result,
-    stage,
-    sourceTask,
-    chain,
-    sourceRun,
-    review,
-    reviewDecision,
-    reviewExecution,
-    reviewRun,
-    root,
-    branch: rootMetadata,
-    canonicalTask,
-    selected,
-    selectedEdgeSetHash,
-    verificationSourceHash,
+    rawNativeSource: { ...raw, proofHash: hashAgentTeamGraphPayload({
+      domain: "agent-team-fanout-arrival-raw", version: 1, ...identity,
+      stageDecisionId: stage.id, resultId: result.id, inputId: result.inputId,
+      queuedMessageId: chain.input.queuedMessageId, executionId: chain.execution.id,
+      terminalState: result.terminalState, native: raw,
+    }) },
+    reviewNativeSource: { ...chief, proofHash: hashAgentTeamGraphPayload({
+      domain: "agent-team-fanout-arrival-review", version: 1, ...identity,
+      queuedMessageId: review.queuedMessageId, executionId: reviewExecution.id,
+      admission: reviewDecision.admissionLease?.admission, native: chief,
+    }) },
   };
 }
+
+function fanoutMemberArrivalDraft(
+  db: DbQueryConnection,
+  context: NonNullable<ReturnType<typeof collectFanoutVerificationOwnership>>,
+  outcome: "success" | "failure",
+): Omit<FanoutMemberArrival["arrival"], "arrivalReceiptHash"> {
+  const branch = context.branch.state;
+  const edge = context.selected[0];
+  const nodeId = context.stage.targetNodeId;
+  if (context.branch.provenance.kind !== "fork-member" || branch === null || nodeId === null ||
+    context.selected.length !== 1 || edge?.target.kind !== "controller")
+    throw new AgentTeamStateError("conflict", "Member arrival requires its exact compiled controller return");
+  return { branchRootDecisionId: context.root.id, branchEpoch: branch.branchCancelEpoch,
+    currentVisitDecisionId: context.stage.id, nodeId, roleId: context.stage.targetRoleId,
+    rawResultId: context.result.id, rawInputId: context.result.inputId, verdict: "accepted",
+    businessOutcome: outcome, selectedReturnEdgeId: edge.edgeId, ...fanoutArrivalNativeSources(db, context) };
+}
+function requireCommittedFanoutMemberArrival(
+  db: DbQueryConnection,
+  context: NonNullable<ReturnType<typeof collectFanoutVerificationOwnership>>,
+  receipt: FanoutMemberArrival,
+): void {
+  const fork = requireFanoutMemberOriginalFork(db, context);
+  validateCommittedFanoutMemberArrival(db, context, receipt, fork);
+}
+
+function validateCommittedFanoutMemberArrival(
+  db: DbQueryConnection,
+  context: NonNullable<ReturnType<typeof collectFanoutVerificationOwnership>>,
+  receipt: FanoutMemberArrival,
+  fork: Extract<NonNullable<Decision["reviewFanoutDisposition"]>, { kind: "fork-reserved" }>,
+): void {
+  if (context.branch.provenance.kind !== "fork-member")
+    throw new AgentTeamStateError("conflict", "Committed arrival lost original fork provenance");
+  const branch = context.branch.state;
+  const { arrivalReceiptHash, ...arrival } = receipt.arrival;
+  void arrivalReceiptHash;
+  if (receipt.forkReviewDecisionId !== context.branch.provenance.forkReviewDecisionId ||
+    receipt.membershipHash !== fork.membershipHash || branch === null ||
+    !["arrived", "settled"].includes(branch.phase) || branch.arrival === null ||
+    hashAgentTeamGraphPayload(branch.arrival.fact) !== hashAgentTeamGraphPayload(receipt.arrival) ||
+    hashAgentTeamGraphPayload(arrival) !== hashAgentTeamGraphPayload(fanoutMemberArrivalDraft(db, context, receipt.trigger)))
+    throw new AgentTeamStateError("conflict", "Committed member arrival differs from its immutable branch/raw/review proof");
+}
+
+function fanoutMemberSuccessfulSettlementProof(
+  context: Pick<NonNullable<ReturnType<typeof collectFanoutVerificationOwnership>>,
+    "scope" | "root" | "review" | "reviewDecision" | "reviewExecution" | "reviewRun">,
+  receipt: FanoutMemberArrival,
+): string {
+  return hashAgentTeamGraphPayload({
+    domain: "agent-team-fanout-arrival-successful-review-settlement", version: 1,
+    scopeId: context.scope.id, compiledPlanHash: context.scope.compiledPlanHash, graphHash: context.scope.graphHash,
+    requestGeneration: context.scope.requestGeneration, ownerGeneration: context.scope.ownerGeneration,
+    scopeCancelEpoch: context.scope.cancelEpoch, forkReviewDecisionId: receipt.forkReviewDecisionId,
+    membershipHash: receipt.membershipHash, arrivalReceiptHash: receipt.arrival.arrivalReceiptHash,
+    branchRootDecisionId: context.root.id, branchEpoch: receipt.sourceBranchEpoch,
+    reviewDecisionId: context.reviewDecision.id, inputId: context.review.id,
+    queuedMessageId: context.review.queuedMessageId, executionId: context.reviewExecution.id,
+    admission: context.reviewDecision.admissionLease?.admission,
+    originalRequestId: context.reviewRun.originalRequestId, requestId: context.reviewRun.requestId,
+    turnId: context.reviewRun.turnId, providerId: context.reviewRun.providerId,
+    providerSessionId: context.reviewRun.providerSessionId, terminalState: "succeeded",
+  });
+}
+
+function settleFanoutMemberArrivalInTransaction(
+  tx: DbTransaction,
+  context: NonNullable<ReturnType<typeof collectFanoutVerificationOwnership>>,
+  receipt: FanoutMemberArrival,
+  now: number,
+): void {
+  const branch = context.branch.state;
+  if (branch === null || branch.arrival === null || context.reviewRun.state !== "succeeded")
+    throw new AgentTeamStateError("stopped", "Only actual successful member chief transport may settle its arrival");
+  const proof = fanoutMemberSuccessfulSettlementProof(context, receipt);
+  if (branch.phase === "settled") {
+    if (branch.arrival.successfulReviewSettlementProofHash !== proof)
+      throw new AgentTeamStateError("conflict", "Settled member arrival changed successful native proof");
+    return;
+  }
+  if (branch.phase !== "arrived" || branch.arrival.successfulReviewSettlementProofHash !== null)
+    throw new AgentTeamStateError("conflict", "Member arrival settlement is outside its exact unspent branch state");
+  const changed = tx.update(agentTeamGraphDecisions).set({ branchState: {
+    ...branch, phase: "settled", revision: branch.revision + 1,
+    arrival: { ...branch.arrival, successfulReviewSettlementProofHash: proof },
+  }, updatedAt: now }).where(and(
+    eq(agentTeamGraphDecisions.id, context.root.id),
+    sql`${agentTeamGraphDecisions.branchState} = ${JSON.stringify(context.root.branchState)}`,
+    eq(agentTeamGraphDecisions.cancelEpoch, context.scope.cancelEpoch),
+  )).run().changes;
+  if (changed !== 1) throw new AgentTeamStateError("conflict", "Member arrival lost its exact successful settlement CAS");
+}
+
+function forkReceiptForSettledFanoutAnchor(
+  db: DbQueryConnection,
+  context: NonNullable<ReturnType<typeof collectFanoutVerificationOwnership>>,
+  receipt: NonNullable<Decision["reviewFanoutDisposition"]>,
+): Extract<NonNullable<Decision["reviewFanoutDisposition"]>, { kind: "fork-reserved" }> | null {
+  if (receipt.kind === "fork-reserved") return receipt;
+  if (receipt.kind !== "branch-arrived") return null;
+  const branch = context.branch.state;
+  if (branch?.phase !== "settled" || branch.arrival?.successfulReviewSettlementProofHash !==
+    fanoutMemberSuccessfulSettlementProof(context, receipt))
+    throw new AgentTeamStateError("stopped", "Member chief anchor has no exact successful arrival settlement");
+  return requireFanoutMemberOriginalFork(db, context);
+}
+
+function hasExactSettledMemberPendingAnchor(
+  db: DbQueryConnection,
+  original: NonNullable<ReturnType<typeof collectFanoutVerificationOwnership>>,
+  current: Decision,
+  input: NonNullable<ReturnType<typeof getAgentTeamManagedInput>>,
+): boolean {
+  const { scope } = original;
+  if (scope.phase !== "blocked" || current.waitEpoch + 1 !== scope.waitEpoch ||
+    current.capacityState !== "released" || current.sourceResultId === null)
+    return false;
+  const fork = getAgentTeamFanoutReviewHashes(original.reviewDecision.reviewFanoutDisposition).receipt;
+  const receipt = getAgentTeamFanoutReviewHashes(current.reviewFanoutDisposition).receipt;
+  if (fork.kind !== "fork-reserved" || receipt.kind !== "branch-arrived" ||
+    receipt.forkReviewDecisionId !== original.reviewDecision.id || receipt.membershipHash !== fork.membershipHash)
+    return false;
+  const state = parseAgentTeamFanoutScopeState(scope.fanoutState, "controller-fanout-v1");
+  const selectedTokens = state.tokens.filter((token) => token.state === "reserved" && token.binding?.kind === "decision");
+  const selectedToken = selectedTokens[0];
+  if (selectedTokens.length !== 1 || selectedToken?.state !== "reserved" ||
+    selectedToken.binding?.kind !== "decision" || selectedToken.spec.kind !== "review" ||
+    !fork.tokenSpecs.some((spec) => hashAgentTeamGraphPayload(spec) === hashAgentTeamGraphPayload(selectedToken.spec)))
+    return false;
+  const selected = getDecision(db, selectedToken.binding.controlDecisionId);
+  if (selected.scopeId !== scope.id || selected.state !== "reserved" || selected.capacityState !== "dormant" ||
+    selected.targetInputId !== null || selected.admissionLease !== null || selected.waitEpoch !== scope.waitEpoch ||
+    selected.sourceResultId === null || selected.kind !== "review")
+    return false;
+  const pending = loadControllerRawStageResult(db, selected.sourceResultId, Date.now());
+  const metadata = parseAgentTeamFanoutBranchMetadata(pending.stageDecision);
+  const root = getDecision(db, metadata.rootDecisionId);
+  const rootMetadata = parseAgentTeamFanoutBranchMetadata(root);
+  const pendingProvenance = metadata.provenance;
+  if (pendingProvenance.kind !== "fork-member" || rootMetadata.state === null ||
+    rootMetadata.state.phase !== "open" || rootMetadata.state.failure !== null || rootMetadata.state.stop !== null ||
+    rootMetadata.state.currentVisitDecisionId !== pending.stageDecision.id ||
+    rootMetadata.state.branchCancelEpoch !== pendingProvenance.capturedBranchCancelEpoch ||
+    pendingProvenance.forkReviewDecisionId !== original.reviewDecision.id ||
+    pendingProvenance.membershipHash !== fork.membershipHash ||
+    pending.result.verdict !== "unverified" || selected.sourceHash !== reviewSourceHash(pending) ||
+    selected.sourceInputId !== pending.input.id || selected.sourceResultId !== pending.result.id ||
+    !fork.members.some((member) => member.targetDecisionId === pending.stageDecision.id &&
+      member.branchRootDecisionId === root.id && member.ordinal === pendingProvenance.ordinal))
+    return false;
+  requireSelectedFanoutReviewToken(pending, selected, { metadata, root, rootMetadata });
+  const raw = loadControllerRawStageResult(db, current.sourceResultId, Date.now());
+  const chain = requireAgentTeamControllerManagedInputChain(db, raw.result.inputId);
+  const branchRoot = getDecision(db, receipt.sourceBranchRootDecisionId);
+  const branch = parseAgentTeamFanoutBranchMetadata(branchRoot);
+  const run = db.select().from(queuedTaskRuns).where(eq(queuedTaskRuns.queuedMessageId, input.queuedMessageId)).get();
+  const execution = db.select().from(agentTeamTaskExecutions).where(eq(agentTeamTaskExecutions.id, input.executionId)).get();
+  const control = getThread(db, scope.controlThreadId);
+  if (control === null || run === undefined || execution === undefined || execution.id !== original.reviewExecution.id ||
+    execution.stopRequestedAt !== null || run.state !== "succeeded" ||
+    control.providerId !== run.providerId || control.providerSessionId !== run.providerSessionId ||
+    !threadQuiescent(db, scope.controlThreadId, undefined, input.id) ||
+    current.sourceHash !== reviewSourceHash(raw) || current.sourceInputId !== raw.input.id ||
+    raw.result.verdict !== "accepted" || raw.result.evidence === null || raw.result.verifierInputId !== input.id ||
+    raw.result.verifierKind !== "managed-input" || receipt.sourceStageDecisionId !== raw.stageDecision.id ||
+    receipt.sourceResultId !== raw.result.id || receipt.sourceInputId !== raw.input.id || receipt.verifierInputId !== input.id ||
+    receipt.originalBusinessRootDecisionId !== original.canonical.id ||
+    branch.provenance.kind !== "fork-member" || branch.provenance.forkReviewDecisionId !== original.reviewDecision.id ||
+    branch.state?.phase !== "settled" || branch.state.currentVisitDecisionId !== raw.stageDecision.id ||
+    branch.state.branchCancelEpoch !== branch.provenance.capturedBranchCancelEpoch ||
+    hashAgentTeamGraphPayload(raw.stageDecision.branchProvenance) !== hashAgentTeamGraphPayload(branchRoot.branchProvenance))
+    return false;
+  const selectedEdges = original.compiled.outcomes.filter((edge) => edge.sourceNodeId === raw.stageDecision.targetNodeId &&
+    edge.trigger === receipt.trigger);
+  const selectedEdgeSetHash = hashAgentTeamGraphPayload({
+    domain: "agent-team-fanout-selected-outcome", version: 1, scopeId: scope.id,
+    sourceStageDecisionId: raw.stageDecision.id, verdict: "accepted", outcome: receipt.trigger, edges: selectedEdges,
+  });
+  const currentContext = {
+    ...original, result: raw.result, stage: raw.stageDecision, sourceTask: raw.stage, chain,
+    sourceRun: raw.run, review: input, reviewDecision: current, reviewExecution: execution, reviewRun: run,
+    root: branchRoot, branch, selected: selectedEdges, selectedEdgeSetHash,
+  };
+  const verification: ControllerVerificationArgs = {
+    resultId: raw.result.id, verdict: "accepted", outcome: receipt.trigger,
+    evidence: raw.result.evidence, verifier: { kind: "managed-input", inputId: input.id },
+  };
+  if (receipt.verificationSourceHash !== fanoutVerificationSourceHash(currentContext, verification, reviewSourceHash(raw)) ||
+    receipt.sourceBranchEpoch !== branch.state.branchCancelEpoch ||
+    branch.state.arrival?.successfulReviewSettlementProofHash !== fanoutMemberSuccessfulSettlementProof(currentContext, receipt))
+    return false;
+  validateFanoutMemberConsumedReview(db, currentContext, fork, state);
+  validateCommittedFanoutMemberArrival(db, currentContext, receipt, fork);
+  return true;
+}
+
+type FanoutReviewOwnership = NonNullable<ReturnType<typeof collectFanoutVerificationOwnership>>;
+type FanoutReviewReceipt = NonNullable<Decision["reviewFanoutDisposition"]>;
+type FanoutFinalEnvelope = ReturnType<typeof parseAgentTeamFanoutFinalEnvelope>;
+
+function fanoutProducingReviewProof(context: FanoutReviewOwnership, receipt: FanoutReviewReceipt): string {
+  return hashAgentTeamGraphPayload({
+    domain: "agent-team-fanout-producing-review-success", version: 1,
+    scopeId: context.scope.id, compiledPlanHash: context.scope.compiledPlanHash,
+    graphHash: context.scope.graphHash, requestGeneration: context.scope.requestGeneration,
+    ownerGeneration: context.scope.ownerGeneration, cancelEpoch: context.scope.cancelEpoch,
+    reviewDecisionId: context.reviewDecision.id, inputId: context.review.id,
+    queuedMessageId: context.review.queuedMessageId, executionId: context.reviewExecution.id,
+    receiptPayloadHash: getAgentTeamFanoutReviewHashes(receipt).payloadHash,
+    admission: context.reviewDecision.admissionLease?.admission,
+    originalRequestId: context.reviewRun.originalRequestId, requestId: context.reviewRun.requestId,
+    turnId: context.reviewRun.turnId, providerId: context.reviewRun.providerId,
+    providerSessionId: context.reviewRun.providerSessionId, terminalState: "succeeded",
+  });
+}
+function requireFanoutHistoricalReviewRows(db: DbQueryConnection, decisionId: string) {
+  const decision = getDecision(db, decisionId);
+  const stored = getAgentTeamFanoutReviewHashes(decision.reviewFanoutDisposition);
+  const result = db.select().from(agentTeamTaskResults)
+    .where(eq(agentTeamTaskResults.id, stored.receipt.sourceResultId)).get();
+  if (decision.kind !== "review" || decision.targetInputId === null || result === undefined || result.evidence === null)
+    throw new AgentTeamStateError("conflict", "Final history has no exact committed review/raw evidence");
+  const verification: ControllerVerificationArgs = {
+    resultId: result.id, verdict: stored.receipt.verdict,
+    ...(stored.receipt.verdict === "accepted" ? { outcome: stored.receipt.trigger } : {}),
+    evidence: result.evidence, verifier: { kind: "managed-input", inputId: decision.targetInputId },
+  };
+  const context = collectFanoutVerificationOwnership(db, verification, { scopeId: decision.scopeId, decisionId });
+  if (context === null || context.reviewRun.state !== "succeeded" || decision.capacityState !== "released")
+    throw new AgentTeamStateError("stopped", "Final history requires its exact successful producing native review");
+  if (context.branch.state === null || context.branch.state.failure !== null || context.branch.state.stop !== null)
+    throw new AgentTeamStateError("stopped", "Final history is fenced by its exact branch failure or Stop");
+  requireFanoutReviewVisitAuthority(db, context);
+  const committed = requireCommittedFanoutReceiptBase(db, context, verification);
+  return { context, committed, verification };
+}
+function fanoutFinalSourceManifest(db: DbQueryConnection, context: FanoutReviewOwnership, receipt: FanoutReviewReceipt) {
+  if (receipt.kind !== "fork-reserved" && receipt.kind !== "controller-return")
+    throw new AgentTeamStateError("conflict", "Final source manifest requires the exact original successful owner");
+  const hashes = getAgentTeamFanoutReviewHashes(receipt);
+  const native = fanoutArrivalNativeSources(db, context);
+  return completeAgentTeamFanoutFinalSourceManifest({
+    version: 1,
+    owner: receipt.kind === "fork-reserved" ? {
+      kind: "fork", forkReviewDecisionId: context.reviewDecision.id,
+      forkReceiptAuthorityHash: hashes.authorityHash, forkReceiptPayloadHash: hashes.payloadHash,
+      membershipHash: receipt.membershipHash,
+    } : {
+      kind: "prefix", ownerReviewDecisionId: context.reviewDecision.id,
+      ownerReceiptAuthorityHash: hashes.authorityHash, ownerReceiptPayloadHash: hashes.payloadHash,
+    },
+    prefixSource: {
+      sourceStageDecisionId: context.stage.id, sourceTaskId: context.sourceTask.id,
+      sourceInputId: context.result.inputId, sourceResultId: context.result.id,
+      sourceQueuedMessageId: context.chain.input.queuedMessageId, sourceExecutionId: context.chain.execution.id,
+      taskGeneration: context.result.taskGeneration, requestGeneration: context.result.requestGeneration,
+      rawReviewSourceHash: context.reviewDecision.sourceHash!, verificationSourceHash: receipt.verificationSourceHash,
+      ...native, reviewNativeSource: { ...native.reviewNativeSource,
+        successfulSettlementProofHash: fanoutProducingReviewProof(context, receipt) },
+    },
+  });
+}
+function fanoutPrefixSettledArrival(db: DbQueryConnection, context: FanoutReviewOwnership,
+  receipt: Extract<FanoutReviewReceipt, { kind: "controller-return" }>) {
+  const branch = context.branch.state;
+  const nodeId = context.stage.targetNodeId;
+  if (branch === null || branch.failure !== null || branch.stop !== null || branch.phase !== "open" ||
+    branch.currentVisitDecisionId !== context.stage.id || nodeId === null || context.selected.length !== 1 ||
+    context.selected[0]?.edgeId !== receipt.edgeId || context.selected[0].target.kind !== "controller")
+    throw new AgentTeamStateError("conflict", "Final prefix lost its exact compiled controller return");
+  const native = fanoutArrivalNativeSources(db, context);
+  return {
+    branchRootDecisionId: context.root.id, branchEpoch: branch.branchCancelEpoch,
+    currentVisitDecisionId: context.stage.id, nodeId, roleId: context.stage.targetRoleId,
+    rawResultId: context.result.id, rawInputId: context.result.inputId,
+    verdict: "accepted" as const, businessOutcome: receipt.trigger, selectedReturnEdgeId: receipt.edgeId,
+    arrivalReceiptHash: getAgentTeamFanoutReviewHashes(receipt).authorityHash,
+    ...native, reviewNativeSource: { ...native.reviewNativeSource,
+      successfulSettlementProofHash: fanoutProducingReviewProof(context, receipt) },
+  };
+}
+function reconstructFanoutFinalEnvelope(db: DbQueryConnection, scopeId: string, ownerReviewDecisionId: string): FanoutFinalEnvelope {
+  const { context: owner, committed } = requireFanoutHistoricalReviewRows(db, ownerReviewDecisionId);
+  const receipt = committed.receipt;
+  const { scope } = owner;
+  if (scope.id !== scopeId || !["blocked", "finalizing"].includes(scope.phase) ||
+    scope.fanoutState === null || scope.fanoutState.aggregateFailure !== null || scope.fanoutState.closeWorkIntent !== null)
+    throw new AgentTeamStateError("stopped", "Successful final snapshot is fenced by scope or aggregate failure");
+  const businessSpecificationHash = hashAgentTeamGraphPayload({
+    stageDecisionId: owner.canonical.id, taskId: owner.canonicalTask.id, prompt: owner.canonicalTask.prompt,
+  });
+  const common = { version: 1 as const, businessSpecificationRootDecisionId: owner.canonical.id, businessSpecificationHash };
+  let settledSnapshot: ReturnType<typeof completeAgentTeamFanoutFinalSnapshot>;
+  if (receipt.kind === "fork-reserved") {
+    const { state } = requireFanoutLedger(db, owner);
+    const members = receipt.members.map((member) => {
+      const root = getDecision(db, member.branchRootDecisionId);
+      const branch = parseAgentTeamFanoutBranchMetadata(root);
+      if (branch.state?.phase !== "settled" || branch.state.failure !== null || branch.state.stop !== null ||
+        branch.state.arrival === null || branch.state.arrival.successfulReviewSettlementProofHash === null ||
+        branch.provenance.kind !== "fork-member" || branch.provenance.forkReviewDecisionId !== ownerReviewDecisionId ||
+        branch.provenance.membershipHash !== receipt.membershipHash || branch.provenance.ordinal !== member.ordinal)
+        throw new AgentTeamStateError("stopped", "Final snapshot waits for every exact successful settled member");
+      const fact = branch.state.arrival.fact;
+      const { context, committed: verified } = requireFanoutHistoricalReviewRows(db, fact.reviewNativeSource.reviewDecisionId);
+      validateFanoutMemberConsumedReview(db, context, receipt, state);
+      if (verified.receipt.kind !== "branch-arrived")
+        throw new AgentTeamStateError("conflict", "Final member has no immutable arrival receipt");
+      validateCommittedFanoutMemberArrival(db, context, verified.receipt, receipt);
+      if (context.root.id !== member.branchRootDecisionId || context.stage.id !== branch.state.currentVisitDecisionId ||
+        branch.state.arrival.successfulReviewSettlementProofHash !== fanoutMemberSuccessfulSettlementProof(context, verified.receipt))
+        throw new AgentTeamStateError("conflict", "Final member native settlement differs from frozen branch authority");
+      return { ...fact, ordinal: member.ordinal, reviewNativeSource: { ...fact.reviewNativeSource,
+        successfulSettlementProofHash: branch.state.arrival.successfulReviewSettlementProofHash } };
+    });
+    settledSnapshot = completeAgentTeamFanoutFinalSnapshot({ ...common, kind: "fork", forkReviewDecisionId: ownerReviewDecisionId,
+      membershipHash: receipt.membershipHash, members });
+  } else if (receipt.kind === "controller-return") {
+    settledSnapshot = completeAgentTeamFanoutFinalSnapshot({ ...common, kind: "prefix", ownerReviewDecisionId,
+      source: fanoutPrefixSettledArrival(db, owner, receipt) });
+  } else throw new AgentTeamStateError("stopped", "Exhausted or rework-producing review cannot authorize a successful final");
+  return completeAgentTeamFanoutFinalEnvelope({ version: 2, settledSnapshot,
+    sourceManifest: fanoutFinalSourceManifest(db, owner, receipt) });
+}
+function fanoutFinalOwnerId(envelope: FanoutFinalEnvelope): string {
+  const owner = envelope.sourceManifest.owner;
+  return owner.kind === "fork" ? owner.forkReviewDecisionId : owner.ownerReviewDecisionId;
+}
+function fanoutFinalResultIds(envelope: FanoutFinalEnvelope): string[] {
+  const snapshot = envelope.settledSnapshot;
+  return [...new Set([envelope.sourceManifest.prefixSource.sourceResultId,
+    ...(snapshot.kind === "fork" ? snapshot.members.map((member) => member.rawResultId) : [snapshot.source.rawResultId])])].sort();
+}
+function requireFanoutFinalDecision(db: DbQueryConnection, decision: Decision, now: number) {
+  const context = requireScopeWork(db, decision.scopeId, now, true);
+  const { scope, request, compiled, definition } = context;
+  const lease = parseAgentTeamFanoutAdmissionLease(decision.admissionLease);
+  const intent = lease.intent;
+  if (compiled.version !== "controller-fanout-v1" || intent.kind !== "final" || decision.kind !== "finalize" ||
+    decision.targetKind !== "control" || !["reserved", "bound"].includes(decision.state) || scope.phase !== "finalizing" ||
+    scope.fanoutState === null || scope.fanoutState.aggregateFailure !== null || scope.fanoutState.closeWorkIntent !== null ||
+    decision.cancelEpoch !== scope.cancelEpoch || decision.requestGeneration !== scope.requestGeneration ||
+    decision.ownerGeneration !== scope.ownerGeneration || decision.graphHash !== scope.graphHash ||
+    decision.waitEpoch !== scope.waitEpoch || intent.chiefEpoch !== scope.waitEpoch ||
+    decision.targetTaskId !== scope.ownerTaskId || decision.targetThreadId !== scope.controlThreadId ||
+    decision.targetTaskGeneration !== scope.ownerGeneration || decision.targetRoleId !== compiled.controller.roleId ||
+    decision.targetRoleHash !== targetRoleHash(context, compiled.controller.roleId) ||
+    decision.payloadHash !== hashAgentTeamGraphPayload(decision.input) || intent.payloadHash !== decision.payloadHash ||
+    intent.decisionId !== decision.id || intent.queuedMessageId !== decision.targetQueuedMessageId ||
+    decision.targetQueuedMessageId === null || decision.readyOrdinal !== lease.binding.readyOrdinal)
+    throw new AgentTeamStateError("conflict", "Final decision differs from its exact scope/intent/accepted chief");
+  const envelope = parseAgentTeamFanoutFinalEnvelope(intent.snapshot);
+  if (decision.sourceHash !== envelope.snapshotHash || intent.ownerSourceHash !== envelope.snapshotHash ||
+    hashAgentTeamGraphPayload(reconstructFanoutFinalEnvelope(db, scope.id, fanoutFinalOwnerId(envelope))) !== hashAgentTeamGraphPayload(envelope))
+    throw new AgentTeamStateError("conflict", "Final intent source manifest or settled membership changed");
+  const priorRows = db.select({ id: agentTeamGraphDecisions.id }).from(agentTeamGraphDecisions)
+    .where(and(eq(agentTeamGraphDecisions.scopeId, scope.id), eq(agentTeamGraphDecisions.targetInputId, intent.currentChiefInputId)))
+    .limit(2).all();
+  if (priorRows.length !== 1) throw new AgentTeamStateError("conflict", "Final intent has no unique actual preceding review");
+  const prior = requireFanoutHistoricalReviewRows(db, priorRows[0]!.id);
+  const expectedProof = prior.committed.receipt.kind === "branch-arrived"
+    ? fanoutMemberSuccessfulSettlementProof(prior.context, prior.committed.receipt)
+    : fanoutProducingReviewProof(prior.context, prior.committed.receipt);
+  if (prior.context.review.id !== intent.currentChiefInputId || prior.context.result.id !== intent.currentChiefResultId ||
+    decision.sourceResultId !== prior.context.result.id || decision.sourceInputId !== prior.context.review.id ||
+    decision.verifierInputId !== prior.context.review.id || decision.waitEpoch !== prior.context.reviewDecision.waitEpoch + 1 ||
+    intent.currentChiefSourceProofHash !== expectedProof)
+    throw new AgentTeamStateError("conflict", "Final activation lost its exact successful preceding chief input");
+  const execution = getAgentTeamExecutionByThread(db, scope.controlThreadId);
+  const role = definition.roles.find((entry) => entry.id === compiled.controller.roleId);
+  if (execution === null || role === undefined || execution.id !== prior.context.reviewExecution.id ||
+    execution.taskId !== scope.ownerTaskId || execution.taskGeneration !== scope.ownerGeneration ||
+    execution.requestGeneration !== scope.requestGeneration || execution.stopRequestedAt !== null ||
+    lease.binding.executionId !== execution.id ||
+    (decision.targetInputId === null ? scope.currentControlInputId !== intent.currentChiefInputId || lease.binding.inputId !== null || lease.binding.queuedMessageId !== null
+      : scope.currentControlInputId !== decision.targetInputId || lease.binding.inputId !== decision.targetInputId ||
+        lease.binding.queuedMessageId !== decision.targetQueuedMessageId))
+    throw new AgentTeamStateError("stopped", "Final activation must reuse the exact accepted chief execution and current input");
+  const owner = envelope.sourceManifest.owner;
+  const ownerId = owner.kind === "fork" ? owner.forkReviewDecisionId : owner.ownerReviewDecisionId;
+  const ownerHashes = getAgentTeamFanoutReviewHashes(getDecision(db, ownerId).reviewFanoutDisposition);
+  const state = parseAgentTeamFanoutScopeState(scope.fanoutState, "controller-fanout-v1");
+  const token = state.tokens.find((entry) => entry.spec.tokenKey === intent.tokenKey);
+  const specs = ownerHashes.receipt.kind === "fork-reserved" ? ownerHashes.receipt.tokenSpecs
+    : ownerHashes.receipt.kind === "controller-return" ? [ownerHashes.receipt.tokenSpec] : [];
+  if (token?.spec.kind !== "final" || token.spec.scopeCancelEpoch !== scope.cancelEpoch ||
+    scope.controlTurnCount !== scope.waitEpoch - (token.state === "reserved" ? 1 : 0) ||
+    !specs.some((spec) => hashAgentTeamGraphPayload(spec) === hashAgentTeamGraphPayload(token.spec)) ||
+    (token.state === "reserved" ? decision.targetInputId === null
+      ? token.binding?.kind !== "decision" || token.binding.controlDecisionId !== decision.id
+      : token.binding?.kind !== "input" || token.binding.controlDecisionId !== decision.id ||
+        token.binding.inputId !== decision.targetInputId || token.binding.queuedMessageId !== decision.targetQueuedMessageId
+      : token.state !== "consumed" || lease.admission === null || token.admission.kind !== "control" ||
+        token.admission.controlDecisionId !== decision.id || token.admission.inputId !== decision.targetInputId ||
+        token.admission.queuedMessageId !== decision.targetQueuedMessageId || token.admission.executionId !== execution.id ||
+        hashAgentTeamGraphPayload(token.admission) !== hashAgentTeamGraphPayload(lease.admission)))
+    throw new AgentTeamStateError("conflict", "Final activation has no exact original protected final token");
+  const accountBinding = requireAgentTeamRoleAccountBinding(db, { request, roleId: role.id, threadId: scope.controlThreadId });
+  if (accountBinding === null) throw new AgentTeamStateError("stopped", "Final accepted chief account is unavailable");
+  const launch = db.select().from(agentTeamChatLaunches).where(eq(agentTeamChatLaunches.requestId, request.id)).get();
+  return { ...context, decision, result: prior.context.result, input: prior.context.chain.input,
+    stage: prior.context.stage, execution, role, accountBinding, envelope,
+    previousControlInputId: intent.currentChiefInputId, queuedMessageId: decision.targetQueuedMessageId,
+    environmentId: scope.originEnvironmentId, hostId: scope.originHostId,
+    serviceTier: launch?.entryServiceTier ?? "default", clientLanguage: launch?.clientLanguage ?? null,
+    instructions: controlInstructions(context) };
+}
+
+function reserveFanoutFinalInTransaction(tx: DbTransaction, current: FanoutReviewOwnership,
+  receipt: FanoutReviewReceipt, now: number): Decision | null {
+  const { scope } = current;
+  if (scope.phase === "finalizing") {
+    const existing = tx.select().from(agentTeamGraphDecisions).where(and(
+      eq(agentTeamGraphDecisions.scopeId, scope.id), eq(agentTeamGraphDecisions.kind, "finalize"),
+      eq(agentTeamGraphDecisions.cancelEpoch, scope.cancelEpoch),
+    )).limit(2).all();
+    if (existing.length !== 1) throw new AgentTeamStateError("conflict", "Finalizing scope lost its unique frozen final decision");
+    requireFanoutFinalDecision(tx, existing[0]!, now);
+    return existing[0]!;
+  }
+  if (scope.phase !== "blocked" || scope.fanoutState === null ||
+    scope.fanoutState.aggregateFailure !== null || scope.fanoutState.closeWorkIntent !== null ||
+    scope.currentControlInputId !== current.review.id || current.reviewRun.state !== "succeeded" ||
+    current.reviewDecision.capacityState !== "released" ||
+    !threadQuiescent(tx, scope.controlThreadId, undefined, current.review.id)) return null;
+  const ownerId = scope.fanoutState.forkReviewDecisionId ?? current.reviewDecision.id;
+  let envelope: FanoutFinalEnvelope;
+  try { envelope = reconstructFanoutFinalEnvelope(tx, scope.id, ownerId); }
+  catch (error) {
+    if (error instanceof AgentTeamStateError && error.code === "stopped") return null;
+    throw error;
+  }
+  const { state } = requireFanoutLedger(tx, current);
+  const token = state.tokens.find((entry) => entry.spec.kind === "final" &&
+    (entry.spec.owner.kind === "fork" ? entry.spec.owner.forkReviewDecisionId : entry.spec.owner.ownerReviewDecisionId) === ownerId);
+  if (token?.state !== "reserved" || token.binding !== null || token.spec.kind !== "final")
+    throw new AgentTeamStateError("conflict", "Successful final has no unused exact protected final hold");
+  const id = "team_graph_decision_" + nanoid();
+  const queuedMessageId = createQueuedThreadMessageId();
+  try { requireControllerFinalQuiescence(tx, scope, { id, targetQueuedMessageId: queuedMessageId }); }
+  catch (error) {
+    if (error instanceof AgentTeamStateError && error.code === "stopped") return null;
+    throw error;
+  }
+  const proof = receipt.kind === "branch-arrived" ? fanoutMemberSuccessfulSettlementProof(current, receipt)
+    : fanoutProducingReviewProof(current, receipt);
+  const input = [{ type: "text" as const, text:
+    "Produce the final answer for the original business specification. Read the exact frozen final source context and all its paginated managed_results before reporting. This is the only finalization input; do not dispatch or delegate new work.", mentions: [] }];
+  const ordinal = state.nextReadyOrdinal;
+  const intent = {
+    kind: "final" as const, decisionId: id, queuedMessageId, payloadHash: hashAgentTeamGraphPayload(input),
+    ownerSourceHash: envelope.snapshotHash, readyOrdinal: ordinal, chiefEpoch: scope.waitEpoch + 1,
+    tokenKey: token.spec.tokenKey, snapshot: envelope, currentChiefSourceProofHash: proof,
+    currentChiefInputId: current.review.id, currentChiefResultId: current.result.id,
+  };
+  const lease = parseAgentTeamFanoutAdmissionLease({ version: 1, intent,
+    intentHash: hashAgentTeamFanoutActivationIntent(intent), binding: {
+      inputId: null, queuedMessageId: null, executionId: current.reviewExecution.id, readyOrdinal: ordinal,
+    }, admission: null, stop: null });
+  tx.insert(agentTeamGraphDecisions).values({
+    id, scopeId: scope.id, decisionKey: JSON.stringify(["fanout-final-v2", ownerId, envelope.snapshotHash]),
+    kind: "finalize", targetKind: "control", state: "reserved", capacityState: "dormant",
+    requestGeneration: scope.requestGeneration, ownerGeneration: scope.ownerGeneration, waitEpoch: scope.waitEpoch + 1,
+    cancelEpoch: scope.cancelEpoch, graphHash: scope.graphHash, sourceInputId: current.review.id,
+    sourceResultId: current.result.id, verifierInputId: current.review.id, edgeId: null,
+    sourceHash: envelope.snapshotHash, targetNodeId: null,
+    targetRoleId: current.compiled.controller.roleId, targetRoleHash: targetRoleHash(current, current.compiled.controller.roleId),
+    targetTaskId: scope.ownerTaskId, targetTaskGeneration: scope.ownerGeneration, targetThreadId: scope.controlThreadId,
+    targetQueuedMessageId: queuedMessageId, targetInputId: null, input, payloadHash: intent.payloadHash,
+    readyOrdinal: ordinal, admissionLease: lease, createdAt: now, updatedAt: now,
+  }).run();
+  const next = parseAgentTeamFanoutScopeState({ ...state, revision: state.revision + 1,
+    nextReadyOrdinal: ordinal + 1, tokens: state.tokens.map((entry) => entry.spec.tokenKey === token.spec.tokenKey
+      ? { spec: entry.spec, state: "reserved", binding: { kind: "decision", controlDecisionId: id } } : entry),
+  }, "controller-fanout-v1");
+  const changed = tx.update(agentTeamGraphScopes).set({ phase: "finalizing", waitEpoch: scope.waitEpoch + 1,
+    fanoutState: next, updatedAt: now }).where(and(
+      eq(agentTeamGraphScopes.id, scope.id), eq(agentTeamGraphScopes.phase, "blocked"),
+      eq(agentTeamGraphScopes.currentControlInputId, current.review.id), eq(agentTeamGraphScopes.waitEpoch, scope.waitEpoch),
+      eq(agentTeamGraphScopes.cancelEpoch, scope.cancelEpoch), eq(agentTeamGraphScopes.controlTurnCount, scope.controlTurnCount),
+      sql`${agentTeamGraphScopes.fanoutState} = ${JSON.stringify(scope.fanoutState)}`,
+  )).run().changes;
+  if (changed !== 1) throw new AgentTeamStateError("conflict", "Final reservation lost exact current chief and protected-token scope CAS");
+  return getDecision(tx, id);
+}
+function bindFanoutFinalLeaseInTransaction(tx: DbTransaction, decision: Decision,
+  input: typeof agentTeamManagedInputs.$inferSelect, now: number,
+  context: ReturnType<typeof requireFanoutFinalDecision>): void {
+  const lease = parseAgentTeamFanoutAdmissionLease(decision.admissionLease);
+  if (hashAgentTeamGraphPayload(decision.admissionLease) !== hashAgentTeamGraphPayload(context.decision.admissionLease))
+    throw new AgentTeamStateError("conflict", "Final bind changed its validated reserved lease");
+  const state = parseAgentTeamFanoutScopeState(context.scope.fanoutState, "controller-fanout-v1");
+  if (lease.intent.kind !== "final" || lease.binding.inputId !== null || lease.binding.queuedMessageId !== null ||
+    lease.admission !== null || decision.targetInputId !== input.id || input.executionId !== context.execution.id)
+    throw new AgentTeamStateError("conflict", "Final lease binding differs from its reserved immutable snapshot");
+  const nextLease = parseAgentTeamFanoutAdmissionLease({ ...lease,
+    binding: { ...lease.binding, inputId: input.id, queuedMessageId: input.queuedMessageId } });
+  const linked = tx.update(agentTeamGraphDecisions).set({ admissionLease: nextLease, updatedAt: now }).where(and(
+    eq(agentTeamGraphDecisions.id, decision.id), eq(agentTeamGraphDecisions.targetInputId, input.id),
+    sql`${agentTeamGraphDecisions.admissionLease} = ${JSON.stringify(decision.admissionLease)}`,
+  )).run().changes;
+  const tokenKey = lease.intent.tokenKey;
+  const next = parseAgentTeamFanoutScopeState({ ...state, revision: state.revision + 1,
+    tokens: state.tokens.map((entry) => entry.spec.tokenKey === tokenKey
+      ? { spec: entry.spec, state: "reserved", binding: { kind: "input", controlDecisionId: decision.id,
+        inputId: input.id, queuedMessageId: input.queuedMessageId } } : entry),
+  }, "controller-fanout-v1");
+  const changed = tx.update(agentTeamGraphScopes).set({ fanoutState: next, updatedAt: now }).where(and(
+    eq(agentTeamGraphScopes.id, context.scope.id), eq(agentTeamGraphScopes.currentControlInputId, input.id),
+    eq(agentTeamGraphScopes.waitEpoch, decision.waitEpoch), eq(agentTeamGraphScopes.cancelEpoch, decision.cancelEpoch),
+    sql`${agentTeamGraphScopes.fanoutState} = ${JSON.stringify(context.scope.fanoutState)}`,
+  )).run().changes;
+  if (linked !== 1 || changed !== 1) throw new AgentTeamStateError("conflict", "Final bind lost exact lease/token/current-input CAS");
+}
+
+export function getAgentTeamControllerFinalSourceContext(db: DbQueryConnection, inputId: string) {
+  const purpose = getAgentTeamGraphInputDisposition(db, inputId);
+  if (purpose?.kind !== "controller-finalize") return null;
+  const root = requireAgentTeamControllerScopeContext(db, purpose.scopeId);
+  if (root.compiled.version !== "controller-fanout-v1") return null;
+  const decision = getDecision(db, purpose.decisionId);
+  const context = requireFanoutFinalDecision(db, decision, Date.now());
+  const input = getAgentTeamManagedInput(db, inputId);
+  const run = input === null ? undefined : db.select().from(queuedTaskRuns)
+    .where(eq(queuedTaskRuns.queuedMessageId, input.queuedMessageId)).get();
+  const thread = getThread(db, context.scope.controlThreadId);
+  const lease = parseAgentTeamFanoutAdmissionLease(decision.admissionLease);
+  if (input === null || input.id !== context.scope.currentControlInputId || input.id !== decision.targetInputId ||
+    input.executionId !== context.execution.id || input.kind !== "initial" || input.taskGeneration !== context.scope.ownerGeneration ||
+    input.requestGeneration !== context.scope.requestGeneration || run === undefined || run.state !== "running" ||
+    run.requestId === null || run.turnId === null || run.providerId === null || run.originalRequestId === null ||
+    thread === null || thread.status !== "active" || thread.providerId !== run.providerId || thread.providerSessionId !== run.providerSessionId ||
+    decision.capacityState !== "held" || lease.admission?.kind !== "control" ||
+    lease.admission.originalRequestId !== run.originalRequestId || lease.admission.providerId !== run.providerId ||
+    lease.admission.providerSessionId !== run.providerSessionId)
+    throw new AgentTeamStateError("stopped", "Final sources require the exact current admitted final native input");
+  requireGraphInputLeaf(db, input.id, input.executionId);
+  const owner = requireFanoutHistoricalReviewRows(db, fanoutFinalOwnerId(context.envelope)).context;
+  return {
+    kind: "controller-finalize" as const, scopeId: context.scope.id, compilerVersion: "controller-fanout-v1" as const,
+    finalDecisionId: decision.id, finalInputId: input.id,
+    canonicalSpecification: { stageDecisionId: owner.canonical.id, taskId: owner.canonicalTask.id,
+      prompt: owner.canonicalTask.prompt, businessSpecificationHash: context.envelope.settledSnapshot.businessSpecificationHash },
+    snapshot: context.envelope, sourceResultIds: fanoutFinalResultIds(context.envelope),
+  };
+}
+export function listAgentTeamControllerFinalSourceResults(db: DbQueryConnection,
+  args: { inputId: string; afterResultId?: string; limit: number }) {
+  if (!Number.isSafeInteger(args.limit) || args.limit < 1 || args.limit > 100)
+    throw new AgentTeamStateError("invalid", "Final source result limit is invalid");
+  const context = getAgentTeamControllerFinalSourceContext(db, args.inputId);
+  if (context === null) return [];
+  if (args.afterResultId !== undefined && !context.sourceResultIds.includes(args.afterResultId))
+    throw new AgentTeamStateError("invalid", "Final source cursor is outside frozen membership");
+  return db.select().from(agentTeamTaskResults).where(and(
+    inArray(agentTeamTaskResults.id, context.sourceResultIds),
+    args.afterResultId === undefined ? undefined : gt(agentTeamTaskResults.id, args.afterResultId),
+  )).orderBy(agentTeamTaskResults.id).limit(args.limit).all();
+}
+
+function fanoutReworkTargetProjection(db: DbQueryConnection, decision: Decision) {
+  const task = getAgentTeamTask(db, decision.targetTaskId);
+  if (task === null || decision.kind !== "result-edge" || decision.targetKind !== "stage" ||
+    decision.targetQueuedMessageId === null || task.generation !== decision.targetTaskGeneration ||
+    task.roleId !== decision.targetRoleId || decision.payloadHash !== hashAgentTeamGraphPayload(decision.input) ||
+    decision.payloadHash !== hashAgentTeamGraphPayload([{ type: "text", text: task.prompt, mentions: [] }]))
+    throw new AgentTeamStateError("conflict", "Rework target differs from its actual immutable task payload");
+  return {
+    decisionId: decision.id, decisionKey: decision.decisionKey, graphHash: decision.graphHash,
+    scopeId: decision.scopeId, requestGeneration: decision.requestGeneration,
+    ownerGeneration: decision.ownerGeneration, cancelEpoch: decision.cancelEpoch,
+    sourceInputId: decision.sourceInputId, sourceResultId: decision.sourceResultId, verifierInputId: decision.verifierInputId,
+    edgeId: decision.edgeId, nodeId: decision.targetNodeId, roleId: decision.targetRoleId, roleHash: decision.targetRoleHash,
+    taskId: task.id, taskGeneration: task.generation, taskRequestId: task.requestId, parentTaskId: task.parentTaskId,
+    threadId: decision.targetThreadId, queuedMessageId: decision.targetQueuedMessageId,
+    payloadHash: decision.payloadHash, branchRootDecisionId: decision.branchRootDecisionId,
+    branchProvenance: decision.branchProvenance,
+  };
+}
+function fanoutReworkVerificationHash(baseHash: string, edgeId: string, nextReworkOrdinal: number,
+  target: ReturnType<typeof fanoutReworkTargetProjection>): string {
+  return hashAgentTeamGraphPayload({ domain: "agent-team-fanout-rework-verification", version: 1,
+    baseVerificationSourceHash: baseHash, edgeId, nextReworkOrdinal, target });
+}
+function fanoutBranchReworkLineage(db: DbQueryConnection, context: FanoutReviewOwnership) {
+  const { receipts } = requireFanoutLedger(db, context);
+  const reworks = [...receipts.values()].filter((item) => item.receipt.kind === "rework-reserved" &&
+    item.receipt.sourceBranchRootDecisionId === context.root.id);
+  const inherited = context.branch.provenance.inheritedPrefixReworks;
+  const visited = new Set<string>();
+  const visits = [context.root.id];
+  let current = context.root.id;
+  for (let count = 0; count <= context.definition.execution.graph.limits.maxReworksPerBranch; count++) {
+    const next = reworks.filter((item) => item.receipt.sourceStageDecisionId === current);
+    if (next.length > 1) throw new AgentTeamStateError("conflict", "Rework source has multiple committed successors");
+    const item = next[0];
+    if (item === undefined) break;
+    if (item.receipt.kind !== "rework-reserved" || visited.has(item.review.id))
+      throw new AgentTeamStateError("conflict", "Rework lineage repeats a committed business transition");
+    const receipt = item.receipt;
+    const target = getDecision(db, receipt.targetDecisionId);
+    const projection = fanoutReworkTargetProjection(db, target);
+    const source = getDecision(db, current);
+    const route = context.compiled.rework.routes.find((entry) => entry.sourceNodeId === source.targetNodeId);
+    if (route?.edgeId !== receipt.edgeId || receipt.nextReworkOrdinal !== inherited + visited.size + 1 ||
+      projection.scopeId !== context.scope.id || projection.graphHash !== context.scope.graphHash ||
+      projection.requestGeneration !== context.scope.requestGeneration || projection.ownerGeneration !== context.scope.ownerGeneration ||
+      projection.cancelEpoch !== context.scope.cancelEpoch || projection.branchRootDecisionId !== context.root.id ||
+      projection.sourceInputId !== receipt.verifierInputId || projection.verifierInputId !== receipt.verifierInputId ||
+      projection.sourceResultId !== receipt.sourceResultId || projection.edgeId !== receipt.edgeId ||
+      projection.nodeId !== source.targetNodeId || projection.roleId !== source.targetRoleId ||
+      projection.roleHash !== targetRoleHash(context, source.targetRoleId) ||
+      projection.taskRequestId !== context.request.id || projection.parentTaskId !== context.scope.ownerTaskId ||
+      hashAgentTeamGraphPayload(projection.branchProvenance) !== hashAgentTeamGraphPayload(source.branchProvenance) ||
+      target.sourceHash !== item.payloadHash || receipt.tokenSpec.kind !== "review" ||
+      receipt.tokenSpec.stageDecisionId !== target.id || receipt.tokenSpec.branchRootDecisionId !== context.root.id ||
+      receipt.tokenSpec.owner.kind !== "prefix" || receipt.tokenSpec.owner.ownerReviewDecisionId !== item.review.id ||
+      receipt.tokenSpec.sourceReceiptHash !== item.authorityHash)
+      throw new AgentTeamStateError("conflict", "Rework lineage differs from its compiled route and immutable owned receipt");
+    visited.add(item.review.id); current = target.id; visits.push(current);
+  }
+  if (visited.size !== reworks.length || current !== context.branch.state?.currentVisitDecisionId)
+    throw new AgentTeamStateError("conflict", "Branch current visit differs from complete committed rework lineage");
+  return { inherited, committed: visited.size, visits };
+}
+function requireFanoutReviewVisitAuthority(db: DbQueryConnection, context: FanoutReviewOwnership): void {
+  const lineage = fanoutBranchReworkLineage(db, context);
+  if (!lineage.visits.includes(context.stage.id))
+    throw new AgentTeamStateError("conflict", "Review source is outside its complete immutable branch visits");
+  if (context.result.verdict === "unverified" && context.branch.state?.currentVisitDecisionId !== context.stage.id)
+    throw new AgentTeamStateError("stopped", "Only the exact current branch visit may publish a new verdict");
+}
+function recordFanoutReworkInTransaction(tx: DbTransaction, context: FanoutReviewOwnership,
+  args: ControllerVerificationArgs): void {
+  const { scope, compiled, definition, review, reviewDecision, result, root, stage } = context;
+  const { state, receipts } = requireFanoutLedger(tx, context);
+  const lineage = fanoutBranchReworkLineage(tx, context);
+  const route = compiled.rework.routes.find((entry) => entry.sourceNodeId === stage.targetNodeId);
+  if (route?.edgeId === null || route === undefined)
+    throw new AgentTeamStateError("conflict", "Configured rework producer requires its exact compiled self route");
+  const edgeId = route.edgeId;
+  const nextReworkOrdinal = lineage.inherited + lineage.committed + 1;
+  const limits = definition.execution.graph.limits;
+  const reasons: Extract<AgentTeamFanoutReceiptDraft, { kind: "exhausted"; verdict: "rejected"; edgeId: string }>["exhaustion"]["reasons"] = [];
+  if (nextReworkOrdinal > limits.maxReworksPerBranch) reasons.push("reworks-per-branch");
+  if (scope.transitionCount + 1 > limits.maxTransitions) reasons.push("transitions");
+  const traversals = [...receipts.values()].flatMap((entry) => entry.receipt.charges.edgeTraversals)
+    .filter((entry) => entry.edgeId === edgeId).reduce((sum, entry) => sum + entry.units, 0);
+  if (traversals + 1 > limits.maxTraversalsPerEdge) reasons.push("traversals-per-edge");
+  const visits = tx.select({ value: count() }).from(agentTeamGraphDecisions).where(and(
+    eq(agentTeamGraphDecisions.scopeId, scope.id), eq(agentTeamGraphDecisions.targetKind, "stage"),
+    eq(agentTeamGraphDecisions.targetNodeId, stage.targetNodeId!),
+  )).get()!.value;
+  if (visits + 1 > limits.maxVisitsPerNode) reasons.push("visits-per-node");
+  const tasks = tx.select({ value: count() }).from(agentTeamTasks).where(eq(agentTeamTasks.requestId, context.request.id)).get()!.value;
+  if (tasks + 1 > definition.limits.maxTasks) reasons.push("tasks");
+  if (scope.controlTurnCount + state.tokens.filter((entry) => entry.state === "reserved").length + 1 > limits.maxControlTurns)
+    reasons.push("control-turns");
+  const now = Date.now();
+  const common = {
+    version: 1 as const, sourceStageDecisionId: stage.id, sourceResultId: result.id, sourceInputId: result.inputId,
+    verifierInputId: review.id, originalBusinessRootDecisionId: context.canonical.id,
+    sourceBranchRootDecisionId: root.id, sourceBranchEpoch: context.branch.state!.branchCancelEpoch,
+    verificationSourceHash: context.verificationSourceHash, decidedAt: now,
+  };
+  let receipt: FanoutReviewReceipt;
+  let nextVisit: string | null = null;
+  if (reasons.length > 0) {
+    receipt = completeAgentTeamFanoutReviewDisposition({ ...common, kind: "exhausted", verdict: "rejected", edgeId,
+      exhaustion: { kind: "budgets", reasons }, charges: { transitions: 0, tasks: 0, controlHolds: 0, edgeTraversals: [], nodeVisits: [] } });
+  } else {
+    const role = definition.roles.find((entry) => entry.id === stage.targetRoleId);
+    if (role === undefined) throw new AgentTeamStateError("conflict", "Rework role disappeared from accepted definition");
+    requireAgentTeamRoleAccountBinding(tx, { request: context.request, roleId: role.id });
+    const prompt = `Rework rejected report ${result.id} of the current branch visit. Preserve the full original business specification and immutable rejected evidence available through managed_results. Recorded review evidence: ${args.evidence.summary}`;
+    const task = tx.insert(agentTeamTasks).values({ id: "team_task_" + nanoid(), requestId: context.request.id,
+      parentTaskId: scope.ownerTaskId, roleId: role.id,
+      delegationKey: JSON.stringify(["fanout-rework-v1", reviewDecision.id, edgeId, nextReworkOrdinal]),
+      prompt, depth: 1, permissionCeiling: role.permissionMode, status: "accepted", generation: 0,
+      result: null, createdAt: now, updatedAt: now }).returning().get();
+    const input = [{ type: "text" as const, text: prompt, mentions: [] }];
+    const target = tx.insert(agentTeamGraphDecisions).values({
+      id: "team_graph_decision_" + nanoid(), scopeId: scope.id,
+      decisionKey: JSON.stringify(["fanout-rework-v1", reviewDecision.id, edgeId, nextReworkOrdinal]),
+      kind: "result-edge", targetKind: "stage", state: "reserved", capacityState: "dormant",
+      requestGeneration: scope.requestGeneration, ownerGeneration: scope.ownerGeneration, waitEpoch: scope.waitEpoch,
+      cancelEpoch: scope.cancelEpoch, graphHash: scope.graphHash, sourceInputId: review.id,
+      sourceResultId: result.id, verifierInputId: review.id, edgeId, sourceHash: context.verificationSourceHash,
+      targetNodeId: stage.targetNodeId, targetRoleId: role.id, targetRoleHash: targetRoleHash(context, role.id),
+      targetTaskId: task.id, targetTaskGeneration: 0, targetThreadId: createThreadId(),
+      targetQueuedMessageId: createQueuedThreadMessageId(), targetInputId: null,
+      input, payloadHash: hashAgentTeamGraphPayload(input), branchRootDecisionId: root.id,
+      branchProvenance: stage.branchProvenance, readyOrdinal: state.nextReadyOrdinal, createdAt: now, updatedAt: now,
+    }).returning().get();
+    const verificationSourceHash = fanoutReworkVerificationHash(context.verificationSourceHash, edgeId,
+      nextReworkOrdinal, fanoutReworkTargetProjection(tx, target));
+    receipt = completeAgentTeamFanoutReviewDisposition({ ...common, verificationSourceHash, kind: "rework-reserved", verdict: "rejected",
+      edgeId, targetDecisionId: target.id, nextReworkOrdinal,
+      tokenSpec: { tokenKey: JSON.stringify(["prefix-control-v1", reviewDecision.id, "review", target.id]),
+        owner: { kind: "prefix", ownerReviewDecisionId: reviewDecision.id }, capacity: 1,
+        membershipHash: null, scopeCancelEpoch: scope.cancelEpoch, kind: "review",
+        stageDecisionId: target.id, branchRootDecisionId: root.id, branchEpoch: common.sourceBranchEpoch },
+      charges: { transitions: 1, tasks: 1, controlHolds: 1,
+        edgeTraversals: [{ edgeId, units: 1 }], nodeVisits: [{ nodeId: stage.targetNodeId!, units: 1 }] },
+    });
+    tx.update(agentTeamGraphDecisions).set({ sourceHash: getAgentTeamFanoutReviewHashes(receipt).payloadHash })
+      .where(eq(agentTeamGraphDecisions.id, target.id)).run();
+    nextVisit = target.id;
+  }
+  const hashes = getAgentTeamFanoutReviewHashes(receipt);
+  const failure = receipt.kind === "exhausted" ? {
+    version: 1 as const, reason: "budget-exhausted" as const, sourceDecisionId: reviewDecision.id,
+    sourceInputId: review.id, sourceProofHash: hashes.payloadHash, branchRootDecisionId: root.id,
+    scopeCancelEpoch: scope.cancelEpoch, branchEpoch: common.sourceBranchEpoch, decidedAt: now,
+  } : null;
+  const tokens: AgentTeamFanoutState["tokens"] = receipt.kind === "rework-reserved"
+    ? [...state.tokens, { spec: receipt.tokenSpec, state: "reserved" as const, binding: null }].sort((a, b) =>
+      a.spec.tokenKey < b.spec.tokenKey ? -1 : a.spec.tokenKey > b.spec.tokenKey ? 1 : 0) : state.tokens;
+  const next = parseAgentTeamFanoutScopeState({ ...state, revision: state.revision + 1,
+    nextReadyOrdinal: state.nextReadyOrdinal + (nextVisit === null ? 0 : 1), tokens,
+    aggregateFailure: state.aggregateFailure ?? failure }, "controller-fanout-v1");
+  const committed = tx.update(agentTeamGraphDecisions).set({ reviewFanoutDisposition: receipt,
+    branchRootDecisionId: root.id, branchProvenance: stage.branchProvenance, updatedAt: now }).where(and(
+      eq(agentTeamGraphDecisions.id, reviewDecision.id), eq(agentTeamGraphDecisions.targetInputId, review.id),
+      isNull(agentTeamGraphDecisions.reviewFanoutDisposition), isNull(agentTeamGraphDecisions.reviewReworkDisposition),
+      isNull(agentTeamGraphDecisions.reviewAcceptedOutcomeDisposition),
+  )).run().changes;
+  const changed = tx.update(agentTeamGraphScopes).set({ phase: "blocked", fanoutState: next,
+    transitionCount: scope.transitionCount + receipt.charges.transitions, updatedAt: now }).where(and(
+      eq(agentTeamGraphScopes.id, scope.id), eq(agentTeamGraphScopes.currentControlInputId, review.id),
+      eq(agentTeamGraphScopes.phase, "active"), eq(agentTeamGraphScopes.waitEpoch, reviewDecision.waitEpoch),
+      eq(agentTeamGraphScopes.cancelEpoch, scope.cancelEpoch), eq(agentTeamGraphScopes.controlTurnCount, scope.controlTurnCount),
+      eq(agentTeamGraphScopes.transitionCount, scope.transitionCount),
+      sql`${agentTeamGraphScopes.fanoutState} = ${JSON.stringify(scope.fanoutState)}`,
+  )).run().changes;
+  const branch = context.branch.state!;
+  const advanced = tx.update(agentTeamGraphDecisions).set({ branchState: {
+    ...branch, revision: branch.revision + 1,
+    ...(nextVisit === null ? { phase: "settled" as const, failure } : { currentVisitDecisionId: nextVisit }),
+  }, updatedAt: now }).where(and(eq(agentTeamGraphDecisions.id, root.id),
+    sql`${agentTeamGraphDecisions.branchState} = ${JSON.stringify(root.branchState)}`)).run().changes;
+  if (committed !== 1 || changed !== 1 || advanced !== 1)
+    throw new AgentTeamStateError("conflict", "Rework verdict lost exact source/target/token/scope/branch CAS");
+}
+
+function hasExactReworkPendingAnchor(db: DbQueryConnection, original: FanoutReviewOwnership,
+  current: Decision, input: NonNullable<ReturnType<typeof getAgentTeamManagedInput>>): boolean {
+  const { scope } = original;
+  if (scope.phase !== "blocked" || current.waitEpoch + 1 !== scope.waitEpoch || current.capacityState !== "released") return false;
+  const fork = getAgentTeamFanoutReviewHashes(original.reviewDecision.reviewFanoutDisposition).receipt;
+  const currentReceipt = getAgentTeamFanoutReviewHashes(current.reviewFanoutDisposition);
+  const receipt = currentReceipt.receipt;
+  if (fork.kind !== "fork-reserved" || receipt.kind !== "rework-reserved") return false;
+  const state = parseAgentTeamFanoutScopeState(scope.fanoutState, "controller-fanout-v1");
+  const bound = state.tokens.filter((entry) => entry.state === "reserved" && entry.binding?.kind === "decision");
+  const token = bound[0];
+  if (bound.length !== 1 || token?.state !== "reserved" || token.spec.kind !== "review" || token.binding?.kind !== "decision") return false;
+  const ownRework = token.spec.owner.kind === "prefix" && token.spec.owner.ownerReviewDecisionId === current.id &&
+    token.spec.sourceReceiptHash === currentReceipt.authorityHash &&
+    hashAgentTeamGraphPayload(token.spec) === hashAgentTeamGraphPayload(receipt.tokenSpec);
+  if (!ownRework && !fork.tokenSpecs.some((spec) => hashAgentTeamGraphPayload(spec) === hashAgentTeamGraphPayload(token.spec))) return false;
+  const selected = getDecision(db, token.binding.controlDecisionId);
+  if (selected.scopeId !== scope.id || selected.state !== "reserved" || selected.capacityState !== "dormant" ||
+    selected.targetInputId !== null || selected.admissionLease !== null || selected.sourceResultId === null || selected.waitEpoch !== scope.waitEpoch)
+    return false;
+  const raw = loadControllerRawStageResult(db, selected.sourceResultId, Date.now());
+  const metadata = parseAgentTeamFanoutBranchMetadata(raw.stageDecision);
+  const root = getDecision(db, metadata.rootDecisionId);
+  const rootMetadata = parseAgentTeamFanoutBranchMetadata(root);
+  const provenance = metadata.provenance;
+  if (provenance.kind !== "fork-member" || provenance.forkReviewDecisionId !== original.reviewDecision.id ||
+    provenance.membershipHash !== fork.membershipHash || rootMetadata.state?.phase !== "open" ||
+    rootMetadata.state.currentVisitDecisionId !== raw.stageDecision.id || raw.result.verdict !== "unverified" ||
+    selected.sourceHash !== reviewSourceHash(raw) || selected.sourceInputId !== raw.input.id ||
+    !fork.members.some((member) => member.branchRootDecisionId === root.id && member.ordinal === provenance.ordinal) ||
+    (ownRework && (raw.stageDecision.id !== receipt.targetDecisionId || root.id !== receipt.sourceBranchRootDecisionId))) return false;
+  requireSelectedFanoutReviewToken(raw, selected, { metadata, root, rootMetadata });
+  const result = db.select().from(agentTeamTaskResults).where(eq(agentTeamTaskResults.id, receipt.sourceResultId)).get();
+  if (result?.verdict !== "rejected" || result.evidence === null || result.verifierInputId !== input.id) return false;
+  const args: ControllerVerificationArgs = { resultId: result.id, verdict: "rejected", evidence: result.evidence,
+    verifier: { kind: "managed-input", inputId: input.id } };
+  const context = collectFanoutVerificationOwnership(db, args, { scopeId: scope.id, decisionId: current.id });
+  if (context === null || context.reviewRun.state !== "succeeded" || context.review.id !== input.id ||
+    context.reviewExecution.id !== original.reviewExecution.id || !threadQuiescent(db, scope.controlThreadId, undefined, input.id)) return false;
+  requireFanoutReviewVisitAuthority(db, context);
+  validateFanoutMemberConsumedReview(db, context, fork, state);
+  const committed = requireCommittedFanoutReceiptBase(db, context, args);
+  return committed.receipt.kind === "rework-reserved" && committed.receipt.targetDecisionId === context.branch.state?.currentVisitDecisionId;
+}
+function fanoutOwnReworkAncestors(db: DbQueryConnection, scopeId: string, branchRootDecisionId: string,
+  currentVisitDecisionId: string, maxVisits: number): AgentTeamControllerStageSourceContext["ancestry"] {
+  const rows = db.select().from(agentTeamGraphDecisions).where(and(
+    eq(agentTeamGraphDecisions.scopeId, scopeId), eq(agentTeamGraphDecisions.kind, "review"),
+    eq(agentTeamGraphDecisions.branchRootDecisionId, branchRootDecisionId),
+    sql`${agentTeamGraphDecisions.reviewFanoutDisposition} IS NOT NULL`,
+  )).limit(maxVisits + 1).all();
+  if (rows.length > maxVisits) throw new AgentTeamStateError("conflict", "Rework ancestry exceeds accepted control budget");
+  const result: AgentTeamControllerStageSourceContext["ancestry"] = [];
+  let visit = currentVisitDecisionId;
+  for (let count = 0; count <= maxVisits; count++) {
+    const owners = rows.filter((row) => row.reviewFanoutDisposition?.kind === "rework-reserved" &&
+      row.reviewFanoutDisposition.targetDecisionId === visit);
+    if (owners.length === 0) return result;
+    if (owners.length !== 1) throw new AgentTeamStateError("conflict", "Rework visit has ambiguous source ancestry");
+    const owner = owners[0]!;
+    const receipt = getAgentTeamFanoutReviewHashes(owner.reviewFanoutDisposition).receipt;
+    if (receipt.kind !== "rework-reserved") throw new AgentTeamStateError("conflict", "Rework ancestry changed receipt purpose");
+    result.push({ stageDecisionId: receipt.sourceStageDecisionId, reviewDecisionId: owner.id,
+      resultId: receipt.sourceResultId, verificationSourceHash: receipt.verificationSourceHash });
+    visit = receipt.sourceStageDecisionId;
+  }
+  throw new AgentTeamStateError("conflict", "Rework ancestry repeats or exceeds its accepted bound");
+}
+
 function requireFanoutLedger(
   db: DbQueryConnection,
   context: NonNullable<ReturnType<typeof fanoutVerificationOwnership>>,
@@ -8845,6 +10657,16 @@ function requireCommittedFanoutReceipt(
   context: NonNullable<ReturnType<typeof fanoutVerificationOwnership>>,
   args: ControllerVerificationArgs,
 ) {
+  requireFanoutReviewVisitAuthority(db, context);
+  const receipt = requireCommittedFanoutReceiptBase(db, context, args);
+  if (receipt.receipt.kind === "branch-arrived") requireCommittedFanoutMemberArrival(db, context, receipt.receipt);
+  return receipt;
+}
+function requireCommittedFanoutReceiptBase(
+  db: DbQueryConnection,
+  context: NonNullable<ReturnType<typeof fanoutVerificationOwnership>>,
+  args: ControllerVerificationArgs,
+) {
   const receipt = getAgentTeamFanoutReviewHashes(
     context.reviewDecision.reviewFanoutDisposition,
   );
@@ -8855,7 +10677,7 @@ function requireCommittedFanoutReceipt(
     receipt.receipt.sourceResultId !== context.result.id ||
     receipt.receipt.sourceInputId !== context.result.inputId ||
     receipt.receipt.verifierInputId !== context.review.id ||
-    receipt.receipt.originalBusinessRootDecisionId !== context.root.id ||
+    receipt.receipt.originalBusinessRootDecisionId !== context.canonical.id ||
     receipt.receipt.sourceBranchRootDecisionId !== context.root.id ||
     receipt.receipt.sourceBranchEpoch !==
       context.branch.state?.branchCancelEpoch ||
@@ -8891,12 +10713,13 @@ function requireCommittedFanoutReceipt(
       forkReviewDecisionId: context.reviewDecision.id,
       originalBusinessRootDecisionId: context.root.id,
       selectedEdgeSetHash: context.selectedEdgeSetHash,
-      inheritedPrefixReworks: 0,
+      inheritedPrefixReworks: receipt.receipt.inheritedPrefixReworks,
       members: receipt.receipt.members,
     });
     if (
       receipt.receipt.membershipHash !== membership ||
-      receipt.receipt.selectedEdgeSetHash !== context.selectedEdgeSetHash
+      receipt.receipt.selectedEdgeSetHash !== context.selectedEdgeSetHash ||
+      receipt.receipt.inheritedPrefixReworks !== fanoutBranchReworkLineage(db, context).committed
     )
       throw new AgentTeamStateError(
         "conflict",
@@ -8942,7 +10765,7 @@ function requireCommittedFanoutReceipt(
         hashAgentTeamGraphPayload(target.input) !== member.payloadHash ||
         task.parentTaskId !== context.scope.ownerTaskId ||
         task.requestId !== context.request.id ||
-        task.generation !== member.taskGeneration ||
+        (task.generation !== member.taskGeneration && !exactRawBranchTaskCancellation(db, target, task, member.taskGeneration)) ||
         task.roleId !== member.roleId ||
         hashAgentTeamGraphPayload([
           { type: "text", text: task.prompt, mentions: [] },
@@ -8959,7 +10782,7 @@ function requireCommittedFanoutReceipt(
         branch.provenance.membershipHash !== membership ||
         branch.provenance.ordinal !== member.ordinal ||
         branch.provenance.originalBusinessRootDecisionId !== context.root.id ||
-        branch.provenance.inheritedPrefixReworks !== 0
+        branch.provenance.inheritedPrefixReworks !== receipt.receipt.inheritedPrefixReworks
       )
         throw new AgentTeamStateError(
           "conflict",
@@ -8998,7 +10821,8 @@ function recordFanoutVerificationInTransaction(
     reviewDecision.reviewFanoutDisposition !== null ||
     reviewDecision.reviewReworkDisposition !== null ||
     reviewDecision.reviewAcceptedOutcomeDisposition !== null ||
-    state.aggregateFailure !== null ||
+    (state.aggregateFailure !== null && (state.aggregateFailure.reason !== "branch-cancelled" ||
+      state.aggregateFailure.branchRootDecisionId === context.root.id)) ||
     state.closeWorkIntent !== null ||
     context.branch.state?.phase !== "open" ||
     context.branch.state.failure !== null ||
@@ -9035,7 +10859,7 @@ function recordFanoutVerificationInTransaction(
     sourceResultId: result.id,
     sourceInputId: result.inputId,
     verifierInputId: review.id,
-    originalBusinessRootDecisionId: root.id,
+    originalBusinessRootDecisionId: context.canonical.id,
     sourceBranchRootDecisionId: root.id,
     sourceBranchEpoch: context.branch.state.branchCancelEpoch,
     verificationSourceHash,
@@ -9062,11 +10886,10 @@ function recordFanoutVerificationInTransaction(
         "conflict",
         "Fanout source has no compiled rework policy",
       );
-    if (route.edgeId !== null)
-      throw new AgentTeamStateError(
-        "stopped",
-        "Configured fanout rework visit reservation requires its owned continuation unit",
-      );
+    if (route.edgeId !== null) {
+      recordFanoutReworkInTransaction(tx, context, args);
+      return;
+    }
     draft = {
       ...common,
       kind: "exhausted",
@@ -9076,6 +10899,7 @@ function recordFanoutVerificationInTransaction(
     };
   } else {
     const selected = context.selected;
+    const inheritedPrefixReworks = fanoutBranchReworkLineage(tx, context).committed;
     const fork =
       selected.length === 2 &&
       selected.every((edge) => edge.target.kind === "stage");
@@ -9089,7 +10913,8 @@ function recordFanoutVerificationInTransaction(
       );
     const taskUnits = fork ? 2 : 0;
     const transitions = fork ? 2 : 1;
-    const controlHolds = fork ? 3 : 1;
+    const member = context.branch.provenance.kind === "fork-member";
+    const controlHolds = member ? 0 : fork ? 3 : 1;
     const reasons: Extract<
       AgentTeamFanoutReceiptDraft,
       { kind: "exhausted"; verdict: "accepted" }
@@ -9243,7 +11068,7 @@ function recordFanoutVerificationInTransaction(
         forkReviewDecisionId: reviewDecision.id,
         originalBusinessRootDecisionId: root.id,
         selectedEdgeSetHash: context.selectedEdgeSetHash,
-        inheritedPrefixReworks: 0,
+        inheritedPrefixReworks,
         members,
       });
       const owner = {
@@ -9294,7 +11119,7 @@ function recordFanoutVerificationInTransaction(
         trigger: args.outcome!,
         selectedEdgeSetHash: context.selectedEdgeSetHash,
         membershipHash,
-        inheritedPrefixReworks: 0,
+        inheritedPrefixReworks,
         members,
         tokenSpecs,
         charges: {
@@ -9311,6 +11136,18 @@ function recordFanoutVerificationInTransaction(
               a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0,
             ),
         },
+      };
+    } else if (member) {
+      const provenance = context.branch.provenance;
+      if (provenance.kind !== "fork-member")
+        throw new AgentTeamStateError("conflict", "Member arrival lost its fork provenance");
+      draft = {
+        ...common, kind: "branch-arrived", verdict: "accepted", trigger: args.outcome!,
+        edgeId: selected[0]!.edgeId, forkReviewDecisionId: provenance.forkReviewDecisionId,
+        membershipHash: provenance.membershipHash,
+        arrival: fanoutMemberArrivalDraft(tx, context, args.outcome!),
+        charges: { transitions: 1, tasks: 0, controlHolds: 0,
+          edgeTraversals: [{ edgeId: selected[0]!.edgeId, units: 1 }], nodeVisits: [] },
       };
     } else {
       const edge = selected[0]!;
@@ -9389,7 +11226,7 @@ function recordFanoutVerificationInTransaction(
             originalBusinessRootDecisionId: root.id,
             parentBranchRootDecisionId: null,
             capturedBranchCancelEpoch: 0,
-            inheritedPrefixReworks: 0,
+            inheritedPrefixReworks: receipt.inheritedPrefixReworks,
             forkReviewDecisionId: reviewDecision.id,
             ordinal: item.ordinal,
             membershipHash: receipt.membershipHash,
@@ -9495,7 +11332,7 @@ function recordFanoutVerificationInTransaction(
         eq(agentTeamGraphScopes.transitionCount, scope.transitionCount),
         eq(agentTeamGraphScopes.currentControlInputId, review.id),
         eq(agentTeamGraphScopes.phase, "active"),
-        sql`${agentTeamGraphScopes.fanoutState} = ${JSON.stringify(state)}`,
+        sql`${agentTeamGraphScopes.fanoutState} = ${JSON.stringify(scope.fanoutState)}`,
       ),
     )
     .run().changes;
@@ -9505,7 +11342,10 @@ function recordFanoutVerificationInTransaction(
       branchState: {
         ...context.branch.state,
         revision: context.branch.state.revision + 1,
-        ...(failure === null ? {} : { failure, phase: "settled" as const }),
+        ...(receipt.kind === "branch-arrived" ? {
+          phase: "arrived" as const,
+          arrival: { fact: receipt.arrival, successfulReviewSettlementProofHash: null },
+        } : failure === null ? {} : { failure, phase: "settled" as const }),
       },
       updatedAt: now,
     })
@@ -9527,6 +11367,8 @@ export function recordAgentTeamControllerVerificationInTransaction(
   tx: DbTransaction,
   args: ControllerVerificationArgs,
 ): void {
+  const region = regionVerificationOwnership(tx, args);
+  if (region !== null) { recordRegionVerification(tx, region, Date.now()); return; }
   const fanout = fanoutVerificationOwnership(tx, args);
   if (fanout !== null) {
     recordFanoutVerificationInTransaction(tx, fanout, args);
@@ -9540,10 +11382,10 @@ export function recordAgentTeamControllerVerificationInTransaction(
     Date.now(),
   );
   const { scope, definition, request, compiled, role } = context;
-  if (compiled.version === "controller-fanout-v1")
+  if (compiled.version === "controller-fanout-v1" || compiled.version === "controller-regions-v1")
     throw new AgentTeamStateError(
       "conflict",
-      "Fanout review reached a legacy single-edge producer",
+      "Concurrent review reached a legacy single-edge producer",
     );
   const { edge, result, review, run, sourceHash } = ownership;
   if (
@@ -9801,6 +11643,14 @@ export function verifyAgentTeamControllerResultInTransaction(
     evidence: args.evidence,
     verifier: { kind: "managed-input", inputId: caller.input.id },
   });
+  if (isRegionScope(tx, purpose.scopeId)) {
+    const owned = regionVerificationOwnership(tx, { resultId: result.id, verdict: args.verdict,
+      ...(Object.hasOwn(args, "outcome") ? { outcome: args.outcome } : {}), evidence: args.evidence,
+      verifier: { kind: "managed-input", inputId: caller.input.id } });
+    if (!owned?.receipt) throw new AgentTeamStateError("conflict", "Region review has no committed receipt");
+    return { result, decisionIds: owned.receipt.successorIds, wakeThreadIds: [] as string[],
+      reworkDisposition: null, acceptedOutcomeDisposition: null, regionDisposition: owned.receipt };
+  }
   if (
     requireAgentTeamControllerScopeContext(tx, purpose.scopeId).compiled
       .version === "controller-fanout-v1"
@@ -9829,7 +11679,7 @@ export function verifyAgentTeamControllerResultInTransaction(
       decisionIds:
         committed.receipt.kind === "fork-reserved"
           ? committed.receipt.members.map((member) => member.targetDecisionId)
-          : [],
+          : committed.receipt.kind === "rework-reserved" ? [committed.receipt.targetDecisionId] : [],
       wakeThreadIds: [] as string[],
       reworkDisposition: null,
       acceptedOutcomeDisposition: null,
@@ -9910,11 +11760,12 @@ export function verifyAgentTeamControllerResultInTransaction(
   };
 }
 
-function requireFanoutMemberDecision(
+function requireFanoutReworkDecision(
   db: DbQueryConnection,
   decision: Decision,
   now: number,
   coldIssued: FanoutColdIssuedProof | null,
+  settledRawResultId: string | null = null,
 ) {
   const context = requireScopeWork(db, decision.scopeId, now);
   const { scope, request, compiled, definition } = context;
@@ -9964,6 +11815,220 @@ function requireFanoutMemberDecision(
   const stored = getAgentTeamFanoutReviewHashes(
     producer.reviewFanoutDisposition,
   );
+  const verification: ControllerVerificationArgs = {
+    resultId: result.id,
+    verdict: stored.receipt.verdict,
+    ...(stored.receipt.verdict === "accepted"
+      ? { outcome: stored.receipt.trigger }
+      : {}),
+    evidence: result.evidence,
+    verifier: { kind: "managed-input", inputId: review.id },
+  };
+  const ownership = requireFanoutProducingReviewOwnership(
+    db,
+    producer,
+    verification,
+  );
+  if (ownership === null || ownership.reviewDecision.id !== producer.id)
+    throw new AgentTeamStateError(
+      "conflict",
+      "Fork member producing review ownership changed",
+    );
+  const committed = requireCommittedFanoutReceipt(db, ownership, verification);
+  if (committed.receipt.kind !== "rework-reserved" || committed.receipt.targetDecisionId !== decision.id ||
+    decision.sourceHash !== committed.payloadHash ||
+    ownership.branch.state?.currentVisitDecisionId !== decision.id)
+    throw new AgentTeamStateError("conflict", "Rework target differs from its current immutable reservation");
+  if (
+    ownership.reviewRun.state !== "succeeded" ||
+    producer.capacityState !== "released"
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Fork member waits for exact successful producing chief settlement",
+    );
+  const raw = loadControllerRawStageResult(db, result.id, now);
+  if (
+    raw.stageDecision.capacityState !== "released" ||
+    !threadQuiescent(db, raw.execution.threadId, undefined, raw.input.id)
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Fork member source stage has not retained exact native settlement",
+    );
+  const task = getAgentTeamTask(db, decision.targetTaskId);
+  const role = definition.roles.find(
+    (candidate) => candidate.id === decision.targetRoleId,
+  );
+  if (
+    task === null ||
+    role === undefined ||
+    task.permissionCeiling !== role.permissionMode ||
+    decision.targetRoleHash !== targetRoleHash(context, role.id) ||
+    ["completed", "failed", "cancelled"].includes(task.status) ||
+    decision.targetQueuedMessageId === null
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Fork member target no longer matches its frozen role task",
+    );
+  if (decision.capacityState === "released") {
+    if (settledRawResultId === null) requireFanoutReleasedYield(db, decision);
+    else {
+      const terminal = loadControllerRawStageResult(db, settledRawResultId, now);
+      if (terminal.stageDecision.id !== decision.id || terminal.input.yieldRequestedAt !== null ||
+        !threadQuiescent(db, terminal.execution.threadId, undefined, terminal.input.id))
+        throw new AgentTeamStateError("stopped", "Rework raw review requires its exact terminal leaf and settled transport release");
+    }
+  }
+  const stage = ownership.stage;
+  const execution = ownership.reviewExecution;
+  const accountBinding = requireAgentTeamRoleAccountBinding(db, {
+    request,
+    roleId: role.id,
+  });
+  if (accountBinding === null)
+    throw new AgentTeamStateError(
+      "stopped",
+      "Graph outcome target accepted account is unavailable",
+    );
+  const target = getThread(db, decision.targetThreadId);
+  if (decision.targetKind === "stage" && target !== null) {
+    if (
+      target.projectId !== request.projectId ||
+      target.environmentId !== scope.originEnvironmentId ||
+      target.parentThreadId !== scope.controlThreadId ||
+      target.lifecycleOwnerThreadId !== scope.controlThreadId ||
+      target.providerId !== role.providerId ||
+      target.deletedAt !== null ||
+      target.archivedAt !== null ||
+      target.executionKind !== "provider" ||
+      target.sourceThreadId !== null ||
+      target.originKind !== null ||
+      (!["pending", "idle", "active"].includes(target.status) &&
+        !(target.status === "starting" && coldIssued?.decisionId === decision.id &&
+          coldIssued.inputId === decision.targetInputId && coldIssued.threadId === target.id &&
+          coldIssued.executionId === getAgentTeamManagedInput(db, coldIssued.inputId)?.executionId)) ||
+      (decision.state === "bound"
+        ? target.modelOverride !== role.model ||
+          target.reasoningLevelOverride !== role.reasoningLevel
+        : (target.modelOverride !== null &&
+            target.modelOverride !== role.model) ||
+          (target.reasoningLevelOverride !== null &&
+            target.reasoningLevelOverride !== role.reasoningLevel)) ||
+      (decision.state === "reserved" &&
+        (target.status !== "pending" ||
+          target.providerSessionId !== null ||
+          getAgentTeamExecutionByThread(db, target.id) !== null ||
+          !pendingStartupMatches(
+            target.startupContext,
+            scope.originEnvironmentId,
+            decision.payloadHash,
+          )))
+    )
+      throw new AgentTeamStateError(
+        "conflict",
+        "Graph recovery target differs from its frozen thread lineage",
+      );
+  }
+  if (
+    target !== null &&
+    (decision.state === "bound" ||
+      getThreadProviderAccountBinding(db, target.id) !== null)
+  )
+    requireAgentTeamRoleAccountBinding(db, {
+      request,
+      roleId: role.id,
+      threadId: target.id,
+    });
+  const launch = db
+    .select()
+    .from(agentTeamChatLaunches)
+    .where(eq(agentTeamChatLaunches.requestId, request.id))
+    .get();
+  const instructions = stageInstructions(compiled, {
+    definition,
+    requestPermissionCeiling: compiled.requestPermissionCeiling,
+    stageNodeId: decision.targetNodeId!,
+    descendantRoleIds: [],
+  });
+  return {
+    ...context,
+    decision,
+    result,
+    stageDecision: stage,
+    review,
+    execution,
+    task,
+    role,
+    accountBinding,
+    previousControlInputId: review.id,
+    queuedMessageId: decision.targetQueuedMessageId,
+    environmentId: scope.originEnvironmentId,
+    hostId: scope.originHostId,
+    serviceTier: launch?.entryServiceTier ?? "default",
+    clientLanguage: launch?.clientLanguage ?? null,
+    instructions,
+  };
+}
+function requireFanoutMemberDecision(
+  db: DbQueryConnection,
+  decision: Decision,
+  now: number,
+  coldIssued: FanoutColdIssuedProof | null,
+) {
+  const context = requireScopeWork(db, decision.scopeId, now);
+  const { scope, request, compiled, definition } = context;
+  if ((decision.state === "reserved" || decision.capacityState === "dormant") &&
+    hasUnsettledCurrentBranchReviewStop(db, scope))
+    throw new AgentTeamStateError("stopped", "Successor activation waits for exact current branch review Stop settlement");
+  if (
+    compiled.version !== "controller-fanout-v1" ||
+    decision.kind !== "result-edge" ||
+    decision.targetKind !== "stage" ||
+    decision.sourceResultId === null ||
+    decision.verifierInputId === null ||
+    !["reserved", "bound"].includes(decision.state)
+  )
+    throw new AgentTeamStateError(
+      "stopped",
+      "Only reserved fork members can materialize in this activation unit",
+    );
+  const result = db
+    .select()
+    .from(agentTeamTaskResults)
+    .where(eq(agentTeamTaskResults.id, decision.sourceResultId))
+    .get();
+  const review = getAgentTeamManagedInput(db, decision.verifierInputId);
+  const producer =
+    review === null
+      ? undefined
+      : db
+          .select()
+          .from(agentTeamGraphDecisions)
+          .where(
+            and(
+              eq(agentTeamGraphDecisions.scopeId, scope.id),
+              eq(agentTeamGraphDecisions.targetInputId, review.id),
+              eq(agentTeamGraphDecisions.kind, "review"),
+            ),
+          )
+          .get();
+  if (
+    result === undefined ||
+    result.evidence === null ||
+    review === null ||
+    producer === undefined ||
+    producer.reviewFanoutDisposition === null
+  )
+    throw new AgentTeamStateError(
+      "conflict",
+      "Fork member has no exact completed producing review",
+    );
+  const stored = getAgentTeamFanoutReviewHashes(
+    producer.reviewFanoutDisposition,
+  );
+  if (stored.receipt.kind === "rework-reserved") return requireFanoutReworkDecision(db, decision, now, coldIssued);
   const verification: ControllerVerificationArgs = {
     resultId: result.id,
     verdict: stored.receipt.verdict,
@@ -10133,7 +12198,8 @@ function requireControllerOutcomeDecision(
   );
   const { scope, request, compiled, definition } = context;
   if (compiled.version === "controller-fanout-v1")
-    return requireFanoutMemberDecision(db, decision, now, coldIssued);
+    return decision.kind === "finalize" ? requireFanoutFinalDecision(db, decision, now)
+      : requireFanoutMemberDecision(db, decision, now, coldIssued);
   const result =
     decision.sourceResultId === null
       ? undefined
@@ -10497,7 +12563,7 @@ function requireControllerOutcomeDecision(
 function requireControllerFinalQuiescence(
   db: DbQueryConnection,
   scope: Scope,
-  decision: Decision,
+  decision: Pick<Decision, "id" | "targetQueuedMessageId">,
 ): void {
   const unfinished = db
     .select({ id: agentTeamTasks.id })
@@ -10599,7 +12665,10 @@ function reconcileControllerReviewOrFinalize(
     disposition.scopeId,
   );
   const { scope } = context;
+  if (context.compiled.version === "controller-regions-v1") return reconcileRegionControl(tx, inputId, disposition, now);
   const decision = getDecision(tx, disposition.decisionId);
+  if (decision.admissionLease?.stop != null)
+    return { handled: true, decisionIds: [], wakeThreadIds: [] };
   if (
     disposition.kind === "controller-finalize" &&
     getAgentTeamResultByInput(tx, input.id) !== null
@@ -10700,6 +12769,16 @@ function reconcileControllerReviewOrFinalize(
     return { handled: false, decisionIds: [], wakeThreadIds: [] };
   }
   if (context.compiled.version === "controller-fanout-v1") {
+    if (scope.phase === "finalizing") {
+      const finals = tx.select().from(agentTeamGraphDecisions).where(and(
+        eq(agentTeamGraphDecisions.scopeId, scope.id), eq(agentTeamGraphDecisions.kind, "finalize"),
+        eq(agentTeamGraphDecisions.cancelEpoch, scope.cancelEpoch),
+      )).limit(2).all();
+      if (finals.length !== 1) throw new AgentTeamStateError("conflict", "Final recovery lost its exact selected final input");
+      requireFanoutFinalDecision(tx, finals[0]!, now);
+      return { handled: true, decisionIds: finals[0]!.state === "reserved" ? [finals[0]!.id] : [], wakeThreadIds: [] };
+    }
+
     if (decision.reviewFanoutDisposition === null) {
       release();
       block();
@@ -10738,28 +12817,50 @@ function reconcileControllerReviewOrFinalize(
       ownership,
       verification,
     );
+    if (committed.receipt.kind === "rework-reserved") {
+      release(); block();
+      const next = run.state === "succeeded" ? activatePendingControllerReviewInTransaction(tx, { scopeId: scope.id, now }) : { decision: null };
+      return { handled: true,
+        decisionIds: run.state === "succeeded" ? [next.decision?.id ?? committed.receipt.targetDecisionId] : [], wakeThreadIds: [] };
+    }
+    if (run.state === "succeeded" && committed.receipt.kind === "branch-arrived")
+      settleFanoutMemberArrivalInTransaction(tx, ownership, committed.receipt, now);
     release();
     block();
+    const refreshedOwnership = run.state === "succeeded"
+      ? collectFanoutVerificationOwnership(tx, verification, { scopeId: scope.id, decisionId: decision.id })
+      : ownership;
+    const fork = run.state === "succeeded" && refreshedOwnership !== null
+      ? forkReceiptForSettledFanoutAnchor(tx, refreshedOwnership, committed.receipt)
+      : null;
     const pending =
-      run.state === "succeeded" && committed.receipt.kind === "fork-reserved"
+      fork !== null
         ? activatePendingControllerReviewInTransaction(tx, {
             scopeId: scope.id,
             now,
           })
         : { decision: null };
+    if (run.state === "succeeded" && pending.decision === null && refreshedOwnership !== null &&
+      (committed.receipt.kind === "branch-arrived" || committed.receipt.kind === "controller-return")) {
+      const final = reserveFanoutFinalInTransaction(tx, refreshedOwnership, committed.receipt, now);
+      if (final !== null) return { handled: true, decisionIds: [final.id], wakeThreadIds: [] };
+    }
+    const members = fork === null || pending.decision !== null
+      ? [] : fork.members.map((member) => getDecision(tx, member.targetDecisionId));
+    const wakeThreadIds = members.filter((member) => {
+      if (member.state !== "bound" || member.capacityState !== "dormant" || member.targetQueuedMessageId === null)
+        return false;
+      const queue = getQueuedThreadMessage(tx, member.targetQueuedMessageId);
+      if (queue === null || queue.threadId !== member.targetThreadId) return false;
+      const queued = tx.select().from(queuedTaskRuns)
+        .where(eq(queuedTaskRuns.queuedMessageId, queue.id)).get();
+      return queued?.state === "queued" && queued.originalRequestId === null;
+    }).map((member) => member.targetThreadId);
     return {
       handled: true,
-      decisionIds:
-        pending.decision !== null
-          ? [pending.decision.id]
-          : run.state === "succeeded" &&
-              committed.receipt.kind === "fork-reserved"
-            ? committed.receipt.members
-                .map((member) => getDecision(tx, member.targetDecisionId))
-                .filter((member) => member.state === "reserved")
-                .map((member) => member.id)
-            : [],
-      wakeThreadIds: [],
+      decisionIds: pending.decision !== null ? [pending.decision.id]
+        : members.filter((member) => member.state === "reserved").map((member) => member.id),
+      wakeThreadIds,
     };
   }
   const persistedAccepted = parseAcceptedReceipt(decision);
@@ -10898,7 +12999,8 @@ export function closeAgentTeamControllerFinalResultInTransaction(
       "Only the exact successful finalization input can close the graph",
     );
   if (scope.phase === "closed") return;
-  requireControllerOutcomeDecision(
+  if (scope.compilerVersion === "controller-regions-v1") requireRegionDecision(tx, getDecision(tx, disposition.decisionId), now);
+  else requireControllerOutcomeDecision(
     tx,
     getDecision(tx, disposition.decisionId),
     now,
@@ -10921,4 +13023,886 @@ export function closeAgentTeamControllerFinalResultInTransaction(
       "conflict",
       "Final graph scope closure lost exact current input ownership",
     );
+}
+
+type BranchReviewStopReceipt = NonNullable<NonNullable<Decision["admissionLease"]>["stop"]>;
+
+export function findAgentTeamControllerBranchReviewStopOperation(
+  db: DbQueryConnection, args: { stopOperationId: string },
+): { kind: "not-found" } | { kind: "known-invalid"; stopOperationId: string; reason: "ambiguous" | "malformed" }
+  | { kind: "known"; reviewDecisionId: string; threadId: string; receipt: BranchReviewStopReceipt } {
+  const rows = db.select().from(agentTeamGraphDecisions).where(
+    sql`json_extract(${agentTeamGraphDecisions.admissionLease}, '$.stop.stopOperationId') = ${args.stopOperationId}`,
+  ).limit(2).all();
+  const anchors = db.select({ id: agentTeamGraphDecisions.id }).from(agentTeamGraphDecisions).where(
+    sql`json_extract(${agentTeamGraphDecisions.branchState}, '$.stop.reviewStopOperationId') = ${args.stopOperationId}`,
+  ).limit(2).all();
+  if (rows.length === 0 && anchors.length === 0) return { kind: "not-found" };
+  if (rows.length > 1 || anchors.length > 1)
+    return { kind: "known-invalid", stopOperationId: args.stopOperationId, reason: "ambiguous" };
+  const row = rows[0];
+  if (row === undefined) return { kind: "known-invalid", stopOperationId: args.stopOperationId, reason: "malformed" };
+  try {
+    const lease = parseAgentTeamFanoutAdmissionLease(row.admissionLease);
+    const receipt = lease.stop;
+    if (receipt === null || receipt.reviewDecisionId !== row.id || receipt.scopeId !== row.scopeId ||
+      receipt.inputId !== row.targetInputId || receipt.queuedMessageId !== row.targetQueuedMessageId ||
+      receipt.branchRootDecisionId !== row.branchRootDecisionId ||
+      anchors.length !== 1 || anchors[0]!.id !== receipt.branchRootDecisionId)
+      return { kind: "known-invalid", stopOperationId: args.stopOperationId, reason: "malformed" };
+    return { kind: "known", reviewDecisionId: row.id, threadId: row.targetThreadId, receipt };
+  } catch (error) {
+    if (!(error instanceof AgentTeamStateError)) throw error;
+    return { kind: "known-invalid", stopOperationId: args.stopOperationId, reason: "malformed" };
+  }
+}
+
+export function findAgentTeamControllerBranchReviewNativeFailure(
+  db: DbQueryConnection,
+  args: { stopOperationId: string },
+): { kind: "unavailable" } | {
+  kind: "native-failed";
+  inputId: string;
+  reviewDecisionId: string;
+  scopeId: string;
+  source: { originalRequestId: string; requestId: string; turnId: string; providerId: string; providerSessionId: string | null };
+  proofHash: string;
+  disposition: "held" | "released";
+  obligations: { stopAcknowledgement: "owed" | "recorded"; capacity: "held" | "released" };
+} {
+  const operation = findAgentTeamControllerBranchReviewStopOperation(db, args);
+  if (operation.kind !== "known" || operation.receipt.turnId === null) return { kind: "unavailable" };
+  const decision = getDecision(db, operation.reviewDecisionId);
+  const receipt = operation.receipt;
+  if (receipt.turnId === null) return { kind: "unavailable" };
+  const liveScope = db.select().from(agentTeamGraphScopes).where(eq(agentTeamGraphScopes.id, receipt.scopeId)).get();
+  const liveRequest = liveScope === undefined ? undefined : db.select().from(agentTeamRequests)
+    .where(eq(agentTeamRequests.id, liveScope.requestId)).get();
+  const liveTask = liveScope === undefined ? undefined : db.select().from(agentTeamTasks)
+    .where(eq(agentTeamTasks.id, liveScope.ownerTaskId)).get();
+  if (liveScope === undefined || liveRequest === undefined || liveTask === undefined ||
+    liveScope.phase === "closed" || liveScope.phase === "cancel_pending" || liveScope.closedAt !== null ||
+    liveScope.requestGeneration !== liveRequest.generation || liveScope.ownerGeneration !== liveTask.generation ||
+    liveScope.cancelEpoch !== decision.cancelEpoch || liveScope.waitEpoch !== receipt.chiefEpoch ||
+    liveScope.requestGeneration !== decision.requestGeneration || liveScope.ownerGeneration !== decision.ownerGeneration ||
+    ["completed", "failed", "cancelled"].includes(liveRequest.status) ||
+    ["completed", "failed", "cancelled"].includes(liveTask.status))
+    return { kind: "unavailable" };
+  let authority: ReturnType<typeof branchReviewStopAuthority>;
+  try {
+    authority = branchReviewStopAuthority(db, decision, receipt);
+  } catch (error) {
+    if (error instanceof AgentTeamStateError) return { kind: "unavailable" };
+    throw error;
+  }
+  const { scope } = authority.context;
+  const run = db.select().from(queuedTaskRuns)
+    .where(eq(queuedTaskRuns.queuedMessageId, receipt.queuedMessageId)).get();
+  const marker = readThreadRunState(db, operation.threadId).stop;
+  const core = readThreadRunState(db, operation.threadId);
+  const thread = getThread(db, operation.threadId);
+  const nativeSource = run === undefined || run.providerId === null ? null : {
+    providerId: run.providerId,
+    providerSessionId: run.providerSessionId,
+  };
+  const completions = run?.turnId === null || run === undefined || nativeSource === null ? [] : db.select({ id: events.id, data: events.data })
+    .from(events).where(and(eq(events.threadId, operation.threadId), eq(events.turnId, run.turnId),
+      eq(events.type, "turn/completed"), isNull(events.itemId), eq(events.providerId, nativeSource.providerId),
+      nativeSource.providerSessionId === null ? isNull(events.providerSessionId) : eq(events.providerSessionId, nativeSource.providerSessionId)))
+    .limit(2).all();
+  let nativeStatus: string | null = null;
+  if (completions.length === 1) {
+    try {
+      const payload: unknown = JSON.parse(completions[0]!.data);
+      const parsed = z.object({ status: threadEventTurnStatusSchema }).safeParse(payload);
+      if (parsed.success) nativeStatus = parsed.data.status;
+    } catch { nativeStatus = null; }
+  }
+  const nativeStarted = run?.turnId === null || run === undefined ? null : db.select({ id: events.id })
+    .from(events).where(and(eq(events.threadId, operation.threadId), eq(events.turnId, run.turnId),
+      eq(events.type, "turn/started"), isNull(events.parentToolCallId),
+      eq(events.providerId, receipt.providerId), receipt.providerSessionId === null
+        ? isNull(events.providerSessionId) : eq(events.providerSessionId, receipt.providerSessionId))).limit(2).all();
+  const nativeAckProofHash = hashAgentTeamGraphPayload({
+    domain: "agent-team-fanout-branch-review-stop-ack", version: 1, operationId: receipt.stopOperationId,
+    source: { providerId: receipt.providerId, providerSessionId: receipt.providerSessionId },
+    aimedAt: receipt.aimedAt, outcome: "runtime-ack",
+  });
+  const runtimeAckRecorded = receipt.settlement?.commandExecutionId === receipt.stopOperationId &&
+    receipt.settlement.sourceProofHash === nativeAckProofHash;
+  const heldFailure = thread?.status === "stopping" && core.heldCompletion?.status === "failed" &&
+    core.heldCompletion.turnId === receipt.turnId;
+  const quiescentFailure = thread !== null && ["idle", "error"].includes(thread.status) && core.heldCompletion === null &&
+    runtimeAckRecorded && core.stop?.ackedAt === receipt.settlement?.settledAt;
+  if (scope.phase === "closed" || scope.phase === "cancel_pending" || scope.closedAt !== null ||
+    scope.requestGeneration !== authority.context.request.generation ||
+    scope.ownerGeneration !== authority.context.task.generation ||
+    scope.currentControlInputId !== receipt.inputId || scope.waitEpoch !== receipt.chiefEpoch || authority.execution.stopRequestedAt !== null ||
+    (decision.capacityState !== "held" && decision.capacityState !== "released") || run === undefined || run.state !== "failed" ||
+    run.turnId !== receipt.turnId || run.originalRequestId !== receipt.originalRequestId ||
+    run.requestId !== receipt.currentRequestId || run.providerId !== receipt.providerId ||
+    run.providerSessionId !== receipt.providerSessionId || run.threadId !== operation.threadId ||
+    thread?.providerId !== receipt.providerId || thread.providerSessionId !== receipt.providerSessionId ||
+    thread === null || !heldFailure && !quiescentFailure || completions.length !== 1 || nativeStatus !== "failed" ||
+    nativeStarted?.length !== 1 ||
+    getActiveStoredTurnId(db, operation.threadId) !== null ||
+    authority.hash !== receipt.coreStopMarker.purposeOwnerHash ||
+    authority.branch.state === null || authority.branch.state.stop === null ||
+    authority.branch.state.stop.reviewStopOperationId !== receipt.stopOperationId ||
+    authority.branch.state.stop.sourceProofHash !== authority.hash ||
+    (decision.capacityState === "released" && (authority.branch.state.stop.state !== "settled" ||
+      authority.branch.state.phase !== "settled" || receipt.settlement === null)) ||
+    authority.branch.state.stop.retiredBranchEpoch !== receipt.retiredBranchEpoch ||
+    authority.branch.state.stop.newBranchEpoch !== receipt.newBranchEpoch ||
+    authority.branch.state.branchCancelEpoch !== receipt.newBranchEpoch ||
+    hashAgentTeamGraphPayload(authority.branch.state.stop.targetVisitDecisionIds) !==
+      hashAgentTeamGraphPayload([authority.branch.state.currentVisitDecisionId]) ||
+    marker?.owner?.purpose !== "graph-branch-review" || marker.owner.operationId !== receipt.stopOperationId ||
+    marker.owner.branchOwnerHash !== receipt.coreStopMarker.purposeOwnerHash ||
+    marker.requestedAt !== receipt.requestedAt || marker.reason !== receipt.coreStopMarker.reason ||
+    thread === null || thread.archivedAt !== null || thread.deletedAt !== null ||
+    db.select({ id: queuedThreadMessages.id }).from(queuedThreadMessages)
+      .where(and(eq(queuedThreadMessages.threadId, operation.threadId),
+        sql`${queuedThreadMessages.id} <> ${receipt.queuedMessageId}`)).get() !== undefined ||
+    db.select({ id: threadTurnRequests.requestId }).from(threadTurnRequests)
+      .where(eq(threadTurnRequests.threadId, operation.threadId)).get() !== undefined ||
+    db.select({ id: threadRunDispatches.requestId }).from(threadRunDispatches)
+      .where(and(eq(threadRunDispatches.threadId, operation.threadId),
+        eq(threadRunDispatches.state, "uncertain"))).get() !== undefined ||
+    db.select({ id: queuedTaskRuns.queuedMessageId }).from(queuedTaskRuns)
+      .where(and(eq(queuedTaskRuns.threadId, operation.threadId),
+        sql`${queuedTaskRuns.queuedMessageId} <> ${receipt.queuedMessageId}`,
+        notInArray(queuedTaskRuns.state, ["succeeded", "failed", "cancelled"]))).get() !== undefined)
+    return { kind: "unavailable" };
+  const source = {
+    originalRequestId: run.originalRequestId,
+    requestId: run.requestId,
+    turnId: receipt.turnId,
+    providerId: run.providerId,
+    providerSessionId: run.providerSessionId,
+  };
+  return {
+    kind: "native-failed",
+    inputId: receipt.inputId,
+    reviewDecisionId: decision.id,
+    scopeId: scope.id,
+    source,
+    proofHash: hashAgentTeamGraphPayload({
+      domain: "agent-team-fanout-branch-review-native-failure",
+      version: 1,
+      source,
+      run: { queuedMessageId: receipt.queuedMessageId, state: run.state, failureReason: run.failureReason },
+      stopReceipt: { ...receipt, state: "requested", settlement: null },
+      ownerHash: authority.hash,
+      nativeFailureObligations: {
+        stopMarkerPreserved: true,
+        noOtherQueuedOrUncertainWork: true,
+      },
+    }),
+    disposition: decision.capacityState,
+    obligations: {
+      stopAcknowledgement: runtimeAckRecorded ? "recorded" : "owed",
+      capacity: decision.capacityState,
+    },
+  };
+}
+
+export function getAgentTeamControllerBranchReviewNativeFailureSettlementTarget(
+  db: DbQueryConnection,
+  args: { stopOperationId: string },
+) {
+  const failure = findAgentTeamControllerBranchReviewNativeFailure(db, args);
+  if (failure.kind !== "native-failed") return { kind: "unavailable" as const };
+  const operation = findAgentTeamControllerBranchReviewStopOperation(db, args);
+  if (operation.kind !== "known") return { kind: "unavailable" as const };
+  const target = branchReviewStopTarget(operation.threadId, operation.receipt, operation.receipt.stopOperationId);
+  if (failure.disposition === "released")
+    return { kind: "already-released" as const, proofHash: failure.proofHash };
+  if (failure.obligations.stopAcknowledgement === "recorded")
+    return { kind: "already-settled" as const, proofHash: failure.proofHash, target };
+  return { kind: "settlement-only" as const, proofHash: failure.proofHash, target };
+}
+
+export function recordAgentTeamControllerBranchReviewNativeFailureIntentInTransaction(
+  tx: DbTransaction,
+  args: { stopOperationId: string; expectedFailureProofHash: string; now: number },
+): { kind: "stale" | "unavailable" } | {
+  kind: "recorded" | "duplicate";
+  scopeId: string;
+  proofHash: string;
+  cause: NonNullable<AgentTeamFanoutState["aggregateFailure"]>;
+} {
+  requireNow(args.now);
+  const failure = findAgentTeamControllerBranchReviewNativeFailure(tx, args);
+  if (failure.kind !== "native-failed" || failure.disposition !== "held" ||
+    failure.proofHash !== args.expectedFailureProofHash) return { kind: "stale" };
+  const operation = findAgentTeamControllerBranchReviewStopOperation(tx, args);
+  if (operation.kind !== "known") return { kind: "unavailable" };
+  const context = requireAgentTeamControllerScopeContext(tx, operation.receipt.scopeId);
+  const { scope, request, task } = context;
+  if (scope.phase === "closed" || scope.phase === "cancel_pending" || scope.closedAt !== null ||
+    scope.requestGeneration !== request.generation || scope.ownerGeneration !== task.generation ||
+    scope.currentControlInputId !== operation.receipt.inputId) return { kind: "stale" };
+  const state = parseAgentTeamFanoutScopeState(scope.fanoutState, "controller-fanout-v1");
+  if (state.closeWorkIntent !== null) return { kind: "stale" };
+  const existing = state.aggregateFailure;
+  const cause = {
+    version: 1 as const,
+    reason: "chief-native-failed" as const,
+    sourceDecisionId: failure.reviewDecisionId,
+    sourceInputId: failure.inputId,
+    sourceProofHash: failure.proofHash,
+    branchRootDecisionId: operation.receipt.branchRootDecisionId,
+    scopeCancelEpoch: scope.cancelEpoch,
+    branchEpoch: operation.receipt.newBranchEpoch,
+    decidedAt: existing?.reason === "chief-native-failed" ? existing.decidedAt : args.now,
+  };
+  if (existing?.reason === "chief-native-failed") {
+    return hashAgentTeamGraphPayload(existing) === hashAgentTeamGraphPayload(cause)
+      ? { kind: "duplicate", scopeId: scope.id, proofHash: failure.proofHash, cause: existing }
+      : { kind: "stale" };
+  }
+  if (existing !== null && existing.reason !== "branch-cancelled") return { kind: "stale" };
+  const next = parseAgentTeamFanoutScopeState({
+    ...state,
+    revision: state.revision + 1,
+    aggregateFailure: cause,
+  }, "controller-fanout-v1");
+  const changed = tx.update(agentTeamGraphScopes).set({ fanoutState: next, updatedAt: args.now }).where(and(
+    eq(agentTeamGraphScopes.id, scope.id),
+    eq(agentTeamGraphScopes.phase, scope.phase),
+    eq(agentTeamGraphScopes.requestGeneration, scope.requestGeneration),
+    eq(agentTeamGraphScopes.ownerGeneration, scope.ownerGeneration),
+    eq(agentTeamGraphScopes.cancelEpoch, scope.cancelEpoch),
+    eq(agentTeamGraphScopes.currentControlInputId, operation.receipt.inputId),
+    sql`${agentTeamGraphScopes.fanoutState} = ${JSON.stringify(scope.fanoutState)}`,
+  )).run().changes;
+  if (changed !== 1) return { kind: "stale" };
+  return { kind: "recorded", scopeId: scope.id, proofHash: failure.proofHash, cause };
+}
+
+export function recordAgentTeamControllerBranchReviewNativeFailureStopAckInTransaction(
+  tx: DbTransaction,
+  args: {
+    stopOperationId: string;
+    expectedFailureProofHash: string;
+    commandExecutionId: string;
+    commandSource: ProviderSessionSource;
+    aimedAt: BranchReviewStopReceipt["aimedAt"];
+    outcome: "runtime-ack";
+    providerCheckpointId: string | null;
+    now: number;
+  },
+) {
+  requireNow(args.now);
+  const failure = findAgentTeamControllerBranchReviewNativeFailure(tx, args);
+  if (failure.kind !== "native-failed" || failure.disposition !== "held" ||
+    failure.proofHash !== args.expectedFailureProofHash) return { kind: "stale" as const };
+  const operation = findAgentTeamControllerBranchReviewStopOperation(tx, args);
+  if (operation.kind !== "known") return { kind: "stale" as const };
+  const { receipt } = operation;
+  if (args.commandExecutionId !== receipt.stopOperationId ||
+    args.commandSource.providerId !== receipt.providerId ||
+    args.commandSource.providerSessionId !== receipt.providerSessionId ||
+    hashAgentTeamGraphPayload(args.aimedAt) !== hashAgentTeamGraphPayload(receipt.aimedAt) ||
+    args.now < receipt.requestedAt) return { kind: "stale" as const };
+  const sourceProofHash = hashAgentTeamGraphPayload({
+    domain: "agent-team-fanout-branch-review-stop-ack", version: 1, operationId: args.stopOperationId,
+    source: args.commandSource, aimedAt: args.aimedAt, outcome: args.outcome,
+  });
+  if (receipt.settlement !== null) {
+    if (receipt.settlement.commandExecutionId === args.commandExecutionId &&
+      receipt.settlement.sourceProofHash === sourceProofHash &&
+      receipt.settlement.providerCheckpointId === args.providerCheckpointId)
+      return { kind: "duplicate" as const, receipt };
+    const goneProofHash = hashAgentTeamGraphPayload({
+      domain: "agent-team-fanout-branch-review-stop-ack", version: 1, operationId: args.stopOperationId,
+      source: args.commandSource, aimedAt: args.aimedAt, outcome: "runtime-gone",
+    });
+    if (receipt.settlement.commandExecutionId !== args.commandExecutionId ||
+      receipt.settlement.sourceProofHash !== goneProofHash)
+      return { kind: "stale" as const };
+  }
+  const decision = getDecision(tx, operation.reviewDecisionId);
+  if (decision.capacityState !== "held") return { kind: "stale" as const };
+  const lease = parseAgentTeamFanoutAdmissionLease(decision.admissionLease);
+  const nextLease = parseAgentTeamFanoutAdmissionLease({
+    ...lease,
+    stop: {
+      ...receipt,
+      state: "settled",
+      settlement: {
+        commandExecutionId: args.commandExecutionId,
+        sourceProofHash,
+        providerCheckpointId: args.providerCheckpointId,
+        settledAt: args.now,
+      },
+    },
+  });
+  const changed = tx.update(agentTeamGraphDecisions).set({ admissionLease: nextLease, updatedAt: args.now }).where(and(
+    eq(agentTeamGraphDecisions.id, decision.id),
+    eq(agentTeamGraphDecisions.capacityState, "held"),
+    sql`${agentTeamGraphDecisions.admissionLease} = ${JSON.stringify(decision.admissionLease)}`,
+  )).run().changes;
+  if (changed !== 1) throw new AgentTeamStateError("conflict", "Native-failure Stop ACK lost exact frozen receipt CAS");
+  return { kind: "recorded" as const, receipt: nextLease.stop! };
+}
+
+function branchReviewStopAuthority(
+  db: DbQueryConnection, decision: Decision, receipt: BranchReviewStopReceipt, branchStopOperationId?: string,
+) {
+  const context = requireAgentTeamControllerScopeContext(db, decision.scopeId);
+  const scope = context.scope;
+  const root = getDecision(db, receipt.branchRootDecisionId);
+  const branch = parseAgentTeamFanoutBranchMetadata(root);
+  const lease = parseAgentTeamFanoutAdmissionLease(decision.admissionLease);
+  const input = getAgentTeamManagedInput(db, receipt.inputId);
+  const execution = input === null ? undefined : db.select().from(agentTeamTaskExecutions)
+    .where(eq(agentTeamTaskExecutions.id, input.executionId)).get();
+  const state = parseAgentTeamFanoutScopeState(scope.fanoutState, "controller-fanout-v1");
+  const token = state.tokens.find((entry) => lease.intent.kind === "review" && entry.spec.tokenKey === lease.intent.tokenKey);
+  const ownerId = token?.spec.owner.kind === "fork" ? token.spec.owner.forkReviewDecisionId
+    : token?.spec.owner.ownerReviewDecisionId;
+  const owner = ownerId === undefined ? undefined : getDecision(db, ownerId);
+  const hashes = owner === undefined ? undefined : getAgentTeamFanoutReviewHashes(owner.reviewFanoutDisposition);
+  const specs = hashes?.receipt.kind === "fork-reserved" ? hashes.receipt.tokenSpecs
+    : hashes?.receipt.kind === "rework-reserved" ? [hashes.receipt.tokenSpec] : [];
+  const fork = receipt.forkReviewDecisionId === null ? null : getDecision(db, receipt.forkReviewDecisionId);
+  const forkHashes = fork === null ? null : getAgentTeamFanoutReviewHashes(fork.reviewFanoutDisposition);
+  if (context.compiled.version !== "controller-fanout-v1" || input === null || execution === undefined ||
+    lease.intent.kind !== "review" || lease.admission === null || token?.state !== "consumed" ||
+    token.spec.kind !== "review" || hashes === undefined || owner?.scopeId !== scope.id ||
+    !specs.some((spec) => hashAgentTeamGraphPayload(spec) === hashAgentTeamGraphPayload(token.spec)) ||
+    token.spec.sourceReceiptHash !== hashes.authorityHash ||
+    hashAgentTeamGraphPayload(token.admission) !== hashAgentTeamGraphPayload(lease.admission) ||
+    token.spec.branchRootDecisionId !== root.id || token.spec.branchEpoch !== receipt.retiredBranchEpoch ||
+    token.spec.scopeCancelEpoch !== scope.cancelEpoch ||
+    execution.id !== receipt.chiefExecutionId || execution.threadId !== scope.controlThreadId ||
+    execution.taskId !== scope.ownerTaskId || execution.taskGeneration !== scope.ownerGeneration ||
+    execution.requestGeneration !== scope.requestGeneration || input.taskGeneration !== scope.ownerGeneration ||
+    input.requestGeneration !== scope.requestGeneration || input.kind !== "child-results" ||
+    input.queuedMessageId !== receipt.queuedMessageId ||
+    input.queuedContentHash !== receipt.queuedContentHash ||
+    decision.kind !== "review" || decision.targetKind !== "control" || decision.state !== "bound" ||
+    decision.targetTaskId !== scope.ownerTaskId || decision.targetThreadId !== scope.controlThreadId ||
+    decision.targetInputId !== input.id || decision.waitEpoch !== receipt.chiefEpoch ||
+    decision.targetQueuedMessageId !== receipt.queuedMessageId || decision.targetTaskGeneration !== scope.ownerGeneration ||
+    decision.requestGeneration !== scope.requestGeneration || decision.ownerGeneration !== scope.ownerGeneration ||
+    decision.cancelEpoch !== scope.cancelEpoch || decision.graphHash !== scope.graphHash ||
+    decision.payloadHash !== hashAgentTeamGraphPayload(decision.input) ||
+    root.scopeId !== scope.id || branch.state === null ||
+    root.requestGeneration !== scope.requestGeneration || root.ownerGeneration !== scope.ownerGeneration ||
+    root.cancelEpoch !== scope.cancelEpoch || root.graphHash !== scope.graphHash ||
+    hashAgentTeamGraphPayload(root.branchProvenance) !== hashAgentTeamGraphPayload(decision.branchProvenance) ||
+    (branch.provenance.kind === "fork-member" ? receipt.forkReviewDecisionId !== branch.provenance.forkReviewDecisionId ||
+      forkHashes?.receipt.kind !== "fork-reserved" || fork?.scopeId !== scope.id ||
+      forkHashes.receipt.membershipHash !== branch.provenance.membershipHash ||
+      !forkHashes.receipt.members.some((member) => member.branchRootDecisionId === root.id &&
+        member.ordinal === (branch.provenance.kind === "fork-member" ? branch.provenance.ordinal : -1)) : receipt.forkReviewDecisionId !== null))
+    throw new AgentTeamStateError("conflict", "Branch review Stop lost exact immutable review, token or fork authority");
+  const source = decision.sourceResultId === null ? undefined : db.select().from(agentTeamTaskResults)
+    .where(eq(agentTeamTaskResults.id, decision.sourceResultId)).get();
+  const stage = getDecision(db, token.spec.stageDecisionId);
+  if (source === undefined || stage.branchRootDecisionId !== root.id ||
+    source.inputId !== decision.sourceInputId || source.taskId !== stage.targetTaskId ||
+    input.resultIds.length !== 1 || input.resultIds[0] !== source.id ||
+    stage.requestGeneration !== scope.requestGeneration || stage.cancelEpoch !== scope.cancelEpoch)
+    throw new AgentTeamStateError("conflict", "Branch review Stop lost its exact raw source visit");
+  const { settlement, state: receiptState, coreStopMarker, ...frozen } = receipt;
+  return { context, root, branch, lease, input, execution, state,
+    hash: hashAgentTeamGraphPayload({
+      domain: "agent-team-fanout-branch-review-stop-owner", version: 1, receipt: frozen,
+      branchStopOperationId: branchStopOperationId ?? branch.state.stop?.operationId ?? null,
+      currentVisitDecisionId: branch.state.currentVisitDecisionId,
+      rawSource: { id: source.id, inputId: source.inputId, taskId: source.taskId,
+        taskGeneration: source.taskGeneration, requestGeneration: source.requestGeneration,
+        actualRequestId: source.actualRequestId, turnId: source.turnId, providerId: source.providerId,
+        providerSessionId: source.providerSessionId, terminalState: source.terminalState,
+        output: source.output, outputEventSequence: source.outputEventSequence, outputTruncated: source.outputTruncated },
+      marker: { requestedAt: coreStopMarker.requestedAt, reason: coreStopMarker.reason },
+      scope: { id: scope.id, graphHash: scope.graphHash, compiledPlanHash: scope.compiledPlanHash,
+        compilerVersion: scope.compilerVersion, requestId: scope.requestId, requestGeneration: scope.requestGeneration,
+        ownerTaskId: scope.ownerTaskId, ownerGeneration: scope.ownerGeneration, cancelEpoch: scope.cancelEpoch },
+      branchProvenance: root.branchProvenance, token, ownerReceipt: hashes.receipt, forkReceipt: forkHashes?.receipt ?? null,
+      lease: { intent: lease.intent, intentHash: lease.intentHash, binding: lease.binding, admission: lease.admission },
+      review: { id: decision.id, sourceHash: decision.sourceHash, sourceInputId: decision.sourceInputId,
+        sourceResultId: decision.sourceResultId, payloadHash: decision.payloadHash, readyOrdinal: decision.readyOrdinal },
+      stage: { id: stage.id, payloadHash: stage.payloadHash, sourceHash: stage.sourceHash,
+        branchProvenance: stage.branchProvenance, taskGeneration: stage.targetTaskGeneration },
+    }),
+  };
+}
+
+function branchReviewStopTarget(threadId: string, receipt: BranchReviewStopReceipt, branchStopOperationId: string) {
+  return { stopOperationId: receipt.stopOperationId, branchStopOperationId, threadId,
+    source: { providerId: receipt.providerId, providerSessionId: receipt.providerSessionId },
+    aimedAt: receipt.aimedAt, receipt,
+    expectedCoreOwner: { version: 1 as const, purpose: "graph-branch-review" as const,
+      operationId: receipt.stopOperationId, branchOwnerHash: receipt.coreStopMarker.purposeOwnerHash } };
+}
+
+export function prepareAgentTeamControllerBranchReviewStopInTransaction(
+  tx: DbTransaction,
+  args: { branchRootDecisionId: string; branchStopOperationId: string; stopOperationId: string;
+    reason: SystemThreadInterruptedReason; now: number },
+) {
+  requireNow(args.now);
+  const operation = findAgentTeamControllerBranchReviewStopOperation(tx, args);
+  if (operation.kind !== "not-found") {
+    if (operation.kind !== "known" || operation.receipt.branchRootDecisionId !== args.branchRootDecisionId ||
+      operation.receipt.coreStopMarker.reason !== args.reason)
+      throw new AgentTeamStateError("conflict", "Branch Stop operation cannot be recaptured or reused");
+    const root = getDecision(tx, args.branchRootDecisionId);
+    if (root.branchState?.stop?.operationId !== args.branchStopOperationId)
+      throw new AgentTeamStateError("conflict", "Branch Stop business identity differs from frozen operation");
+    return { kind: "existing" as const, target: branchReviewStopTarget(operation.threadId, operation.receipt, args.branchStopOperationId) };
+  }
+  const root = getDecision(tx, args.branchRootDecisionId);
+  const context = requireScopeWork(tx, root.scopeId, args.now);
+  const { scope } = context;
+  if (context.compiled.version !== "controller-fanout-v1" || scope.currentControlInputId === null ||
+    !["active", "blocked"].includes(scope.phase))
+    return { kind: "not-current-review" as const };
+  const candidates = tx.select().from(agentTeamGraphDecisions).where(and(
+    eq(agentTeamGraphDecisions.scopeId, scope.id),
+    eq(agentTeamGraphDecisions.targetInputId, scope.currentControlInputId),
+    eq(agentTeamGraphDecisions.kind, "review"),
+  )).limit(2).all();
+  const decision = candidates[0];
+  if (candidates.length !== 1 || decision === undefined || decision.branchRootDecisionId !== root.id ||
+    decision.capacityState !== "held")
+    return { kind: "not-current-review" as const };
+  const branch = parseAgentTeamFanoutBranchMetadata(root);
+  if (branch.provenance.kind !== "fork-member" || branch.state === null || branch.state.stop !== null || branch.state.failure !== null ||
+    !["open", "arrived"].includes(branch.state.phase))
+    return { kind: "not-current-review" as const };
+  const source = requireFanoutIssuedReviewSource(tx, decision, args.now);
+  if (source.stageDecision.id !== branch.state.currentVisitDecisionId)
+    throw new AgentTeamStateError("conflict", "Branch Stop is outside the current raw visit");
+  requireFanoutStageBranch(tx, source, source.stageDecision, source.result.id);
+  const lease = parseAgentTeamFanoutAdmissionLease(decision.admissionLease);
+  const input = getAgentTeamManagedInput(tx, scope.currentControlInputId);
+  const run = input === null ? undefined : tx.select().from(queuedTaskRuns)
+    .where(eq(queuedTaskRuns.queuedMessageId, input.queuedMessageId)).get();
+  if (input === null || run === undefined || lease.stop !== null || lease.intent.kind !== "review" ||
+    lease.admission === null || run.originalRequestId === null || run.requestId === null || run.providerId === null ||
+    run.threadId !== scope.controlThreadId || !["running", "succeeded"].includes(run.state) ||
+    decision.waitEpoch !== scope.waitEpoch || readThreadRunState(tx, scope.controlThreadId).stop !== null)
+    throw new AgentTeamStateError("conflict", "Branch Stop has no exact issued native review or core marker is occupied");
+  requireGraphInputLeaf(tx, input.id, input.executionId);
+  const receipt = parseAgentTeamFanoutBranchReviewStopReceipt({
+    version: 1, purpose: "graph-branch-review", stopOperationId: args.stopOperationId, scopeId: scope.id,
+    forkReviewDecisionId: branch.provenance.kind === "fork-member" ? branch.provenance.forkReviewDecisionId : null,
+    branchRootDecisionId: root.id, retiredBranchEpoch: branch.state.branchCancelEpoch,
+    newBranchEpoch: branch.state.branchCancelEpoch + 1, reviewDecisionId: decision.id,
+    inputId: input.id, queuedMessageId: input.queuedMessageId, queuedContentHash: input.queuedContentHash,
+    chiefExecutionId: input.executionId, chiefEpoch: scope.waitEpoch,
+    originalRequestId: run.originalRequestId, currentRequestId: run.requestId, turnId: run.turnId,
+    providerId: run.providerId, providerSessionId: run.providerSessionId,
+    aimedAt: { turnId: run.turnId, requestIds: [run.requestId] }, requestedAt: args.now,
+    coreStopMarker: { requestedAt: args.now, reason: args.reason, purposeOwnerHash: "0".repeat(64) },
+    state: "requested", settlement: null,
+  });
+  const authority = branchReviewStopAuthority(tx, decision, receipt, args.branchStopOperationId);
+  if (authority.execution.stopRequestedAt !== null || authority.execution.requestGeneration !== context.request.generation ||
+    authority.execution.taskGeneration !== context.task.generation)
+    throw new AgentTeamStateError("stopped", "Branch Stop cannot supersede root or chief cancellation");
+  requireAgentTeamRoleAccountBinding(tx, { request: context.request, roleId: decision.targetRoleId, threadId: scope.controlThreadId });
+  requireAgentTeamRoleAccountBinding(tx, { request: context.request, roleId: source.stageDecision.targetRoleId,
+    threadId: source.stageDecision.targetThreadId });
+  receipt.coreStopMarker.purposeOwnerHash = authority.hash;
+  const nextLease = parseAgentTeamFanoutAdmissionLease({ ...lease, stop: receipt });
+  const branchStop = {
+    version: 1 as const, purpose: "graph-branch" as const, operationId: args.branchStopOperationId,
+    branchRootDecisionId: root.id, retiredBranchEpoch: receipt.retiredBranchEpoch, newBranchEpoch: receipt.newBranchEpoch,
+    sourceProofHash: authority.hash, targetVisitDecisionIds: [source.stageDecision.id],
+    reviewStopOperationId: receipt.stopOperationId, requestedAt: args.now, state: "requested" as const,
+  };
+  const failure = { version: 1 as const, reason: "branch-cancelled" as const,
+    sourceDecisionId: decision.id, sourceInputId: input.id, sourceProofHash: authority.hash,
+    branchRootDecisionId: root.id, scopeCancelEpoch: scope.cancelEpoch, branchEpoch: receipt.newBranchEpoch, decidedAt: args.now };
+  const nextBranch = { ...branch.state, revision: branch.state.revision + 1, branchCancelEpoch: receipt.newBranchEpoch,
+    phase: "cancel-pending" as const, stop: branchStop, failure };
+  parseAgentTeamFanoutBranchMetadata({ ...root, branchState: nextBranch });
+  const nextState = parseAgentTeamFanoutScopeState({ ...authority.state, revision: authority.state.revision + 1,
+    aggregateFailure: authority.state.aggregateFailure ?? failure }, "controller-fanout-v1");
+  const captured = tx.update(agentTeamGraphDecisions).set({ admissionLease: nextLease, updatedAt: args.now }).where(and(
+    eq(agentTeamGraphDecisions.id, decision.id), eq(agentTeamGraphDecisions.capacityState, "held"),
+    sql`${agentTeamGraphDecisions.admissionLease} = ${JSON.stringify(decision.admissionLease)}`,
+  )).run().changes;
+  const retired = tx.update(agentTeamGraphDecisions).set({ branchState: nextBranch, updatedAt: args.now }).where(and(
+    eq(agentTeamGraphDecisions.id, root.id), sql`${agentTeamGraphDecisions.branchState} = ${JSON.stringify(root.branchState)}`,
+  )).run().changes;
+  const fenced = tx.update(agentTeamGraphScopes).set({ fanoutState: nextState, updatedAt: args.now }).where(and(
+    eq(agentTeamGraphScopes.id, scope.id), eq(agentTeamGraphScopes.currentControlInputId, input.id),
+    eq(agentTeamGraphScopes.waitEpoch, scope.waitEpoch), eq(agentTeamGraphScopes.cancelEpoch, scope.cancelEpoch),
+    sql`${agentTeamGraphScopes.fanoutState} = ${JSON.stringify(scope.fanoutState)}`,
+  )).run().changes;
+  if (captured !== 1 || retired !== 1 || fenced !== 1)
+    throw new AgentTeamStateError("conflict", "Branch Stop lost exact lease, branch or scope CAS");
+  return { kind: "prepared" as const, target: branchReviewStopTarget(scope.controlThreadId, receipt, args.branchStopOperationId) };
+}
+
+export function getAgentTeamControllerBranchReviewStopCommandTarget(
+  db: DbQueryConnection, args: { stopOperationId: string },
+) {
+  const operation = findAgentTeamControllerBranchReviewStopOperation(db, args);
+  if (operation.kind !== "known") return { kind: "unavailable" as const };
+  try {
+    const decision = getDecision(db, operation.reviewDecisionId);
+    requireScopeWork(db, decision.scopeId, Date.now());
+    const receipt = operation.receipt;
+    const authority = branchReviewStopAuthority(db, decision, receipt);
+    const { scope, request, task } = authority.context;
+    const stop = readThreadRunState(db, operation.threadId).stop;
+    const run = db.select().from(queuedTaskRuns).where(eq(queuedTaskRuns.queuedMessageId, receipt.queuedMessageId)).get();
+    const thread = getThread(db, operation.threadId);
+    const branchStop = authority.branch.state?.stop;
+    if (scope.closedAt !== null || ["closed", "cancel_pending", "finalizing"].includes(scope.phase) ||
+      scope.requestGeneration !== request.generation || scope.ownerGeneration !== task.generation ||
+      ["completed", "failed", "cancelled"].includes(request.status) || ["completed", "failed", "cancelled"].includes(task.status) ||
+      scope.currentControlInputId !== receipt.inputId || scope.waitEpoch !== receipt.chiefEpoch ||
+      authority.execution.stopRequestedAt !== null || decision.capacityState !== "held" ||
+      branchStop?.reviewStopOperationId !== receipt.stopOperationId || branchStop.sourceProofHash !== authority.hash ||
+      branchStop.retiredBranchEpoch !== receipt.retiredBranchEpoch || branchStop.newBranchEpoch !== receipt.newBranchEpoch ||
+      branchStop.requestedAt !== receipt.requestedAt ||
+      hashAgentTeamGraphPayload(branchStop.targetVisitDecisionIds) !== hashAgentTeamGraphPayload([authority.branch.state?.currentVisitDecisionId]) ||
+      authority.branch.state?.branchCancelEpoch !== receipt.newBranchEpoch || authority.hash !== receipt.coreStopMarker.purposeOwnerHash ||
+      stop?.owner?.purpose !== "graph-branch-review" || stop.owner.operationId !== receipt.stopOperationId ||
+      stop.owner.branchOwnerHash !== authority.hash || stop.requestedAt !== receipt.requestedAt ||
+      stop.reason !== receipt.coreStopMarker.reason ||
+      run?.originalRequestId !== receipt.originalRequestId || run.requestId !== receipt.currentRequestId ||
+      run.state === "failed" && run.turnId !== null ||
+      !branchReviewStopTurnMatches(db, receipt, operation.threadId, run.turnId) || run.providerId !== receipt.providerId || run.providerSessionId !== receipt.providerSessionId ||
+      thread === null || thread.archivedAt !== null || thread.deletedAt !== null ||
+      thread.providerId !== receipt.providerId || thread.providerSessionId !== receipt.providerSessionId)
+      return { kind: "stale" as const };
+    assertAgentTeamRequestAcceptsWork(db, request.id);
+    requireGraphInputLeaf(db, receipt.inputId, receipt.chiefExecutionId);
+    requireAgentTeamRoleAccountBinding(db, { request, roleId: decision.targetRoleId, threadId: operation.threadId });
+    return { kind: "current" as const, target: branchReviewStopTarget(operation.threadId, receipt, branchStop.operationId) };
+  } catch (error) {
+    if (!(error instanceof AgentTeamStateError)) throw error;
+    return { kind: "stale" as const };
+  }
+}
+
+export function recordAgentTeamControllerBranchReviewStopAckInTransaction(
+  tx: DbTransaction,
+  args: { stopOperationId: string; commandExecutionId: string; commandSource: ProviderSessionSource;
+    aimedAt: BranchReviewStopReceipt["aimedAt"]; outcome: "runtime-ack" | "runtime-gone";
+    providerCheckpointId: string | null; now: number },
+) {
+  requireNow(args.now);
+  const current = getAgentTeamControllerBranchReviewStopCommandTarget(tx, args);
+  if (current.kind !== "current") return current;
+  const { receipt } = current.target;
+  if (!["runtime-ack", "runtime-gone"].includes(args.outcome) || args.commandExecutionId !== receipt.stopOperationId ||
+    args.commandSource.providerId !== receipt.providerId || args.commandSource.providerSessionId !== receipt.providerSessionId ||
+    hashAgentTeamGraphPayload(args.aimedAt) !== hashAgentTeamGraphPayload(receipt.aimedAt) || args.now < receipt.requestedAt)
+    return { kind: "stale" as const };
+  if (receipt.settlement !== null) return { kind: "duplicate" as const, receipt };
+  const decision = getDecision(tx, receipt.reviewDecisionId);
+  const lease = parseAgentTeamFanoutAdmissionLease(decision.admissionLease);
+  const nextLease = parseAgentTeamFanoutAdmissionLease({ ...lease, stop: { ...receipt, state: "settled",
+    settlement: { commandExecutionId: args.commandExecutionId, sourceProofHash: hashAgentTeamGraphPayload({
+      domain: "agent-team-fanout-branch-review-stop-ack", version: 1, operationId: args.stopOperationId,
+      source: args.commandSource, aimedAt: args.aimedAt, outcome: args.outcome,
+    }), providerCheckpointId: args.providerCheckpointId, settledAt: args.now } } });
+  const changed = tx.update(agentTeamGraphDecisions).set({ admissionLease: nextLease, updatedAt: args.now }).where(and(
+    eq(agentTeamGraphDecisions.id, decision.id),
+    sql`${agentTeamGraphDecisions.admissionLease} = ${JSON.stringify(decision.admissionLease)}`,
+  )).run().changes;
+  if (changed !== 1) throw new AgentTeamStateError("conflict", "Branch review Stop ACK lost exact frozen receipt CAS");
+  return { kind: "recorded" as const, receipt: nextLease.stop! };
+}
+
+function settledBranchReviewStopAnchor(db: DbQueryConnection, decision: Decision) {
+  if (decision.admissionLease?.stop === null || decision.admissionLease === null) return null;
+  const receipt = parseAgentTeamFanoutAdmissionLease(decision.admissionLease).stop;
+  if (receipt === null || receipt.settlement === null || decision.capacityState !== "released") return null;
+  const authority = branchReviewStopAuthority(db, decision, receipt);
+  const stop = authority.branch.state?.stop;
+  const run = db.select().from(queuedTaskRuns).where(eq(queuedTaskRuns.queuedMessageId, receipt.queuedMessageId)).get();
+  if (stop?.state !== "settled" || authority.branch.state?.phase !== "settled" ||
+    stop.reviewStopOperationId !== receipt.stopOperationId || stop.sourceProofHash !== authority.hash ||
+    authority.hash !== receipt.coreStopMarker.purposeOwnerHash || receipt.forkReviewDecisionId === null ||
+    authority.execution.stopRequestedAt !== null || run?.originalRequestId !== receipt.originalRequestId ||
+    run.requestId !== receipt.currentRequestId || !branchReviewStopTurnMatches(db, receipt, decision.targetThreadId, run.turnId) ||
+    run.providerId !== receipt.providerId || run.providerSessionId !== receipt.providerSessionId ||
+    !branchReviewStopNativeEnded(db, receipt, decision.targetThreadId, run))
+    throw new AgentTeamStateError("conflict", "Settled branch Stop anchor lost its exact transport and owner proof");
+  const fork = getDecision(db, receipt.forkReviewDecisionId);
+  return { ...authority, receipt, fork };
+}
+
+function hasExactBranchStopPendingAnchor(db: DbQueryConnection, original: FanoutReviewOwnership,
+  current: Decision): boolean {
+  const anchor = settledBranchReviewStopAnchor(db, current);
+  if (anchor === null) return false;
+  const scope = original.scope;
+  if (anchor.fork.id !== original.reviewDecision.id || current.waitEpoch + 1 !== scope.waitEpoch ||
+    scope.phase !== "blocked" || scope.currentControlInputId !== anchor.receipt.inputId ||
+    !threadQuiescent(db, scope.controlThreadId, undefined, anchor.receipt.inputId))
+    return false;
+  const selected = anchor.state.tokens.filter((token) => token.state === "reserved" && token.binding?.kind === "decision");
+  if (selected.length !== 1) return false;
+  const token = selected[0]!;
+  if (token.state !== "reserved" || token.binding?.kind !== "decision" || token.spec.kind !== "review" ||
+    token.spec.branchRootDecisionId === anchor.root.id) return false;
+  const next = getDecision(db, token.binding.controlDecisionId);
+  if (next.state !== "reserved" || next.targetInputId !== null || next.scopeId !== scope.id ||
+    next.waitEpoch !== scope.waitEpoch || next.sourceResultId === null || next.admissionLease !== null)
+    return false;
+  const raw = loadControllerRawStageResult(db, next.sourceResultId, Date.now());
+  const metadata = parseAgentTeamFanoutBranchMetadata(raw.stageDecision);
+  const root = getDecision(db, metadata.rootDecisionId);
+  const rootMetadata = parseAgentTeamFanoutBranchMetadata(root);
+  if (rootMetadata.state === null || rootMetadata.state.stop !== null || rootMetadata.state.failure !== null ||
+    metadata.provenance.kind !== "fork-member" || metadata.provenance.forkReviewDecisionId !== anchor.fork.id)
+    return false;
+  requireSelectedFanoutReviewToken(raw, next, { metadata, root, rootMetadata });
+  return true;
+}
+
+function branchReviewStopTurnMatches(db: DbQueryConnection, receipt: BranchReviewStopReceipt,
+  threadId: string, actualTurnId: string | null): boolean {
+  if (receipt.turnId !== null || actualTurnId === null) return actualTurnId === receipt.turnId;
+  const started = db.select({ data: events.data }).from(events).where(and(
+    eq(events.threadId, threadId), eq(events.turnId, actualTurnId), eq(events.type, "turn/started"),
+    eq(events.providerId, receipt.providerId),
+    receipt.providerSessionId === null ? isNull(events.providerSessionId) : eq(events.providerSessionId, receipt.providerSessionId),
+  )).limit(2).all();
+  if (started.length !== 1) return false;
+  let value: unknown;
+  try { value = JSON.parse(started[0]!.data); } catch { return false; }
+  const rootStart = z.object({ parentToolCallId: z.string().optional() }).safeParse(value);
+  if (!rootStart.success || rootStart.data.parentToolCallId !== undefined) return false;
+  const accepted = db.select({ data: events.data }).from(events).where(and(
+    eq(events.threadId, threadId), eq(events.turnId, actualTurnId), eq(events.type, "turn/input/accepted"),
+    eq(events.providerId, receipt.providerId),
+    receipt.providerSessionId === null ? isNull(events.providerSessionId) : eq(events.providerSessionId, receipt.providerSessionId),
+    sql`json_extract(${events.data}, '$.clientRequestId') = ${receipt.currentRequestId}`,
+  )).limit(2).all();
+  if (accepted.length !== 1) return false;
+  let acceptedValue: unknown;
+  try { acceptedValue = JSON.parse(accepted[0]!.data); } catch { return false; }
+  const parsed = z.object({ clientRequestId: z.string() }).safeParse(acceptedValue);
+  return parsed.success && parsed.data.clientRequestId === receipt.currentRequestId;
+}
+
+export function reconcileAgentTeamControllerBranchReviewStopInTransaction(
+  tx: DbTransaction, args: { stopOperationId: string; now: number },
+): { kind: "pending" | "stale" | "unavailable" } | {
+  kind: "settled" | "already-settled"; reviewDecisionId: string; inputId: string;
+  target: ReturnType<typeof branchReviewStopTarget>; decisionIds: string[]; wakeThreadIds: string[];
+} {
+  requireNow(args.now);
+  const historical = findAgentTeamControllerBranchReviewStopOperation(tx, args);
+  if (historical.kind !== "known") return { kind: "unavailable" };
+  const existing = getDecision(tx, historical.reviewDecisionId);
+  const anchor = settledBranchReviewStopAnchor(tx, existing);
+  if (anchor !== null) {
+    const scope = anchor.context.scope;
+    if (scope.currentControlInputId === anchor.receipt.inputId) {
+      requireScopeWork(tx, scope.id, args.now);
+      const marker = readThreadRunState(tx, historical.threadId).stop;
+      if (marker !== null && (marker.owner?.purpose !== "graph-branch-review" ||
+        marker.owner.operationId !== anchor.receipt.stopOperationId || marker.owner.branchOwnerHash !== anchor.hash))
+        return { kind: "stale" };
+      if (!threadQuiescent(tx, historical.threadId, undefined, anchor.receipt.inputId)) return { kind: "pending" };
+      const next = activatePendingControllerReviewInTransaction(tx, { scopeId: scope.id, now: args.now });
+      const fork = getAgentTeamFanoutReviewHashes(anchor.fork.reviewFanoutDisposition).receipt;
+      const members = fork.kind === "fork-reserved" ? fork.members.filter((member) => member.branchRootDecisionId !== anchor.root.id)
+        .map((member) => getDecision(tx, member.targetDecisionId)) : [];
+      return { kind: "already-settled", reviewDecisionId: existing.id, inputId: anchor.receipt.inputId,
+        target: branchReviewStopTarget(historical.threadId, anchor.receipt, anchor.branch.state!.stop!.operationId),
+        decisionIds: next.decision !== null ? [next.decision.id] : members.filter((member) => member.state === "reserved").map((member) => member.id),
+        wakeThreadIds: next.decision !== null ? [] : members.filter((member) => member.state === "bound" && member.capacityState === "dormant")
+          .map((member) => member.targetThreadId) };
+    }
+    return { kind: "already-settled", reviewDecisionId: existing.id, inputId: anchor.receipt.inputId,
+      target: branchReviewStopTarget(historical.threadId, anchor.receipt, anchor.branch.state!.stop!.operationId),
+      decisionIds: [], wakeThreadIds: [] };
+  }
+  const current = getAgentTeamControllerBranchReviewStopCommandTarget(tx, args);
+  if (current.kind !== "current") return { kind: current.kind };
+  const { receipt } = current.target;
+  const authority = branchReviewStopAuthority(tx, existing, receipt);
+  const run = tx.select().from(queuedTaskRuns).where(eq(queuedTaskRuns.queuedMessageId, receipt.queuedMessageId)).get();
+  const marker = readThreadRunState(tx, historical.threadId).stop;
+  if (receipt.settlement === null || marker?.ackedAt === null || marker === null || run === undefined ||
+    !branchReviewStopNativeEnded(tx, receipt, historical.threadId, run) ||
+    !threadQuiescent(tx, historical.threadId, undefined, receipt.inputId))
+    return { kind: "pending" };
+  const branch = authority.branch.state!;
+  const settled = tx.update(agentTeamGraphDecisions).set({ branchState: {
+    ...branch, revision: branch.revision + 1, phase: "settled", stop: { ...branch.stop!, state: "settled" },
+  }, updatedAt: args.now }).where(and(eq(agentTeamGraphDecisions.id, authority.root.id),
+    sql`${agentTeamGraphDecisions.branchState} = ${JSON.stringify(authority.root.branchState)}`,
+  )).run().changes;
+  const released = tx.update(agentTeamGraphDecisions).set({ capacityState: "released", updatedAt: args.now }).where(and(
+    eq(agentTeamGraphDecisions.id, existing.id), eq(agentTeamGraphDecisions.capacityState, "held"),
+    sql`${agentTeamGraphDecisions.admissionLease} = ${JSON.stringify(existing.admissionLease)}`,
+  )).run().changes;
+  const blocked = tx.update(agentTeamGraphScopes).set({ phase: "blocked", updatedAt: args.now }).where(and(
+    eq(agentTeamGraphScopes.id, existing.scopeId), eq(agentTeamGraphScopes.currentControlInputId, receipt.inputId),
+    eq(agentTeamGraphScopes.waitEpoch, receipt.chiefEpoch), eq(agentTeamGraphScopes.cancelEpoch, existing.cancelEpoch),
+  )).run().changes;
+  if (settled !== 1 || released !== 1 || blocked !== 1)
+    throw new AgentTeamStateError("conflict", "Branch Stop settlement lost exact captured input and branch CAS");
+  const next = activatePendingControllerReviewInTransaction(tx, { scopeId: existing.scopeId, now: args.now });
+  const fork = getAgentTeamFanoutReviewHashes(getDecision(tx, receipt.forkReviewDecisionId!).reviewFanoutDisposition).receipt;
+  const members = fork.kind === "fork-reserved" ? fork.members.filter((member) => member.branchRootDecisionId !== receipt.branchRootDecisionId)
+    .map((member) => getDecision(tx, member.targetDecisionId)) : [];
+  return { kind: "settled", reviewDecisionId: existing.id, inputId: receipt.inputId, target: current.target,
+    decisionIds: next.decision !== null ? [next.decision.id] : members.filter((member) => member.state === "reserved").map((member) => member.id),
+    wakeThreadIds: next.decision !== null ? [] : members.filter((member) => member.state === "bound" && member.capacityState === "dormant")
+      .map((member) => member.targetThreadId) };
+}
+
+export function closeAgentTeamControllerBranchFailedScopeInTransaction(
+  tx: DbTransaction, args: { scopeId: string; operationId: string; now: number },
+): { kind: "pending" | "unavailable" } | { kind: "closed" | "already-closed"; launchId: string | null; originThreadId: string } {
+  requireNow(args.now);
+  const context = requireAgentTeamControllerScopeContext(tx, args.scopeId);
+  const { scope, request, task } = context;
+  if (context.compiled.version !== "controller-fanout-v1" || scope.fanoutState === null) return { kind: "unavailable" };
+  const state = parseAgentTeamFanoutScopeState(scope.fanoutState, "controller-fanout-v1");
+  const launch = tx.select().from(agentTeamChatLaunches).where(eq(agentTeamChatLaunches.requestId, request.id)).get();
+  if (scope.phase === "closed") {
+    if (state.closeWorkIntent?.kind !== "branch-failed" || state.closeWorkIntent.operationId !== args.operationId)
+      return { kind: "unavailable" };
+    return { kind: "already-closed", launchId: launch?.id ?? null, originThreadId: request.originThreadId };
+  }
+  requireScopeWork(tx, scope.id, args.now);
+  if (state.aggregateFailure?.reason !== "branch-cancelled" || state.closeWorkIntent !== null ||
+    state.forkReviewDecisionId === null || scope.currentControlInputId === null)
+    return { kind: "unavailable" };
+  const fork = getAgentTeamFanoutReviewHashes(getDecision(tx, state.forkReviewDecisionId).reviewFanoutDisposition).receipt;
+  if (fork.kind !== "fork-reserved") throw new AgentTeamStateError("conflict", "Branch failure closure lost original fork receipt");
+  const branches = fork.members.map((member) => getDecision(tx, member.branchRootDecisionId));
+  for (const root of branches) {
+    const branch = parseAgentTeamFanoutBranchMetadata(root);
+    if (branch.state?.phase !== "settled") return { kind: "pending" };
+    if (branch.state.stop !== null) {
+      const review = tx.select().from(agentTeamGraphDecisions).where(
+        sql`json_extract(${agentTeamGraphDecisions.admissionLease}, '$.stop.stopOperationId') = ${branch.state.stop.reviewStopOperationId}`,
+      ).limit(2).all();
+      if (review.length !== 1 || settledBranchReviewStopAnchor(tx, review[0]!) === null) return { kind: "pending" };
+    } else if (branch.state.arrival?.successfulReviewSettlementProofHash === null || branch.state.arrival === null) {
+      return { kind: "pending" };
+    } else {
+      const history = requireFanoutHistoricalReviewRows(tx, branch.state.arrival.fact.reviewNativeSource.reviewDecisionId);
+      if (history.committed.receipt.kind !== "branch-arrived" || history.context.root.id !== root.id ||
+        branch.state.arrival.successfulReviewSettlementProofHash !==
+          fanoutMemberSuccessfulSettlementProof(history.context, history.committed.receipt))
+        throw new AgentTeamStateError("conflict", "Branch failure closure lost exact sibling arrival settlement");
+    }
+  }
+  const decisions = tx.select().from(agentTeamGraphDecisions).where(eq(agentTeamGraphDecisions.scopeId, scope.id)).all();
+  if (decisions.some((decision) => decision.capacityState === "held" ||
+    decision.state === "reserved" && decision.targetKind === "stage" ||
+    decision.kind === "finalize")) return { kind: "pending" };
+  const tasks = tx.select().from(agentTeamTasks).where(eq(agentTeamTasks.requestId, request.id)).all();
+  const stoppedTaskIds = branches.flatMap((branch) => branch.branchState?.stop?.state === "settled"
+    ? branch.branchState.stop.targetVisitDecisionIds.map((id) => getDecision(tx, id).targetTaskId) : []);
+  if (tasks.some((candidate) => candidate.id !== task.id && !stoppedTaskIds.includes(candidate.id) &&
+    !["completed", "failed", "cancelled"].includes(candidate.status)))
+    return { kind: "pending" };
+  const executions = tx.select({ execution: agentTeamTaskExecutions }).from(agentTeamTaskExecutions)
+    .innerJoin(agentTeamTasks, eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId))
+    .where(eq(agentTeamTasks.requestId, request.id)).all();
+  const cancellations = listReadyCancellationsForTasks(tx, tasks.map((candidate) => candidate.id), scope.requestGeneration);
+  if (tasks.some((candidate) => !executions.some(({ execution }) => execution.taskId === candidate.id) &&
+    !cancellations.some((receipt) => receipt.taskId === candidate.id && receipt.delivery.kind === "not-admitted")))
+    return { kind: "pending" };
+  const nativeProofs = [];
+  for (const { execution } of executions) {
+    const core = readThreadRunState(tx, execution.threadId);
+    if (core.stop !== null || !threadQuiescent(tx, execution.threadId)) return { kind: "pending" };
+    if (execution.stopRequestedAt !== null && (execution.stopSettledAt === null ||
+      execution.stopSettledAt < execution.stopRequestedAt || execution.stopOutcome === null))
+      return { kind: "pending" };
+    const inputs = tx.select({ input: agentTeamManagedInputs, run: queuedTaskRuns }).from(agentTeamManagedInputs)
+      .leftJoin(queuedTaskRuns, eq(queuedTaskRuns.queuedMessageId, agentTeamManagedInputs.queuedMessageId))
+      .where(eq(agentTeamManagedInputs.executionId, execution.id)).all();
+    if (inputs.length === 0 || inputs.some(({ input, run }) => run === null || run.threadId !== execution.threadId ||
+      input.requestGeneration !== scope.requestGeneration || input.taskGeneration !== execution.taskGeneration ||
+      !["succeeded", "failed", "cancelled"].includes(run.state))) return { kind: "pending" };
+    nativeProofs.push({ executionId: execution.id, inputs });
+  }
+  const rootReports = tx.select({ id: agentTeamTaskResults.id }).from(agentTeamTaskResults).where(and(
+    eq(agentTeamTaskResults.taskId, scope.ownerTaskId), eq(agentTeamTaskResults.requestGeneration, scope.requestGeneration),
+  )).limit(1).all();
+  if (rootReports.length !== 0) throw new AgentTeamStateError("conflict", "Branch failure cannot close through a successful root report");
+  const proofHash = hashAgentTeamGraphPayload({
+    domain: "agent-team-fanout-all-branches-settled-failure", version: 1, scopeId: scope.id,
+    cause: state.aggregateFailure, branches: branches.map((branch) => branch.branchState), nativeProofs,
+  });
+  const closeWorkIntent = {
+    version: 1 as const, kind: "branch-failed" as const, operationId: args.operationId,
+    cause: state.aggregateFailure, chiefLeaseProofHash: proofHash, requestedAt: args.now,
+    scopeFence: { oldRequestGeneration: request.generation, newRequestGeneration: request.generation + 1,
+      oldOwnerGeneration: task.generation, newOwnerGeneration: task.generation + 1,
+      oldScopeCancelEpoch: scope.cancelEpoch, newScopeCancelEpoch: scope.cancelEpoch + 1 },
+  };
+  const tokens = state.tokens.map((token) => token.state !== "reserved" ? token : {
+    spec: token.spec, state: "released" as const, release: {
+      kind: "all-branches-settled-failure" as const, operationId: args.operationId, sourceProofHash: proofHash,
+      scopeCancelEpoch: scope.cancelEpoch, branchEpoch: token.spec.branchEpoch,
+      ownedDecisionId: state.aggregateFailure!.sourceDecisionId, ownedInputId: scope.currentControlInputId,
+      settledAt: args.now,
+    },
+  });
+  const next = parseAgentTeamFanoutScopeState({ ...state, revision: state.revision + 1, closeWorkIntent, tokens }, "controller-fanout-v1");
+  const fenced = tx.update(agentTeamGraphScopes).set({ phase: "closed", closedAt: args.now,
+    cancelEpoch: scope.cancelEpoch + 1, fanoutState: next, updatedAt: args.now }).where(and(
+    eq(agentTeamGraphScopes.id, scope.id), eq(agentTeamGraphScopes.cancelEpoch, scope.cancelEpoch),
+    sql`${agentTeamGraphScopes.fanoutState} = ${JSON.stringify(scope.fanoutState)}`,
+  )).run().changes;
+  const failedRequest = tx.update(agentTeamRequests).set({ status: "failed", generation: request.generation + 1, updatedAt: args.now })
+    .where(and(eq(agentTeamRequests.id, request.id), eq(agentTeamRequests.generation, scope.requestGeneration))).run().changes;
+  const failedOwner = tx.update(agentTeamTasks).set({ status: "failed", generation: task.generation + 1, updatedAt: args.now })
+    .where(and(eq(agentTeamTasks.id, task.id), eq(agentTeamTasks.generation, scope.ownerGeneration))).run().changes;
+  if (fenced !== 1 || failedRequest !== 1 || failedOwner !== 1)
+    throw new AgentTeamStateError("conflict", "Branch failure closure lost exact scope/request/owner fences");
+  if (stoppedTaskIds.length > 0) tx.update(agentTeamTasks).set({ status: "cancelled", updatedAt: args.now }).where(and(
+    inArray(agentTeamTasks.id, stoppedTaskIds), eq(agentTeamTasks.requestId, request.id),
+    notInArray(agentTeamTasks.status, ["completed", "failed", "cancelled"]),
+  )).run();
+  if (launch !== undefined) {
+    if (launch.rootTaskId !== scope.ownerTaskId || launch.rootTaskGeneration !== scope.ownerGeneration ||
+      launch.admissionRequestGeneration !== scope.requestGeneration || launch.workClosedAt !== null || launch.settledAt !== null)
+      throw new AgentTeamStateError("conflict", "Branch failure closure lost its actual physical root launch");
+    const physicalRuns = tx.select().from(queuedTaskRuns).where(and(
+      eq(queuedTaskRuns.targetKind, "team"), eq(queuedTaskRuns.teamLaunchId, launch.id),
+    )).limit(2).all();
+    if (physicalRuns.length !== 1 || physicalRuns[0]!.state !== "running" || physicalRuns[0]!.teamResultId !== null)
+      throw new AgentTeamStateError("conflict", "Branch failure closure has no unique running physical root queue");
+    tx.update(queuedTaskRuns).set({ state: "failed", teamResultId: null,
+      failureReason: "Team branch cancelled", updatedAt: args.now })
+      .where(eq(queuedTaskRuns.queuedMessageId, physicalRuns[0]!.queuedMessageId)).run();
+    tx.update(agentTeamChatLaunches).set({ phase: "settled", workClosedAt: args.now, closeReason: "launch-failed",
+      settledAt: args.now, settlementKind: "failed" }).where(eq(agentTeamChatLaunches.id, launch.id)).run();
+    refreshQueuedTaskDependencyWaitsInTransaction(tx, launch.originThreadId);
+  }
+  return { kind: "closed", launchId: launch?.id ?? null, originThreadId: request.originThreadId };
+}
+
+function branchReviewStopNativeEnded(db: DbQueryConnection, receipt: BranchReviewStopReceipt,
+  threadId: string, run: typeof queuedTaskRuns.$inferSelect): boolean {
+  if (run.turnId !== null) return run.state === "succeeded" || run.state === "cancelled";
+  if (run.state !== "failed" && run.state !== "cancelled") return false;
+  const dispatch = db.select().from(threadRunDispatches).where(eq(threadRunDispatches.requestId, receipt.currentRequestId)).get();
+  return dispatch?.state === "not-started" && dispatch.threadId === threadId;
+}
+
+function hasUnsettledCurrentBranchReviewStop(db: DbQueryConnection, scope: Scope): boolean {
+  if (scope.currentControlInputId === null) return false;
+  const current = db.select().from(agentTeamGraphDecisions).where(and(
+    eq(agentTeamGraphDecisions.scopeId, scope.id), eq(agentTeamGraphDecisions.targetInputId, scope.currentControlInputId),
+  )).limit(2).all();
+  if (current.length !== 1 || current[0]!.admissionLease?.stop == null) return false;
+  return settledBranchReviewStopAnchor(db, current[0]!) === null;
 }

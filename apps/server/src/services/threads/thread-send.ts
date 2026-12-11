@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
+import { and, eq } from "drizzle-orm";
+import { resolveThreadProviderAccountBinding } from "../providers/provider-account-bindings.js";
 import { getAgentTeamThreadOwner } from "../teams/agent-team-thread-ownership.js";
 import { requireProviderTransitionSettled } from "./provider-transition-guard.js";
 import {
@@ -6,6 +9,14 @@ import {
   type ProviderThreadMessageMutationClaim,
   getEnvironment,
   getThread,
+  getAgentTeamRuntimeContext,
+  assertAgentTeamControllerManagedInputInTransaction,
+  getAgentTeamManagedInputByQueue,
+  getAgentTeamGraphInputDisposition,
+  getAgentTeamGraphScope,
+  agentTeamGraphDecisions,
+  queuedTaskRuns,
+  readThreadRunState,
 } from "@bb/db";
 import type { DbConnection, DbTransaction, EnvironmentRow } from "@bb/db";
 import type {
@@ -60,6 +71,8 @@ import { ensureHostSessionReadyForWork } from "../hosts/host-lifecycle.js";
 import {
   LIVE_DAEMON_COMMAND_TIMEOUT_MS,
   startLiveHostCommand,
+  createLiveHostCommandExecution,
+  settleLiveHostCommandFailure,
 } from "../hosts/live-command.js";
 import {
   inactiveHostUnavailableDetails,
@@ -106,6 +119,7 @@ type SendThreadMessagePayload = SendMessageRequest & {
 
 interface SendThreadMessageArgs {
   mutationClaim?: ProviderThreadMessageMutationClaim;
+  deferLaunch?: (launch: () => void | Promise<void>) => void;
   validateExecution?: (args: {
     input: PromptInput[];
     execution: ResolvedThreadExecutionOptions;
@@ -612,6 +626,8 @@ async function sendThreadMessageWithoutContextClear(
     ensureThreadIsNotAwaitingUserInteraction(deps, thread.id);
   }
   const mode = resolveSendMode(thread, payload.mode);
+  if (args.deferLaunch !== undefined && (!managedThread || mode !== "start"))
+    throw new ApiError(409, "invalid_request", "Deferred dispatch requires a managed start-turn input");
   ensureRuntimeCanAcceptActiveSend(deps, args);
   if (mode === "start") {
     ensureThreadCanStartRequest(thread);
@@ -742,7 +758,11 @@ async function sendThreadMessageWithoutContextClear(
     initiator,
   });
 
-  const reprovisionDispatch = await dispatchTurnDuringReprovision({
+  const deferredEnvironment = args.deferLaunch === undefined ? null : getEnvironment(deps.db, environment.id);
+  if (args.deferLaunch !== undefined && deferredEnvironment === null)
+    throw new ApiError(409, "request_cancelled", "The committed dispatch environment is unavailable");
+  const deferredReadyEnvironment = deferredEnvironment === null ? null : requireReadyThreadEnvironment(deferredEnvironment);
+  const reprovisionDispatch = args.deferLaunch !== undefined ? null : await dispatchTurnDuringReprovision({
     ...(args.mutationClaim === undefined
       ? {}
       : { mutationClaim: args.mutationClaim }),
@@ -777,7 +797,7 @@ async function sendThreadMessageWithoutContextClear(
     return reprovisionDispatch.messageSequence;
   }
   assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
-  const readyEnvironment = requireReadyThreadEnvironment(
+  const readyEnvironment = deferredReadyEnvironment ?? requireReadyThreadEnvironment(
     getEnvironment(deps.db, environment.id) ?? environment,
   );
   let target: TurnRequestTarget;
@@ -839,6 +859,9 @@ async function sendThreadMessageWithoutContextClear(
             !hasCommandMention(input),
         });
     assertThreadMessageMutationClaim(deps.db, args.mutationClaim);
+    const managedContext = args.deferLaunch === undefined ? null : getAgentTeamRuntimeContext(deps.db, thread.id);
+    if (args.deferLaunch !== undefined && managedContext === null)
+      throw new ApiError(409, "request_cancelled", "The managed dispatch execution is unavailable");
     const queuedRequest = appendAndQueueSendThreadMessageInTransaction({
       ...(args.mutationClaim === undefined
         ? {}
@@ -873,36 +896,113 @@ async function sendThreadMessageWithoutContextClear(
       target,
       thread,
     });
-    deps.hub.notifyThread(
-      thread.id,
-      queuedRequest.request.notificationChanges,
-      queuedRequest.request.notificationMetadata,
-    );
-    finishThreadLifecycleInBackground(deps, queuedRequest.lifecycle);
-    const onHistoryReplacementSettled =
-      args.historyReplacement?.onCommandSettled;
-    startLiveHostCommand(deps, {
-      command: command.command,
-      hostId: readyEnvironment.hostId,
-      timeoutMs: LIVE_DAEMON_COMMAND_TIMEOUT_MS,
-      ...(onHistoryReplacementSettled !== undefined
-        ? { onSettled: onHistoryReplacementSettled }
-        : {}),
-      onError: ({ error }) => {
-        deps.logger.warn(
-          { err: error, threadId: thread.id },
-          "Live ready turn command failed",
+    const issuedProviderSource = command.command.type === "turn.submit" ? command.command.resumeContext : command.command;
+    const issuedNativeState = args.deferLaunch === undefined ? null : readThreadRunState(deps.db, thread.id);
+    const launch = (): void | Promise<void> => {
+      const liveExecution = createLiveHostCommandExecution(readyEnvironment.hostId);
+      const launchWithFence = (): void | Promise<void> => {
+        if (args.deferLaunch !== undefined) {
+          try {
+            const refuse: () => never = () => { throw new ApiError(409, "request_cancelled", "The committed managed request is no longer current"); };
+            const current = getThread(deps.db, thread.id);
+            const native = readThreadRunState(deps.db, thread.id);
+            const pending = native.requests.filter((entry) => entry.requestId === requestId);
+            const currentEnvironment = getEnvironment(deps.db, readyEnvironment.id);
+            if (current === null || current.status !== "active" || current.deletedAt !== null || current.archivedAt !== null ||
+              current.providerId !== thread.providerId || current.providerSessionId !== issuedProviderSource.providerSessionId ||
+              current.environmentId !== readyEnvironment.id || native.heldCompletion !== null ||
+              !isDeepStrictEqual(native.stop, issuedNativeState?.stop) || pending.length !== 1 ||
+              pending[0]?.phase !== "sent" || pending[0]?.hostId !== readyEnvironment.hostId ||
+              pending[0]?.kind !== (command.mode === "turn.submit" ? "new-turn" : "thread-start") ||
+              currentEnvironment === null || currentEnvironment.status !== "ready" ||
+              currentEnvironment.hostId !== readyEnvironment.hostId || currentEnvironment.path !== readyEnvironment.path ||
+              currentEnvironment.retireAt !== null || currentEnvironment.teardownStatus !== null) refuse();
+            const currentContext = getAgentTeamRuntimeContext(deps.db, thread.id);
+            if (currentContext === null || managedContext === null ||
+              currentContext.execution.id !== managedContext.execution.id ||
+              currentContext.execution.taskGeneration !== managedContext.execution.taskGeneration ||
+              currentContext.execution.requestGeneration !== managedContext.execution.requestGeneration ||
+              currentContext.task.id !== managedContext.task.id || currentContext.request.id !== managedContext.request.id) refuse();
+            if (!isDeepStrictEqual(command.command.accountBinding, resolveThreadProviderAccountBinding(deps.db, {
+              threadId: thread.id, providerId: thread.providerId, hostId: readyEnvironment.hostId,
+            }))) refuse();
+            const runs = deps.db.select().from(queuedTaskRuns).where(and(
+              eq(queuedTaskRuns.threadId, thread.id), eq(queuedTaskRuns.requestId, requestId),
+            )).limit(2).all();
+            const run = runs[0];
+            if (runs.length !== 1 || run === undefined || run.state !== "running" || run.originalRequestId !== requestId ||
+              run.turnId !== null || run.providerId !== thread.providerId || run.providerSessionId !== issuedProviderSource.providerSessionId) refuse();
+            if (run === undefined || currentContext === null) refuse();
+            const input = getAgentTeamManagedInputByQueue(deps.db, run.queuedMessageId);
+            if (input === null || input.executionId !== currentContext.execution.id ||
+              input.taskGeneration !== currentContext.execution.taskGeneration ||
+              input.requestGeneration !== currentContext.execution.requestGeneration) refuse();
+            if (input === null) refuse();
+            const purpose = getAgentTeamGraphInputDisposition(deps.db, input.id);
+            const compiler = purpose === null ? null : getAgentTeamGraphScope(deps.db, purpose.scopeId)?.compilerVersion;
+            if (purpose === null || (compiler !== "controller-fanout-v1" && compiler !== "controller-regions-v1")) refuse();
+            if (compiler === "controller-regions-v1") deps.db.transaction((tx) => assertAgentTeamControllerManagedInputInTransaction(tx, input.id));
+            if (purpose !== null && purpose.kind !== "manual-descendant") {
+              const decision = deps.db.select().from(agentTeamGraphDecisions).where(eq(agentTeamGraphDecisions.id, purpose.decisionId)).get();
+              const lease = decision?.admissionLease;
+              if (decision?.capacityState !== "held") refuse();
+              if (compiler === "controller-fanout-v1" && (lease?.binding.inputId !== input.id ||
+                lease.binding.queuedMessageId !== input.queuedMessageId || lease.binding.executionId !== input.executionId ||
+                lease.admission?.requestId !== requestId || lease.admission.originalRequestId !== requestId ||
+                lease.admission.inputId !== input.id || lease.admission.queuedMessageId !== input.queuedMessageId ||
+                lease.admission.executionId !== input.executionId || lease.admission.providerId !== thread.providerId ||
+                lease.admission.providerSessionId !== issuedProviderSource.providerSessionId)) refuse();
+            }
+          } catch (error) {
+            return settleLiveHostCommandFailure(deps, {
+              command: command.command, execution: liveExecution,
+              error: error instanceof Error ? error : new Error(String(error)),
+            });
+          }
+        }
+        deps.hub.notifyThread(
+          thread.id,
+          queuedRequest.request.notificationChanges,
+          queuedRequest.request.notificationMetadata,
         );
-      },
-    });
-    if (shouldCaptureUserMessageSent) {
-      captureUserMessageSentTelemetry(deps, {
-        isChildThread: thread.parentThreadId !== null,
-        messageSource: "thread_send",
-        providerId: thread.providerId,
-        initiator: telemetryInitiator,
-      });
-    }
+        finishThreadLifecycleInBackground(deps, queuedRequest.lifecycle);
+        const onHistoryReplacementSettled =
+          args.historyReplacement?.onCommandSettled;
+        startLiveHostCommand(deps, {
+          command: command.command,
+          execution: liveExecution,
+          hostId: readyEnvironment.hostId,
+          timeoutMs: LIVE_DAEMON_COMMAND_TIMEOUT_MS,
+          ...(onHistoryReplacementSettled !== undefined
+            ? { onSettled: onHistoryReplacementSettled }
+            : {}),
+          onError: ({ error }) => {
+            deps.logger.warn(
+              { err: error, threadId: thread.id },
+              "Live ready turn command failed",
+            );
+          },
+        });
+        if (shouldCaptureUserMessageSent) {
+          captureUserMessageSentTelemetry(deps, {
+            isChildThread: thread.parentThreadId !== null,
+            messageSource: "thread_send",
+            providerId: thread.providerId,
+            initiator: telemetryInitiator,
+          });
+        }
+      };
+      if (args.deferLaunch === undefined) return launchWithFence();
+      return withThreadSendGuard(thread.id, async () => {
+        requireProviderTransitionSettled(deps.db, thread.id);
+        await launchWithFence();
+      }).catch((error: unknown) => settleLiveHostCommandFailure(deps, {
+        command: command.command, execution: liveExecution,
+        error: error instanceof Error ? error : new Error(String(error)),
+      }));
+    };
+    if (args.deferLaunch === undefined) await launch();
+    else args.deferLaunch(launch);
     return queuedRequest.request.sequence;
   }
 

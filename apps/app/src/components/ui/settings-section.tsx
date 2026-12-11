@@ -61,6 +61,7 @@ export function SettingsSection({
           "rounded-lg border border-border bg-card px-4 py-3.5",
           bodyClassName,
         )}
+        data-settings-card=""
       >
         {children}
       </div>
@@ -151,6 +152,7 @@ export function SettingsWithControl({
   return (
     <div
       data-settings-anchor={label}
+      data-settings-control-row=""
       className="@container/settings w-full min-w-0"
     >
       <div

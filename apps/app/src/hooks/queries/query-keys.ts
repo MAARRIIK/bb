@@ -456,6 +456,7 @@ type SystemExecutionOptionsQueryKey = readonly [
   string | null,
   string | null,
   selectedModel?: string,
+  accountBindingId?: string,
 ];
 type AllSystemExecutionOptionsQueryKeyPrefix = readonly [
   typeof SYSTEM_EXECUTION_OPTIONS_QUERY_KEY,
@@ -1071,6 +1072,7 @@ interface SystemExecutionOptionsQueryKeyArgs {
   providerId: string | null;
   projectId?: string | null;
   selectedModel?: string;
+  accountBindingId?: string;
 }
 
 export function systemExecutionOptionsQueryKey({
@@ -1079,6 +1081,7 @@ export function systemExecutionOptionsQueryKey({
   providerId,
   projectId = null,
   selectedModel,
+  accountBindingId,
 }: SystemExecutionOptionsQueryKeyArgs): SystemExecutionOptionsQueryKey {
   return [
     SYSTEM_EXECUTION_OPTIONS_QUERY_KEY,
@@ -1086,9 +1089,11 @@ export function systemExecutionOptionsQueryKey({
     hostId,
     providerId,
     projectId,
-    ...(selectedModel === undefined
-      ? ([] as const)
-      : ([selectedModel] as const)),
+    ...(accountBindingId !== undefined
+      ? ([selectedModel ?? "", accountBindingId] as const)
+      : selectedModel === undefined
+        ? ([] as const)
+        : ([selectedModel] as const)),
   ];
 }
 

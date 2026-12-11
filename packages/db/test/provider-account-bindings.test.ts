@@ -2,6 +2,7 @@ import {
   dropAgentTeamChatSchema,
   dropAgentTeamGraphSchemaInTransaction,
   dropHostCredentialEnrollmentInTransaction,
+  dropProviderAccountRegistrySchemaInTransaction,
 } from "./helpers/rewind.js";
 import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -501,6 +502,7 @@ describe("provider account bindings", () => {
           tx.get(sql`SELECT 1 FROM provider_account_profile_auth_runs LIMIT 1`),
         ).toBeUndefined();
         tx.run(sql`DROP TABLE provider_account_profile_auth_runs`);
+        dropProviderAccountRegistrySchemaInTransaction(tx);
         dropHostCredentialEnrollmentInTransaction(tx);
         dropAgentTeamGraphSchemaInTransaction(tx);
         tx.run(sql`DROP TABLE provider_account_profile_revocations`);

@@ -1,4 +1,5 @@
 import {
+  requireAgentTeamWorkspace,
   AgentTeamStateError,
   getAgentTeamRuntimeContext,
   getAgentTeamGraphRuntimeInstructions,
@@ -42,7 +43,15 @@ export function resolveAgentTeamRoleInstructions(
       "The accepted team role instructions cannot be applied",
     );
   }
-  const sections: string[] = [];
+  const sections: string[] = [
+    "Team server policy: Advisor is opt-in for this execution and its advice never accepts a managed result. Team memory links to the current project store; global memory requires explicit selection. Do not copy memory into rules automatically.",
+  ];
+  if (context.request.workspaceSnapshot !== null) {
+    const workspace = requireAgentTeamWorkspace(db, context.request, context.task.roleId);
+    sections.push("Assigned workspace: " + workspace.environmentId + ". Exclusive writer ownership applies only to this workspace. " +
+      "Modify files only within the assigned cwd. Other workspaces and worktrees are not implicit write targets. " +
+      "Do not merge or edit another role's workspace without an explicit user-authorized operation.");
+  }
   if (instructions.systemPrompt.length > 0)
     sections.push(
       "Accepted team role instructions:",

@@ -86,6 +86,17 @@ function defaultResourcesRoot(): string {
   return resolve(moduleDir, "../../../../../distribution/personal-profile");
 }
 
+export async function bundledPersonalProfileSkillNames(): Promise<
+  ReadonlySet<string>
+> {
+  const root = join(defaultResourcesRoot(), "skills");
+  return new Set(
+    (await readdir(root, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name),
+  );
+}
+
 export async function installPersonalProfileAssets(
   options: InstallOptions,
 ): Promise<{ installed: string[]; preserved: string[]; registryPath: string }> {
@@ -160,11 +171,23 @@ export async function installPersonalProfileAssets(
     );
   }
   const skillRoot = join(resourcesRoot, "skills");
+  await safePath(dataDir, join(dataDir, "skills"));
   for (const source of await files(skillRoot)) {
     const rel = relative(skillRoot, source);
+    const destination = join(dataDir, "skills", rel);
+    const skillDirectory = join(dataDir, "skills", rel.split(/[\\/]/)[0]!);
+    const existing = await lstat(skillDirectory).catch((error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT")
+        return null;
+      throw error;
+    });
+    if (existing?.isSymbolicLink()) {
+      preserved.push(destination);
+      continue;
+    }
     await install(
       dataDir,
-      join(dataDir, "skills", rel),
+      destination,
       await readFile(source),
       (await stat(source)).mode & 0o111 ? 0o700 : 0o600,
     );

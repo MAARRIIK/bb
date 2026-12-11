@@ -10,6 +10,29 @@ import {
 } from "../lib/format-schedule.js";
 
 describe("automation schedule cadence", () => {
+  it("formats Russian workspace schedules without changing the existing English cadence", () => {
+    expect(
+      formatAutomationTrigger(
+        { triggerType: "schedule", cron: "0 10 * * 1-5", timezone: "UTC" },
+        "ru",
+      ),
+    ).toBe("Каждый будний день · 10:00");
+    expect(
+      formatAutomationTrigger(
+        { triggerType: "schedule", cron: "15 9 * * *", timezone: "UTC" },
+        "ru",
+      ),
+    ).toMatch(/09:15|9:15/);
+    expect(
+      formatAutomationTrigger(
+        { triggerType: "schedule", cron: "15 9 * * *", timezone: "UTC" },
+        "ru",
+      ),
+    ).toMatch(/[а-я]/i);
+    expect(
+      formatAutomationTrigger({ triggerType: "once", runAt: 1 }, "ru"),
+    ).toBe("Однократно");
+  });
   it.each([
     ["*/5 9-17 * * *", "Every 5 min, 9AM-5:59PM"],
     ["0 9-17 * * 1-5", "Every hour, 9AM-5PM Mon-Fri"],

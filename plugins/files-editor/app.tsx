@@ -123,12 +123,17 @@ function ThreadFilesPanel({ threadId }: ExperimentalThreadTabProps) {
   );
 
   return (
-    <Workspace
-      scope={scope}
-      filePath={filePath}
-      onOpenPath={setFilePath}
-      variant="panel"
-    />
+    <div
+      data-workspace-files-host=""
+      className="flex h-full min-h-0 min-w-0 flex-col"
+    >
+      <Workspace
+        scope={scope}
+        filePath={filePath}
+        onOpenPath={setFilePath}
+        variant="panel"
+      />
+    </div>
   );
 }
 
@@ -230,8 +235,8 @@ export default definePluginApp((app) => {
     icon: "Code",
     layout: "flush",
     component: ThreadFilesPanel,
-    run: ({ experimental_panel }) => {
-      experimental_panel.openTab({ tab: FILES_TAB, title: "Files" });
+    run: ({ panel }) => {
+      panel.openTab({ tab: FILES_TAB, title: "Files" });
     },
   });
 
@@ -240,8 +245,8 @@ export default definePluginApp((app) => {
     title: "Files: browse this thread's project",
     // The palette opens anywhere, but this action needs a thread side panel.
     isAvailable: ({ threadId }) => threadId !== null,
-    run: ({ experimental_panel }) => {
-      if (!experimental_panel.openTab({ tab: FILES_TAB, title: "Files" })) {
+    run: ({ panel }) => {
+      if (!panel.openTab({ tab: FILES_TAB, title: "Files" })) {
         toast.error("Open a thread to browse its project files.");
       }
     },

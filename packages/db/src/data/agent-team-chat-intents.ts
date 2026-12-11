@@ -6,6 +6,7 @@ import {
   compileAgentTeamControllerReworkVertical,
   compileAgentTeamControllerCyclesVertical,
   compileAgentTeamControllerFanoutVertical,
+  compileAgentTeamControllerRegions,
   isAgentTeamGraphDefinition,
   agentTeamChatIdentifierSchema,
   agentTeamChatInputBudgetError,
@@ -280,7 +281,8 @@ export type AgentTeamControllerGraphChatCompilerVersion =
   | "controller-sequential-v1"
   | "controller-sequential-rework-v1"
   | "controller-sequential-cycles-v1"
-  | "controller-fanout-v1";
+  | "controller-fanout-v1"
+  | "controller-regions-v1";
 
 export function hashAgentTeamControllerGraphChatRoute(
   route: FrozenRoute,
@@ -303,6 +305,8 @@ export function hashAgentTeamControllerGraphChatRoute(
       compiled = compileAgentTeamControllerReworkVertical(args);
     else if (compilerVersion === "controller-sequential-cycles-v1")
       compiled = compileAgentTeamControllerCyclesVertical(args);
+    else if (compilerVersion === "controller-regions-v1")
+      compiled = compileAgentTeamControllerRegions(args);
     else if (compilerVersion === "controller-fanout-v1")
       compiled = compileAgentTeamControllerFanoutVertical(args);
     else invalid("Unsupported controller graph chat compiler");
@@ -337,6 +341,7 @@ export function getAgentTeamControllerGraphChatRoutePin(
     "controller-sequential-rework-v1",
     "controller-sequential-cycles-v1",
     "controller-fanout-v1",
+    "controller-regions-v1",
   ] as const) {
     let candidate;
     try {

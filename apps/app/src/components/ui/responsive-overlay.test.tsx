@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +20,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  DialogTrigger,
 } from "@bb/shared-ui/dialog";
 import { Popover, PopoverContent } from "@bb/shared-ui/popover";
 import {
@@ -60,6 +62,146 @@ function mockPointerCoarse(matches: boolean) {
 }
 
 describe("ResponsiveDrawerShell", () => {
+  it("keeps the desktop app root available while trapping dialog focus and restoring its trigger", async () => {
+    mockPointerCoarse(false);
+    function DesktopFlow() {
+      return (
+        <main data-testid="desktop-app">
+          <Dialog>
+            <DialogTrigger>Open account</DialogTrigger>
+            <DialogContent>
+              <DialogTitle>Account details</DialogTitle>
+              <DialogDescription>Review account metadata</DialogDescription>
+              <input aria-label="Account label" />
+              <button>Save account</button>
+            </DialogContent>
+          </Dialog>
+        </main>
+      );
+    }
+    render(<DesktopFlow />);
+    const trigger = screen.getByRole("button", { name: "Open account" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const panel = screen.getByRole("dialog", { name: "Account details" });
+    await waitFor(() =>
+      expect(panel.contains(document.activeElement)).toBe(true),
+    );
+    expect(
+      screen
+        .getByTestId("desktop-app")
+        .closest('[inert], [aria-hidden="true"]'),
+    ).toBeNull();
+    const input = screen.getByRole("textbox", { name: "Account label" });
+    input.focus();
+    fireEvent.keyDown(input, { key: "Tab", shiftKey: true });
+    expect(panel.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Account details" }),
+      ).toBeNull(),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+  it("skips hidden, disabled-fieldset and negative-tabindex controls in the drawer tab order", () => {
+    mockPointerCoarse(true);
+    render(
+      <PersistentResponsiveDrawerShell
+        open
+        onOpenChange={() => {}}
+        srLabel="Accessible controls"
+      >
+        <input type="hidden" />
+        <button hidden>Hidden action</button>
+        <div hidden>
+          <button>Hidden ancestor</button>
+        </div>
+        <div style={{ display: "none" }}>
+          <button>Collapsed action</button>
+        </div>
+        <div style={{ visibility: "hidden" }}>
+          <button>Invisible action</button>
+        </div>
+        <fieldset disabled>
+          <button>Disabled context</button>
+        </fieldset>
+        <button tabIndex={-2}>Programmatic action</button>
+        <button>First available</button>
+        <button>Last available</button>
+      </PersistentResponsiveDrawerShell>,
+    );
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "First available" }),
+    );
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Last available" }),
+    );
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "First available" }),
+    );
+  });
+
+  it("follows positive tabindex priority before the ordinary drawer controls", () => {
+    mockPointerCoarse(true);
+    render(
+      <PersistentResponsiveDrawerShell
+        open
+        onOpenChange={() => {}}
+        srLabel="Ordered controls"
+      >
+        <button>Ordinary action</button>
+        <button tabIndex={2}>Second priority</button>
+        <button tabIndex={1}>First priority</button>
+      </PersistentResponsiveDrawerShell>,
+    );
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "First priority" }),
+    );
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Second priority" }),
+    );
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Ordinary action" }),
+    );
+  });
+
+  it("removes drawer and backdrop travel when reduced motion is requested", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }));
+    render(
+      <PersistentResponsiveDrawerShell
+        open
+        onOpenChange={() => {}}
+        srLabel="Reduced motion"
+      >
+        <button>Action</button>
+      </PersistentResponsiveDrawerShell>,
+    );
+    const panel = screen.getByRole("dialog", { name: "Reduced motion" });
+    expect(panel.style.transition).toMatch(/\s0ms(?:\s|$)/u);
+    expect(
+      document.querySelector<HTMLElement>("[data-persistent-drawer-backdrop]")
+        ?.style.transition,
+    ).toMatch(/\s0ms(?:\s|$)/u);
+  });
+
   it("does not create portal nodes before its first open", () => {
     mockPointerCoarse(true);
     render(

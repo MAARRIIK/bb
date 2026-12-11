@@ -48,6 +48,7 @@ const logSchema = z.object({
   pool: z.boolean().optional(),
   proxy: z.boolean().optional(),
   status: z.string().optional(),
+  allowed: z.boolean().optional(),
 });
 
 function credentials(index: number, version = 1, user = "user-" + index) {
@@ -317,6 +318,175 @@ it("runs actual registered capture, bound models, native start/refresh/resume/fo
       .accountIdentity,
   ).toEqual(bindings[0]?.identity);
 }, 30_000);
+
+it("keeps all A/B/C homes and quota identity isolated across parent pool, selective revocation and bridge reopen", async () => {
+  vi.stubEnv("CODEX_OPENAI_BASE_URL", "http://pool.invalid/v1");
+  vi.stubEnv("CODEX_POOL_AUTH_TOKEN", "parent-pool-token");
+  vi.stubEnv("BB_ACCOUNT_POOL_PARENT_URL", "http://parent.invalid");
+  vi.stubEnv("BB_ACCOUNT_POOL_PARENT_TOKEN", "parent-token");
+  await script({ usageAllowed: false });
+  const profiles = await Promise.all([profile(0), profile(1), profile(2)]);
+  const bindings = [];
+  for (const selected of profiles) {
+    const binding = await captured(selected);
+    bindings.push(binding);
+    expect(binding.identity.account).toEqual({
+      id: "workspace-" + selected.index,
+      userId: "user-" + selected.index,
+    });
+    expect(
+      (await rpc("model/list", { cwd: root, accountBinding: binding })).error,
+    ).toBeUndefined();
+    expect(
+      (await construct(binding, "matrix-" + selected.index)).error,
+    ).toBeUndefined();
+    expect(
+      (await turn(binding, "matrix-" + selected.index)).error,
+    ).toBeUndefined();
+  }
+  const untouched = await Promise.all(
+    profiles
+      .slice(1)
+      .map((selected) => readFile(join(selected.home, "auth.json"), "utf8")),
+  );
+  expect(
+    (
+      await rpc("provider/account/profiles/revoke", {
+        providerId: "codex",
+        profileId: profiles[0]!.profileId,
+      })
+    ).result,
+  ).toEqual({ ok: true });
+  experimental_killAllChildrenForTests();
+  experimental_providerBridge.start?.({
+    pluginId: "provider-codex",
+    dataDir,
+    tempDir: root,
+  });
+  for (const [index, binding] of bindings.entries()) {
+    const response = await rpc("model/list", {
+      cwd: root,
+      accountBinding: binding,
+    });
+    const resumed = await construct(binding, "reopened-" + index, "resume");
+    if (index === 0) {
+      expect(response.error).toBeDefined();
+      expect(resumed.error).toBeDefined();
+    } else {
+      expect(
+        z.object({ accountIdentity: identitySchema }).parse(response.result)
+          .accountIdentity,
+      ).toEqual(binding.identity);
+      expect(resumed.error).toBeUndefined();
+      expect(
+        z.object({ accountIdentity: identitySchema }).parse(resumed.result)
+          .accountIdentity,
+      ).toEqual(binding.identity);
+    }
+  }
+  expect(
+    await Promise.all(
+      profiles
+        .slice(1)
+        .map((selected) => readFile(join(selected.home, "auth.json"), "utf8")),
+    ),
+  ).toEqual(untouched);
+  const entries = await logs();
+  for (const selected of profiles) {
+    const quota = entries.filter(
+      (entry) =>
+        entry.kind === "quota-read" &&
+        entry.auth?.id === "workspace-" + selected.index,
+    );
+    expect(quota.length).toBeGreaterThan(0);
+    expect(
+      quota.every(
+        (entry) =>
+          entry.allowed === false &&
+          entry.auth?.userId === "user-" + selected.index,
+      ),
+    ).toBe(true);
+    for (const entry of quota)
+      expect(
+        entries.find(
+          (launch) => launch.kind === "launch" && launch.pid === entry.pid,
+        )?.home,
+      ).toBe(selected.home);
+  }
+  expect(
+    entries
+      .filter((entry) => entry.kind === "launch")
+      .every(
+        (entry) =>
+          entry.pool === false &&
+          entry.proxy === false &&
+          profiles.some((selected) => selected.home === entry.home),
+      ),
+  ).toBe(true);
+  expect(process.env.CODEX_POOL_AUTH_TOKEN).toBe("parent-pool-token");
+  vi.stubEnv("HTTPS_PROXY", "http://inherited-proxy.invalid");
+  const before = (await logs()).length;
+  for (const binding of bindings.slice(1))
+    expect((await construct(binding, "proxy-refused")).error).toBeDefined();
+  expect(
+    (await logs()).slice(before).some((entry) => entry.kind === "dispatch"),
+  ).toBe(false);
+}, 30000);
+
+it("rejects a late A catalog after revocation while B/C catalogs keep their own identity", async () => {
+  const profiles = await Promise.all([profile(0), profile(1), profile(2)]);
+  const bindings = [];
+  for (const selected of profiles) bindings.push(await captured(selected));
+  await script({ holdModels: true });
+  const pending = rpc("model/list", { cwd: root, accountBinding: bindings[0] });
+  try {
+    await vi.waitFor(async () =>
+      expect((await logs()).some((entry) => entry.kind === "held-models")).toBe(
+        true,
+      ),
+    );
+    await rpc("provider/account/profiles/revoke", {
+      providerId: "codex",
+      profileId: profiles[0]!.profileId,
+    });
+    await script();
+    expect((await pending).error).toBeDefined();
+    for (const binding of bindings.slice(1)) {
+      const response = await rpc("model/list", {
+        cwd: root,
+        accountBinding: binding,
+      });
+      expect(response.error).toBeUndefined();
+      expect(
+        z.object({ accountIdentity: identitySchema }).parse(response.result)
+          .accountIdentity,
+      ).toEqual(binding.identity);
+    }
+  } finally {
+    await script();
+    await pending;
+  }
+}, 15000);
+
+it("rejects selected-profile requests to ambient provider usage before any child or credential read", async () => {
+  const selected = await profile(0);
+  const binding = await captured(selected);
+  const before = (await logs()).length;
+  const selectors: BridgeJsonRpcObject[] = [
+    { accountBinding: binding },
+    { accountBindingId: binding.bindingId },
+    { accountRef: binding.bindingId },
+    { accountProfile: { kind: "registered", profileId: selected.profileId } },
+  ];
+  for (const selector of selectors) {
+    const response = await rpc("provider/usage", {
+      providerId: "codex",
+      ...selector,
+    });
+    expect(response.error).toBeDefined();
+  }
+  expect((await logs()).length).toBe(before);
+});
 
 it("rejects explicit selector disagreement and unbound registered execution before any native child", async () => {
   const selected = await profile(0);

@@ -4,6 +4,7 @@ import {
   internalProviderAuthKeeperServerRetirementCasSchema,
   type InternalProviderAuthKeeperServerRetirementCas,
 } from "@bb/domain/internal-provider-auth-keeper";
+// oxlint-disable-next-line no-restricted-imports, bb/no-raw-child-process -- Durable keeper owns IPC and retirement; host launch helpers reintroduce shell PATH/proxy into its exact admitted environment.
 import { spawn, type ChildProcess } from "node:child_process";
 import { z } from "zod";
 import {

@@ -2,6 +2,7 @@ import type { HostDaemonRpcCommand } from "@bb/host-daemon-contract";
 
 const hostCommandWakePolicy = {
   "desktop.broker.prove": "never",
+  "desktop.browser.web_profile": "never",
   "server_move.abort": "never",
   "server_move.activate": "never",
   "server_move.delete_old_copy": "never",
@@ -87,6 +88,7 @@ const hostCommandWakePolicy = {
   "provider.health": "work",
   "provider.installation.status": "work",
   "provider.installation.run": "work",
+  "provider.quota_reset": "never",
   "provider.usage": "work",
   "host.discover_repos": "work",
 } satisfies Record<HostDaemonRpcCommand["type"], "never" | "work">;

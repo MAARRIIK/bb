@@ -28,12 +28,13 @@ import type {
 } from "@bb/domain";
 import { providerAccountProfileSelectorSchema } from "@bb/domain";
 import type {
-  ProviderAccountBindingScope,
   ProviderAccountProfileRevokeRequest,
+  ProviderAccountProfileLogoutRequest,
   ProviderAccountProfilesListResponse,
   ProviderAccountProfileCreateResponse,
   ProviderAccountProfileRevokeResponse,
   ProviderAccountProfileInfo,
+  ProviderAccountProfilesScope,
 } from "@bb/server-contract";
 import { isCompatibleHostDaemonProtocolVersion } from "@bb/host-daemon-contract";
 import { ApiError } from "../../errors.js";
@@ -379,7 +380,7 @@ export async function captureCurrentProviderAccountBinding(
 
 export async function listProviderAccountProfiles(
   deps: LoggedWorkSessionDeps,
-  args: ProviderAccountBindingScope & { providerId: string },
+  args: ProviderAccountProfilesScope & { providerId: string },
 ): Promise<ProviderAccountProfilesListResponse> {
   const scope = { ...args, threadId: null };
   const context = requireProviderAccountBindingContext(
@@ -388,6 +389,15 @@ export async function listProviderAccountProfiles(
     scope,
     "profiles",
   );
+  if (
+    args.expectedHostId !== undefined &&
+    args.expectedHostId !== context.hostId
+  )
+    throw new ApiError(
+      409,
+      "account_profile_host_changed",
+      "The selected account workspace changed machine",
+    );
   const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
   const profiles = await callHostOnlineRpc(deps, {
     hostId: context.hostId,
@@ -436,7 +446,7 @@ export async function listProviderAccountProfiles(
 
 export async function createProviderAccountProfile(
   deps: LoggedWorkSessionDeps,
-  args: ProviderAccountBindingScope & { providerId: string },
+  args: ProviderAccountProfilesScope & { providerId: string },
 ): Promise<ProviderAccountProfileCreateResponse> {
   const scope = { ...args, threadId: null };
   const context = requireProviderAccountBindingContext(
@@ -445,6 +455,15 @@ export async function createProviderAccountProfile(
     scope,
     "profiles",
   );
+  if (
+    args.expectedHostId !== undefined &&
+    args.expectedHostId !== context.hostId
+  )
+    throw new ApiError(
+      409,
+      "account_profile_host_changed",
+      "The selected account workspace changed machine",
+    );
   const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
   const result = await callHostOnlineRpc(deps, {
     hostId: context.hostId,
@@ -473,6 +492,40 @@ export async function createProviderAccountProfile(
     providerId: args.providerId,
     profileId: result.profileId,
   };
+}
+
+export async function logoutProviderAccountProfile(
+  deps: LoggedWorkSessionDeps,
+  args: ProviderAccountProfileLogoutRequest & { providerId: string },
+  signIn: {
+    service: ProviderProfileSignInService;
+    ready?: () => Promise<void>;
+  } | null = null,
+) {
+  const context = requireProviderAccountBindingContext(
+    deps,
+    deps.db,
+    { ...args, threadId: null },
+    "profiles",
+  );
+  requireExpectedProfileHost(
+    { kind: "registered", profileId: args.profileId },
+    args.expectedHostId,
+    context.hostId,
+  );
+  if (args.providerId === "codex" && signIn !== null) {
+    await signIn.ready?.();
+    return signIn.service.start({
+      ...args,
+      providerId: "codex",
+      operation: "logout",
+    });
+  }
+  throw new ApiError(
+    409,
+    "account_profile_logout_unsupported",
+    "Verified native profile logout is unsupported",
+  );
 }
 
 export async function revokeProviderAccountProfile(
@@ -704,6 +757,7 @@ async function requestModelsForBinding(
     binding = getProviderAccountBindingSnapshot(deps.db, args.bindingId, {
       hostId: context.hostId,
       providerId: args.providerId,
+      allowRemoved: args.threadId !== null,
     });
     if (
       args.threadId !== null &&

@@ -20,6 +20,61 @@ import { CHROME_SUBTLE_ICON_BUTTON_FOREGROUND_CLASS } from "@/components/ui/chro
 
 type PromptBoxActionKind = PromptBoxAction["kind"];
 
+export function ComposerWorkModeMenu({
+  planning,
+  disabled,
+  ru,
+  onChange,
+}: {
+  planning: boolean;
+  disabled: boolean;
+  ru: boolean;
+  onChange: (planning: boolean) => void;
+}) {
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          data-workspace-mode-control=""
+          className="hidden"
+          disabled={disabled}
+          aria-label={ru ? "Режим работы" : "Work mode"}
+        >
+          <Icon name="Layers" className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        mobileTitle={ru ? "Режим работы" : "Work mode"}
+      >
+        <DropdownMenuItem
+          role="menuitemradio"
+          aria-checked={!planning}
+          onSelect={() => onChange(false)}
+        >
+          {ru ? "Выполнение" : "Execution"}
+          {!planning ? (
+            <Icon name="Check" className="ml-auto size-4" aria-hidden />
+          ) : null}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          role="menuitemradio"
+          aria-checked={planning}
+          onSelect={() => onChange(true)}
+        >
+          {ru ? "Планирование" : "Planning"}
+          {planning ? (
+            <Icon name="Check" className="ml-auto size-4" aria-hidden />
+          ) : null}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 interface PromptBoxActionsMenuProps {
   actions?: readonly PromptBoxAction[];
   onAttach?: () => void;

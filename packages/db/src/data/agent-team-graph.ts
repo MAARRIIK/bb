@@ -35,6 +35,7 @@ import {
   agentTeamRequests,
   agentTeamGraphDecisions,
   agentTeamGraphScopes,
+  agentTeamManagedInputs,
   agentTeamTaskExecutions,
   agentTeamTasks,
   environments,
@@ -593,6 +594,10 @@ export function registerAgentTeamControllerFanoutGraphScopeInTransaction(
   );
 }
 
+export function registerAgentTeamControllerRegionsGraphScopeInTransaction(
+  tx: DbTransaction, args: Parameters<typeof registerAgentTeamControllerGraphScopeInTransaction>[1],
+) { return registerGraphScopeForVersionInTransaction(tx, args, 2, "controller-regions-v1"); }
+
 export function getAgentTeamGraphScopeByRequest(
   db: DbQueryConnection,
   args: { requestId: string; requestGeneration: number },
@@ -728,9 +733,23 @@ export function closeCancelledAgentTeamGraphScopeInTransaction(
   if (scope.phase === "closed")
     return { kind: "closed" as const, created: false, scope };
   const control = getThread(tx, scope.controlThreadId);
+  const unissuedControl = scope.compilerVersion === "controller-regions-v1" &&
+    control?.status === "error" && scope.currentControlInputId !== null
+    ? tx.select({ id: agentTeamManagedInputs.id }).from(agentTeamManagedInputs)
+      .innerJoin(queuedTaskRuns, eq(queuedTaskRuns.queuedMessageId, agentTeamManagedInputs.queuedMessageId))
+      .innerJoin(agentTeamTaskExecutions, eq(agentTeamTaskExecutions.id, agentTeamManagedInputs.executionId))
+      .leftJoin(threadRunDispatches, eq(threadRunDispatches.requestId, queuedTaskRuns.requestId))
+      .where(and(eq(agentTeamManagedInputs.id, scope.currentControlInputId),
+        eq(agentTeamTaskExecutions.taskId, scope.ownerTaskId),
+        eq(agentTeamTaskExecutions.threadId, scope.controlThreadId),
+        eq(agentTeamTaskExecutions.stopOutcome, "runtime-ack"),
+        sql`${queuedTaskRuns.requestId} IS NOT NULL AND ${queuedTaskRuns.originalRequestId} = ${queuedTaskRuns.requestId}`,
+        isNull(queuedTaskRuns.turnId), eq(queuedTaskRuns.state, "cancelled"),
+        isNull(threadRunDispatches.requestId))).get()
+    : undefined;
   if (
     control === null ||
-    !["pending", "idle"].includes(control.status) ||
+    (!["pending", "idle"].includes(control.status) && unissuedControl === undefined) ||
     tx
       .select({ id: queuedThreadMessages.id })
       .from(queuedThreadMessages)

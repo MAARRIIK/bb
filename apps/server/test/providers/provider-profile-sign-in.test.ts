@@ -130,6 +130,113 @@ afterEach(() => {
 });
 
 describe("private owner profile sign-in service", () => {
+  it.each(["enrollment", "incarnation", "lease"] as const)(
+    "rejects a delayed capture identity after in-place %s drift of the enrolled host",
+    async (drift) => {
+      await withTestHarness(async (harness) => {
+        const reached = deferred<Request>();
+        const response = deferred<HostRpcHandlerResult>();
+        const f = fixture(harness, (request) => {
+          if (request.command.type === "provider.account.current") {
+            reached.resolve(request);
+            return response.promise;
+          }
+          return answer(request, "awaiting_capture");
+        });
+        const started = await f.service.start(f.args);
+        const capture = f.service.capture({ runId: started.runId });
+        const rejection = expect(capture).rejects.toMatchObject({
+          body: { code: "provider_profile_signin_unavailable" },
+        });
+        const request = await reached.promise;
+        const before = row(harness, started.runId);
+        harness.db.update(hostDaemonSessions).set(
+          drift === "enrollment" ? { credentialEnrollmentId: "replacement-key" }
+            : drift === "incarnation" ? { instanceId: nextEpoch }
+              : { leaseExpiresAt: Date.now() - 1 },
+        ).where(eq(hostDaemonSessions.id, f.session.id)).run();
+        response.resolve(answer(request));
+        await rejection;
+        expect(harness.db.select().from(providerAccountBindings).all()).toHaveLength(0);
+        const after = row(harness, started.runId);
+        expect(after).toMatchObject({
+          runId: started.runId, generation: started.generation, capturedBindingId: null,
+          releasedAt: null, keeperAttemptPin: before.keeperAttemptPin,
+          keeperRetirementProof: before.keeperRetirementProof,
+        });
+        expect(f.rpc.requests.filter((r) => r.command.type === "provider.account.current")).toHaveLength(1);
+        expect(f.rpc.requests.filter((r) => r.command.type === "provider.profile.signin.start")).toHaveLength(1);
+      });
+    },
+  );
+  it.each(["restart", "capture-lease-expiry"] as const)(
+    "releases the proven quiescent capture orphan after %s without accepting its late identity",
+    async (interruption) => {
+      await withTestHarness(async (harness) => {
+        let active = true;
+        const reached = deferred<Request>();
+        const response = deferred<HostRpcHandlerResult>();
+        const f = fixture(harness, (request) => {
+          if (request.command.type === "provider.account.current") {
+            reached.resolve(request);
+            return response.promise;
+          }
+          return answer(request, "awaiting_capture");
+        });
+        const original = createProviderProfileSignInService(harness.deps, {
+          ownerServerEpoch: epoch,
+          enabled: true,
+          isActive: () => active,
+        });
+        const started = await original.start(f.args);
+        const capture = original.capture({ runId: started.runId });
+        const rejection = expect(capture).rejects.toMatchObject({
+          body: { code: "provider_profile_signin_unavailable" },
+        });
+        const request = await reached.promise;
+        const before = row(harness, started.runId);
+        expect(before.phase).toBe("capturing");
+        expect(before.keeperRetirementProof).not.toBeNull();
+        if (interruption === "restart") active = false;
+        else {
+          if (before.captureLeaseUntil === null) throw new Error("Missing capture lease");
+          vi.spyOn(Date, "now").mockReturnValue(before.captureLeaseUntil + 1);
+          harness.db.update(hostDaemonSessions).set({ leaseExpiresAt: before.captureLeaseUntil + 60_000 })
+            .where(eq(hostDaemonSessions.id, f.session.id)).run();
+        }
+        const restarted = createProviderProfileSignInService(harness.deps, {
+          ownerServerEpoch: interruption === "restart" ? nextEpoch : epoch,
+          enabled: true,
+        });
+        await restarted.quarantine();
+        response.resolve(answer(request));
+        await rejection;
+        expect(harness.db.select().from(providerAccountBindings).all()).toHaveLength(0);
+        await restarted.recoverPage({ afterRunId: null, limit: 128 });
+        expect(row(harness, started.runId)).toMatchObject({
+          phase: "failed",
+          releasedAt: expect.any(Number),
+          captureClaimToken: null,
+          captureLeaseUntil: null,
+          keeperRetirementProof: before.keeperRetirementProof,
+        });
+        expect(await restarted.start(f.args)).toMatchObject({
+          runId: started.runId,
+          generation: started.generation,
+          state: "failed",
+        });
+        expect(f.rpc.requests.filter((r) => r.command.type === "provider.profile.signin.start")).toHaveLength(1);
+        expect(f.rpc.requests.filter((r) => r.command.type === "provider.account.current")).toHaveLength(1);
+        const successor = await restarted.start({ ...f.args, clientRequestId: "explicit-successor" });
+        expect(successor.runId).not.toBe(started.runId);
+        expect(successor.generation).toBe(started.generation + 1);
+        const boundary = f.rpc.requests.length;
+        await restarted.recoverPage({ afterRunId: null, limit: 128 });
+        expect(f.rpc.requests.slice(boundary)).toEqual([]);
+        expect(harness.db.select().from(providerAccountBindings).all()).toHaveLength(0);
+      });
+    },
+  );
   it("keeps capability disabled by default before any native request", async () => {
     await withTestHarness(async (harness) => {
       const f = fixture(harness);

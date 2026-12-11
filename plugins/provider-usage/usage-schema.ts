@@ -55,6 +55,11 @@ export const usageProviderSchema = z.strictObject({
     pluginId: nonemptyStringSchema,
     displayName: nonemptyStringSchema,
   }),
+  resourceIdentity: z.optional(z.strictObject({
+    resourceId: nonemptyStringSchema,
+    accountKey: z.nullable(nonemptyStringSchema),
+    scope: z.enum(["host", "shared"]),
+  })),
   observedAt: z.nullable(z.number().check(z.int(), z.nonnegative())),
   refreshError: z.optional(nonemptyStringSchema),
   quotaObservation: z.optional(usageObservationSchema),

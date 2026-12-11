@@ -273,7 +273,7 @@ export function useFileTabs(scope: ScopeRef | null): FileTabsApi {
       if (tab === undefined || tab.draft === null) return;
       // A second ⌘S while the first is still in flight would write the same
       // guard hash twice and report the second as a conflict.
-      if (tab.save.kind === "saving") return;
+      if (tab.save.kind === "saving" || inFlightWrite.current.has(path)) return;
       const content = tab.draft;
 
       const generation = (writeSequence.current += 1);
@@ -320,7 +320,8 @@ export function useFileTabs(scope: ScopeRef | null): FileTabsApi {
             ...current,
             save: { kind: "error", message: messageOf(error, "Save failed") },
           }));
-        });
+        })
+        .finally(() => { if (isCurrent()) inFlightWrite.current.delete(path); });
     },
     [patch, rpc],
   );

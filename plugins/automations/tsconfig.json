@@ -26,6 +26,8 @@
     "detail-view.tsx",
     "metadata.tsx",
     "overview-view.tsx",
+    "workspace-overview.tsx",
+    "workspace-create.tsx",
     "lib",
     "vitest.config.ts"
   ]

@@ -1,5 +1,7 @@
 import {
   admitPreparedAgentTeamChatGroupInTransaction,
+  admitPreparedAgentTeamControllerGraphChatGroupInTransaction,
+  getAgentTeamControllerGraphChatRoutePin,
   getActiveAgentTeamChatLaunchForOrigin,
   getAgentTeamChatIntent,
   getEnvironment,
@@ -13,6 +15,7 @@ import {
 } from "@bb/db";
 import {
   flattenPromptInputGroups,
+  isAgentTeamControllerGraphDefinition,
   promptInputSchema,
   reasoningLevelSchema,
   serviceTierSchema,
@@ -34,7 +37,7 @@ import {
 import { toThreadQueuedMessage } from "../threads/thread-queued-messages.js";
 import { toThreadResponseFromThread } from "../threads/thread-runtime-display.js";
 import type { DispatchAttemptOutcome } from "../threads/dispatch-attempt.js";
-import { startAgentTeamRequest } from "./agent-team-launch.js";
+import { startAdmittedTeamChat } from "./agent-team-launch.js";
 
 type Admission = ReturnType<
   typeof admitPreparedAgentTeamChatGroupInTransaction
@@ -155,13 +158,24 @@ export async function dispatchClaimedAgentTeamChatGroup(
     const session = requireConnectedHostSession(deps, intent.originHostId);
     deps.db.transaction(
       (tx) => {
-        const result = admitPreparedAgentTeamChatGroupInTransaction(tx, {
+        const options: Parameters<
+          typeof admitPreparedAgentTeamChatGroupInTransaction
+        >[1] = {
           originThreadId: args.thread.id,
           claimed,
           policy: args.sendNow ? "explicit-send" : "automatic",
           daemonSessionId: session.id,
           now: Date.now(),
-        });
+        };
+        const result = isAgentTeamControllerGraphDefinition(intent.snapshot)
+          ? admitPreparedAgentTeamControllerGraphChatGroupInTransaction(tx, {
+              ...options,
+              compilerVersion: getAgentTeamControllerGraphChatRoutePin(
+                intent,
+                intent.routeHash,
+              ).compilerVersion,
+            })
+          : admitPreparedAgentTeamChatGroupInTransaction(tx, options);
         if (result.kind === "admitted" || result.kind === "replayed") {
           state.admitted = result;
           state.outcome = { kind: "dispatched", messageSequence: null };
@@ -278,7 +292,7 @@ export async function dispatchClaimedAgentTeamChatGroup(
       }),
     });
     try {
-      await startAgentTeamRequest(deps, { admittedLaunchId: launch.launch.id });
+      await startAdmittedTeamChat(deps, launch.launch.id);
     } catch {
       deps.logger.warn(
         { launchId: launch.launch.id },

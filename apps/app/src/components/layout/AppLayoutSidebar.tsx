@@ -18,7 +18,7 @@ interface AppLayoutSidebarProps {
 }
 
 export function AppLayoutSidebar({
-  routeSidebar,
+  routeSidebar: requestedRouteSidebar,
   isSettingsActive,
   onResizeMouseDown,
   isResizing,
@@ -27,6 +27,12 @@ export function AppLayoutSidebar({
 }: AppLayoutSidebarProps) {
   useMobileRecentsThreadReveal();
   const navigation = useResolvedSidebarNavigation();
+  const routeSidebar =
+    navigation.kind === "plugin" &&
+    navigation.slot.pluginId === "tailgrids-ide" &&
+    requestedRouteSidebar?.id === "settings"
+      ? null
+      : requestedRouteSidebar;
   const { isCompactViewport, isMobileSidebarClosing } = useSidebar();
   const holdCurrentSidebar = isCompactViewport && isMobileSidebarClosing;
   const [lastVisible, setLastVisible] = useState({

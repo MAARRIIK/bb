@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
 import { agentTeamDefinitionSchema } from "@bb/domain";
+import { teamGraphExecution } from "./project-team-graph-draft";
 import {
   addProjectTeamWorker,
   buildProjectTeamDefinition,
   createProjectTeamDraft,
   getProjectTeamDraftIssues,
   getProjectTeamRemovalBlockers,
-  isProjectTeamPolicyEditable,
   removeProjectTeamWorker,
 } from "./project-team-draft";
 
@@ -235,7 +235,7 @@ it("does not allow entry chief mutation or ID replacement", () => {
   );
 });
 it.each([1, 2])(
-  "keeps graph-v%s structural controls gated without changing graph references",
+  "edits graph-v%s role policies and budgets while preserving graph references",
   (version) => {
     const original = team();
     const limits = {
@@ -291,8 +291,9 @@ it.each([1, 2])(
     });
     if (!("execution" in graph)) throw new Error("Expected a graph fixture");
     const draft = createProjectTeamDraft(graph);
-    expect(isProjectTeamPolicyEditable(graph)).toBe(false);
-    expect(() => addProjectTeamWorker(graph, draft, "new-worker")).toThrow();
+    expect(
+      addProjectTeamWorker(graph, draft, "new-worker").roles["new-worker"],
+    ).toBeTruthy();
     expect(() => removeProjectTeamWorker(graph, draft, "worker")).toThrow();
     draft.rules = "Changed instructions";
     expect(buildProjectTeamDefinition(graph, draft)).toHaveProperty(
@@ -300,8 +301,42 @@ it.each([1, 2])(
       graph.execution,
     );
     draft.limits.maxTasks = "3";
-    expect(() => buildProjectTeamDefinition(graph, draft)).toThrow(
-      "graph drafts",
+    expect(buildProjectTeamDefinition(graph, draft).limits.maxTasks).toBe(3);
+    draft.execution = teamGraphExecution({
+      ...graph.execution.graph,
+      entryNodeId: "missing",
+    });
+    expect(() => buildProjectTeamDefinition(graph, draft)).toThrow();
+  },
+);
+
+it.each(["success", "failure"] as const)(
+  "preserves %s arrows and protects both directions while editing roles",
+  (trigger) => {
+    const baseline = team();
+    const linked = agentTeamDefinitionSchema.parse({
+      ...baseline,
+      edges: [
+        { id: "forward", fromRoleId: "lead", toRoleId: "worker", trigger },
+        { id: "back", fromRoleId: "worker", toRoleId: "lead", trigger },
+      ],
+    });
+    const draft = createProjectTeamDraft(linked);
+    draft.roles.worker!.name = "Reviewer";
+    draft.limits.maxTasks = "5";
+    expect(getProjectTeamRemovalBlockers(linked, draft, "worker")).toEqual([
+      "lead → Reviewer",
+      "Reviewer → lead",
+    ]);
+    expect(() => removeProjectTeamWorker(linked, draft, "worker")).toThrow();
+    const added = addProjectTeamWorker(linked, draft, "extra");
+    const next = buildProjectTeamDefinition(
+      linked,
+      removeProjectTeamWorker(linked, added, "extra"),
     );
+    expect(next.edges).toEqual(linked.edges);
+    expect(next.roles[1]).toEqual({ ...linked.roles[1], name: "Reviewer" });
+    expect(next.limits.maxTasks).toBe(5);
+    expect(next.revision).toBe(linked.revision + 1);
   },
 );

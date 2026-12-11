@@ -1,8 +1,10 @@
 #!/usr/bin/env node
+import { createLiveQuotaResetHandler } from "./live-quota-reset.js";
+import { internal_DO_NOT_USE_quotaNativeRequestSchema } from "@get-bb/plugin-sdk/provider-bridge";
 import { maxConcurrentSubagentsSchema } from "../subagent-limits.js";
 
 import { experimental_selectedSkillMentions as selectedSkillMentions } from "@get-bb/plugin-sdk/provider-bridge";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   isStandaloneBuiltinCompactCommand,
@@ -171,6 +173,10 @@ import {
 type BbThreadResumeParams = ThreadResumeParams & { excludeTurns: boolean };
 
 const codexBridgeCommandSchema = z.discriminatedUnion("method", [
+  z.object({
+    method: z.literal("provider/quota/reset"),
+    params: internal_DO_NOT_USE_quotaNativeRequestSchema,
+  }),
   z.object({
     method: z.literal("initialize"),
     params: initializeParamsSchema,
@@ -571,6 +577,73 @@ interface CodexBridgeSession {
 }
 
 const sessionsByBbThreadId = new Map<string, CodexBridgeSession>();
+const quotaBridgeEpoch = randomUUID(),
+  quotaBridgeGeneration = Date.now();
+const quotaConnectionLeases = new WeakMap<
+  CodexAppServerConnection,
+  {
+    leaseId: string;
+    generation: number;
+    ownerId: string;
+    connectionEpoch: string;
+  }
+>();
+let quotaConnectionCounter = 0;
+const handleQuotaReset = createLiveQuotaResetHandler((threadId) => {
+  const session = sessionsByBbThreadId.get(threadId);
+  if (
+    !session?.connection ||
+    !session.boundAccount ||
+    !session.accountBinding ||
+    session.closing ||
+    session.stopping
+  )
+    return null;
+  const connection = session.connection,
+    binding = session.accountBinding;
+  let transport = quotaConnectionLeases.get(connection);
+  if (!transport) {
+    quotaConnectionCounter++;
+    transport = {
+      leaseId: quotaBridgeEpoch + ":" + quotaConnectionCounter,
+      generation: quotaBridgeGeneration + quotaConnectionCounter,
+      ownerId: quotaBridgeEpoch,
+      connectionEpoch: randomUUID(),
+    };
+    quotaConnectionLeases.set(connection, transport);
+  }
+  return {
+    connection,
+    scope: {
+      binding,
+      accountRef: "openai:chatgpt:" + binding.identity.account.id,
+      transport,
+      native: {
+        cliVersion: childVersions.get(connection) ?? null,
+        platform: process.platform + "-" + process.arch,
+        binarySha256: null,
+      },
+    },
+    assertCurrent: async () => {
+      if (
+        sessionsByBbThreadId.get(threadId) !== session ||
+        session.connection !== connection ||
+        session.stopping ||
+        session.closing
+      )
+        throw new Error("Quota session changed");
+      await session.boundAccount?.assertProfileCurrent();
+      if (
+        sessionsByBbThreadId.get(threadId) !== session ||
+        session.connection !== connection ||
+        session.stopping ||
+        session.closing
+      )
+        throw new Error("Quota session changed");
+    },
+  };
+});
+
 const pendingConstructions = new Map<
   string,
   { controller: AbortController; settled: Promise<void> }
@@ -3553,7 +3626,25 @@ async function handleRequest(
         ),
       );
       break;
+    case "provider/quota/reset":
+      sendResult(request.id, await handleQuotaReset(request.params));
+      break;
     case "provider/usage":
+      if (
+        [
+          "accountBinding",
+          "accountBindingId",
+          "accountRef",
+          "accountProfile",
+        ].some((key) => Object.hasOwn(request.params, key))
+      ) {
+        sendError(
+          request.id,
+          BRIDGE_JSON_RPC_ERRORS.INVALID_PARAMS,
+          "Account-selected usage is not supported by this ambient maintenance endpoint",
+        );
+        break;
+      }
       sendResult(
         request.id,
         await getCodexProviderUsage(

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { experimental_selectedSkillMentions as selectedSkillMentions } from "@get-bb/plugin-sdk/provider-bridge";
+import { localProfileOptions, withLocalProfiles } from "./local-profiles.js";
 import { ClaudeContextUsageCollector } from "./context-usage.js";
 import { readIsolatedClaudeContextUsage } from "./context-usage-probe.js";
 
@@ -2361,6 +2362,7 @@ async function handleRequest(request: ClaudeCodeJsonRpcRequest): Promise<void> {
         capabilities: {
           experimental_currentAccount: false,
           experimental_accountProfiles: false,
+          experimental_requestScopedThreadIdentity: false,
           sessionRestore: true,
           threadArchive: false,
           threadRename: false,
@@ -2379,7 +2381,7 @@ async function handleRequest(request: ClaudeCodeJsonRpcRequest): Promise<void> {
       try {
         sendResult(
           request.id,
-          await listModelsMemoized(request.params.envVars ?? {}),
+          await withLocalProfiles(await listModelsMemoized(request.params.envVars ?? {})),
         );
       } catch (error) {
         if (error instanceof MissingClaudeCliError) {
@@ -2657,6 +2659,7 @@ async function handleThreadFork(
 async function toClaudeSessionParams(
   params: z.infer<typeof canonicalThreadStartParamsSchema>,
 ): Promise<Record<string, unknown>> {
+  const options = await localProfileOptions(params.options);
   const roots =
     configuredSkillRoots === null
       ? undefined
@@ -2666,14 +2669,14 @@ async function toClaudeSessionParams(
             cwd: params.cwd,
             pluginsRoot: requireSkillPluginsRoot(),
             claudeDir: claudeSkillsConfigDirectory(
-              buildSessionEnv(params.options.envVars ?? {}),
+              buildSessionEnv(options.envVars ?? {}),
             ),
           }),
         );
   return buildClaudeSessionParams({
     threadId: params.threadId,
     cwd: params.cwd,
-    options: params.options,
+    options,
     instructionMode: params.instructionMode,
     dynamicTools: params.dynamicTools,
     skillRoots: roots,
@@ -2766,6 +2769,19 @@ async function runTurnInput(
   }
 }
 
+async function pinnedTurnOptions(params: CanonicalTurnStartParams | CanonicalTurnSteerParams) {
+  const options = await localProfileOptions(params.options);
+  const attachment = threadAttachments.get(params.threadId);
+  if (attachment) {
+    const current = readConfigEnvOverrides(attachment.sessionConstructionConfig.config).CLAUDE_CONFIG_DIR;
+    const incoming = options.envVars?.CLAUDE_CONFIG_DIR;
+    if (current !== incoming && [current, incoming].some(path => path?.split(/[\\/]/).includes(".claude-ide-profiles"))) {
+      throw new Error("Claude Code profiles are fixed for the lifetime of a chat. Start a new chat to change profiles.");
+    }
+  }
+  return options;
+}
+
 async function handleTurnStart(
   id: string | number,
   params: CanonicalTurnStartParams,
@@ -2777,7 +2793,7 @@ async function handleTurnStart(
         threadId: params.threadId,
         providerThreadId: params.providerThreadId,
         input: params.input,
-        options: params.options,
+        options: await pinnedTurnOptions(params),
       }),
     ),
     {
@@ -2800,7 +2816,7 @@ async function handleTurnSteer(
         providerThreadId: params.providerThreadId,
         expectedTurnId: params.expectedTurnId,
         input: params.input,
-        options: params.options,
+        options: await pinnedTurnOptions(params),
       }),
     ),
     {

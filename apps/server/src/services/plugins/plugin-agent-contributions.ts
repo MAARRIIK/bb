@@ -1,3 +1,4 @@
+import type { ExperimentalTeamContext } from "@bb/domain";
 import type { ToolCallResponse } from "@bb/domain";
 import type { HostDaemonContributedEnvEntry } from "@bb/host-daemon-contract";
 import type { ExperimentalPluginProviderEnvContext } from "@get-bb/plugin-sdk";
@@ -64,7 +65,7 @@ export async function resolvePluginAgentConfiguration(args: {
 
 export function listPluginInstructionContributions(): Array<{
   pluginId: string;
-  provider: (ctx: { threadId: string; projectId: string }) => string | null;
+  provider: (ctx: { threadId: string; projectId: string; readonly experimental_teamContext?: ExperimentalTeamContext | null }) => string | null;
 }> {
   return contributions?.listInstructionContributions() ?? [];
 }

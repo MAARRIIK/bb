@@ -1,4 +1,5 @@
 import type {
+  ExperimentalTeamContext,
   EnvironmentRemoval,
   Environment,
   Host,
@@ -1027,6 +1028,7 @@ export interface PluginCliCommandInfo {
 
 /** Context forwarded from the invoking CLI when known; all fields optional. */
 export interface PluginCliContext {
+  readonly experimental_teamContext?: ExperimentalTeamContext | null;
   readonly experimental_caller?: ExperimentalPluginRpcCaller;
   cwd?: string;
   threadId?: string;
@@ -1244,6 +1246,7 @@ export interface PluginAgentToolRegistrationBase {
 
 /** Stable, plain-data context resolved by the server for one agent session. */
 export interface PluginAgentConfigurationContext {
+  readonly experimental_teamContext?: ExperimentalTeamContext | null;
   /**
    * The thread's metadata stored under this plugin's id, or `{}` when absent,
    * as a deep-frozen snapshot for this configure call. Any API client, another
@@ -1807,7 +1810,7 @@ export interface PluginAgents {
    * A repeated registration within one factory execution is rejected.
    */
   contributeInstructions(
-    provider: (ctx: { threadId: string; projectId: string }) => string | null,
+    provider: (ctx: { threadId: string; projectId: string; readonly experimental_teamContext?: ExperimentalTeamContext | null }) => string | null,
   ): void;
 }
 

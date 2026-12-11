@@ -1,4 +1,6 @@
 import { useMemo } from "react";
+import { Button } from "@bb/shared-ui/button";
+import { useInterfaceTranslation } from "@/lib/interface-language";
 import type { PermissionMode } from "@bb/domain";
 import { LIST_HOVER_TRANSITION } from "@bb/shared-ui/motion";
 import { cn } from "@bb/shared-ui/lib/utils";
@@ -46,6 +48,7 @@ export interface PermissionModePickerProps {
   disabled?: boolean;
   showChevronWhenDisabled?: boolean;
   showWhenSingleOption?: boolean;
+  iconOnly?: boolean;
 }
 
 export function PermissionModePicker({
@@ -62,7 +65,9 @@ export function PermissionModePicker({
   disabled,
   showChevronWhenDisabled,
   showWhenSingleOption = false,
+  iconOnly = false,
 }: PermissionModePickerProps) {
+  const { t } = useInterfaceTranslation();
   const compactOptions = useMemo(
     () => addPermissionModeCompactLabels(options),
     [options],
@@ -74,9 +79,40 @@ export function PermissionModePicker({
   ) {
     return null;
   }
+  const selected = compactOptions.find((option) => option.value === value);
+  const selectedLabel = displayOverride?.label ?? selected?.label ?? value;
+  const selectedDescription =
+    displayOverride?.description ?? selected?.description;
   return (
     <OptionPicker
-      label="Permission mode"
+      label={t("Permission mode")}
+      trigger={
+        iconOnly ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t("Permission mode") + ": " + selectedLabel}
+            disabled={disabled || options.length <= 1}
+          >
+            <span title={selectedDescription}>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m12 2 9 4v6c0 5-9 10-9 10S3 17 3 12V6z" />
+              </svg>
+            </span>
+          </Button>
+        ) : undefined
+      }
       value={value}
       options={compactOptions}
       onChange={onChange}

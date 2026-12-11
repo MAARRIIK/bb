@@ -39,6 +39,7 @@ export const desktopBrowserCreateRequestSchema = desktopBrowserScopeSchema
       .pipe(z.string().max(4096))
       .default("about:blank"),
     presentation: z.enum(["hidden", "reveal"]).default("hidden"),
+    webProfileId: z.uuid().optional(),
   })
   .strict();
 export const desktopBrowserAcquireRequestSchema = desktopBrowserScopeSchema

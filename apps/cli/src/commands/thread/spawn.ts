@@ -63,6 +63,7 @@ interface ThreadSpawnCommandOptions extends ClientMessageIdentityOptions {
   parentThread?: string;
   provider?: string;
   accountBinding?: string;
+  currentAccount?: boolean;
   model?: string;
   reasoningLevel?: string;
   title?: string;
@@ -386,6 +387,10 @@ export function registerSpawnCommand(
       "Explicit captured account binding for this new thread",
     )
     .option(
+      "--current-account",
+      "Explicitly bypass the account registry default for this new thread",
+    )
+    .option(
       "--model <model>",
       "Model ID for the thread. Omit to use the project's remembered default for the resolved provider",
     )
@@ -617,11 +622,17 @@ export function registerSpawnCommand(
             resolveProjectId: async () => projectId,
             sdk,
           });
+          if (opts.currentAccount && opts.accountBinding !== undefined)
+            throw new Error(
+              "--current-account cannot be combined with --account-binding.",
+            );
           thread = await sdk.threads.spawn({
             ...identity,
             ...(opts.accountBinding !== undefined
               ? { accountBindingId: opts.accountBinding }
-              : {}),
+              : opts.currentAccount
+                ? { accountBindingId: null }
+                : {}),
             origin: "cli",
             projectId,
             ...(providerId ? { providerId } : {}),

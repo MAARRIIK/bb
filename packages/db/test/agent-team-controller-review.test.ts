@@ -1,3 +1,5 @@
+import { ordinaryTablesAtMigration } from "./helpers/rewind.js";
+import { providerAccountBindingHistoricalRow } from "./helpers/rewind.js";
 import {
   copyFileSync,
   mkdtempSync,
@@ -2004,12 +2006,7 @@ function upgradeFixture(
     join(historical, "meta/_journal.json"),
     JSON.stringify(journal),
   );
-  const tables = w.f.db.$client
-    .prepare<[], { name: string }>(
-      "SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT LIKE 'sqlite_%' AND name <> '__drizzle_migrations' ORDER BY name",
-    )
-    .all()
-    .map((row) => row.name);
+  const tables = ordinaryTablesAtMigration(w.f.db, options.priorVersion ?? 192);
   const introducedDecisionColumns = [
     ...((options.priorVersion ?? 192) < 193
       ? ["review_rework_disposition"]
@@ -2023,10 +2020,11 @@ function upgradeFixture(
       : ["review_accepted_outcome_disposition"]),
   ];
   const introducedColumns: Record<string, string[]> = {
+    agent_team_requests: ["workspace_snapshot"],
     agent_team_graph_decisions: introducedDecisionColumns,
   };
   for (const [table, columns] of Object.entries({
-    agent_team_graph_scopes: ["fanout_state"],
+    agent_team_graph_scopes: ["fanout_state", "region_state"],
     agent_team_graph_decisions: [
       "review_fanout_disposition",
       "branch_root_decision_id",
@@ -2077,16 +2075,19 @@ function upgradeFixture(
   for (const table of tables) old.$client.exec(`DELETE FROM "${table}"`);
   for (const table of tables)
     for (const row of rows[table]!) {
-      const names = Object.keys(row)
+      const historicalRow = providerAccountBindingHistoricalRow(table, row);
+      const names = Object.keys(historicalRow)
         .map((name) => '"' + name + '"')
         .join(",");
       old.$client
         .prepare(
-          `INSERT INTO "${table}" (${names}) VALUES (${Object.keys(row)
+          `INSERT INTO "${table}" (${names}) VALUES (${Object.keys(
+            historicalRow,
+          )
             .map(() => "?")
             .join(",")})`,
         )
-        .run(...Object.values(row));
+        .run(...Object.values(historicalRow));
     }
   old.$client.pragma("foreign_keys = ON");
   expect(old.$client.pragma("foreign_key_check")).toEqual([]);

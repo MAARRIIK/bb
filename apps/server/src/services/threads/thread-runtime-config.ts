@@ -1,3 +1,4 @@
+import { resolveAgentTeamPolicyContext } from "../teams/agent-team-policy-context.js";
 import { getAgentTeamThreadOwner } from "../teams/agent-team-thread-ownership.js";
 import { resolveProviderExecutionEnvironment } from "../providers/provider-execution-environment.js";
 import { resolveThreadProviderAccountBinding } from "../providers/provider-account-bindings.js";
@@ -181,6 +182,7 @@ export async function resolveThreadRuntimeCommandConfig(
     throw new ApiError(404, "host_not_found", "Host not found");
   }
 
+  const teamPolicyContext = resolveAgentTeamPolicyContext(deps.db, args.thread.id);
   const additionalWorkspaceFolders: string[] = [];
   const workspaceAgentContext = await readWorkspaceAgentContext(deps, {
     includeAgentInstructions: true,
@@ -199,6 +201,7 @@ export async function resolveThreadRuntimeCommandConfig(
   });
   const conditionalConfiguration = await resolvePluginAgentConfiguration({
     context: {
+      experimental_teamContext: teamPolicyContext,
       thread: {
         id: args.thread.id,
         title: args.thread.title,
@@ -283,6 +286,7 @@ export async function resolveThreadRuntimeCommandConfig(
   }
   for (const contribution of listPluginInstructionContributions()) {
     let text = contribution.provider({
+      experimental_teamContext: teamPolicyContext,
       threadId: args.thread.id,
       projectId: args.thread.projectId,
     });
@@ -330,8 +334,7 @@ export async function resolveThreadRuntimeCommandConfig(
         ? null
         : getAgentTeamGraphScope(deps.db, disposition.scopeId);
     if (
-      (disposition !== null && scope === null) ||
-      scope?.compilerVersion === "controller-fanout-v1"
+      disposition !== null && scope === null
     )
       throw new ApiError(
         409,

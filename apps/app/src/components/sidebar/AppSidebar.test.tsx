@@ -1,16 +1,27 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+  waitFor,
+} from "@testing-library/react";
 import { createStore, Provider } from "jotai";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CompactViewportOverrideProvider } from "@bb/shared-ui/hooks/use-compact-viewport";
 import { TooltipProvider } from "@bb/shared-ui/tooltip";
-import { SidebarProvider } from "@/components/ui/sidebar";
+import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import {
   markPluginFrontendsSettled,
   resetPluginFrontendBootStateForTest,
 } from "@/lib/plugin-frontend-boot-state";
-import { resetPluginSlotStoreForTest } from "@/lib/plugin-slots";
+import {
+  resetPluginSlotStoreForTest,
+  setPluginSlotRegistrations,
+} from "@/lib/plugin-slots";
+import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
 import { registerNavigationPlugin } from "@/test/fixtures/navigation-plugin";
 import { AppSidebar } from "./AppSidebar";
 import {
@@ -80,15 +91,16 @@ function Harness() {
   );
 }
 
-function renderSidebar(preference: string, framed = false) {
+function renderSidebar(preference: string, framed = false, compact = false) {
   const store = createStore();
   store.set(sidebarNavigationProviderAtom, preference);
   render(
     <Provider store={store}>
       <MemoryRouter initialEntries={["/"]}>
-        <CompactViewportOverrideProvider isCompactViewport={false}>
+        <CompactViewportOverrideProvider isCompactViewport={compact}>
           <TooltipProvider>
             <SidebarProvider framed={framed}>
+              <SidebarTrigger />
               <Harness />
             </SidebarProvider>
           </TooltipProvider>
@@ -141,6 +153,45 @@ afterEach(() => {
 });
 
 describe("AppSidebar", () => {
+  it("keeps compact workspace navigation outside the native drawer without duplicating footer disclosures", async () => {
+    setPluginSlotRegistrations(
+      "tailgrids-ide",
+      makePluginRegistrationSet({
+        experimentalSidebarNavigations: [
+          {
+            id: "workspace",
+            title: "Workspace",
+            description: "Workspace",
+            placement: "list",
+            component: () => <button type="button">Workspace route</button>,
+          },
+        ],
+      }),
+    );
+    renderSidebar("tailgrids-ide/workspace", true, true);
+    const rail = document.querySelector<HTMLElement>(
+      "[data-workspace-compact-rail]",
+    );
+    if (!rail) throw new Error("Expected compact workspace navigation");
+    expect(rail.closest('[data-sidebar="panel"]')).toBeNull();
+    expect(
+      within(rail).getByRole("button", { name: "Workspace route" }),
+    ).toBeDefined();
+    expect(
+      within(rail).getByRole("button", { name: "Settings" }),
+    ).toBeDefined();
+    expect(within(rail).queryByRole("button", { name: "settings" })).toBeNull();
+    const trigger = screen.getByRole("button", { name: "Toggle Sidebar" });
+    fireEvent.click(trigger);
+    expect(
+      await screen.findAllByRole("button", { name: "settings", hidden: true }),
+    ).toHaveLength(1);
+    await waitFor(() => expect(rail.hasAttribute("inert")).toBe(true));
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(trigger);
+    await waitFor(() => expect(rail.hasAttribute("inert")).toBe(false));
+  });
+
   it("uses only the small top inset when framed navigation has no header controls", () => {
     renderSidebar("navigation/top-list", true);
 

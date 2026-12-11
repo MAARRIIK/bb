@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildSectionThreadList,
   buildProjectThreadGroups,
+  buildWorkspaceThreadItems,
+  getProjectThreadItemDescendants,
   compareByCreatedAtDescending,
   compareStandardThreads,
   createSidebarProjectIdResolver,
@@ -16,6 +18,42 @@ import {
   type SidebarThreadOverrides,
 } from "./fixtures.js";
 import type { SidebarThread } from "./sidebar-thread.js";
+
+it("keeps workspace children beneath their parent when the root limit is one", () => {
+  const parent = makeSidebarThread({ id: "parent", createdAt: 1 });
+  const child = makeSidebarThread({
+    id: "child",
+    parentThreadId: "parent",
+    createdAt: 3,
+  });
+  const hidden = makeSidebarThread({
+    id: "hidden",
+    isHidden: true,
+    createdAt: 4,
+  });
+  const items = buildWorkspaceThreadItems(
+    [parent, child, hidden],
+    compareByCreatedAtDescending,
+    1,
+  );
+  expect(items).toHaveLength(1);
+  const first = items[0];
+  expect(first?.kind).toBe("thread");
+  if (first?.kind !== "thread") throw new Error("Expected thread row");
+  expect(first.node.thread).toBe(parent);
+  expect(getProjectThreadItemDescendants(first.node.children)).toEqual([child]);
+  expect(parent.createdAt).toBe(1);
+  const selected = buildWorkspaceThreadItems(
+    [parent, child, hidden, makeSidebarThread({ id: "newer", createdAt: 8 })],
+    compareByCreatedAtDescending,
+    1,
+    child.id,
+  );
+  expect(selected[0]?.kind === "thread" && selected[0].node.thread).toBe(
+    parent,
+  );
+  expect(getProjectThreadItemDescendants(selected)).toEqual([parent, child]);
+});
 
 type TreeSummary =
   | string

@@ -15,6 +15,7 @@
 //   presentation labels, outputs.
 // - Statuses are mapped losslessly enough to drive column placement.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { z } from "zod";
 import { reportedCompletion, resultLinks } from "./dashboard-view";
 import type {
   BoardActivity,
@@ -46,8 +47,10 @@ type Threads = Sdk["threads"];
 export type ThreadListRow = Awaited<ReturnType<Threads["list"]>>[number];
 /** threads.get() result (with or without includes). */
 export type ThreadGetResult = Awaited<ReturnType<Threads["get"]>>;
-export type TimelineResponse = Awaited<ReturnType<Threads["timeline"]>>;
+export type TimelineResponse = Extract<Awaited<ReturnType<Threads["timeline"]>>, { rows: readonly unknown[] }>;
 export type TimelineRow = TimelineResponse["rows"][number];
+export const goalSchema = z.object({ objective: z.string(), status: z.enum(["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"]), tokensUsed: z.number(), tokenBudget: z.number().nullable(), timeUsedSeconds: z.number() });
+export type BoardGoal = z.infer<typeof goalSchema>;
 export type TimelineSystemRow = Extract<TimelineRow, { kind: "system" }>;
 export type TimelineConversationRow = Extract<TimelineRow, { kind: "conversation" }>;
 export type TimelineWorkRow = Extract<TimelineRow, { kind: "work" }>;
@@ -83,6 +86,7 @@ export interface ThreadRowLike {
 
 /** Everything the normalizer knows about one thread in the observed tree. */
 export interface ThreadFacts {
+  goal?: BoardGoal | null;
   row: ThreadRowLike;
   timeline: TimelineResponse;
   /** Fetched only for threads in an error state (failure text lookup). */
@@ -525,8 +529,8 @@ export function normalizeThread(
     lastActivityAt: latestPublicActivityAt(facts.timeline.rows),
     ...reportedCompletion(facts.output ?? delegation?.output),
     review: {
-      objective: publicUpdatePreview(facts.timeline.goal?.objective, 320),
-      goalStatus: facts.timeline.goal?.status ?? null,
+      objective: publicUpdatePreview(facts.goal?.objective, 320),
+      goalStatus: facts.goal?.status ?? null,
       changedPaths: [...new Set(workRows(facts.timeline.rows).flatMap(row => row.workKind === "file-change" ? [previewText(redactOperationalText(row.change.path), 240)!] : []))].filter(Boolean).slice(0, 12),
       links: resultLinks(facts.output),
     },
@@ -977,7 +981,7 @@ export function rootSummary(
   updatedAt: number | null;
   goal: {
     objective: string;
-    status: "active" | "paused" | "budgetLimited" | "complete";
+    status: BoardGoal["status"];
     tokensUsed: number;
     tokenBudget: number | null;
     timeUsedSeconds: number;
@@ -985,7 +989,7 @@ export function rootSummary(
   contextWindowUsedTokens: number | null;
   contextWindowTotalTokens: number | null;
 } {
-  const goal = facts.timeline.goal ?? null;
+  const goal = facts.goal ?? null;
   const context = facts.timeline.contextWindowUsage ?? null;
   return {
     threadId: facts.row.id,

@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { withFileLock } from "@bb/config/file-lock";
 import { shareHermesSkills } from "./shared-hermes-skills.js";
+import { bundledPersonalProfileSkillNames } from "./personal-profile-assets.js";
 
 const HERMES_SOURCE = {
   commit: "a6d60eda2aa6d0bf59189a79647ca8e35600a141",
@@ -130,16 +131,23 @@ export async function ensureBundledHermes({
               flag: "wx",
             });
           } catch (error) {
-            if (!(
-              error instanceof Error &&
-              "code" in error &&
-              error.code === "EEXIST"
-            ))
+            if (
+              !(
+                error instanceof Error &&
+                "code" in error &&
+                error.code === "EEXIST"
+              )
+            )
               throw error;
           }
         }
         stage = "skill sharing";
-        const sharedSkills = await shareHermesSkills({ dataDir, home, env });
+        const sharedSkills = await shareHermesSkills({
+          dataDir,
+          home,
+          env,
+          reservedIdeSkills: await bundledPersonalProfileSkillNames(),
+        });
         await log.appendFile(
           `Shared Hermes skills: ${JSON.stringify(sharedSkills)}\n`,
         );

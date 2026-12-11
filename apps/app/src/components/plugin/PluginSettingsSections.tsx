@@ -3,6 +3,7 @@ import {
   type PluginSettingsSectionSlot,
 } from "@/lib/plugin-slots";
 import { PluginSlotMount } from "./PluginSlotMount";
+import { QuotaResetSettings } from "../settings/QuotaResetSettings";
 
 export function PluginSettingsSections({ pluginId }: { pluginId: string }) {
   const settingsSections = usePluginSlotKind("settingsSections");
@@ -10,8 +11,15 @@ export function PluginSettingsSections({ pluginId }: { pluginId: string }) {
     (section) =>
       section.pluginId === pluginId && section.experimental_page === undefined,
   );
-  if (sections.length === 0) return null;
-  return <PluginSettingsSectionList sections={sections} />;
+  if (sections.length === 0 && pluginId !== "bb--provider-usage") return null;
+  return (
+    <div className="space-y-6">
+      {sections.length > 0 ? (
+        <PluginSettingsSectionList sections={sections} />
+      ) : null}
+      {pluginId === "bb--provider-usage" ? <QuotaResetSettings /> : null}
+    </div>
+  );
 }
 
 export function PluginMobileSettingsSections({

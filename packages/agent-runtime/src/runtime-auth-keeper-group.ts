@@ -1,3 +1,4 @@
+// oxlint-disable-next-line no-restricted-imports, bb/no-raw-child-process -- Durable anchor owns its process group and retirement; host launch helpers reintroduce shell PATH/proxy into its exact admitted environment.
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -397,6 +398,7 @@ export class RuntimeAuthKeeperGroup {
         admission.hostSessionId !== lease.identity.originalHostSessionId ||
         admission.providerId !== lease.identity.providerId ||
         admission.profileId !== lease.identity.profileId ||
+        admission.operation !== lease.attemptPin.operation ||
         admission.profileFingerprint !== lease.identity.profileFingerprint ||
         binding.ownerServerEpoch !==
           lease.attemptPin.originalOwnerServerEpoch ||
@@ -588,6 +590,9 @@ export class RuntimeAuthKeeperGroup {
           .strictObject({
             providerId: z.literal("codex"),
             profileId: z.literal(lease.identity.profileId),
+            operation: lease.attemptPin.operation
+              ? z.literal(lease.attemptPin.operation)
+              : z.undefined().optional(),
           })
           .safeParse(frame.params);
         if (!params.success || this.started || lease.phase !== "prepared")
@@ -612,6 +617,7 @@ export class RuntimeAuthKeeperGroup {
           parsed.data.hostId !== lease.identity.hostId ||
           parsed.data.hostSessionId !== lease.identity.originalHostSessionId ||
           parsed.data.profileId !== lease.identity.profileId ||
+          parsed.data.operation !== lease.attemptPin.operation ||
           parsed.data.profileFingerprint !==
             lease.identity.profileFingerprint ||
           parsed.data.runId !== binding.runId ||

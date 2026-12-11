@@ -55,6 +55,7 @@ import { useSettingsSearchConditions } from "./useSettingsSearchConditions";
 import { isImeComposing, isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
 
 interface SettingsSidebarProps {
+  embedded?: boolean;
   backTo: string | null;
   onResizeMouseDown: (event: ReactMouseEvent<HTMLDivElement>) => void;
   isResizing: boolean;
@@ -84,6 +85,7 @@ const SETTINGS_SEARCH_SHORTCUT_BLOCKING_SELECTOR =
 
 function useFocusSettingsSearchShortcut(
   inputRef: RefObject<HTMLInputElement | null>,
+  embedded: boolean,
 ): void {
   const { isCompactViewport, open, setOpen } = useSidebar();
 
@@ -105,7 +107,7 @@ function useFocusSettingsSearchShortcut(
         return;
       }
       event.preventDefault();
-      if (open) {
+      if (open || embedded) {
         inputRef.current?.focus();
         return;
       }
@@ -114,7 +116,7 @@ function useFocusSettingsSearchShortcut(
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [inputRef, isCompactViewport, open, setOpen]);
+  }, [inputRef, isCompactViewport, open, setOpen, embedded]);
 }
 
 interface SettingsSearchFieldProps {
@@ -294,6 +296,7 @@ function SettingsSearchResults({
 }
 
 export function SettingsSidebarContent({
+  embedded,
   backTo,
   onResizeMouseDown,
   isResizing,
@@ -337,7 +340,7 @@ export function SettingsSidebarContent({
   );
   const isSearching = query.trim().length > 0;
   const activeIndex = Math.min(activeResultIndex, results.length - 1);
-  useFocusSettingsSearchShortcut(searchInputRef);
+  useFocusSettingsSearchShortcut(searchInputRef, embedded === true);
 
   const changeQuery = (nextQuery: string) => {
     setQuery(nextQuery);
@@ -389,6 +392,7 @@ export function SettingsSidebarContent({
 
   return (
     <SectionSidebar
+      embedded={embedded}
       backTo={backTo}
       title={t("Settings")}
       isResizing={isResizing}
@@ -508,6 +512,7 @@ export function SettingsSidebarContent({
 }
 
 export function SettingsSidebar({
+  embedded,
   backTo,
   onResizeMouseDown,
   isResizing,
@@ -522,6 +527,7 @@ export function SettingsSidebar({
 
   return (
     <SettingsSidebarContent
+      embedded={embedded}
       backTo={backTo}
       isResizing={isResizing}
       navigation={navigation}

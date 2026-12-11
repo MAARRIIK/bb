@@ -1,3 +1,4 @@
+import { quotaNativeRequestSchema, quotaNativeAnswerSchema } from "@bb/domain";
 import {
   internalProviderAuthKeeperAttemptPinSchema,
   internalProviderAuthKeeperLeasePinSchema,
@@ -1818,6 +1819,15 @@ export const hostDaemonCommandRegistry = {
     flushEventsBeforeResult: false,
     envLane: null,
   }),
+  "desktop.browser.web_profile": defineHostDaemonCommandDescriptor({
+    type: "desktop.browser.web_profile",
+    schema: desktopBrowserCommandSchemas["desktop.browser.web_profile"],
+    resultSchema: desktopBrowserResultSchemas["desktop.browser.web_profile"],
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
   "desktop.browser.list_tabs": defineHostDaemonCommandDescriptor({
     type: "desktop.browser.list_tabs",
     schema: desktopBrowserCommandSchemas["desktop.browser.list_tabs"],
@@ -2536,6 +2546,21 @@ export const hostDaemonCommandRegistry = {
     type: "provider.installation.run",
     schema: providerInstallationRunCommandSchema,
     resultSchema: providerCliInstallResultSchema,
+    transport: "onlineRpc",
+    retryable: false,
+    flushEventsBeforeResult: false,
+    envLane: null,
+  }),
+  "provider.quota_reset": defineHostDaemonCommandDescriptor({
+    type: "provider.quota_reset",
+    schema: z
+      .object({
+        type: z.literal("provider.quota_reset"),
+        providerId: z.literal("codex"),
+        request: quotaNativeRequestSchema,
+      })
+      .strict(),
+    resultSchema: quotaNativeAnswerSchema,
     transport: "onlineRpc",
     retryable: false,
     flushEventsBeforeResult: false,

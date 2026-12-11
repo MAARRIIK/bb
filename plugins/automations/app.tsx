@@ -1,4 +1,4 @@
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import { QueryClient, useQueries, useQuery } from "@tanstack/react-query";
 import { composerCustomization, CREATE_AUTOMATION_PROMPT } from "./composer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -11,6 +11,9 @@ import {
   useBbNavigate,
   useRealtime,
   useRpc,
+  useSdk,
+  experimental_useInterfaceLanguage,
+  experimental_useSidebarThreads,
   type ExperimentalThreadInfoProps,
   type PluginNavPanelProps,
 } from "@get-bb/plugin-sdk/app";
@@ -25,7 +28,10 @@ import type {
   AutomationRunListResponse,
   AutomationRunResponse,
   AutomationsOverviewResponse,
+  CreateAutomationInput,
 } from "./src/rpc-types";
+import { WorkspaceAutomationOverview } from "./workspace-overview";
+import { AutomationCreateDialog } from "./workspace-create";
 import { AutomationDetailView, automationIconName } from "./detail-view";
 import {
   AutomationOverviewView,
@@ -513,8 +519,70 @@ function OverviewView({
   activeMode: AutomationCollectionMode;
   onModeChange: (mode: AutomationCollectionMode) => void;
 }) {
+  const ru = experimental_useInterfaceLanguage() === "ru";
   const navigate = useBbNavigate();
   const { entries, error, refetch } = useOverview();
+  const sdk = useSdk();
+  const rpc = useRpc<typeof automationRpcContract>();
+  const { projects } = experimental_useSidebarThreads();
+  const teamProjects = [
+    ...new Set(
+      entries?.flatMap(({ automation, project }) =>
+        !("problem" in automation) &&
+        automation.execution.mode === "agent" &&
+        automation.execution.team
+          ? [project.id]
+          : [],
+      ) ?? [],
+    ),
+  ];
+  const teamQueries = useQueries(
+    {
+      queries: teamProjects.map((projectId) => ({
+        queryKey: ["automation-create-teams", projectId],
+        queryFn: async ({ signal }: { signal: AbortSignal }) =>
+          sdk.experimental_agentTeams.list({ projectId, signal }),
+        enabled: activeMode === "installed",
+        retry: false,
+      })),
+    },
+    automationQueryClient,
+  );
+  const assignedTeamNames = new Map<string, string>();
+  entries?.forEach(({ automation, project }) => {
+    if (
+      "problem" in automation ||
+      automation.execution.mode !== "agent" ||
+      !automation.execution.team
+    )
+      return;
+    const assigned = automation.execution.team;
+    const query = teamQueries[teamProjects.indexOf(project.id)];
+    const team = query?.isSuccess
+      ? query.data.teams.find(
+          (row) =>
+            row.projectId === project.id &&
+            row.id === assigned.teamId &&
+            row.revision === assigned.revision,
+        )
+      : undefined;
+    if (team) assignedTeamNames.set(automation.id, team.name);
+  });
+  const [createSession, setCreateSession] = useState(0);
+  const [createOpen, setCreateOpen] = useState(false);
+  const openCreate = () => {
+    setCreateSession((value) => value + 1);
+    setCreateOpen(true);
+  };
+  const loadCreateTeams = useCallback(
+    async (projectId: string, signal: AbortSignal) =>
+      sdk.experimental_agentTeams.list({ projectId, signal }),
+    [sdk],
+  );
+  const createAutomation = async (input: CreateAutomationInput) => {
+    await rpc.call("automations_create", input);
+    refetch();
+  };
   const mutations = useMutations();
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -580,17 +648,42 @@ function OverviewView({
 
   return (
     <>
-      <AutomationOverviewView
-        entries={entries}
-        error={error}
-        onRetry={refetch}
-        onOpenDetail={onOpenDetail}
-        onEnabledChange={changeEnabled}
-        onRunNow={runNow}
-        onDelete={requestDelete}
-        onCreateViaChat={createViaChat}
-        activeMode={activeMode}
-        onModeChange={onModeChange}
+      {activeMode === "installed" ? (
+        <WorkspaceAutomationOverview
+          ru={ru}
+          entries={entries}
+          error={error}
+          onRetry={refetch}
+          onOpenDetail={onOpenDetail}
+          onEnabledChange={changeEnabled}
+          onRunNow={runNow}
+          onCreate={openCreate}
+          assignedTeamNames={assignedTeamNames}
+          onModeChange={onModeChange}
+        />
+      ) : (
+        <AutomationOverviewView
+          entries={entries}
+          error={error}
+          onRetry={refetch}
+          onOpenDetail={onOpenDetail}
+          onEnabledChange={changeEnabled}
+          onRunNow={runNow}
+          onDelete={requestDelete}
+          onCreateViaChat={createViaChat}
+          activeMode={activeMode}
+          onModeChange={onModeChange}
+        />
+      )}
+      <AutomationCreateDialog
+        key={createSession}
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        projects={projects.filter((project) => !project.isPersonal)}
+        loadTeams={loadCreateTeams}
+        onCreate={createAutomation}
+        queryClient={automationQueryClient}
+        ru={ru}
       />
       <DeleteAutomationDialog
         open={deleteTarget !== null}
@@ -616,6 +709,32 @@ function DetailView({
   onBack: () => void;
 }) {
   const navigate = useBbNavigate();
+  const sdk = useSdk();
+  const [assignedTeamOption, setAssignedTeamOption] = useState<{
+    teamId: string;
+    revision: number;
+    name: string;
+  } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void sdk.experimental_agentTeams
+      .list({ projectId: route.projectId })
+      .then((value) => {
+        if (!alive) return;
+        const team = value.teams.find((t) => t.id === value.binding?.teamId);
+        setAssignedTeamOption(
+          team
+            ? { teamId: team.id, revision: team.revision, name: team.name }
+            : null,
+        );
+      })
+      .catch(() => {
+        if (alive) setAssignedTeamOption(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [sdk, route.projectId]);
   const { automation, error, refetch } = useAutomation(route);
   const [editingRequested, setEditingRequested] = useState(initialEditing);
   const overviewState = useOverview();
@@ -784,6 +903,7 @@ function DetailView({
 
   return (
     <AutomationDetailView
+      assignedTeamOption={assignedTeamOption}
       automation={readableAutomation}
       projectLabel={projectLabel}
       runsState={runsState}
@@ -812,7 +932,9 @@ function AutomationsPageFrame({
     <div className="h-full min-h-0 flex-1 overflow-y-auto">
       <div
         className={cn(
-          "mx-auto box-border min-h-full w-full max-w-5xl px-4 pb-4 pt-3 md:px-5 md:pt-4",
+          fill
+            ? "box-border min-h-full w-full"
+            : "mx-auto box-border min-h-full w-full max-w-5xl px-4 pb-4 pt-3 md:px-5 md:pt-4",
           fill && "h-full",
         )}
       >

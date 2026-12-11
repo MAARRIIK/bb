@@ -5,6 +5,7 @@ export const SETTINGS_NAV_SECTIONS = [
   { icon: "Settings", id: "general", label: "General" },
   { icon: "Bot", id: "providers", label: "Providers" },
   { icon: "AiBrain01", id: "ai-services", label: "AI services" },
+  { icon: "MessageSquare", id: "ide-tools", label: "IDE helper, search & diagnostics" },
   { icon: "Palette", id: "appearance", label: "Appearance" },
   { icon: "SlidersHorizontal", id: "keyboard", label: "Keyboard" },
   { icon: "Browser", id: "browser", label: "Browser" },

@@ -103,6 +103,20 @@ const SCHEDULE_OPTIONS = {
 } as const;
 
 const AGENT_OPTIONS = {
+  "clear-team": {
+    type: "boolean",
+    description: "Clear a pinned team and use project default on update",
+  },
+  team: {
+    type: "string",
+    placeholder: "id",
+    description: "Exact attached project team id",
+  },
+  "team-revision": {
+    type: "string",
+    placeholder: "revision",
+    description: "Pinned attached team revision",
+  },
   prompt: {
     type: "string",
     placeholder: "text",
@@ -216,6 +230,9 @@ interface ScheduleOptionValues {
 }
 
 interface AgentOptionValues {
+  "clear-team": boolean | undefined;
+  team: string | undefined;
+  "team-revision": string | undefined;
   prompt: string | undefined;
   provider: string | undefined;
   model: string | undefined;
@@ -637,6 +654,8 @@ async function buildExecution(
     );
   }
   if (hasAgent) {
+    if (options["clear-team"])
+      throw cliError("Use --clear-team with update", "unexpected_argument");
     const provider = options.provider;
     const model = options.model;
     if (!provider || !model) {
@@ -645,12 +664,28 @@ async function buildExecution(
         "missing_required",
       );
     }
+    if (
+      (options.team === undefined) !==
+      (options["team-revision"] === undefined)
+    )
+      throw cliError(
+        "Provide --team and --team-revision together",
+        "missing_required",
+      );
     validateAgentTargetOptions(options);
     const environment = await buildAgentEnvironment(bb, options, ctx);
     const serviceTier = options["service-tier"];
     return {
       execution: {
         mode: "agent",
+        ...(options.team
+          ? {
+              team: {
+                teamId: options.team,
+                revision: Number(options["team-revision"]),
+              },
+            }
+          : {}),
         prompt,
         providerId: provider,
         model,
@@ -670,6 +705,9 @@ async function buildExecution(
     };
   }
   if (
+    options.team !== undefined ||
+    options["team-revision"] !== undefined ||
+    options["clear-team"] === true ||
     options.provider !== undefined ||
     options.model !== undefined ||
     options.reasoning !== undefined ||
@@ -731,6 +769,9 @@ const SCRIPT_UPDATE_OPTION_NAMES = [
 
 function hasAgentOptions(options: AgentOptionValues): boolean {
   return [
+    options.team,
+    options["team-revision"],
+    options["clear-team"] || undefined,
     options.prompt,
     options.provider,
     options.model,
@@ -791,6 +832,28 @@ async function buildAgentExecutionUpdate(
 
   validateAgentTargetOptions(options);
   const update: AgentExecutionUpdate = {};
+  if (options["clear-team"]) {
+    if (options.team !== undefined || options["team-revision"] !== undefined)
+      throw cliError(
+        "Do not combine --clear-team with --team",
+        "unexpected_argument",
+      );
+    update.team = null;
+  } else if (
+    options.team !== undefined ||
+    options["team-revision"] !== undefined
+  ) {
+    if (!options.team || !options["team-revision"])
+      throw cliError(
+        "Provide --team and --team-revision together",
+        "missing_required",
+      );
+    update.team = {
+      teamId: options.team,
+      revision: Number(options["team-revision"]),
+    };
+  }
+
   if (options.prompt !== undefined) {
     update.prompt = requireOptionValue("prompt", options.prompt);
   }

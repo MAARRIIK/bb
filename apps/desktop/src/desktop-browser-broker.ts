@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { WebConnectionProfiles } from "./web-connection-profiles.js";
 import type {
   BbDesktopBrowserControlState,
   BbDesktopBrowserTarget,
@@ -46,6 +47,7 @@ interface ControlLease {
 }
 
 export function createDesktopBrowserBroker(args: {
+  webProfiles?:WebConnectionProfiles;
   manager: DesktopBrowserViewManager;
   product: string;
   browserImport?: BrowserImportService;
@@ -217,6 +219,8 @@ export function createDesktopBrowserBroker(args: {
 
   async function openConnection(lease: ControlLease) {
     if (lease.connection !== null) return lease.connection;
+    const leasedTabs=tabsFor(lease.instance,lease.threadId).filter(tab=>lease.tabs.has(tab.tabId));
+    if(leasedTabs.length!==lease.tabs.size||new Set(leasedTabs.map(tab=>JSON.stringify(tab.webProfile??null))).size>1)throw new Error("Browser control cannot cross private WEB profiles");
     const scope = {
       hostWebContentsId: lease.instance.webContentsId,
       threadId: lease.threadId,
@@ -235,10 +239,15 @@ export function createDesktopBrowserBroker(args: {
         ensureLease();
         if (lease.tabs.size >= 100)
           throw new Error("Browser lease tab limit reached");
+        const sourceTabs=tabsFor(lease.instance,lease.threadId).filter(tab=>lease.tabs.has(tab.tabId));
+        if(sourceTabs.length!==lease.tabs.size)throw new Error("A leased browser page is no longer available");
+        const profile=sourceTabs[0]?.webProfile;
+        if(sourceTabs.some(tab=>JSON.stringify(tab.webProfile)!==JSON.stringify(profile)))throw new Error("Cannot create a page across mixed WEB profiles");
         const tab = args.manager.createTab({
           hostWindow: lease.instance.window,
           threadId: lease.threadId,
-          tabId: `browser:${randomUUID()}:none`,
+          tabId: profile ? `web-private:${randomUUID()}` : `browser:${randomUUID()}:none`,
+          ...(profile ? {webProfile:profile} : {}),
           url,
           viewport: { width: 1280, height: 720 },
         });
@@ -332,6 +341,7 @@ export function createDesktopBrowserBroker(args: {
     setServerOrigin(value: string) {
       if (serverOrigin === value) return;
       serverOrigin = value;
+      args.webProfiles?.setServerOrigin(value);
       hostId = null;
       for (const lease of [...leases.values()]) revoke(lease);
       for (const instance of instances.values()) {
@@ -392,6 +402,11 @@ export function createDesktopBrowserBroker(args: {
       if (command.type === "desktop.browser.list_instances")
         return { instances: this.listInstances() };
       const instance = requireInstance(command);
+      if(command.type==="desktop.browser.web_profile"){
+        if(!args.webProfiles)throw new Error("Private WEB profiles require an updated native desktop");
+        const {type,instanceId,generation,...request}=command;
+        return args.webProfiles.execute(request);
+      }
       if (command.type === "desktop.browser.list_import_sources") {
         if (!args.browserImport)
           throw new Error("Browser cookie import is unavailable");
@@ -459,6 +474,8 @@ export function createDesktopBrowserBroker(args: {
           };
         }
         case "desktop.browser.acquire_control": {
+          const privateScopes=new Set(command.tabIds.map(tabId=>JSON.stringify(requireTab(instance,command.threadId,tabId).webProfile??null)));
+          if(privateScopes.size>1)throw new Error("Browser control cannot cross private WEB profiles");
           if (leases.size >= 100 || leases.has(command.leaseId))
             throw new Error("Browser lease limit or duplicate lease");
           if (
@@ -529,6 +546,7 @@ export function createDesktopBrowserBroker(args: {
       }
     },
     dispose() {
+      args.webProfiles?.dispose();
       unsubscribeManager();
       for (const lease of [...leases.values()]) revoke(lease);
       listeners.clear();

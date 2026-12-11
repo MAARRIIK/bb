@@ -10,6 +10,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installTestPluginRuntime } from "@get-bb/plugin-sdk/testing/app";
 import { AutomationOverviewView } from "../overview-view.js";
+import { WorkspaceAutomationOverview } from "../workspace-overview.js";
 import type {
   AutomationResponse,
   AutomationsOverviewResponse,
@@ -60,6 +61,41 @@ const INSTALLED_AUTOMATIONS: AutomationsOverviewResponse["automations"] = [
 ];
 
 afterEach(cleanup);
+
+it("keeps workspace run, edit and pause actions on the same project/automation identity", async () => {
+  const onOpenDetail = vi.fn(),
+    onRunNow = vi.fn(async () => {}),
+    onEnabledChange = vi.fn(async () => {});
+  render(
+    <WorkspaceAutomationOverview
+      ru={false}
+      entries={INSTALLED_AUTOMATIONS}
+      error={null}
+      onRetry={() => {}}
+      onOpenDetail={onOpenDetail}
+      onRunNow={onRunNow}
+      onEnabledChange={onEnabledChange}
+      onCreate={() => {}}
+      assignedTeamNames={new Map()}
+      onModeChange={() => {}}
+    />,
+  );
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Enable Nightly digest" }),
+    );
+  });
+  const route = { projectId: "proj_1", automationId: "auto_1" };
+  expect(onRunNow).toHaveBeenCalledExactlyOnceWith(route);
+  expect(onOpenDetail).toHaveBeenCalledExactlyOnceWith(route, {
+    editing: true,
+  });
+  expect(onEnabledChange).toHaveBeenCalledExactlyOnceWith(false, route);
+});
 
 describe("AutomationOverviewView", () => {
   it.each([

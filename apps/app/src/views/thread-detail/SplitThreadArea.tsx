@@ -1233,6 +1233,10 @@ function StandalonePaneContent({
   );
   const panel = panelEntry?.panel ?? undefined;
   const panelChrome = panelEntry?.chrome;
+  const selfHeadedWorkspaceRoot =
+    content.pluginId === "automations" &&
+    content.panelPath === "automations" &&
+    content.subPath === "";
   const body = (
     <PluginPanelView
       pluginId={content.pluginId}
@@ -1269,8 +1273,14 @@ function StandalonePaneContent({
         subPath={content.subPath}
       >
         {panelChrome ? (
-          <div className="flex h-full min-h-0 flex-col">
+          <div
+            data-self-headed-workspace-root={
+              selfHeadedWorkspaceRoot ? "" : undefined
+            }
+            className="flex h-full min-h-0 flex-col"
+          >
             <AppPageHeader
+              className="workspace-plugin-host-header"
               center={
                 <PluginPanelHeaderCenter
                   chrome={panelChrome}
@@ -1395,6 +1405,15 @@ function NonThreadPaneContent({
 
   const contentMarkup = (
     <div
+      data-self-headed-workspace-root={
+        !isBoundedPane &&
+        content.kind === "plugin-panel" &&
+        content.pluginId === "automations" &&
+        content.panelPath === "automations" &&
+        content.subPath === ""
+          ? ""
+          : undefined
+      }
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
         !isBoundedPane && content.kind === "new-thread" && "-m-4 md:-m-5",
@@ -1408,7 +1427,10 @@ function NonThreadPaneContent({
         <AppPageHeader
           isWindowDragRegion={isTopRow}
           ownsWindowTopLeft={ownsWindowTopLeft}
-          className={isBoundedPane ? "z-[21]" : undefined}
+          className={cn(
+            "workspace-plugin-host-header",
+            isBoundedPane && "z-[21]",
+          )}
           center={
             <div
               data-pane-header-focus-tab={

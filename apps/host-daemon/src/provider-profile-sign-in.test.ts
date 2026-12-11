@@ -123,6 +123,7 @@ if(mode==='exit'&&r.method.endsWith('/start'))setImmediate(()=>process.exit(0));
     currentDaemonIncarnation: daemonIncarnation,
   };
   const managers: AuthManager[] = [];
+  const acknowledgedLeases = new Set<string>();
   const helper = new ProviderProfileSignIn({
     hostId,
     daemonIncarnation,
@@ -159,6 +160,7 @@ if(mode==='exit'&&r.method.endsWith('/start'))setImmediate(()=>process.exit(0));
         const metadata = manager.retirementEvidenceForAttempt(attemptPinHash);
         const evidence = metadata?.retirementEvidence;
         if (metadata !== null && evidence !== null && evidence !== undefined) {
+          if (acknowledgedLeases.has(metadata.leasePinHash)) continue;
           const client = await RuntimeAuthKeeperPrivateRecoveryClient.open({
             inventoryRoot: join(root, "provider-auth-keepers"),
             socketRoot: await resolveProviderProfileSignInSocketRoot(
@@ -317,8 +319,73 @@ if(mode==='exit'&&r.method.endsWith('/start'))setImmediate(()=>process.exit(0));
     currentAuthority,
     credentialEnrollmentId,
     managerOptions,
+    managers,
+    acknowledgedLeases,
   };
 }
+
+it.each(["session", "enrollment"] as const)(
+  "accepts only exact remote retirement CAS after %s rollover of the actual manager",
+  async (rollover) => {
+    const f = await fixture("normal", true);
+    const command = await f.operation("provider.profile.signin.start");
+    expect(await f.request(command)).toMatchObject({ ok: true });
+    const oldFence = f.helper.captureSessionFence();
+    const currentAuthority = {
+      ...f.currentAuthority,
+      ...(rollover === "session"
+        ? { currentHostSessionId: "replacement-session" }
+        : { currentEnrollmentId: "replacement-key-issuance" }),
+    };
+    f.helper.setSession({
+      sessionId: currentAuthority.currentHostSessionId,
+      credentialEnrollmentId: currentAuthority.currentEnrollmentId,
+    });
+    expect(oldFence()).toBe(false);
+    await expect.poll(() => f.helper.captureSessionFence()()).toBe(false);
+    const manager = f.managers[0];
+    const metadata = manager?.retirementEvidenceForAttempt(f.attemptPinHash);
+    if (!metadata?.retirementEvidence) throw new Error("Missing actual native retirement evidence");
+    const evidence = metadata.retirementEvidence;
+    const retirementCas = {
+      retirementCasId: randomUUID(), attemptPinHash: f.attemptPinHash, leasePinHash: metadata.leasePinHash,
+      proofRef: evidence.kind === "native-retired"
+        ? { kind: evidence.kind, id: evidence.terminalProofId }
+        : { kind: evidence.kind, id: evidence.decision.fenceDecisionId },
+      evidenceDigest: createHash("sha256").update(internalProviderAuthKeeperProofFactHashInput(evidence)).digest("hex"),
+      cleanupClaimId: null, appliedAt: Date.now(),
+    };
+    const ack = {
+      type: "provider.profile.signin.retirement_ack" as const,
+      attemptPin: f.attemptPin, attemptPinHash: f.attemptPinHash,
+      leasePin: metadata.leasePin, leasePinHash: metadata.leasePinHash,
+      currentAuthority, retirementCas,
+    };
+    expect(await f.request({ ...ack, currentAuthority: f.currentAuthority }))
+      .toMatchObject({ ok: false, errorCode: "provider_profile_signin_scope_changed" });
+    for (const retirementCas of [
+      { ...ack.retirementCas, evidenceDigest: "0".repeat(64) },
+      { ...ack.retirementCas, attemptPinHash: "0".repeat(64) },
+      { ...ack.retirementCas, leasePinHash: "0".repeat(64) },
+      { ...ack.retirementCas, proofRef: { ...ack.retirementCas.proofRef, id: randomUUID() } },
+    ]) {
+      expect(await f.request({ ...ack, retirementCas })).toMatchObject({
+        ok: false, errorCode: "provider_profile_signin_conflict",
+      });
+      expect(f.helper.captureSessionFence()()).toBe(false);
+    }
+    expect(await f.request(ack)).toMatchObject({
+      ok: true, result: { acknowledged: true, retirementCasId: retirementCas.retirementCasId },
+    });
+    f.acknowledgedLeases.add(metadata.leasePinHash);
+    expect(f.helper.captureSessionFence()()).toBe(true);
+    expect(oldFence()).toBe(false);
+    expect(await f.request({ ...command, hostSessionId: currentAuthority.currentHostSessionId, generation: 2 }))
+      .toMatchObject({ ok: false });
+    expect(f.managers).toHaveLength(1);
+    expect((await readFile(join(f.root, "imports"), "utf8")).trim().split("\n")).toHaveLength(1);
+  },
+);
 
 it("runs four online RPCs through one trusted enrolled auth handle without event or recorder prompt data", async () => {
   const f = await fixture();
@@ -516,22 +583,23 @@ it("fences an artifact fetch that returns after the enrolled session changes", a
   expect(existsSync(join(f.root, "imports"))).toBe(false);
 });
 
-it("drops a delayed old-session prompt and denies replacement without explicit renewal", async () => {
+it.each(["session", "enrollment"] as const)("drops a delayed prompt after %s rollover and denies replacement without explicit renewal", async (rollover) => {
   const f = await fixture("delayed");
+  const replacement = {
+    sessionId: rollover === "session" ? "replacement-session" : hostSessionId,
+    credentialEnrollmentId: rollover === "enrollment" ? "replacement-key-issuance" : f.credentialEnrollmentId,
+  };
   const command = await f.operation("provider.profile.signin.start");
   const fence = f.helper.captureSessionFence();
   const pending = f.request(command);
   await vi.waitFor(() =>
     expect(existsSync(join(f.root, "entered"))).toBe(true),
   );
-  f.helper.setSession({
-    sessionId: "replacement-session",
-    credentialEnrollmentId: f.credentialEnrollmentId,
-  });
+  f.helper.setSession(replacement);
   expect(fence()).toBe(false);
   expect(await pending).toMatchObject({ ok: false });
   await expect(
-    f.context({ hostSessionId: "replacement-session" }),
+    f.context({ hostSessionId: replacement.sessionId }),
   ).rejects.toThrow();
   expect(
     (await readFile(join(f.root, "imports"), "utf8")).trim().split("\n"),

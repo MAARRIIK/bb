@@ -1,5 +1,7 @@
 # Agent team runtime ownership
 
+Current role-workspace policy is specified in [M4.08 frozen role workspaces](agent-team-graph-execution.md). It extends the historical shared-origin vertical below through existing core admission; public graph and installed acceptance remain separate gates.
+
 Status: accepted core-owned selection. The bounded M1 architecture gate is verified by the internal crash/Stop matrix and durable origin-delivery evidence below. This ADR does not approve production exposure or close the remaining AIDE-9 milestones.
 
 ## Decision

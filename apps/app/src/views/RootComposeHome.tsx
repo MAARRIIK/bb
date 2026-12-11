@@ -4,6 +4,7 @@ import { observeSharedResize } from "@bb/shared-ui/lib/shared-resize-observer";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { PAGE_SHELL_CONTENT_STYLE } from "@/components/ui/page-shell-content-style.js";
 import { ComposerMaxHeightContext } from "@/components/promptbox/composer-max-height";
+import { TaskContextTarget } from "@/components/promptbox/task-context-target";
 import { composerRootWithin } from "@/lib/pane-composer-focus";
 import {
   MOBILE_RECENT_LABEL_HEIGHT_PX,
@@ -39,6 +40,7 @@ interface RootComposeHomeProps {
   composer: ReactNode;
   compactScrollContent: ReactNode;
   homepageSections: ReactNode;
+  beforeComposer?: ReactNode;
   wideContentClassName?: string;
 }
 
@@ -117,8 +119,12 @@ export function RootComposeHome({
   composer,
   compactScrollContent,
   homepageSections,
+  beforeComposer,
   wideContentClassName,
 }: RootComposeHomeProps) {
+  const [contextTarget, setContextTarget] = useState<HTMLDivElement | null>(
+    null,
+  );
   const {
     regionRef,
     composerRef,
@@ -179,6 +185,11 @@ export function RootComposeHome({
                   data-testid="root-compose-compact-leading-spacer"
                 />
                 <div className={COMPACT_HOME_COLUMN_CLASS}>
+                  {beforeComposer}
+                  <div
+                    ref={setContextTarget}
+                    data-testid="compact-task-context"
+                  />
                   {compactScrollContent}
                   {homepageSections}
                 </div>
@@ -190,6 +201,7 @@ export function RootComposeHome({
               </div>
             </div>
           ) : null}
+          {isCompact ? null : beforeComposer}
           <div
             ref={composerRef}
             data-testid="root-compose-compact-composer"
@@ -209,13 +221,27 @@ export function RootComposeHome({
                 <ComposerMaxHeightContext.Provider
                   value={isCompact ? composerMaxHeight : undefined}
                 >
-                  {composer}
+                  <TaskContextTarget.Provider
+                    value={isCompact ? contextTarget : null}
+                  >
+                    {composer}
+                  </TaskContextTarget.Provider>
                 </ComposerMaxHeightContext.Provider>
               </div>
             </div>
           </div>
-          {isCompact ? null : homepageSections}
         </div>
+        {isCompact ? null : (
+          <div
+            data-homepage-after-composer=""
+            className={cn(
+              "mx-auto w-full px-4 pb-4 empty:hidden",
+              ROOT_COMPOSE_MAX_WIDTH_CLASS,
+            )}
+          >
+            {homepageSections}
+          </div>
+        )}
       </div>
     </div>
   );

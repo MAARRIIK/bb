@@ -13,6 +13,7 @@ import {
   type NormalizedPluginInteractionRequest,
 } from "@get-bb/plugin-sdk/internal/host-policy";
 import { createMachineBootstrapApi } from "../machines/bootstrap.js";
+import type { ExperimentalTeamContext } from "@bb/domain";
 import type { MachineEnrollments } from "../machines/enrollments.js";
 import { listServerAccessProviders } from "./plugin-server-access-registry.js";
 import { detachActivePluginToolCallForUserInput } from "./plugin-tool-calls.js";
@@ -329,6 +330,7 @@ interface PluginHostSignalHandler {
 }
 
 type PluginInstructionProvider = (ctx: {
+  readonly experimental_teamContext?: ExperimentalTeamContext | null;
   threadId: string;
   projectId: string;
 }) => string | null;

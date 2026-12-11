@@ -193,7 +193,7 @@ export const boardRootSchema = z.object({
   goal: z
     .object({
       objective: z.string(),
-      status: z.enum(["active", "paused", "budgetLimited", "complete"]),
+      status: z.enum(["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"]),
       tokensUsed: z.number(),
       tokenBudget: z.number().nullable(),
       timeUsedSeconds: z.number(),

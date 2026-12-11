@@ -53,6 +53,7 @@ import {
 } from "@/components/sidebar/sidebarFooterPreferences";
 import { SIDEBAR_FOOTER_ACTION_CLASS } from "@bb/shared-ui/sidebar-row-classes";
 import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
+import { useInterfaceTranslation } from "@/lib/interface-language";
 
 function footerItemKey(item: PluginSidebarFooterItemSlot): string {
   return `${item.pluginId}/${item.id}/${item.generation}`;
@@ -205,7 +206,9 @@ export function PluginSidebarFooterItems({
   onNavigate,
   onCustomize,
   builtInActions = [],
+  settingsMenu = false,
 }: {
+  settingsMenu?: boolean;
   activeDisclosureKey: string | null;
   onDisclosureCommand: (
     itemKey: string,
@@ -217,6 +220,7 @@ export function PluginSidebarFooterItems({
   builtInActions?: readonly BuiltinFooterAction[];
 }) {
   const navigate = useNavigate();
+  const { t } = useInterfaceTranslation();
   const actionContext = bindFocusedSurfaceActionContext(
     useBindPluginActionContext(),
     useAppNavigationHost(),
@@ -233,7 +237,7 @@ export function PluginSidebarFooterItems({
     item.kind === "plugin" ||
     builtInActions.some((action) => action.id === item.id);
   const items = preferences.items.filter(isAvailable);
-  const visible = preferences.footer.filter(isAvailable);
+  const visible = settingsMenu ? [] : preferences.footer.filter(isAvailable);
   const hidden = items.filter((item) => !visible.includes(item));
   const footerHidden = preferences.items.every((item) =>
     preferences.hidden.includes(item.key),
@@ -395,12 +399,20 @@ export function PluginSidebarFooterItems({
                 <SidebarMenuButton
                   ref={moreRef}
                   id={SIDEBAR_FOOTER_MORE_ID}
-                  aria-label="More footer actions"
-                  tooltip={{ children: "More", hidden: false, side: "top" }}
+                  aria-label={
+                    settingsMenu
+                      ? t("Settings and actions")
+                      : "More footer actions"
+                  }
+                  tooltip={{
+                    children: t(settingsMenu ? "Settings" : "More"),
+                    hidden: false,
+                    side: "top",
+                  }}
                   className={SIDEBAR_FOOTER_ACTION_CLASS}
                 >
-                  <Icon name="MoreHorizontal" />
-                  <span className="sr-only">More</span>
+                  <Icon name={settingsMenu ? "Settings" : "MoreHorizontal"} />
+                  <span className="sr-only">{t(settingsMenu ? "Settings" : "More")}</span>
                 </SidebarMenuButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent
@@ -415,7 +427,7 @@ export function PluginSidebarFooterItems({
                     onSelect={() => activate(item)}
                   >
                     <FooterItemIcon item={item} />
-                    {item.label}
+                    {t(item.label)}
                   </DropdownMenuItem>
                 ))}
                 {hidden.length > 0 && <DropdownMenuSeparator />}

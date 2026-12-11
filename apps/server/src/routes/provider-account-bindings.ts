@@ -1,5 +1,13 @@
 import type { ProviderProfileSignInService } from "../services/providers/provider-profile-sign-in.js";
-import type { Context, Hono } from "hono";
+import {
+  readProviderAccountRegistry,
+  changeProviderAccountRegistry,
+} from "../services/providers/provider-account-registry.js";
+import { Hono, type Context } from "hono";
+import {
+  registerProviderAccountNoStore,
+  providerAccountErrorResponse,
+} from "./provider-account-boundary.js";
 import {
   publicApiRoutes,
   typedRoutes,
@@ -15,6 +23,7 @@ import {
   listProviderAccountProfiles,
   createProviderAccountProfile,
   revokeProviderAccountProfile,
+  logoutProviderAccountProfile,
 } from "../services/providers/provider-account-bindings.js";
 
 type BindingRow = Awaited<
@@ -40,7 +49,7 @@ export function publicProviderAccountBinding(
 }
 
 export function registerProviderAccountBindingRoutes(
-  app: Hono,
+  parent: Hono,
   deps: LoggedWorkSessionDeps,
   signIn: {
     service: ProviderProfileSignInService;
@@ -48,20 +57,20 @@ export function registerProviderAccountBindingRoutes(
     requireOwner(context: Context): Promise<void>;
   },
 ): void {
+  const app = new Hono();
+  app.onError((error, context) =>
+    providerAccountErrorResponse(error, context, "account"),
+  );
+  registerProviderAccountNoStore(app);
   const ownerOnly = async (context: Context, next: () => Promise<void>) => {
-    context.header("cache-control", "no-store");
-    try {
-      await signIn.requireOwner(context);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 403)
-        return context.json(error.body, 403, { "cache-control": "no-store" });
-      throw error;
-    }
+    await signIn.requireOwner(context);
     await next();
-    context.header("cache-control", "no-store");
   };
   app.use("/system/providers/:id/account-profiles", ownerOnly);
+  app.use("/system/providers/:id/account-registry", ownerOnly);
+  app.use("/system/providers/:id/account-registry/*", ownerOnly);
   app.use("/system/providers/:id/account-profiles/revoke", ownerOnly);
+  app.use("/system/providers/:id/account-profiles/logout", ownerOnly);
   app.use(
     "/system/providers/:id/account-bindings/capture",
     async (context, next) => {
@@ -90,9 +99,66 @@ export function registerProviderAccountBindingRoutes(
       new ApiError(400, "invalid_request", message),
   });
   const routes = publicApiRoutes.system;
+  post(routes.providerAccountProfileLogout, async (context, payload) =>
+    context.json(
+      await logoutProviderAccountProfile(
+        deps,
+        {
+          ...payload,
+          providerId: context.req.param("id"),
+        },
+        signIn,
+      ),
+    ),
+  );
+  get(routes.providerAccountRegistry, (context, query) =>
+    context.json(
+      readProviderAccountRegistry(deps, {
+        ...query,
+        providerId: context.req.param("id"),
+      }),
+    ),
+  );
+  post(routes.providerAccountRegistryRename, (context, payload) =>
+    context.json(
+      changeProviderAccountRegistry(deps, {
+        ...payload,
+        providerId: context.req.param("id"),
+        operation: "rename",
+      }),
+    ),
+  );
+  post(routes.providerAccountRegistryRemove, (context, payload) =>
+    context.json(
+      changeProviderAccountRegistry(deps, {
+        ...payload,
+        providerId: context.req.param("id"),
+        operation: "remove",
+      }),
+    ),
+  );
+  post(routes.providerAccountRegistryRestore, (context, payload) =>
+    context.json(
+      changeProviderAccountRegistry(deps, {
+        ...payload,
+        providerId: context.req.param("id"),
+        operation: "restore",
+      }),
+    ),
+  );
+  post(routes.providerAccountRegistryDefault, (context, payload) =>
+    context.json(
+      changeProviderAccountRegistry(deps, {
+        ...payload,
+        providerId: context.req.param("id"),
+        operation: "default",
+      }),
+    ),
+  );
   get(routes.providerAccountProfiles, async (context, query) => {
     return context.json(
       await listProviderAccountProfiles(deps, {
+        ...query,
         providerId: context.req.param("id"),
         environmentId: query.environmentId,
       }),
@@ -101,6 +167,7 @@ export function registerProviderAccountBindingRoutes(
   post(routes.providerAccountProfileCreate, async (context, payload) => {
     return context.json(
       await createProviderAccountProfile(deps, {
+        ...payload,
         providerId: context.req.param("id"),
         environmentId: payload.environmentId,
       }),
@@ -138,4 +205,5 @@ export function registerProviderAccountBindingRoutes(
       created: result.created,
     });
   });
+  parent.route("/", app);
 }

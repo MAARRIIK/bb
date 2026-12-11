@@ -17,6 +17,8 @@
   "files": [
     "dist",
     "server.ts",
+    "browse.ts",
+    "team-context.ts",
     "app.tsx",
     "skills",
     "README.md"

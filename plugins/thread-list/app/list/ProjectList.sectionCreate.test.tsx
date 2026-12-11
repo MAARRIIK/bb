@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createStore, Provider } from "jotai";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   installTestPluginRuntime,
@@ -99,6 +99,75 @@ async function createSectionFrom(actionsLabel: string) {
 }
 
 describe("creating a sidebar section", () => {
+  it("keeps pinned and section threads reachable in the workspace view without rewriting them", async () => {
+    const store = createStore();
+    store.set(preferencesReadyAtom(), true);
+    store.set(sidebarOrganizationModeAtom, "chronological");
+    const createProject = vi.fn();
+    const rendered = renderSlot(
+      { component: Harness },
+      {
+        children: (
+          <ProjectList
+            workspace
+            activeThreadId={null}
+            onCreateProject={createProject}
+          />
+        ),
+        store,
+      },
+      {
+        sidebarThreads: {
+          threads: [
+            makeSidebarThread({
+              id: "thr_workspace",
+              title: "Workspace conversation",
+              displayTitle: "Workspace conversation",
+              sectionId: "sec_a",
+              pinnedAt: 1,
+            }),
+            makeSidebarThread({
+              id: "thr_hidden",
+              title: "Hidden helper",
+              displayTitle: "Hidden helper",
+              isHidden: true,
+            }),
+          ],
+          projects: [makePluginProject()],
+          sections: [makeSection("sec_a", "Alpha")],
+        },
+      },
+    );
+    expect(
+      await screen.findAllByRole("link", {
+        name: "Open Workspace conversation",
+      }),
+    ).toHaveLength(1);
+    expect(
+      screen.queryByRole("link", { name: "Open Hidden helper" }),
+    ).toBeNull();
+    expect(await screen.findByText("Pinned")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+    expect(createProject).toHaveBeenCalledOnce();
+    expect(rendered.inspection.sdkCalls).toEqual([]);
+  });
+
+  it("disables workspace project creation on hosts without the optional callback", () => {
+    const store = createStore();
+    store.set(preferencesReadyAtom(), true);
+    renderSlot(
+      { component: Harness },
+      { children: <ProjectList workspace activeThreadId={null} />, store },
+      { sidebarThreads: { projects: [makePluginProject()] } },
+    );
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Create project",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
   it("pins new threads from the Pinned header", async () => {
     const { inspection } = renderCustomSections(true);
     fireEvent.click(

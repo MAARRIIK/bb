@@ -18,6 +18,7 @@ import {
   actionResultSchema,
   exchangeOutputSchema,
   exchangeReplyModeSchema,
+  exchangeDiagnosticSchema,
   type ExchangeReplyMode,
   PROVIDER_ID,
   type WebAction,
@@ -137,6 +138,7 @@ const actionJournal = z.discriminatedUnion("state", [
     .strict(),
 ]);
 const routeIdentitySchema = bindingSchema.pick({
+  profile: true,
   version: true,
   providerId: true,
   routeBindingId: true,
@@ -174,6 +176,7 @@ type StoredBinding =
   | { kind: "unsupported" };
 function routeIdentity(value: Binding) {
   return routeIdentitySchema.parse({
+    profile: value.profile,
     version: value.version,
     providerId: value.providerId,
     routeBindingId: value.routeBindingId,
@@ -233,9 +236,23 @@ const bindingKey = (threadId: string) =>
   `bindings/${encodeURIComponent(threadId)}`;
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
-const blocked = (reason: string): z.infer<typeof exchangeOutputSchema> => ({
+class ExchangeRefusal extends Error {
+  constructor(
+    message: string,
+    readonly code: z.infer<
+      typeof exchangeDiagnosticSchema
+    >["code"] = "invalid_reply",
+  ) {
+    super(message);
+  }
+}
+const blocked = (
+  reason: string,
+  diagnostic?: z.infer<typeof exchangeDiagnosticSchema>,
+): z.infer<typeof exchangeOutputSchema> => ({
   status: "blocked",
   reason: reason.slice(0, 4_000),
+  ...(diagnostic ? { diagnostic } : {}),
 });
 
 export function createDeepSeekWebService(bb: BbPluginApi) {
@@ -394,6 +411,22 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
     const current = bindingSchema.safeParse(value);
     if (current.success) return { kind: "bound", value: current.data };
     const legacy = legacyBindingSchema.safeParse(value);
+    const shared = bindingSchema
+      .omit({ profile: true })
+      .extend({ version: z.literal(2) })
+      .safeParse(value);
+    if (shared.success)
+      return {
+        kind: "legacy",
+        value: legacyBindingSchema.parse({
+          sessionId: shared.data.sessionId,
+          hostId: shared.data.hostId,
+          instanceId: shared.data.instanceId,
+          generation: shared.data.generation,
+          tabId: shared.data.tabId,
+          conversationUrl: shared.data.conversationUrl,
+        }),
+      };
     return legacy.success
       ? { kind: "legacy", value: legacy.data }
       : { kind: "unsupported" };
@@ -521,6 +554,29 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
     }
   }
 
+  async function privateProfile(profileId: string, hostId: string) {
+    const { profiles } = await bb.sdk.experimental_webConnections.list({
+      hostId,
+    });
+    const profile = profiles.find((item) => item.id === profileId);
+    if (
+      !profile ||
+      profile.hostId !== hostId ||
+      profile.providerId !== PROVIDER_ID ||
+      profile.state !== "unverified" ||
+      profile.sessionId === null ||
+      profile.pendingStorageGeneration !== null
+    )
+      throw new Error(
+        "Finish manual sign-in for the exact DeepSeek private profile on this host.",
+      );
+    return {
+      profileId: profile.id,
+      storageGeneration: profile.storageGeneration,
+      sessionGeneration: profile.sessionGeneration,
+      sessionId: profile.sessionId,
+    };
+  }
   async function connected(threadId: string) {
     const environment = await workspace(threadId);
     const current = await binding(threadId);
@@ -530,7 +586,26 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
       throw new Error(
         "The browser binding is on another workspace host. Disconnect and choose this host explicitly.",
       );
+    const profile = await privateProfile(
+      current.profile.profileId,
+      current.hostId,
+    );
+    if (JSON.stringify(profile) !== JSON.stringify(current.profile))
+      throw new Error(
+        "The private WEB session generation changed. Disconnect and select the profile explicitly.",
+      );
     return { current, environment };
+  }
+  async function profileMatches(current: Binding) {
+    try {
+      return (
+        JSON.stringify(
+          await privateProfile(current.profile.profileId, current.hostId),
+        ) === JSON.stringify(current.profile)
+      );
+    } catch {
+      return false;
+    }
   }
 
   async function connectFresh(
@@ -539,6 +614,7 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
     instanceId: string,
     generation: string,
     signal: AbortSignal,
+    profile: Binding["profile"],
   ) {
     signal.throwIfAborted();
     const desktop = bb.sdk.experimental_desktopBrowsers;
@@ -547,6 +623,7 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
       ...scope,
       url: "https://chat.deepseek.com",
       presentation: "reveal",
+      webProfileId: profile.profileId,
     });
     let admitted: ReturnType<typeof admittedSession> | null = null;
     try {
@@ -578,7 +655,8 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
         );
       signal.throwIfAborted();
       const record = bindingSchema.parse({
-        version: 2,
+        version: 3,
+        profile,
         providerId: PROVIDER_ID,
         routeBindingId: randomUUID(),
         conversationUrl: null,
@@ -588,6 +666,11 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
         tabId: created.tab.tabId,
         generation,
       });
+      if (
+        JSON.stringify(await privateProfile(profile.profileId, hostId)) !==
+        JSON.stringify(profile)
+      )
+        throw new Error("Private WEB profile changed while connecting");
       await bb.storage.kv.set(bindingKey(threadId), record);
       return record;
     } catch (error) {
@@ -607,6 +690,20 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
   }
 
   const service = {
+    async profiles(threadId: string) {
+      const environment = await workspace(threadId);
+      const { profiles } = await bb.sdk.experimental_webConnections.list({
+        hostId: environment.hostId,
+      });
+      return profiles
+        .filter((p) => p.providerId === PROVIDER_ID)
+        .map((p) => ({
+          id: p.id,
+          label: p.label,
+          ready:
+            p.state === "unverified" && p.pendingStorageGeneration === null,
+        }));
+    },
     async desktops(threadId: string) {
       const environment = await workspace(threadId);
       const { instances } =
@@ -629,6 +726,7 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
       target: BrowserTarget,
       signal: AbortSignal,
       caller: ExperimentalPluginRpcCaller | undefined,
+      profileId: string,
     ) {
       requireManualClient(caller);
       const { instanceId } = target;
@@ -639,14 +737,23 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
             "The selected AI IDE window belongs to another workspace host.",
           );
         const stored = await storedBinding(threadId);
+        if (stored.kind === "legacy")
+          throw new Error(
+            "The shared-session binding was preserved. Disconnect explicitly, finish manual sign-in in a private profile, then connect again.",
+          );
+        const profile = await privateProfile(profileId, target.hostId);
+        if (
+          stored.kind === "bound" &&
+          JSON.stringify(stored.value.profile) !== JSON.stringify(profile)
+        )
+          throw new Error(
+            "Disconnect before choosing another private profile or session generation.",
+          );
         if (stored.kind === "unsupported")
           throw new Error(
             "The unsupported browser binding was preserved. Reconnect cannot safely choose another tab or identity.",
           );
-        const existing =
-          stored.kind === "bound" || stored.kind === "legacy"
-            ? stored.value
-            : null;
+        const existing = stored.kind === "bound" ? stored.value : null;
         if (existing !== null) {
           if (!sameTarget(existing, target))
             throw new Error(
@@ -682,18 +789,6 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
             throw new Error(
               "The original dedicated tab is missing or belongs to another thread. Disconnect explicitly; no new conversation was created.",
             );
-          if (stored.kind === "legacy" && existing.conversationUrl !== null) {
-            const originalUrl = new URL(existing.conversationUrl);
-            if (
-              originalUrl.origin !== "https://chat.deepseek.com" ||
-              originalUrl.username !== "" ||
-              originalUrl.password !== "" ||
-              originalTab.url !== existing.conversationUrl
-            )
-              throw new Error(
-                "Restore the original DeepSeek conversation manually before migrating this older connection. Its binding was preserved.",
-              );
-          }
           activeSignal.throwIfAborted();
           try {
             const closed = await bb.sdk.plugins.callRpc({
@@ -760,12 +855,10 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
             activeSignal.throwIfAborted();
             const record = bindingSchema.parse({
               ...existing,
-              version: 2,
+              version: 3,
+              profile,
               providerId: PROVIDER_ID,
-              routeBindingId:
-                stored.kind === "bound"
-                  ? stored.value.routeBindingId
-                  : randomUUID(),
+              routeBindingId: existing.routeBindingId,
               sessionId: admitted.id,
             });
             await bb.storage.kv.set(bindingKey(threadId), record);
@@ -803,6 +896,7 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
           instanceId,
           target.generation,
           activeSignal,
+          profile,
         );
       });
     },
@@ -846,17 +940,14 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
           recovery: null,
           inspection,
         };
-      } catch (error) {
+      } catch {
         activeSignal.throwIfAborted();
         return {
           binding: checked,
           recovery: null,
           inspection: {
             status: "layout_changed" as const,
-            hint: `Browser inspection is unavailable: ${errorMessage(error)}. Reconnect the same dedicated tab; the conversation was not replaced.`.slice(
-              0,
-              4_000,
-            ),
+            hint: "Browser inspection is unavailable. Reconnect the same dedicated tab; the conversation was not replaced.",
             url: "https://chat.deepseek.com",
           },
         };
@@ -911,12 +1002,20 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
             "The browser binding belongs to another workspace host. Choose the connection explicitly; no receipt or message was reused.",
           );
         const identity = routeIdentity(current);
+        if (!(await profileMatches(current)))
+          return blocked(
+            "The private WEB profile or session changed. Sign in and reconnect explicitly; no receipt or message was reused.",
+          );
         const workspaceSnapshot = workspaceIdentity(environment);
         const key = `exchanges/${encodeURIComponent(threadId)}/${turnKey}/${hash(text)}`;
         const stored = await bb.storage.kv.get<unknown>(key);
         if (stored !== null && stored !== undefined) {
           const latestEnvironment = await workspace(threadId);
           const latestBinding = await binding(threadId);
+          if (!(await profileMatches(current)))
+            return blocked(
+              "The private WEB profile changed while reading its receipt; no result was returned.",
+            );
           activeSignal.throwIfAborted();
           if (
             latestBinding === null ||
@@ -976,8 +1075,10 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
           );
         const availableBinding = await binding(threadId);
         const availableEnvironment = await workspace(threadId);
+        const availableProfile = await profileMatches(current);
         activeSignal.throwIfAborted();
         if (
+          !availableProfile ||
           availableBinding === null ||
           JSON.stringify(availableBinding) !== JSON.stringify(current) ||
           JSON.stringify(workspaceIdentity(availableEnvironment)) !==
@@ -1013,6 +1114,12 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
           );
           const latestEnvironment = await workspace(threadId);
           const latestBinding = await binding(threadId);
+          if (!(await profileMatches(current)))
+            throw new ExchangeRefusal(
+              "The private WEB profile changed while the exchange was running; its result was not returned.",
+              "profile_changed",
+            );
+          activeSignal.throwIfAborted();
           if (
             latestBinding === null ||
             JSON.stringify(routeIdentity(latestBinding)) !==
@@ -1020,20 +1127,21 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
             JSON.stringify(workspaceIdentity(latestEnvironment)) !==
               JSON.stringify(workspaceSnapshot)
           )
-            throw new Error(
+            throw new ExchangeRefusal(
               "The browser route or workspace changed while the exchange was running; its result was not returned.",
+              "profile_changed",
             );
           const observed = browserExchange.parse(JSON.parse(response));
           if (observed.status === "reply") {
             if (replyMode === "text" && observed.reply.kind !== "final")
-              throw new Error(
+              throw new ExchangeRefusal(
                 "A text-only exchange cannot return workspace actions.",
               );
             if (
               current.conversationUrl !== null &&
               current.conversationUrl !== observed.conversationUrl
             )
-              throw new Error(
+              throw new ExchangeRefusal(
                 "The browser returned a reply from another conversation.",
               );
             await bb.storage.kv.set(bindingKey(threadId), {
@@ -1046,9 +1154,23 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
               ? { status: observed.status, reply: observed.reply }
               : observed,
           );
+          activeSignal.throwIfAborted();
         } catch (error) {
           output = blocked(
-            `The browser exchange is uncertain: ${errorMessage(error)}. Inspect the existing conversation; do not resubmit automatically.`,
+            activeSignal.aborted
+              ? "The browser exchange was cancelled. No reply was delivered. Inspect the existing conversation; do not resubmit automatically."
+              : error instanceof ExchangeRefusal
+                ? error.message
+                : "The browser exchange is uncertain. Inspect the existing conversation; do not resubmit automatically.",
+            {
+              code: activeSignal.aborted
+                ? "cancelled"
+                : error instanceof ExchangeRefusal
+                  ? error.code
+                  : "send_uncertain",
+              sendOutcome: "unknown",
+              automaticRetry: false,
+            },
           );
         }
         if (Buffer.byteLength(JSON.stringify(output), "utf8") > 200_000)
@@ -1062,6 +1184,45 @@ export function createDeepSeekWebService(bb: BbPluginApi) {
           workspace: workspaceSnapshot,
           output,
         });
+        if (output.status === "reply") {
+          try {
+            activeSignal.throwIfAborted();
+            const finalEnvironment = await workspace(threadId);
+            const finalBinding = await binding(threadId);
+            const finalProfile = await profileMatches(current);
+            activeSignal.throwIfAborted();
+            if (
+              !finalProfile ||
+              finalBinding === null ||
+              JSON.stringify(routeIdentity(finalBinding)) !==
+                JSON.stringify(identity) ||
+              JSON.stringify(workspaceIdentity(finalEnvironment)) !==
+                JSON.stringify(workspaceSnapshot)
+            )
+              throw new ExchangeRefusal(
+                "The private WEB profile, route or workspace changed before delivery; no result was returned.",
+                "profile_changed",
+              );
+          } catch {
+            output = blocked(
+              activeSignal.aborted
+                ? "The browser exchange was cancelled. No reply was delivered. Inspect the existing conversation; do not resubmit automatically."
+                : "The private WEB profile, route or workspace could not be confirmed before delivery. No result was returned; inspect the existing conversation manually.",
+              {
+                code: activeSignal.aborted ? "cancelled" : "profile_changed",
+                sendOutcome: "unknown",
+                automaticRetry: false,
+              },
+            );
+            await bb.storage.kv.set(key, {
+              state: "completed",
+              replyMode,
+              identity,
+              workspace: workspaceSnapshot,
+              output,
+            });
+          }
+        }
         return output;
       });
     },

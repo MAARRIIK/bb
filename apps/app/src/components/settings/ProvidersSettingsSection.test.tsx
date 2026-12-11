@@ -335,6 +335,70 @@ describe("ProvidersSettingsSection", () => {
     });
   });
 
+  it("shows catalog-only OpenCode as setup, groups WEB once and preserves the active picker order", () => {
+    const deepseek = provider("deepseek-web", "DeepSeek Web (experimental)");
+    mocks.providers = [provider("codex", "Codex"), deepseek];
+    const opencode = provider("acp-opencode", "opencode");
+    mocks.catalog = [
+      {
+        id: opencode.id,
+        displayName: opencode.displayName,
+        pluginId: "provider-acp",
+        pluginName: "ACP providers",
+        pluginEnabled: true,
+        enabled: true,
+        available: true,
+        logoUrl: null,
+        info: opencode,
+      },
+    ];
+    const onChange = vi.fn();
+    render(
+      <ProvidersSettingsSection
+        disabled={false}
+        generalSettings={defaultAppSettings}
+        onGeneralSettingsChange={onChange}
+      />,
+    );
+    const section = screen
+      .getByRole("heading", { name: "Providers" })
+      .closest("section")!;
+    expect(within(section).getByText("OpenCode")).toBeTruthy();
+    expect(
+      within(section)
+        .getByRole("link", { name: "Set up" })
+        .getAttribute("href"),
+    ).toBe("/settings/plugins/provider-acp");
+    expect(within(section).getByText("Setup required")).toBeTruthy();
+    expect(within(section).getByRole("heading", { name: "WEB" })).toBeTruthy();
+    expect(within(section).getAllByText("DeepSeek Web")).toHaveLength(1);
+    expect(
+      screen.queryByRole("button", { name: "Reorder opencode" }),
+    ).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps usage on its dedicated page and exposes only provider and WEB account setup here", () => {
+    mocks.providers = [];
+    render(
+      <ProvidersSettingsSection
+        disabled={false}
+        generalSettings={defaultAppSettings}
+        onGeneralSettingsChange={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: /^Open models and accounts/ }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^WEB accounts$/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: /Usage and limits|Source account usage/,
+      }),
+    ).toBeNull();
+    expect(screen.queryByText("Quota data sources")).toBeNull();
+  });
+
   it("builds the complete picker order after a drag", () => {
     expect(
       reorderProviderIds(["alpha", "beta", "gamma"], "gamma", "alpha"),

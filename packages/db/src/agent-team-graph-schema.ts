@@ -8,7 +8,7 @@ import {
   uniqueIndex,
   type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
-import type { PromptInput } from "@bb/domain";
+import type { PromptInput, AgentTeamRegionState } from "@bb/domain";
 import { threads } from "./schema.js";
 import {
   agentTeamManagedInputs,
@@ -44,7 +44,7 @@ type AgentTeamFanoutFailureFactV1 = {
 };
 type AgentTeamFanoutCloseWorkIntentV1 = {
   version: 1;
-  kind: "launch-failed";
+  kind: "launch-failed" | "branch-failed";
   operationId: string;
   cause: AgentTeamFanoutFailureFactV1;
   chiefLeaseProofHash: string;
@@ -116,6 +116,35 @@ type AgentTeamFanoutFinalSnapshotV1 = {
       source: AgentTeamFanoutSettledArrivalV1;
     }
 );
+type AgentTeamFanoutFinalSourceManifestV1 = {
+  version: 1;
+  manifestHash: string;
+  owner:
+    | { kind: "fork"; forkReviewDecisionId: string; forkReceiptAuthorityHash: string;
+        forkReceiptPayloadHash: string; membershipHash: string }
+    | { kind: "prefix"; ownerReviewDecisionId: string; ownerReceiptAuthorityHash: string;
+        ownerReceiptPayloadHash: string };
+  prefixSource: {
+    sourceStageDecisionId: string;
+    sourceTaskId: string;
+    sourceInputId: string;
+    sourceResultId: string;
+    sourceQueuedMessageId: string;
+    sourceExecutionId: string;
+    taskGeneration: number;
+    requestGeneration: number;
+    rawReviewSourceHash: string;
+    verificationSourceHash: string;
+    rawNativeSource: AgentTeamFanoutRawNativeSourceV1;
+    reviewNativeSource: AgentTeamFanoutReviewNativeSourceV1 & { successfulSettlementProofHash: string };
+  };
+};
+type AgentTeamFanoutFinalEnvelopeV2 = {
+  version: 2;
+  snapshotHash: string;
+  settledSnapshot: AgentTeamFanoutFinalSnapshotV1;
+  sourceManifest: AgentTeamFanoutFinalSourceManifestV1;
+};
 type AgentTeamFanoutControlTokenSpecV1 = {
   tokenKey: string;
   owner:
@@ -168,7 +197,8 @@ type AgentTeamFanoutReleaseProofV1 = {
     | "not-admitted-owned-review"
     | "worker-stop-ack"
     | "input-stop-ack"
-    | "all-members-settled-final";
+    | "all-members-settled-final"
+    | "all-branches-settled-failure";
   operationId: string;
   sourceProofHash: string;
   scopeCancelEpoch: number;
@@ -309,7 +339,7 @@ type AgentTeamFanoutActivationIntentV1 = {
       kind: "final";
       chiefEpoch: number;
       tokenKey: string;
-      snapshot: AgentTeamFanoutFinalSnapshotV1;
+      snapshot: AgentTeamFanoutFinalSnapshotV1 | AgentTeamFanoutFinalEnvelopeV2;
       currentChiefSourceProofHash: string;
       currentChiefInputId: string;
       currentChiefResultId: string;
@@ -643,7 +673,7 @@ function fanoutAdmissionShape(column: AnySQLiteColumn): SQL {
   )}) AND ${fanoutJsonObject(column, "$.binding", { inputId: "nullable-id", queuedMessageId: "nullable-id", executionId: "id", readyOrdinal: "ordinal" })} AND ((json_type(${column}, '$.binding.inputId') IS 'null') = (json_type(${column}, '$.binding.queuedMessageId') IS 'null'))`;
 }
 function fanoutScopeShape(column: AnySQLiteColumn): SQL {
-  return sql`${fanoutJsonObject(column, "$", { version: "one", revision: "safe", nextReadyOrdinal: "ordinal", forkReviewDecisionId: "nullable-id", fairness: "object", aggregateFailure: "nullable-object", closeWorkIntent: "nullable-object", tokens: { array: [0, 1001] } })} AND ${fanoutJsonObject(column, "$.fairness", { lastAdmitted: "nullable-object", controlPreferenceUsed: "boolean" })} AND ${fanoutNullableObject(column, "$.fairness.lastAdmitted", { readyOrdinal: "ordinal", kind: ["bootstrap", "stage", "review", "final"], inputId: "id", admissionProofHash: "hash" })} AND ${fanoutNullableObject(column, "$.aggregateFailure", fanoutFailureFields)} AND ${fanoutNullableObject(column, "$.closeWorkIntent", { version: "one", kind: ["launch-failed"], operationId: "id", cause: "object", chiefLeaseProofHash: "hash", requestedAt: "safe", scopeFence: "object" })}`;
+  return sql`${fanoutJsonObject(column, "$", { version: "one", revision: "safe", nextReadyOrdinal: "ordinal", forkReviewDecisionId: "nullable-id", fairness: "object", aggregateFailure: "nullable-object", closeWorkIntent: "nullable-object", tokens: { array: [0, 1001] } })} AND ${fanoutJsonObject(column, "$.fairness", { lastAdmitted: "nullable-object", controlPreferenceUsed: "boolean" })} AND ${fanoutNullableObject(column, "$.fairness.lastAdmitted", { readyOrdinal: "ordinal", kind: ["bootstrap", "stage", "review", "final"], inputId: "id", admissionProofHash: "hash" })} AND ${fanoutNullableObject(column, "$.aggregateFailure", fanoutFailureFields)} AND ${fanoutNullableObject(column, "$.closeWorkIntent", { version: "one", kind: ["launch-failed", "branch-failed"], operationId: "id", cause: "object", chiefLeaseProofHash: "hash", requestedAt: "safe", scopeFence: "object" })}`;
 }
 function fanoutBranchStateShape(column: AnySQLiteColumn): SQL {
   return fanoutJsonObject(column, "$", {
@@ -686,9 +716,11 @@ export const agentTeamGraphScopes = sqliteTable(
         "controller-sequential-rework-v1",
         "controller-sequential-cycles-v1",
         "controller-fanout-v1",
+        "controller-regions-v1",
       ],
     }),
     compiledPlanHash: text("compiled_plan_hash"),
+    regionState: text("region_state", { mode: "json" }).$type<AgentTeamRegionState>(),
     fanoutState: text("fanout_state", {
       mode: "json",
     }).$type<AgentTeamFanoutScopeStateV1>(),
@@ -739,7 +771,7 @@ export const agentTeamGraphScopes = sqliteTable(
     ),
     check(
       "agent_team_graph_scopes_compiler_check",
-      sql`(${t.graphVersion} = 1 AND ${t.compilerVersion} IS NULL AND ${t.compiledPlanHash} IS NULL AND ${t.currentControlInputId} IS NULL) OR (${t.graphVersion} = 2 AND ${t.compilerVersion} IS NOT NULL AND ${t.compiledPlanHash} IS NOT NULL AND ${t.compilerVersion} IN ('controller-sequential-v1','controller-sequential-rework-v1','controller-sequential-cycles-v1','controller-fanout-v1') AND length(${t.compiledPlanHash}) = 64 AND ${t.compiledPlanHash} NOT GLOB '*[^0-9a-f]*')`,
+      sql`(${t.graphVersion} = 1 AND ${t.compilerVersion} IS NULL AND ${t.compiledPlanHash} IS NULL AND ${t.currentControlInputId} IS NULL) OR (${t.graphVersion} = 2 AND ${t.compilerVersion} IS NOT NULL AND ${t.compiledPlanHash} IS NOT NULL AND ${t.compilerVersion} IN ('controller-sequential-v1','controller-sequential-rework-v1','controller-sequential-cycles-v1','controller-fanout-v1','controller-regions-v1') AND length(${t.compiledPlanHash}) = 64 AND ${t.compiledPlanHash} NOT GLOB '*[^0-9a-f]*')`,
     ),
     check(
       "agent_team_graph_scopes_fanout_mode_check",

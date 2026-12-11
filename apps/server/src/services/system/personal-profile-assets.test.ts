@@ -140,10 +140,29 @@ describe("personal profile assets", () => {
   });
   it("rejects symlinks escaping the skills directory", async () => {
     const options = await fixture();
-    await mkdir(join(options.dataDir, "skills"), { recursive: true });
-    await symlink(options.root, join(options.dataDir, "skills", "demo"));
+    await mkdir(options.dataDir, { recursive: true });
+    await symlink(options.root, join(options.dataDir, "skills"));
     await expect(installPersonalProfileAssets(options)).rejects.toThrow(
       "Symlink",
     );
+  });
+  it("preserves user skill directory links without reading or writing their target", async () => {
+    const options = await fixture();
+    const target = join(options.root, "external");
+    await mkdir(target);
+    await writeFile(join(target, "SKILL.md"), "user-owned");
+    await mkdir(join(options.dataDir, "skills"), { recursive: true });
+    const link = join(options.dataDir, "skills", "demo");
+    await symlink(target, link);
+    const result = await installPersonalProfileAssets(options);
+    expect(result.preserved).toContain(join(link, "SKILL.md"));
+    expect(await readFile(join(target, "SKILL.md"), "utf8")).toBe("user-owned");
+    expect(result.installed).not.toContain(join(link, "SKILL.md"));
+    expect(
+      await readFile(
+        join(options.dataDir, "tools", "on-demand-mcp", "on-demand-mcp.mjs"),
+        "utf8",
+      ),
+    ).toBe("helper");
   });
 });

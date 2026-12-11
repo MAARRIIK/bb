@@ -136,6 +136,12 @@ function closeExhaustedReworkLaunch(
     decision.capacityState !== "released"
   )
     return;
+  if (scope.compilerVersion === "controller-regions-v1" && scope.regionState?.phase === "failed") {
+    closeAgentTeamChatLaunchInTransaction(tx, { launchId: launch.id, reason: "launch-failed", now: Date.now() });
+    projectAgentTeamChatLaunchStatus(tx, notifier, launch.id);
+    if (deps !== undefined) afterCommit(tx, () => requestAgentTeamChatLaunchReconciliation(deps, launch.id));
+    return;
+  }
   const acceptedDisposition =
     getAgentTeamControllerCurrentAcceptedOutcomeDisposition(tx, scope.id);
   if (acceptedDisposition?.kind === "budget-exhausted") {

@@ -1,3 +1,4 @@
+import { freezeAgentTeamWorkspaces, requireAgentTeamWorkspace, agentTeamWorkspaceCapacityWait } from "./agent-team-workspaces.js";
 import {
   assertAgentTeamControllerManagedInputInTransaction,
   assertAgentTeamControllerVerificationAuthority,
@@ -25,6 +26,7 @@ import {
   and,
   count,
   desc,
+  exists,
   gt,
   eq,
   inArray,
@@ -44,6 +46,7 @@ import {
   buildAgentTeamControllerReworkStageInstructions,
   buildAgentTeamControllerCyclesStageInstructions,
   buildAgentTeamControllerFanoutStageInstructions,
+  buildAgentTeamControllerRegionsStageInstructions,
   permissionModeRank,
   promptInputSchema,
   providerAccountBindingSnapshotSchema,
@@ -73,6 +76,7 @@ import { createQueuedThreadMessageInTransaction } from "./queued-thread-messages
 import { cancelQueuedTaskRunsInTransaction } from "./queued-task-runs.js";
 import {
   agentTeamGraphScopes,
+  agentTeamGraphDecisions,
   agentTeamChatLaunches,
   agentTeams,
   projectAgentTeamBindings,
@@ -594,6 +598,7 @@ export function insertAgentTeamRequestAndRootInTransaction(
       originThreadId: args.originThreadId,
       originEnvironmentId,
       originHostId,
+      workspaceSnapshot: freezeAgentTeamWorkspaces(tx, { snapshot, originEnvironmentId, originHostId, projectId: args.projectId }),
       originRequestId: args.originRequestId,
       idempotencyKey: args.idempotencyKey,
       input: executionInput ?? input,
@@ -948,7 +953,9 @@ export function reserveAgentTeamChildTaskInTransaction(
         ancestorRoleIds: [...ancestorRoleIds, parent.roleId],
       });
     else
-      (graph.compiled.version === "controller-fanout-v1"
+      (graph.compiled.version === "controller-regions-v1"
+        ? buildAgentTeamControllerRegionsStageInstructions
+        : graph.compiled.version === "controller-fanout-v1"
         ? buildAgentTeamControllerFanoutStageInstructions
         : graph.compiled.version === "controller-sequential-cycles-v1"
           ? buildAgentTeamControllerCyclesStageInstructions
@@ -1083,7 +1090,7 @@ export function assertAgentTeamTaskQueueInTransaction(
       "The queued execution does not match the task snapshot",
     );
   }
-  assertAgentTeamExecutionPlacement(request, {
+  assertAgentTeamExecutionPlacement(tx, request, task.roleId, {
     environmentId: queue.threads.environmentId,
     hostId: queue.environments?.hostId ?? null,
   });
@@ -1177,8 +1184,9 @@ export function assertAgentTeamDispatchInTransaction(
 export function agentTeamCapacityWaitInTransaction(
   tx: DbTransaction,
   args: { threadId: string; queuedMessageIds: readonly string[] },
-): "team" | "parent" | null {
+): "team" | "parent" | "workspace" | null {
   const context = assertAgentTeamDispatchInTransaction(tx, args);
+  if (agentTeamWorkspaceCapacityWait(tx, args.threadId)) return "workspace";
   if (!context) return null;
   const active = tx
     .select({
@@ -1863,7 +1871,42 @@ export function listPendingAgentTeamExecutionStops(
     .where(
       and(
         isNotNull(agentTeamTaskExecutions.stopRequestedAt),
-        isNull(agentTeamTaskExecutions.stopSettledAt),
+        or(
+          isNull(agentTeamTaskExecutions.stopSettledAt),
+          and(
+            isNotNull(agentTeamTaskExecutions.stopSettledAt),
+            exists(
+              db.select({ id: agentTeamGraphDecisions.id })
+                .from(agentTeamGraphDecisions)
+                .innerJoin(agentTeamGraphScopes,
+                  eq(agentTeamGraphScopes.id, agentTeamGraphDecisions.scopeId))
+                .innerJoin(agentTeamManagedInputs,
+                  eq(agentTeamManagedInputs.id, agentTeamGraphDecisions.targetInputId))
+                .innerJoin(agentTeamTasks,
+                  eq(agentTeamTasks.id, agentTeamTaskExecutions.taskId))
+                .where(and(
+                  eq(agentTeamGraphScopes.graphVersion, 2),
+                  isNotNull(agentTeamGraphScopes.compilerVersion),
+                  eq(agentTeamGraphDecisions.targetKind, "stage"),
+                  or(eq(agentTeamGraphDecisions.capacityState, "held"),
+                    sql`EXISTS (SELECT 1 FROM agent_team_graph_decisions branch WHERE branch.id = ${agentTeamGraphDecisions.branchRootDecisionId} AND json_extract(branch.branch_state, '$.stop.reviewStopOperationId') IS NULL AND (json_extract(branch.branch_state, '$.stop.state') = 'requested' OR (json_extract(branch.branch_state, '$.stop.state') = 'settled' AND EXISTS (SELECT 1 FROM agent_team_graph_decisions sibling WHERE sibling.scope_id = branch.scope_id AND sibling.target_kind = 'stage' AND sibling.state = 'bound' AND sibling.capacity_state = 'dormant'))))`),
+                  inArray(agentTeamGraphDecisions.state, ["bound", "cancel_pending", "cancelled"]),
+                  eq(agentTeamGraphDecisions.targetTaskId, agentTeamTaskExecutions.taskId),
+                  eq(agentTeamGraphDecisions.targetThreadId, agentTeamTaskExecutions.threadId),
+                  eq(agentTeamGraphDecisions.targetTaskGeneration, agentTeamTaskExecutions.taskGeneration),
+                  eq(agentTeamGraphDecisions.requestGeneration, agentTeamTaskExecutions.requestGeneration),
+                  eq(agentTeamGraphScopes.requestGeneration, agentTeamGraphDecisions.requestGeneration),
+                  eq(agentTeamTasks.requestId, agentTeamGraphScopes.requestId),
+                  eq(agentTeamManagedInputs.executionId, agentTeamTaskExecutions.id),
+                  eq(agentTeamManagedInputs.kind, "initial"),
+                  eq(agentTeamManagedInputs.taskGeneration, agentTeamTaskExecutions.taskGeneration),
+                  eq(agentTeamManagedInputs.requestGeneration, agentTeamTaskExecutions.requestGeneration),
+                  eq(agentTeamManagedInputs.queuedMessageId, agentTeamGraphDecisions.targetQueuedMessageId),
+                  eq(agentTeamManagedInputs.queuedMessageId, agentTeamTaskExecutions.queuedMessageId),
+                )),
+            ),
+          ),
+        ),
         ...(args.excludeExecutionIds === undefined ||
         args.excludeExecutionIds.length === 0
           ? []
@@ -1875,6 +1918,7 @@ export function listPendingAgentTeamExecutionStops(
       ),
     )
     .orderBy(
+      sql`CASE WHEN ${agentTeamTaskExecutions.stopSettledAt} IS NULL THEN 0 ELSE 1 END`,
       agentTeamTaskExecutions.stopRequestedAt,
       agentTeamTaskExecutions.id,
     )
@@ -3178,18 +3222,18 @@ export function getAgentTeamExecutionByThread(
 }
 
 function assertAgentTeamExecutionPlacement(
-  request: Pick<
-    typeof agentTeamRequests.$inferSelect,
-    "originEnvironmentId" | "originHostId"
-  >,
+  db: DbQueryConnection,
+  request: typeof agentTeamRequests.$inferSelect,
+  roleId: string,
   placement:
     | { environmentId: string | null; hostId: string | null }
     | undefined,
 ) {
+  const expected = requireAgentTeamWorkspace(db, request, roleId);
   if (
     request.originEnvironmentId !== null &&
-    (placement?.environmentId !== request.originEnvironmentId ||
-      placement?.hostId !== request.originHostId)
+    (placement?.environmentId !== expected.environmentId ||
+      placement?.hostId !== expected.hostId)
   )
     throw new AgentTeamStateError(
       "invalid",
@@ -3228,7 +3272,7 @@ export function getAgentTeamRuntimeContext(
       .leftJoin(environments, eq(environments.id, threads.environmentId))
       .where(eq(threads.id, execution.threadId))
       .get();
-    assertAgentTeamExecutionPlacement(context.request, placement);
+    assertAgentTeamExecutionPlacement(db, context.request, context.task.roleId, placement);
   }
   return { execution, ...context };
 }
@@ -3250,4 +3294,19 @@ export function getAgentTeamExecutionByTask(
       "Team task has ambiguous execution history",
     );
   return execution;
+}
+
+export function archiveAgentTeamDefinition(db: DbConnection, args: { projectId: string; teamId: string; expectedRevision: number }) {
+  return db.transaction((tx) => {
+    const team = getAgentTeam(tx, args.teamId);
+    if (!team || team.projectId !== args.projectId || team.archivedAt !== null)
+      throw new AgentTeamStateError("not_found", "Team not found");
+    if (team.revision !== args.expectedRevision)
+      throw new AgentTeamStateError("conflict", "Team revision changed");
+    const binding = tx.select().from(projectAgentTeamBindings).where(eq(projectAgentTeamBindings.projectId, args.projectId)).get();
+    if (binding?.teamId === args.teamId)
+      throw new AgentTeamStateError("conflict", "Detach the team before archiving it");
+    tx.update(agentTeams).set({ archivedAt: Date.now(), updatedAt: Date.now() }).where(and(eq(agentTeams.id, args.teamId), eq(agentTeams.revision, args.expectedRevision), isNull(agentTeams.archivedAt))).run();
+    return { teamId: args.teamId, revision: team.revision, archived: true as const };
+  }, { behavior: "immediate" });
 }

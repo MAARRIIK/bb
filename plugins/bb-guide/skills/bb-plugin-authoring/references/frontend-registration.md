@@ -1,5 +1,10 @@
 # Frontend registration and major surfaces
 
+Thread-list components may use `PluginThreadListProps.experimental_onCreateProject`
+for their project-header action. It opens the host's quick-create dialog; it
+does not create a project until the user completes that dialog. Disable the
+action when an older host omits the callback or no creation host is available.
+
 ## Frontend (`bb.app` entry)
 
 `app.tsx` default-exports `definePluginApp` from `@get-bb/plugin-sdk/app`.

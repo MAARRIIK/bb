@@ -3,6 +3,8 @@ import {
   getLatestThreadStopAim,
   getThread,
   hasThreadStartTurnRequest,
+  readThreadRunState,
+  type ThreadStopOwner,
   type DbQueryConnection,
 } from "@bb/db";
 import { clientTurnRequestIdSchema, type Thread } from "@bb/domain";
@@ -19,6 +21,7 @@ import {
 } from "../../plugins/plugin-thread-events.js";
 import {
   LIVE_DAEMON_COMMAND_TIMEOUT_MS,
+  createLiveHostCommandExecution,
   startLiveHostCommand,
 } from "../../hosts/live-command.js";
 import { queueChildThreadTurnNotificationBestEffort } from "../child-thread-notifications.js";
@@ -31,6 +34,10 @@ import {
   dispatchThreadRenameCommand,
 } from "../thread-commands.js";
 import { buildThreadStatusChangeMetadata } from "../thread-runtime-display.js";
+import { sameThreadStopOwner } from "../thread-stop-owner.js";
+import { captureAgentTeamBranchStopCommand } from "../../teams/agent-team-branch-stop-command.js";
+import { dispatchAgentTeamBranchStopCommand } from "../../teams/agent-team-branch-stop-retry.js";
+import { reconcileAgentTeamBranchStop } from "../../teams/agent-team-branch-stop-reconcile.js";
 import { runReleasedTurnFollowUps } from "../turn-end-follow-ups.js";
 import type { ThreadLifecycleEffect, ThreadLifecycleInput } from "./machine.js";
 import {
@@ -86,10 +93,23 @@ export function threadStopAim(
 
 export function sendThreadStopCommand(
   deps: FinishDeps,
-  args: { environment: { hostId: string; id: string }; threadId: string },
+  args: { environment: { hostId: string; id: string }; threadId: string; owner: ThreadStopOwner | null },
 ): void {
+  const marker = readThreadRunState(deps.db, args.threadId).stop;
+  if (marker === null || !sameThreadStopOwner(marker.owner, args.owner)) return;
+  const captured = args.owner?.purpose === "graph-branch-review"
+    ? captureAgentTeamBranchStopCommand(deps.db, { threadId: args.threadId, owner: args.owner, now: Date.now() }) : null;
+  if (args.owner?.purpose === "graph-branch-review" && (captured === null ||
+    captured.hostId !== args.environment.hostId || captured.command.environmentId !== args.environment.id)) return;
+if (captured !== null) {
+    dispatchAgentTeamBranchStopCommand(deps, captured);
+    return;
+  }
+  const execution = createLiveHostCommandExecution(args.environment.hostId);
+  execution.threadStopOwner = args.owner === null ? null : { ...args.owner };
   startLiveHostCommand(deps, {
-    command: buildThreadStopCommand({
+    execution,
+command: buildThreadStopCommand({
       source: requireThreadProviderSessionSource(deps.db, args.threadId),
       aimedAt: threadStopAim(deps.db, args.threadId),
       environmentId: args.environment.id,
@@ -167,10 +187,13 @@ async function runEffect(
       pruneThreadEventHistoryBestEffort(deps, { mode: "idle", threadId });
       return;
     case "send-stop": {
+      const marker = readThreadRunState(deps.db, threadId).stop;
+      if (marker === null || !sameThreadStopOwner(marker.owner, effect.owner)) return;
       const thread = getThread(deps.db, threadId);
       const environment =
         thread === null ? null : environmentForThread(deps.db, thread);
       if (environment === null) {
+        if (effect.owner?.purpose === "graph-branch-review") return;
         await runThreadLifecycle(deps, threadId, {
           type: "stop.answered",
           answer: { kind: "gone" },
@@ -178,9 +201,12 @@ async function runEffect(
         });
         return;
       }
-      sendThreadStopCommand(deps, { environment, threadId });
+      sendThreadStopCommand(deps, { environment, threadId, owner: effect.owner });
       return;
     }
+    case "reconcile-branch-review-stop":
+      reconcileAgentTeamBranchStop(deps, { stopOperationId: effect.owner.operationId, now: Date.now() });
+      return;
     case "sync-title": {
       const thread = getThread(deps.db, threadId);
       const environment =

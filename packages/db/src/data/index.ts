@@ -1,6 +1,7 @@
 export * from "./app-settings.js";
 export * from "./provider-account-bindings.js";
 export * from "./agent-teams.js";
+export * from "./agent-team-workspaces.js";
 export * from "./agent-team-chat-intents.js";
 export * from "./agent-team-chat-capture.js";
 export * from "./agent-team-chat-queue-mutations.js";

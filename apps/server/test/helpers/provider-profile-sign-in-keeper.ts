@@ -15,10 +15,16 @@ import {
   type InternalProviderAuthKeeperNoCreateDecision,
   type InternalProviderAuthKeeperRunBinding,
 } from "@bb/domain/internal-provider-auth-keeper";
-import type { HostDaemonRpcCommand, HostDaemonRpcResultForCommand } from "@bb/host-daemon-contract";
+import type {
+  HostDaemonRpcCommand,
+  HostDaemonRpcResultForCommand,
+} from "@bb/host-daemon-contract";
 import type { HostRpcHandlerResult } from "./host-rpc.js";
 
-type ContextCommand = Extract<HostDaemonRpcCommand, { type: "provider.profile.signin.context" }>;
+type ContextCommand = Extract<
+  HostDaemonRpcCommand,
+  { type: "provider.profile.signin.context" }
+>;
 type OperationCommand = Extract<
   HostDaemonRpcCommand,
   {
@@ -76,7 +82,10 @@ export function createProviderProfileSignInKeeperRpcFixture() {
     const entry: Held = {
       attempt,
       lease,
-      leaseHash: hash(INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.leasePin, lease),
+      leaseHash: hash(
+        INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.leasePin,
+        lease,
+      ),
       binding: null,
       native: null,
       decision: null,
@@ -110,20 +119,21 @@ export function createProviderProfileSignInKeeperRpcFixture() {
     authority: string | null,
   ) => {
     if (entry.native === null)
-      entry.native = internalProviderAuthKeeperNativeRetirementEvidenceSchema.parse({
-        kind: "native-retired",
-        leaseId: entry.lease.leaseId,
-        keeperIncarnation: entry.lease.keeperIncarnation,
-        anchorIncarnation: entry.lease.anchorIncarnation,
-        workerIncarnation: entry.lease.workerIncarnation,
-        attemptPinHash: entry.lease.attemptPinHash,
-        binding: entry.binding,
-        terminalProofId: randomUUID(),
-        retiredAt: Date.now(),
-        source: "owner-ipc",
-        cleanupGrantId: null,
-        cleanupAuthorityDigest: null,
-      });
+      entry.native =
+        internalProviderAuthKeeperNativeRetirementEvidenceSchema.parse({
+          kind: "native-retired",
+          leaseId: entry.lease.leaseId,
+          keeperIncarnation: entry.lease.keeperIncarnation,
+          anchorIncarnation: entry.lease.anchorIncarnation,
+          workerIncarnation: entry.lease.workerIncarnation,
+          attemptPinHash: entry.lease.attemptPinHash,
+          binding: entry.binding,
+          terminalProofId: randomUUID(),
+          retiredAt: Date.now(),
+          source: "owner-ipc",
+          cleanupGrantId: null,
+          cleanupAuthorityDigest: null,
+        });
     return internalProviderAuthKeeperNativeRetirementEvidenceSchema.parse({
       ...entry.native,
       source,
@@ -135,13 +145,21 @@ export function createProviderProfileSignInKeeperRpcFixture() {
     reset() {
       held.clear();
     },
-    context(command: ContextCommand, result: NativeContext): HostRpcHandlerResult {
+    context(
+      command: ContextCommand,
+      result: NativeContext,
+    ): HostRpcHandlerResult {
       const entry = allocate(command.attemptPin, command.attemptPinHash, true);
       if (!entry.contextCreated)
         throw new Error("Synthetic cleanup-only entry cannot create context");
       return { ok: true, result: { context: result, keeper: pins(entry) } };
     },
-    prepareBinding(command: Extract<OperationCommand, { type: "provider.profile.signin.start" }>) {
+    prepareBinding(
+      command: Extract<
+        OperationCommand,
+        { type: "provider.profile.signin.start" }
+      >,
+    ) {
       prepareBinding(command);
     },
     operation(
@@ -149,10 +167,14 @@ export function createProviderProfileSignInKeeperRpcFixture() {
       view: NativeView,
     ): {
       ok: true;
-      result: Extract<HostDaemonRpcResultForCommand<OperationCommand>, { kind: "view" }>;
+      result: Extract<
+        HostDaemonRpcResultForCommand<OperationCommand>,
+        { kind: "view" }
+      >;
     } {
       const entry = prepareBinding(command);
       const admission = internalProviderAuthKeeperNativeAdmissionSchema.parse({
+        ...(command.operation ? { operation: command.operation } : {}),
         hostId: command.hostId,
         hostSessionId: command.hostSessionId,
         providerId: command.providerId,
@@ -176,7 +198,12 @@ export function createProviderProfileSignInKeeperRpcFixture() {
                 workerIncarnation: entry.lease.workerIncarnation,
                 deadlineAt: entry.binding.deadlineAt,
                 digest: createHash("sha256")
-                  .update(internalProviderAuthKeeperBindingHashInput(entry.binding, admission))
+                  .update(
+                    internalProviderAuthKeeperBindingHashInput(
+                      entry.binding,
+                      admission,
+                    ),
+                  )
                   .digest("hex"),
               },
             });
@@ -185,12 +212,20 @@ export function createProviderProfileSignInKeeperRpcFixture() {
         : null;
       return {
         ok: true,
-        result: { kind: "view", view, keeper: { ...pins(entry), bindingAck, retirementEvidence } },
+        result: {
+          kind: "view",
+          view,
+          keeper: { ...pins(entry), bindingAck, retirementEvidence },
+        },
       };
     },
     recovery(command: HostDaemonRpcCommand): HostRpcHandlerResult | null {
       if (command.type === "provider.profile.signin.prepare_cleanup") {
-        const entry = allocate(command.attemptPin, command.attemptPinHash, false);
+        const entry = allocate(
+          command.attemptPin,
+          command.attemptPinHash,
+          false,
+        );
         return {
           ok: true,
           result: {
@@ -210,7 +245,10 @@ export function createProviderProfileSignInKeeperRpcFixture() {
                 kind: "found",
                 keeper: {
                   ...pins(entry),
-                  bindingObservation: { kind: "observed", binding: entry.binding },
+                  bindingObservation: {
+                    kind: "observed",
+                    binding: entry.binding,
+                  },
                 },
               },
             };
@@ -238,7 +276,10 @@ export function createProviderProfileSignInKeeperRpcFixture() {
       )
         return { ok: true, result: { kind: "uncertain" } };
       const grant = command.cleanupGrant;
-      const digest = hash(INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.cleanupAuthority, grant);
+      const digest = hash(
+        INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.cleanupAuthority,
+        grant,
+      );
       if (entry.contextCreated)
         return {
           ok: true,
@@ -248,7 +289,12 @@ export function createProviderProfileSignInKeeperRpcFixture() {
             keeper: {
               ...pins(entry),
               bindingAck: null,
-              retirementEvidence: nativeEvidence(entry, "cleanup-uds", grant.grantId, digest),
+              retirementEvidence: nativeEvidence(
+                entry,
+                "cleanup-uds",
+                grant.grantId,
+                digest,
+              ),
             },
           },
         };
@@ -296,7 +342,11 @@ export function createProviderProfileSignInKeeperRpcFixture() {
         result: {
           kind: "retirement",
           view: null,
-          keeper: { ...pins(entry), bindingAck: null, retirementEvidence: evidence },
+          keeper: {
+            ...pins(entry),
+            bindingAck: null,
+            retirementEvidence: evidence,
+          },
         },
       };
     },

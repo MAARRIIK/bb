@@ -50,6 +50,7 @@ async function fixture(
     operation?: string;
     env?: Record<string, string>;
     context?: string;
+    purpose?: "logout";
   } = {},
 ) {
   const root = await mkdtemp("/tmp/bb-auth-v2-");
@@ -99,6 +100,7 @@ ${options.operation ?? "reply(view(r.method.endsWith('/cancel')?'cancelled':'wai
   const capturedAuthority = { ...authority };
   const attemptPin = {
     version: 1 as const,
+    ...(options.purpose ? { operation: options.purpose } : {}),
     hostId: authority.hostId,
     providerId: "codex" as const,
     profileId: `profile_${randomUUID()}`,
@@ -130,6 +132,7 @@ ${options.operation ?? "reply(view(r.method.endsWith('/cancel')?'cancelled':'wai
       currentAuthority: authority,
     },
     bridgeNodeExecutablePath: process.execPath,
+    bridgeBundleDir: process.env.BB_TEST_AUTH_BUNDLE_DIR,
     bridgeNodeEnv: {
       HOME: root,
       USERPROFILE: root,
@@ -151,10 +154,15 @@ ${options.operation ?? "reply(view(r.method.endsWith('/cancel')?'cancelled':'wai
     manager.request({
       ...scope,
       method: "provider/account/profiles/sign-in/context",
-      params: { providerId: scope.providerId, profileId: scope.profileId },
+      params: {
+        providerId: scope.providerId,
+        profileId: scope.profileId,
+        ...(options.purpose ? { operation: options.purpose } : {}),
+      },
       resultSchema: providerProfileSignInContextResultSchema,
     });
   const admission = async () => ({
+    ...(options.purpose ? { operation: options.purpose } : {}),
     hostId: attemptPin.hostId,
     hostSessionId: attemptPin.originalHostSessionId,
     providerId: scope.providerId,
@@ -300,6 +308,67 @@ it("uses one fixed private auth bootstrap for exact concurrent preparation and a
   ).toBe(2);
 });
 
+it("pins logout before worker creation and rejects a sign-in substitution before native IO", async () => {
+  const f = await fixture({
+    purpose: "logout",
+    operation: "reply({...view('logged_out',true),operation:'logout'});",
+  });
+  await f.manager.ensureProvider(f.scope).catch((error) => {
+    throw new Error(
+      JSON.stringify({
+        message: String(error),
+        root: f.root,
+        diagnostics: f.diagnostics,
+        calls: existsSync(join(f.root, "calls"))
+          ? undefined
+          : "worker-not-imported",
+      }),
+    );
+  });
+  const handle = f.manager.captureProviderHandle(f.scope);
+  if (handle === null) throw new Error("Missing logout worker handle");
+  const params = await f.admission();
+  const { operation: _operation, ...signInSubstitution } = params;
+  await expect(
+    f.manager.request({
+      ...f.scope,
+      method: "provider/account/profiles/sign-in/start",
+      params: signInSubstitution,
+      resultSchema: providerProfileSignInViewSchema,
+    }),
+  ).rejects.toMatchObject({ code: "request_failed" });
+  expect(await readFile(join(f.root, "calls"), "utf8")).not.toContain(
+    "sign-in/start",
+  );
+  const result = await f.manager.request({
+    ...f.scope,
+    method: "provider/account/profiles/sign-in/start",
+    params,
+    resultSchema: providerProfileSignInViewSchema,
+  });
+  expect(result).toMatchObject({
+    operation: "logout",
+    state: "logged_out",
+    quiescent: true,
+  });
+  expect(
+    f.manager.capturedKeeperEvidence(handle)?.retirementEvidence,
+  ).toMatchObject({ kind: "native-retired" });
+  expect(
+    await f.manager.request({
+      ...f.scope,
+      method: "provider/account/profiles/sign-in/status",
+      params,
+      resultSchema: providerProfileSignInViewSchema,
+    }),
+  ).toEqual(result);
+  expect(
+    (await readFile(join(f.root, "calls"), "utf8"))
+      .split("\n")
+      .filter((method) => method.endsWith("sign-in/start")),
+  ).toHaveLength(1);
+});
+
 it("returns a correlated native prompt while raw stderr, duplicate frames and recorder output stay private", async () => {
   const secret = randomUUID();
   const f = await fixture({
@@ -361,6 +430,26 @@ it.each(["rpc", "schema", "exit", "import"] as const)(
     expect(String(failure)).not.toContain(secret);
     expect(JSON.stringify(f.diagnostics)).not.toContain(secret);
     expect(await allFiles(join(f.root, "record"))).not.toContain(secret);
+    if (kind === "import") {
+      const hash = sha(
+        internalProviderAuthKeeperHashInput(
+          INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.attempt,
+          f.scope.attemptPin,
+        ),
+      );
+      expect(
+        f.manager.retirementEvidenceForAttempt(hash)?.retirementEvidence,
+      ).toMatchObject({
+        kind: "native-retired",
+        source: "owner-ipc",
+        binding: null,
+        attemptPinHash: hash,
+      });
+      expect(f.manager.captureProviderHandle(f.scope)).toBeNull();
+      await expect(f.manager.ensureProvider(f.scope)).rejects.toMatchObject({
+        code: "process_stopped",
+      });
+    }
   },
 );
 

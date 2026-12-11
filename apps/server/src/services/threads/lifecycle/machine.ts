@@ -1,7 +1,9 @@
+import { sameThreadStopOwner } from "../thread-stop-owner.js";
 import type {
   HeldTurnCompletion,
   StoredThreadRunState,
   ThreadStopState,
+  ThreadStopOwner,
   ThreadTurnRequestState,
 } from "@bb/db";
 import {
@@ -90,6 +92,7 @@ export type ThreadLifecycleInput =
   | { type: "provider.failed"; unstartedRequestId: string | null }
   | {
       type: "stop.requested";
+      owner?: ThreadStopOwner;
       reason: SystemThreadInterruptedReason;
       now: number;
     }
@@ -168,7 +171,8 @@ export type ThreadLifecycleEffect =
       executionId: string;
       providerThreadId: string;
     }
-  | { kind: "send-stop" }
+  | { kind: "send-stop"; owner: ThreadStopOwner | null }
+  | { kind: "reconcile-branch-review-stop"; owner: Extract<ThreadStopOwner, { purpose: "graph-branch-review" }>; input: ThreadLifecycleInput }
   | { kind: "redeliver-steer"; requestId: string }
   | { kind: "drain-queue"; wake: "thread-ready" | "turn-started" }
   | {
@@ -213,6 +217,11 @@ export function nextThreadStatus(
   return THREAD_LIFECYCLE[thread.status][move] ?? null;
 }
 
+export interface ThreadLifecycleContext {
+  freshOrdinaryOwner: Extract<ThreadStopOwner, { purpose: "ordinary" }>;
+  awaitNativeStopCompletion?: boolean;
+}
+
 class Draft {
   readonly effects: ThreadLifecycleEffect[] = [];
   heldCompletion: HeldTurnCompletion | null;
@@ -222,7 +231,7 @@ class Draft {
   stop: ThreadStopState | null;
   stopRoute: ThreadLifecycleTransition["stopRoute"] = "none";
 
-  constructor(readonly state: ThreadLifecycleState) {
+  constructor(readonly state: ThreadLifecycleState, readonly context: ThreadLifecycleContext) {
     this.status = state.status;
     this.requests = state.requests.map((request) => ({ ...request }));
     this.heldCompletion = state.heldCompletion;
@@ -498,7 +507,7 @@ function interruptForLoss(
 function sendStop(draft: Draft, now: number): void {
   if (draft.stop === null) return;
   draft.stop = { ...draft.stop, sentAt: now };
-  draft.effect({ kind: "send-stop" });
+  draft.effect({ kind: "send-stop", owner: draft.stop.owner === null ? null : { ...draft.stop.owner } });
 }
 
 function hasLiveRuntime(draft: Draft): boolean {
@@ -512,6 +521,8 @@ function hasLiveRuntime(draft: Draft): boolean {
 function requestStop(
   draft: Draft,
   args: { now: number; reason: SystemThreadInterruptedReason },
+  owner: ThreadStopOwner | null,
+  replaceOwner: boolean,
 ): void {
   if (draft.status !== "stopping" && draft.move("stop.requested")) {
     draft.effect({
@@ -524,10 +535,11 @@ function requestStop(
   const owed =
     draft.stop !== null && draft.stop.ackedAt === null ? draft.stop : null;
   draft.stop = {
+    owner: replaceOwner || owed === null ? owner === null ? null : { ...owner } : owed.owner,
     ackedAt: null,
     reason: owed?.reason ?? args.reason,
     requestedAt: owed?.requestedAt ?? args.now,
-    sentAt: owed?.sentAt ?? null,
+    sentAt: replaceOwner ? null : owed?.sentAt ?? null,
   };
 }
 
@@ -677,7 +689,8 @@ function reportDaemon(
   const { state } = draft;
   if (state.archived) {
     if (input.running) {
-      requestStop(draft, { now: input.now, reason: "manual-stop" });
+      requestStop(draft, { now: input.now, reason: "manual-stop" },
+        draft.stop === null ? draft.context.freshOrdinaryOwner : draft.stop.owner, false);
       sendStop(draft, input.now);
       return;
     }
@@ -698,7 +711,8 @@ function reportDaemon(
   }
   if (draft.status === "stopping") {
     if (input.running) {
-      requestStop(draft, { now: input.now, reason: "manual-stop" });
+      requestStop(draft, { now: input.now, reason: "manual-stop" },
+        draft.stop === null ? draft.context.freshOrdinaryOwner : draft.stop.owner, false);
       sendStop(draft, input.now);
       return;
     }
@@ -835,8 +849,48 @@ function loseDaemon(
 export function transitionThreadLifecycle(
   state: ThreadLifecycleState,
   input: ThreadLifecycleInput,
+  context: ThreadLifecycleContext,
 ): ThreadLifecycleTransition {
-  const draft = new Draft(state);
+  const draft = new Draft(state, context);
+  if (context.awaitNativeStopCompletion === true && draft.stop !== null) {
+    if (input.type === "stop.answered") {
+      draft.stop = { ...draft.stop, sentAt: null,
+        ackedAt: input.answer.kind === "stopped" ? input.now : draft.stop.ackedAt };
+      return draft.finish();
+    }
+    if (input.type === "daemon.reported" || input.type === "daemon.lost" || input.type === "stop.finalized")
+      return draft.finish();
+  }
+  const branchOwner = state.stop?.owner;
+  if (branchOwner?.purpose === "graph-branch-review") {
+    const reconcile = () => draft.effect({ kind: "reconcile-branch-review-stop", owner: { ...branchOwner }, input: structuredClone(input) });
+    if (input.type === "daemon.reported" && state.archived) {
+      requestStop(draft, { now: input.now, reason: "manual-stop" }, context.freshOrdinaryOwner, true);
+    } else if (input.type === "daemon.reported" && input.running) {
+      sendStop(draft, input.now);
+      return draft.finish();
+    } else if (input.type === "turn-start.overdue") {
+      sendStopUnlessInFlight(draft, input.now);
+      return draft.finish();
+    } else if (input.type === "server.restarted") {
+      for (const request of draft.requests) {
+        if (request.phase === "sent") request.phase = "unconfirmed";
+      }
+      if (draft.stop !== null) draft.stop = { ...draft.stop, sentAt: null };
+      reconcile();
+      return draft.finish();
+    } else if (input.type === "turn.completed") {
+      if (state.activeTurnId === null || state.activeTurnId === input.turnId) {
+        draft.heldCompletion = { turnId: input.turnId, status: input.status };
+        draft.effect({ kind: "turn-ended", turnId: input.turnId, status: input.status, disposition: "held" });
+      }
+      reconcile();
+      return draft.finish();
+    } else if (input.type !== "stop.requested" && input.type !== "daemon.socket-opened") {
+      reconcile();
+      return draft.finish();
+    }
+  }
   switch (input.type) {
     case "provisioning.started":
       if (!draft.move("run.preparing")) draft.refuse("not-preparable");
@@ -951,10 +1005,15 @@ export function transitionThreadLifecycle(
         });
       }
       break;
-    case "stop.requested":
+    case "stop.requested": {
+      const owner = input.owner ?? (
+        draft.stop !== null && draft.stop.ackedAt === null && draft.stop.owner?.purpose !== "graph-branch-review"
+          ? draft.stop.owner : draft.context.freshOrdinaryOwner
+      );
+      const replaceOwner = !sameThreadStopOwner(draft.stop?.owner ?? null, owner);
       if (hasLiveRuntime(draft)) {
         draft.stopRoute = "live";
-        requestStop(draft, input);
+        requestStop(draft, input, owner, replaceOwner);
         sendStopUnlessInFlight(draft, input.now);
         break;
       }
@@ -964,9 +1023,10 @@ export function transitionThreadLifecycle(
         state.provisioning
       ) {
         draft.stopRoute = "pre-start";
-        requestStop(draft, input);
+        requestStop(draft, input, owner, replaceOwner);
       }
       break;
+    }
     case "stop.answered":
       if (
         draft.stop === null &&
@@ -1023,6 +1083,7 @@ export function transitionThreadLifecycle(
         state.deleted || !input.fence
           ? null
           : {
+              owner: draft.stop === null ? { ...draft.context.freshOrdinaryOwner } : draft.stop.owner,
               ackedAt: input.now,
               reason,
               requestedAt: draft.stop?.requestedAt ?? input.now,
@@ -1063,7 +1124,7 @@ export function transitionThreadLifecycle(
       break;
     case "turn-start.overdue":
       if (draft.status !== "active" || state.activeTurnId !== null) break;
-      requestStop(draft, { now: input.now, reason: "provider-turn-idle" });
+      requestStop(draft, { now: input.now, reason: "provider-turn-idle" }, draft.context.freshOrdinaryOwner, false);
       draft.effect({
         kind: "append-system-error",
         code: "provider_turn_start_deadline",

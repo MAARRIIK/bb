@@ -1,3 +1,4 @@
+// oxlint-disable-next-line no-restricted-imports, bb/no-raw-child-process -- Anchor owns this worker inside its fenced group; host launch helpers reintroduce shell PATH/proxy into its exact admitted environment.
 import { spawn } from "node:child_process";
 import { isAbsolute } from "node:path";
 import { createHash } from "node:crypto";
@@ -269,6 +270,7 @@ function bindDeadline(input: unknown): void {
     admission.hostSessionId !== current.identity.originalHostSessionId ||
     admission.providerId !== current.identity.providerId ||
     admission.profileId !== current.identity.profileId ||
+    admission.operation !== current.attemptPin.operation ||
     (current.identity.profileFingerprint !== null &&
       admission.profileFingerprint !== current.identity.profileFingerprint)
   )
@@ -363,6 +365,9 @@ function forward(line: string): void {
         z.strictObject({
           providerId: z.literal("codex"),
           profileId: z.literal(current.identity.profileId),
+          operation: current.attemptPin.operation
+            ? z.literal(current.attemptPin.operation)
+            : z.undefined().optional(),
         }).parse(frame.params);
       } else {
         if (

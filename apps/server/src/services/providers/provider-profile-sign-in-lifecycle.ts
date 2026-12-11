@@ -4,8 +4,11 @@ import type { LoggedWorkSessionDeps } from "../../types.js";
 import { defineSingleItemSweep } from "../system/item-sweep.js";
 import { createProviderProfileSignInService } from "./provider-profile-sign-in.js";
 
-const lifetimes = new WeakMap<LoggedWorkSessionDeps["hub"], ProviderProfileSignInLifetime>();
-export const PROVIDER_PROFILE_SIGN_IN_START_ENABLED = false;
+const lifetimes = new WeakMap<
+  LoggedWorkSessionDeps["hub"],
+  ProviderProfileSignInLifetime
+>();
+export const PROVIDER_PROFILE_SIGN_IN_START_ENABLED = true;
 
 function createLifetime(deps: LoggedWorkSessionDeps) {
   let active = true;
@@ -13,6 +16,7 @@ function createLifetime(deps: LoggedWorkSessionDeps) {
     ownerServerEpoch: randomUUID(),
     enabled: true,
     allowStart: PROVIDER_PROFILE_SIGN_IN_START_ENABLED,
+    requireSupportedPlatform: true,
     isActive: () => active,
   });
   let recovered = false;
@@ -57,7 +61,10 @@ function createLifetime(deps: LoggedWorkSessionDeps) {
     recoveryPending = quarantine()
       .then(async () => {
         if (!active) return;
-        const page = await service.recoverPage({ afterRunId: recoveryCursor, limit: 128 });
+        const page = await service.recoverPage({
+          afterRunId: recoveryCursor,
+          limit: 128,
+        });
         recoveryCursor = page.nextAfterRunId;
       })
       .finally(() => {
@@ -87,7 +94,9 @@ export function getProviderProfileSignInLifetime(
   }
   return lifetime;
 }
-export function providerProfileSignInRecoverySweep(deps: LoggedWorkSessionDeps) {
+export function providerProfileSignInRecoverySweep(
+  deps: LoggedWorkSessionDeps,
+) {
   return defineSingleItemSweep({
     name: "provider-profile-sign-in-recovery",
     process: () => getProviderProfileSignInLifetime(deps).recover(),

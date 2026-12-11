@@ -9,6 +9,7 @@ function fixture(
     body?: string;
     answer?: string;
     answerHtml?: string;
+    afterSendBody?: string;
     showGeneration?: boolean;
     iconControls?: boolean;
     instantReply?: boolean;
@@ -78,6 +79,12 @@ function fixture(
     if (!(input instanceof dom.window.HTMLTextAreaElement))
       throw new Error("Missing textarea");
     submissions.push(input.value);
+    if (options.afterSendBody) {
+      document.body.replaceChildren(
+        document.importNode(JSDOM.fragment(options.afterSendBody), true),
+      );
+      return;
+    }
     if (options.echoRequest) {
       if (echoReads > 0) pendingRequest = input.value;
       else appendRequest(input.value);
@@ -227,6 +234,67 @@ function fixture(
 }
 
 describe("DeepSeek browser UI exchange", () => {
+  it.each([
+    { body: '<input type="password">', code: "login_required" },
+    { body: "<h1>Security verification</h1>", code: "verification_required" },
+    {
+      body: '<div role="alert">server busy SECRET_COOKIE</div>',
+      code: "service_unavailable",
+    },
+    {
+      body: '<div role="alert">model unavailable SECRET_COOKIE</div>',
+      code: "model_unavailable",
+    },
+    { body: "<main>Unknown page SECRET_COOKIE</main>", code: "layout_changed" },
+  ])("returns a safe $code before sending", async ({ body, code }) => {
+    const browser = fixture({ body });
+    const result = await browser.run(buildExchangeScript("must not send"));
+    expect(result).toMatchObject({
+      status: "blocked",
+      diagnostic: { code, sendOutcome: "not_sent", automaticRetry: false },
+    });
+    expect(JSON.stringify(result)).not.toContain("SECRET_COOKIE");
+    expect(browser.submissions).toEqual([]);
+  });
+  it.each([
+    { body: '<input type="password">', code: "login_required" },
+    { body: "<h1>Security verification</h1>", code: "verification_required" },
+    {
+      body: '<div role="alert">server busy SECRET_COOKIE</div>',
+      code: "service_unavailable",
+    },
+    {
+      body: '<div role="alert">model unavailable SECRET_COOKIE</div>',
+      code: "model_unavailable",
+    },
+    { body: "<main>Unknown page SECRET_COOKIE</main>", code: "layout_changed" },
+  ])(
+    "keeps an unknown send outcome after $code instead of submitting again",
+    async ({ body, code }) => {
+      const browser = fixture({ afterSendBody: body });
+      const result = await browser.run(buildExchangeScript("one send"));
+      expect(result).toMatchObject({
+        status: "blocked",
+        diagnostic: { code, sendOutcome: "unknown", automaticRetry: false },
+      });
+      expect(JSON.stringify(result)).not.toContain("SECRET_COOKIE");
+      expect(browser.submissions).toEqual(["one send"]);
+    },
+  );
+  it("reports a lost click response as unknown without echoing browser errors", async () => {
+    const browser = fixture({ clickResultLost: true });
+    expect(
+      await browser.run(buildExchangeScript("one uncertain send")),
+    ).toMatchObject({
+      status: "blocked",
+      diagnostic: {
+        code: "browser_unavailable",
+        sendOutcome: "unknown",
+        automaticRetry: false,
+      },
+    });
+    expect(browser.submissions).toEqual(["one uncertain send"]);
+  });
   it("submits once through the page button when native pointer input cannot reach Send", async () => {
     const browser = fixture({ pointerUnavailable: true });
     expect(await browser.run(buildExchangeScript("offscreen Send"))).toEqual({

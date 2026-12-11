@@ -4,7 +4,7 @@ DeepSeek Web runs a BB coding thread through `https://chat.deepseek.com/`, using
 
 ## Connect a thread
 
-Select **DeepSeek Web → Website current model** when creating a thread or in an existing thread, then choose an AI IDE window in the DeepSeek Web panel and connect explicitly. An unbound exchange is blocked even when only one window is available. The selected host, window and generation are frozen in the request; BB does not choose a newer generation or another window. Existing threads keep their own dedicated tabs and conversations. Complete sign-in manually if requested. AI IDE windows share website sessions; separate tabs do not isolate website accounts.
+Select **DeepSeek Web → Website current model** when creating a thread or in an existing thread, then choose an AI IDE window in the DeepSeek Web panel and connect explicitly. An unbound exchange is blocked even when only one window is available. The selected host, window and generation are frozen in the request; BB does not choose a newer generation or another window. Existing threads keep their own dedicated tabs and conversations. Complete sign-in manually if requested. Choose an explicit private WEB profile created in Settings → Providers → WEB profiles. Native cookies and sessions are isolated per profile and host.
 
 If no desktop is connected, or several are available, choose one explicitly:
 
@@ -45,7 +45,20 @@ Text-only mode sends a short text protocol and accepts the completed website ans
 
 For a direct exchange, use `bb deepseek-web exchange --thread <id> --turn <uuid> --text <text> --format text`. Omit `--format` or use `--format workspace` for the legacy protocol. The RPC field is optional `replyMode: "text" | "workspace"`. A saved exchange cannot be reinterpreted under another format; its receipt is preserved without resubmission. Inspect an uncertain exchange before sending a new request.
 
-## Workspace actions
+## Exchange outcomes and cancellation
+
+New blocked exchanges can include a bounded `diagnostic`: `code`, `sendOutcome: "not_sent" | "unknown"`, and `automaticRetry: false`. Login, verification, changed layout, unavailable website/model, lost browser control and cancelled delivery have separate codes. Old receipts without this optional field remain readable; absence never authorizes a resend. A website-reported limit is not a measured subscription quota. BB does not choose another account, provider or website model.
+
+A blocked attempt before Send reports `not_sent`. Once the click may have started, a lost response, tab closure, timeout or auth/layout change has `unknown` outcome. Preserve the existing conversation and inspect it manually. Raw Browser Automation errors and raw alert text are not copied into exchange receipts or inspection failures.
+
+Stop is checked again after asynchronous profile/workspace validation and after journal persistence. A cancelled attempt leaves a blocked receipt; late tool/DOM replies cannot complete the stopped bridge turn. Reading the same receipt, including after plugin reload, does not submit again. Preserve the exact thread, turn UUID, text, reply format and private route generation when checking a receipt.
+
+Use **Refresh status** after finishing manual sign-in in Settings → Providers → WEB profiles. It refreshes both the exact window snapshot and private profile readiness; it never connects automatically. An unavailable or retired profile must be selected and connected explicitly.
+
+The adapter consumes only a completed bounded answer after the website stops generating; it does not expose partial DOM text as a final answer. Paragraphs and preformatted indentation are preserved, thinking/copy controls excluded. Text mode returns literal text; workspace mode still validates its complete action envelope and approvals.
+
+
+## Workspace action execution
 
 The protocol supports reading a relative workspace file, listing a relative directory, writing complete file contents, and running a shell command. Website responses are validated before use. Each response may request at most eight actions; a turn permits at most 20 exchanges. Repeated action IDs are rejected instead of replayed. Tool output is returned to the model as untrusted data. Continuation messages have a shared 50,000-character JSON budget; shortened outputs are marked `truncated` and retain each action ID and exit code. Original BB tool receipts remain complete within their own bounds.
 
@@ -61,7 +74,7 @@ The CLI uses the current BB thread by default. Pass `--thread <thread-id>` to se
 
 ```sh
 bb deepseek-web desktops --thread thr_example
-bb deepseek-web connect --thread thr_example --host host_id --desktop window_instance_id --generation window_generation
+bb deepseek-web connect --thread thr_example --profile <profileId> --host host_id --desktop window_instance_id --generation window_generation
 bb deepseek-web status --thread thr_example
 bb deepseek-web disconnect --thread thr_example
 ```
@@ -81,10 +94,12 @@ it does not claim that the website is ready.
 
 ## Explicit route identity and recovery
 
-`desktops` returns each window's `{ target: { hostId, instanceId, generation }, label }`. RPC `connect` accepts `{ threadId, target }`; the CLI uses `--host`, `--desktop` and `--generation` from that exact snapshot. Connect and release require an original client caller, including through the CLI route. A missing caller in direct legacy CLI contexts is unknown and is refused for manual connection changes.
+`desktops` returns each window's `{ target: { hostId, instanceId, generation }, label }`. RPC `connect` accepts `{ threadId, target, profileId }`; the CLI requires `--profile` and uses `--host`, `--desktop` and `--generation` from that exact snapshot. Connect and release require an original client caller, including through the CLI route. A missing caller in direct legacy CLI contexts is unknown and is refused for manual connection changes.
 
-New bindings have `version: 2`, a server-created `routeBindingId`, the actual DeepSeek provider, the frozen target, dedicated tab, automation session and conversation URL. This is a route identity, not a website account or quota assertion. An explicit same-route reconnect can renew the automation session while retaining the route and conversation. A target change requires explicit release and selection again.
+New bindings have `version: 3`, a server-created `routeBindingId`, the actual DeepSeek provider, exact private profile/storage/session generation, frozen target, dedicated tab, automation session and conversation URL. This is a route identity, not a website account or quota assertion. An explicit same-route reconnect can renew the automation session while retaining the route and conversation. A target change requires explicit release and selection again.
 
-Status includes `recovery: null` or `{ target, reason }`. `legacy_manual_reconnect` exposes only the older connection's original target; reconnect explicitly to that same owned tab and restore its original conversation before migration. `unsupported_binding` has no target and preserves the unsupported bytes without dispatching or deleting them. Reads never migrate a binding. Legacy or mismatched exchange/action receipts are retained without returning their bodies or replaying effects. Current receipts are checked against the provider, route and workspace before return; provider changes during workspace approval are refused.
+Status includes `recovery: null` or `{ target, reason }`. `legacy_manual_reconnect` exposes only the older shared connection's original target; disconnect explicitly and select a private profile after manual sign-in. Shared v1/v2 bindings are not automatically migrated. `unsupported_binding` has no target and preserves the unsupported bytes without dispatching or deleting them. Reads never migrate a binding. Legacy or mismatched exchange/action receipts are retained without returning their bodies or replaying effects. Current receipts are checked against the provider, route and workspace before return; provider changes during workspace approval are refused.
 
-Release closes automation and removes a supported route only on explicit client action. It is not website logout and does not clear the shared website sessions. Automatic passwords, credential storage, account isolation and private authentication realms are not implemented here.
+Release closes automation and removes a supported route only on explicit client action. Local session logout uses Settings → Providers → WEB profiles or bb web logout: it closes that exact profile's auth windows and conversation views, clears local cookies/storage and rotates storage generation. Password entry, MFA and CAPTCHA remain manual; password autofill is disabled. Authentication and quota are unverified. Missing private views never restore through the shared browser; reconnect explicitly.
+
+Private profile lifecycle uses the common `sdk.experimental_webConnections` service and `bb web catalog/list/create/login/finish/cancel/status/logout` commands (providers guide). Manual login expires after15minutes. Finish reports `unverified`; a connected page is not authentication proof. Unknown logout cleanup remains `cleanup-required` and blocks routing until an explicit retry. Logging in again or logging out invalidates prior profile generations and their receipts. Claude/Kimi/Qwen WEB model adapters are explicitly unavailable; manual sign-in alone never enables a model route.

@@ -213,7 +213,10 @@ interface NodeSurface {
 }
 
 type ExpectedBbSdkKey =
+  | "experimental_quota"
+  | "experimental_ideTools"
   | "experimental_agentTeams"
+  | "experimental_webConnections"
   | "experimental_ownerAuth"
   | "experimental_desktopBrowsers"
   | "experimental_promptHistory"
@@ -356,6 +359,7 @@ type ExpectedProjectSourcesKey = "add" | "delete" | "update";
 type ExpectedProjectAttachmentsKey = "copy" | "read" | "upload";
 
 type ExpectedProvidersKey =
+  | "experimental_accountRegistry"
   | "experimental_accountProfiles"
   | "accountBindings"
   | "captureCurrentAccount"

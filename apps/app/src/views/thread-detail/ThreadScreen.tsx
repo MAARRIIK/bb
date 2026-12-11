@@ -112,6 +112,7 @@ export interface ThreadScreenTimelineHost {
 }
 
 export interface ThreadScreenComposerHost {
+  workspaceLayout?: boolean;
   environmentCheckout: WorkspaceCheckoutDisplay | undefined;
   environmentChrome: EnvironmentSummaryChrome | undefined;
   contextEnvironmentId: string | null;
@@ -639,6 +640,7 @@ export function ThreadScreen({
   const chrome = composer?.environmentChrome;
   const promptArea = composer ? (
     <ThreadDetailPromptArea
+      workspaceLayout={composer.workspaceLayout}
       composerId={
         presentation.kind === "page"
           ? THREAD_DETAIL_COMPOSER_ID
@@ -688,6 +690,7 @@ export function ThreadScreen({
       return (
         <div
           data-thread-window=""
+          data-workspace-thread={composer?.workspaceLayout ? "" : undefined}
           className="flex h-full min-h-0 min-w-0 flex-col overflow-clip"
         >
           <PageShell
@@ -699,6 +702,9 @@ export function ThreadScreen({
             scrollAreaClassName="scroll-pt-4"
             contentClassName="gap-2 pt-4"
             footerClassName="chat-prompt-box"
+            maxWidthClassName={
+              composer?.workspaceLayout ? "max-w-[788px]" : undefined
+            }
             footer={promptArea}
             scrollOverlay={
               <>

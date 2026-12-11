@@ -64,6 +64,8 @@ export const providerUsageRpcContract = defineRpcContract({
       machineIds: z.nullable(z.array(z.string().check(z.minLength(1)))),
       providerIds: z.array(z.string().check(z.minLength(1))),
       maxAgeMs: z.number().check(z.int(), z.nonnegative()),
+      inventoryOnly: z.optional(z.boolean()),
+      expectedTargets: z.optional(z.array(z.strictObject({machineId:z.string(),pluginId:z.string(),resourceId:z.string(),providerId:z.string(),accountKey:z.nullable(z.string())}))),
       resourceRefs: z.optional(
         z
           .array(
@@ -204,6 +206,7 @@ function resourceProvider(
       : {}),
     id: `${source.pluginId}:${resource.id}`,
     source: { pluginId: source.pluginId, displayName: source.displayName },
+    resourceIdentity: {resourceId: resource.id, accountKey: observation?.resource.accountKey ?? measurement?.accountKey ?? resource.accountKey ?? null, scope: resource.scope.kind},
     observedAt: observation?.observedAt ?? measurement?.observedAt ?? null,
     ...(observation === undefined ? {} : { quotaObservation: observation }),
     ...(source.observationSupported && source.refreshSupported !== null
@@ -534,7 +537,12 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
         : eligible.filter(({ source, resource }) =>
             requestedKeys.has(keyOf(source.pluginId, resource.id)),
           );
-    for (let offset = 0; offset < selected.length; offset += 3) {
+    if(request.expectedTargets?.some(target=>!selected.some(({source,resource})=>{
+      const cached=measurements.get(keyOf(source.pluginId,resource.id));
+      const accountKey=!source.observationSupported&&cached?.kind==="legacy"?cached.value.accountKey:resource.accountKey;
+      return source.pluginId===target.pluginId&&resource.id===target.resourceId&&resource.providerId===target.providerId&&accountKey===target.accountKey&&target.machineId===(resource.scope.kind==="shared"?`source:${source.pluginId}`:resource.scope.hostId);
+    })))throw new Error("Selected quota account changed before refresh.");
+    for (let offset = 0; !request.inventoryOnly && offset < selected.length; offset += 3) {
       await Promise.all(
         selected
           .slice(offset, offset + 3)
@@ -639,22 +647,12 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
         candidates.push({ source, resource, machineId });
       }
     }
+    const identify = ({source,resource}: (typeof candidates)[number]) => ({
+      ...resource,accountKey:(()=>{const cached=measurements.get(keyOf(source.pluginId,resource.id));return !source.observationSupported&&cached?.kind==="legacy"?cached.value.accountKey:resource.accountKey;})(),
+    });
+    const visible = request.machineIds===null ? selectUsageResources(candidates,identify) : machines.flatMap(machine=>selectUsageResources(candidates.filter(candidate=>candidate.machineId===machine.id),identify));
     for (const machine of machines) {
-      const visible = selectUsageResources(
-        candidates.filter((candidate) => candidate.machineId === machine.id),
-        ({ source, resource }) => ({
-          ...resource,
-          accountKey: (() => {
-            const cached = measurements.get(
-              keyOf(source.pluginId, resource.id),
-            );
-            return !source.observationSupported && cached?.kind === "legacy"
-              ? cached.value.accountKey
-              : resource.accountKey;
-          })(),
-        }),
-      );
-      for (const { source, resource } of visible) {
+      for (const { source, resource } of visible.filter(candidate=>candidate.machineId===machine.id)) {
         const key = keyOf(source.pluginId, resource.id);
         const cached = measurements.get(key);
         const provider = resourceProvider(resource, cached, source, providers);

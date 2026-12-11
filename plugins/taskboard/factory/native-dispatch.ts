@@ -1,3 +1,5 @@
+import { factoryExecutionSchema, type FactoryExecution } from './contract.ts';
+
 export const nativeError = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).slice(0, 1000);
 
@@ -16,7 +18,7 @@ export function dispatchRejection(value: string) {
 
 export function executionForDispatch(
   selected: import('./contract.js').FactoryExecution | null,
-  defaults: import('./contract.js').FactoryExecution | null
+  defaults: { providerId: string; model: string; permissionMode: FactoryExecution['permissionMode']; reasoningLevel: string; serviceTier: string } | null
 ) {
   if (selected) {
     return {
@@ -27,16 +29,15 @@ export function executionForDispatch(
       }
     };
   }
-  if (defaults) return defaults;
+  if (defaults) return factoryExecutionSchema.parse(defaults);
   throw new Error('Choose a provider and model in factory settings before starting work.');
 }
 
-type ThreadDefaults = Pick<import('./contract.js').FactoryExecution,
-  'model' | 'permissionMode' | 'reasoningLevel' | 'serviceTier'>;
+type ThreadDefaults = { model: string; permissionMode: FactoryExecution['permissionMode']; reasoningLevel: string; serviceTier: string };
 
 export function threadExecution(providerId: string, defaults: ThreadDefaults) {
-  return {
+  return factoryExecutionSchema.parse({
     providerId, model: defaults.model, permissionMode: defaults.permissionMode,
     reasoningLevel: defaults.reasoningLevel, serviceTier: defaults.serviceTier
-  };
+  });
 }

@@ -185,6 +185,38 @@ describe("useLocalPathPicker", () => {
     expect(mocks.pickFolder).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])(
+    "restores the original path-entry trigger after lazy content closes without stealing a new focus (%s)",
+    async (focusMoved) => {
+      mocks.primaryHost = kunst;
+      mocks.hosts = [atum, kunst];
+      mocks.supportsNativeFolderPicker = false;
+      const trigger = document.createElement("button"),
+        other = document.createElement("button");
+      document.body.append(trigger, other);
+      try {
+        const { result } = renderHook(() =>
+          useLocalPathPicker({ isPending: false, submit: vi.fn() }),
+        );
+        trigger.focus();
+        act(() => result.current.openPathEntry({ kind: "create" }));
+        expect(result.current.projectPathDialog.isOpen).toBe(true);
+        trigger.blur();
+        act(() => result.current.projectPathDialog.onClose());
+        if (focusMoved) other.focus();
+        await act(async () => {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        });
+        await waitFor(() =>
+          expect(document.activeElement).toBe(focusMoved ? other : trigger),
+        );
+      } finally {
+        trigger.remove();
+        other.remove();
+      }
+    },
+  );
+
   it("drops a submit that carries no machine", async () => {
     const submit = vi.fn();
     const { result } = renderHook(() =>

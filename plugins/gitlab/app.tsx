@@ -34,7 +34,7 @@ import {
   useRpc,
   type PluginHomepageSectionProps,
   type PluginNavPanelProps,
-  type PluginThreadPanelProps,
+  type ExperimentalThreadActionTabProps,
 } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import type { gitlabRpcContract } from "./server";
@@ -2212,7 +2212,7 @@ function MergeRequestPickerList({
   );
 }
 
-function MergeRequestPanelTab({ threadId }: PluginThreadPanelProps) {
+function MergeRequestPanelTab({ threadId }: ExperimentalThreadActionTabProps) {
   const rpc = useRpc<typeof gitlabRpcContract>();
   const [resolved, setResolved] = useState(false);
   const [selected, setSelected] = useState<{
@@ -2732,7 +2732,9 @@ export default definePluginApp((app) => {
     title: "GitLab issues",
     component: RecentIssuesSection,
   });
-  app.slots.threadPanelAction({
+  app.slots.experimental_tab({
+    context: { kind: 'thread' },
+    availability: 'action',
     id: "merge-request",
     title: "Merge request",
     icon: "GitMerge",

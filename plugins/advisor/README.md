@@ -130,7 +130,14 @@ All settings live in **Settings → Extensions → Advisor**.
 Use the Advisor switch beside the model controls in an existing thread's
 composer. A thread's choice overrides **Enable advisor** in either direction:
 you can turn one thread off while the default is on, or turn one thread on
-while the default is off. New threads follow the global setting.
+while the default is off. New ordinary threads follow the global setting.
+New installations default to off; saved explicit preferences are preserved.
+Managed team threads always need their own explicit opt-in, even when the
+global setting is on. The UI shows unknown/loading separately from disabled
+and never displays unavailable, skipped, pending or cancelled as approval.
+Each review uses the configured model budget; the panel keeps recorded
+findings and usage. Switching between threads cannot reuse the previous
+thread's delayed status response.
 
 Switching a thread off stops automatic reviews, advice delivery, and automatic
 corrective turns, including a correction from a review already in progress.
@@ -547,3 +554,9 @@ advice delivery and advisor context management.
 ## License
 
 MIT © 2026 Salem Sayed Abdel Gawad. See [LICENSE](./LICENSE).
+
+## Team execution policy
+
+Advisor starts disabled when there is no saved setting. Existing saved choices are preserved. Managed team threads additionally require their own explicit Advisor switch; a global switch does not activate their tools. Review now is an explicit manual request. Unavailable, skipped, cancelled and timed-out reviews are not approval, and Advisor advice never accepts a graph result. The existing reviewer lifecycle remains authoritative; no second reviewer runtime is created.
+
+Managed ownership is checked through the existing server destination service before review and automatic gates, independently of thread visibility. The known managed marker persists in the existing Advisor briefing ledger across reload; it does not store a verdict or start another reviewer. If ownership cannot be checked, no review runs and the result is not approval.

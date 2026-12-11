@@ -8,10 +8,55 @@ import {
 } from "@bb/domain";
 import {
   nextThreadStatus,
-  transitionThreadLifecycle,
+  transitionThreadLifecycle as transitionWithOwner,
+  type ThreadLifecycleInput,
   type ThreadLifecycleEffect,
   type ThreadLifecycleState,
 } from "../../../src/services/threads/lifecycle/machine.js";
+
+describe("raw branch native Stop settlement", () => {
+  const inputs: ThreadLifecycleInput[] = [
+    { type: "stop.answered", answer: { kind: "stopped", providerCheckpointId: null }, now: 20 },
+    { type: "stop.answered", answer: { kind: "gone" }, now: 20 },
+    { type: "stop.answered", answer: { kind: "retained" }, now: 20 },
+    { type: "daemon.reported", commandsPending: false, eventsPending: false,
+      now: 20, revivalBlocked: false, running: false, sameInstance: true },
+    { type: "daemon.lost", reason: "host-daemon-restarted", resuming: false },
+    { type: "stop.finalized", fence: true, providerCheckpointId: null, now: 20 },
+  ];
+  it.each(inputs)("retains native work without synthesizing completion for $type", (input) => {
+    const current = state({ status: "stopping", activeTurnId: "raw-turn",
+      stop: { owner: { version: 1, purpose: "ordinary", operationId: "raw-stop" },
+        requestedAt: 10, reason: "manual-stop", sentAt: 10, ackedAt: null } });
+    const transition = transitionWithOwner(current, input, {
+      freshOrdinaryOwner: { version: 1, purpose: "ordinary", operationId: "fresh-stop" },
+      awaitNativeStopCompletion: true,
+    });
+    expect(transition.next.status).toBe("stopping");
+    expect(transition.next.stop?.owner).toEqual(current.stop?.owner);
+    expect(transition.next.stop?.ackedAt).toBe(input.type === "stop.answered" && input.answer.kind === "stopped" ? 20 : null);
+    expect(transition.effects).toEqual([]);
+  });
+
+  it("applies the real native terminal after its Stop ACK", () => {
+    const transition = transitionWithOwner(state({ status: "stopping", activeTurnId: "raw-turn",
+      stop: { owner: { version: 1, purpose: "ordinary", operationId: "raw-stop" },
+        requestedAt: 10, reason: "manual-stop", sentAt: null, ackedAt: 20 } }),
+    { type: "turn.completed", turnId: "raw-turn", status: "interrupted" }, {
+      freshOrdinaryOwner: { version: 1, purpose: "ordinary", operationId: "fresh-stop" },
+      awaitNativeStopCompletion: true,
+    });
+    expect(transition.next.status).toBe("idle");
+    expect(transition.effects).toContainEqual({ kind: "turn-ended", turnId: "raw-turn", status: "interrupted", disposition: "applied" });
+    expect(kinds(transition.effects)).not.toContain("append-turn-interrupted");
+  });
+});
+
+function transitionThreadLifecycle(state: ThreadLifecycleState, input: ThreadLifecycleInput) {
+  return transitionWithOwner(state, input, {
+    freshOrdinaryOwner: { version: 1, purpose: "ordinary", operationId: "ordinary-stop-test" },
+  });
+}
 
 function state(overrides: Partial<ThreadLifecycleState>): ThreadLifecycleState {
   return {
@@ -110,6 +155,7 @@ describe("server restart", () => {
         status: "stopping",
         activeTurnId: "turn-1",
         stop: {
+          owner: null,
           ackedAt: null,
           reason: "manual-stop",
           requestedAt: 1,
@@ -266,6 +312,7 @@ describe("stops", () => {
       state({
         status: "idle",
         stop: {
+          owner: null,
           ackedAt: null,
           reason: "manual-stop",
           requestedAt: 1,
@@ -288,6 +335,7 @@ describe("stops", () => {
   });
 
   const ackedStop = {
+    owner: null,
     ackedAt: 2,
     reason: "manual-stop",
     requestedAt: 1,
@@ -377,6 +425,7 @@ describe("stops", () => {
         status: "stopping",
         activeTurnId: "turn-1",
         stop: {
+          owner: null,
           ackedAt: null,
           reason: "manual-stop",
           requestedAt: 1,

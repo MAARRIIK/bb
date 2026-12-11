@@ -5409,6 +5409,100 @@ describe("ComposerBox selection reveal", () => {
 });
 
 describe("ComposerBox prompt actions", () => {
+  it.each([false, true])(
+    "switches workspace plan mode through the native command while preserving mentions and attachments (compact %s)",
+    async (compact) => {
+      const project = {
+        kind: "project",
+        projectId: "proj_1",
+        label: "bb",
+      } as const;
+      const attachments = uploadedAs([new File(["a"], "notes.txt")]);
+      const { changes, attachmentPaths, onSubmit } = renderPromptBox(
+        "fix @bb",
+        {
+          initialMentionRanges: [{ start: 4, end: 7, resource: project }],
+          initialAttachments: attachments,
+          compact,
+          props: { surface: "new-thread" },
+        },
+      );
+      await waitForPromptFocus();
+      await act(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => resolve()),
+          ),
+      );
+      const mode = document.querySelector("[data-workspace-mode-control]");
+      if (!(mode instanceof HTMLButtonElement))
+        throw new Error("Work mode was not rendered");
+      if (compact) fireEvent.click(mode);
+      else fireEvent.pointerDown(mode, { button: 0 });
+      fireEvent.click(
+        await screen.findByRole("menuitemradio", {
+          name: /Planning|Планирование/,
+        }),
+      );
+      await waitFor(() => expect(latestValue(changes)).toBe("/plan fix @bb"));
+      expect(attachmentPaths()).toEqual(["uploads/notes.txt"]);
+      await waitForPromptFocus();
+      await act(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => resolve()),
+          ),
+      );
+      if (compact) fireEvent.click(mode);
+      else fireEvent.pointerDown(mode, { button: 0 });
+      fireEvent.click(
+        await screen.findByRole("menuitemradio", {
+          name: /Execution|Выполнение/,
+        }),
+      );
+      await waitFor(() => expect(latestValue(changes)).toBe("fix @bb"));
+      expect(latestChange(changes)?.mentions).toEqual([
+        { start: 4, end: 7, resource: project },
+      ]);
+      expect(attachmentPaths()).toEqual(["uploads/notes.txt"]);
+      expect(onSubmit).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not remove another native command when selecting workspace execution mode", async () => {
+    const { changes, onSubmit } = renderPromptBox("", {
+      props: { surface: "new-thread" },
+    });
+    await selectPromptAction("Goal");
+    await waitFor(() => expect(latestValue(changes)).toBe("/goal "));
+    const mode = document.querySelector("[data-workspace-mode-control]");
+    if (!(mode instanceof HTMLButtonElement))
+      throw new Error("Work mode was not rendered");
+    fireEvent.pointerDown(mode, { button: 0 });
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", {
+        name: /Execution|Выполнение/,
+      }),
+    );
+    expect(latestValue(changes)).toBe("/goal ");
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("uses the native skills trigger once from the workspace shortcut", async () => {
+    const { changes, onCommandQueryChange, onSubmit } = renderPromptBox("", {
+      props: { surface: "new-thread" },
+    });
+    const skills = document.querySelector("[data-workspace-skills-control]");
+    if (!(skills instanceof HTMLButtonElement))
+      throw new Error("Skills shortcut was not rendered");
+    fireEvent.click(skills);
+    await waitFor(() => expect(latestValue(changes)).toBe("/"));
+    fireEvent.click(skills);
+    expect(latestValue(changes)).toBe("/");
+    expect(onCommandQueryChange).toHaveBeenCalledWith("", "/");
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it("keeps the action row out of text selection while the editor stays selectable", () => {
     renderPromptBox("");
 

@@ -70,6 +70,7 @@ import {
 } from "./query-policies";
 
 interface UseSystemExecutionOptionsArgs {
+  accountBindingId?: string;
   selectedModel?: string;
   enabled?: boolean;
   environmentId?: string;
@@ -79,6 +80,7 @@ interface UseSystemExecutionOptionsArgs {
 }
 
 interface SystemExecutionOptionsQueryArgs {
+  accountBindingId?: string;
   selectedModel?: string;
   environmentId: string | null;
   hostId: string | null;
@@ -395,6 +397,7 @@ async function requestOfferedProviderExecutionOptions({
 }
 
 function systemExecutionOptionsQueryOptions({
+  accountBindingId,
   environmentId,
   hostId,
   providerId,
@@ -404,6 +407,7 @@ function systemExecutionOptionsQueryOptions({
 }: SystemExecutionOptionsQueryArgs) {
   return queryOptions<SystemExecutionOptionsResponse>({
     queryKey: systemExecutionOptionsQueryKey({
+      accountBindingId,
       environmentId,
       hostId,
       providerId,
@@ -411,6 +415,24 @@ function systemExecutionOptionsQueryOptions({
       selectedModel,
     }),
     queryFn: async ({ signal }) => {
+      if (accountBindingId !== undefined) {
+        if (
+          providerId === null ||
+          (environmentId === null && (hostId === null || projectId === null))
+        )
+          throw new Error(
+            "An account catalog requires its provider and exact workspace or project/machine placement",
+          );
+        return sdk.system.executionOptions({
+          ...(environmentId !== null
+            ? { environmentId }
+            : { hostId: hostId!, projectId: projectId! }),
+          providerId,
+          accountBindingId,
+          selectedModel,
+          signal,
+        });
+      }
       const { response, loadedProviderId } =
         await requestOfferedProviderExecutionOptions({
           environmentId,
@@ -528,6 +550,7 @@ function executionOptionsWithPlaceholderQueryOptions(
   });
   return queryOptions({
     ...systemExecutionOptionsQueryOptions({
+      accountBindingId: args.accountBindingId,
       environmentId,
       hostId,
       providerId,
@@ -537,16 +560,19 @@ function executionOptionsWithPlaceholderQueryOptions(
     }),
     enabled: args.enabled ?? true,
     placeholderData: (previousData, previousQuery) =>
-      resolveExecutionOptionsPlaceholder({
-        previousData,
-        previousQueryKey: previousQuery?.queryKey,
-        environmentId,
-        hostId,
-        providerId,
-        catalogCacheKey,
-        machineCatalogCacheKey,
-        providersCacheKey,
-      }),
+      args.accountBindingId !== undefined ||
+      previousQuery?.queryKey[6] !== undefined
+        ? undefined
+        : resolveExecutionOptionsPlaceholder({
+            previousData,
+            previousQueryKey: previousQuery?.queryKey,
+            environmentId,
+            hostId,
+            providerId,
+            catalogCacheKey,
+            machineCatalogCacheKey,
+            providersCacheKey,
+          }),
   });
 }
 

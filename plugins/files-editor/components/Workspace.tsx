@@ -413,6 +413,7 @@ export function Workspace({
   return (
     <div
       ref={rootRef}
+      data-files-workspace={variant}
       onKeyDown={onKeyDown}
       // Focusable and focused on mount so ⌘P and ⌘S work before anything inside
       // has been clicked, and again after a child that had focus unmounts.
@@ -427,6 +428,7 @@ export function Workspace({
         <>
           <div
             style={{ width: explorerWidth }}
+            data-files-tree=""
             className="flex min-h-0 shrink-0 flex-col overflow-hidden"
           >
             <Explorer
@@ -451,6 +453,7 @@ export function Workspace({
           </div>
           <div
             role="separator"
+            data-files-explorer-resizer=""
             aria-orientation="vertical"
             aria-label="Resize the file explorer"
             onPointerDown={startResize}
@@ -463,7 +466,7 @@ export function Workspace({
         </>
       ) : null}
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div data-files-editor="" className="flex min-h-0 min-w-0 flex-1 flex-col">
         <EditorTabs
           tabs={tabs.tabs}
           activePath={tabs.activePath}

@@ -381,8 +381,13 @@ export async function createTestAppHarness(
     sharedPorts,
     walCheckpointer,
   };
-  const { app, pluginCatalogService, pluginService, serverMove } =
-    createApp(deps);
+  const {
+    app,
+    closeWebSockets,
+    pluginCatalogService,
+    pluginService,
+    serverMove,
+  } = createApp(deps);
   installDefaultEnvironmentProviders();
 
   return {
@@ -395,6 +400,7 @@ export async function createTestAppHarness(
     pluginCatalogService,
     serverMove,
     async cleanup(): Promise<void> {
+      await closeWebSockets();
       clearAllThreadProvisionSchedules();
       setPluginEnvironmentProviderBridge(undefined);
       await pluginService.stop();

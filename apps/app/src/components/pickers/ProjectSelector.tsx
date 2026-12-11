@@ -75,6 +75,7 @@ export function ProjectSelector({
   const [searchQuery, setSearchQuery] = useState("");
   const [highlightedValue, setHighlightedValue] = useState(NO_HIGHLIGHT_VALUE);
   const commandRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const keyboardNavigationRef = useRef(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useResetPickerScroll<HTMLDivElement>(searchQuery);
@@ -109,23 +110,22 @@ export function ProjectSelector({
   const selected = value !== null ? projects.find((p) => p.id === value) : null;
   const allProjectsSelected =
     allProjectsValue !== undefined && value === allProjectsValue;
-  const fallback =
-    !allowNoProject && value === null ? projects[0] : null;
+  const fallback = !allowNoProject && value === null ? projects[0] : null;
   const unavailable = value !== null && !allProjectsSelected && !selected;
   const noProjectSelected = allowNoProject && value === null;
   const triggerLabel = isLoading
-    ? "Loading projects…"
+    ? t("Loading projects…")
     : (selected?.name ??
       fallback?.name ??
       (unavailable ? t("Unavailable") : undefined) ??
-      (allProjectsSelected ? "All projects" : undefined) ??
-      (noProjectSelected ? "No project" : "Work in a project"));
+      (allProjectsSelected ? t("All projects") : undefined) ??
+      (noProjectSelected ? t("No project") : t("Work in a project")));
   const compactTriggerLabel = isLoading
-    ? "Loading…"
+    ? t("Loading…")
     : (selected?.name ??
       fallback?.name ??
       (unavailable ? t("Unavailable") : undefined) ??
-      (allProjectsSelected ? "All projects" : "No project"));
+      (allProjectsSelected ? t("All projects") : t("No project")));
   const triggerIcon =
     isLoading || selected || fallback || allProjectsSelected
       ? "Folder"
@@ -157,6 +157,7 @@ export function ProjectSelector({
     <Popover open={open} onOpenChange={handleOpenChange} modal={modal}>
       <PopoverTrigger asChild disabled={disabled}>
         <Button
+          ref={triggerRef}
           type="button"
           variant={variant}
           size="sm"
@@ -312,6 +313,7 @@ export function ProjectSelector({
                       disabled={createProjectAction.disabled}
                       value="new-project"
                       onSelect={() => {
+                        triggerRef.current?.focus({ preventScroll: true });
                         createProjectAction.onCreate();
                         handleOpenChange(false);
                       }}

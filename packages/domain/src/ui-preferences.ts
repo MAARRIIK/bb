@@ -52,6 +52,8 @@ export const UI_PREFERENCE_KEYS = [
   "sidebar.updates.providerCli",
   "sidebar.updates.skipped",
   "composer.provider",
+  "experimental_teamCanvasLayouts",
+  "experimental_modelMenu",
   "infoPanel.collapsedSections",
   "threadContextCard.pinned",
   "threadContextCard.collapsedSections",
@@ -63,6 +65,10 @@ export function isUiPreferenceKey(value: string): value is UiPreferenceKey {
   return uiPreferenceKeySchema.safeParse(value).success;
 }
 
+const canvasAnchor = z.strictObject({
+  side: z.enum(["left", "right", "top", "bottom"]),
+  offset: z.number().min(0).max(1),
+});
 interface UiPreferenceDefinition<Schema extends z.ZodTypeAny = z.ZodTypeAny> {
   schema: Schema;
   defaultValue: z.infer<Schema>;
@@ -78,6 +84,66 @@ function defineUiPreference<Schema extends z.ZodTypeAny>(
 }
 
 export const uiPreferenceDefinitions = {
+  experimental_modelMenu: defineUiPreference(
+    z
+      .array(
+        z.strictObject({
+          providerId: z.string().min(1).max(256),
+          modelId: z.string().min(1).max(256),
+          visible: z.boolean(),
+          favorite: z.boolean(),
+        }),
+      )
+      .max(10000)
+      .refine(
+        (entries) =>
+          new Set(
+            entries.map((entry) =>
+              JSON.stringify([entry.providerId, entry.modelId]),
+            ),
+          ).size === entries.length,
+        { message: "Provider/model menu overrides must be unique" },
+      ),
+    [],
+    "Experimental provider/model menu visibility and favorites. Unlisted models remain visible. A currently selected model stays visible; execution capabilities are unchanged.",
+  ),
+  experimental_teamCanvasLayouts: defineUiPreference(
+    z
+      .array(
+        z.strictObject({
+          projectId: z.string().min(1).max(128),
+          teamId: z.string().min(1).max(128),
+          links: z
+            .array(
+              z.strictObject({
+                id: z.string().min(1).max(128),
+                start: canvasAnchor.optional(),
+                end: canvasAnchor.optional(),
+                via: z
+                  .strictObject({
+                    x: z.number().min(0).max(10000),
+                    y: z.number().min(0).max(10000),
+                  })
+                  .optional(),
+              }),
+            )
+            .max(256)
+            .optional(),
+          roles: z
+            .array(
+              z.strictObject({
+                roleId: z.string().min(1).max(128),
+                x: z.number().finite().min(0).max(10000),
+                y: z.number().finite().min(0).max(10000),
+              }),
+            )
+            .max(64),
+        }),
+      )
+      .max(200),
+    [],
+    "Experimental team canvas positions, keyed by project, team and immutable role IDs. Presentation only; does not change execution or team revisions.",
+  ),
   "sidebar.organizationMode": defineUiPreference(
     sidebarOrganizationModeSchema,
     "chronological",

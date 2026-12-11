@@ -217,6 +217,40 @@ afterEach(() => {
   delete window.bbDesktop;
 });
 
+it("keeps native thread tools reachable when the workspace toolbar owns the header", async () => {
+  const tool = vi.fn();
+  const files = vi.fn();
+  render(
+    <PaneContext.Provider value={PANE_CONTEXT}>
+      <ThreadDetailHeader
+        environmentId={null}
+        actionsMenu={null}
+        isSecondaryPanelOpen={false}
+        onToggleSecondaryPanel={vi.fn()}
+        thread={THREAD_TARGET}
+        threadTitle="Workspace"
+        workspaceActions={
+          <button type="button" onClick={files}>
+            Files
+          </button>
+        }
+        pluginActions={
+          <button type="button" onClick={tool}>
+            Existing tool
+          </button>
+        }
+      />
+    </PaneContext.Provider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Files" }));
+  expect(files).toHaveBeenCalledOnce();
+  fireEvent.click(
+    screen.getByRole("button", { name: /Thread tools|Инструменты диалога/ }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Existing tool" }));
+  expect(tool).toHaveBeenCalledOnce();
+});
+
 describe("ThreadDetailHeader", () => {
   it("leaves the open right-panel collapse control to the panel header", () => {
     render(

@@ -222,6 +222,9 @@ async function writeUiPreference<Key extends UiPreferenceKey>(
       state.saved,
     );
   }
+  appToast.error("Couldn’t save UI preference", {
+    description:"Another window changed it repeatedly. The current server value was restored. Try your change again.",
+  });
 }
 
 function notifySyncFailure(error: unknown): void {

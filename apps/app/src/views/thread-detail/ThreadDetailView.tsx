@@ -1,4 +1,5 @@
 import { AppPanelTabsPublisher } from "@/lib/app-panel-tabs";
+import { WorkspaceHeaderActions } from "../WorkspaceHelperButton";
 import {
   useAppPanelController,
   useSetFixedTabTarget,
@@ -29,6 +30,7 @@ import {
   useSystemConfig,
 } from "@/hooks/queries/system-queries";
 import { useImmediateRouteNavigate } from "@/components/ui/app-route-anchor";
+import { useInterfaceTranslation } from "@/lib/interface-language";
 import { useAtom } from "jotai";
 import { useDesktopBrowserReveal } from "@/lib/use-desktop-browser-reveal";
 import {
@@ -288,6 +290,10 @@ function ThreadDetailViewInternal(
   const navigate = useImmediateRouteNavigate();
   useFixedPanelTabsStorageMaintenance();
   const systemConfigQuery = useSystemConfig();
+  const { t } = useInterfaceTranslation();
+  const workspaceLayout =
+    systemConfigQuery.data?.appearance.themeId ===
+      "plugin:tailgrids-ide:workspace" && !isBoundedPane;
   const isCompactViewport = useIsCompactViewport();
   const isPointerCoarse = usePointerCoarse();
   const threadContextCardEnabled =
@@ -1415,6 +1421,79 @@ function ThreadDetailViewInternal(
   const timelineHeader = (
     <>
       <ThreadDetailHeader
+        workspaceActions={
+          workspaceLayout ? (
+            <WorkspaceHeaderActions>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={
+                  !threadFixedTabs.entries.some(
+                    (entry) =>
+                      entry.slot.pluginId === "bb--git" &&
+                      entry.slot.id === "diff",
+                  )
+                }
+                onClick={() => {
+                  const entry = threadFixedTabs.entries.find(
+                    (candidate) =>
+                      candidate.slot.pluginId === "bb--git" &&
+                      candidate.slot.id === "diff",
+                  );
+                  if (entry)
+                    panel.openTab({
+                      tab: entry.reference,
+                      availability: "fixed",
+                    });
+                }}
+              >
+                <Icon name="GitBranch" />
+                {t("Changes")}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={!canCreateTerminal}
+                onClick={() => terminals.start()}
+              >
+                <Icon name="Code" />
+                {t("Terminal")}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={
+                  !pluginPanelActions.some(
+                    (action) =>
+                      action.pluginId === "files-editor" &&
+                      action.id === "plugin-action:files-editor:files",
+                  )
+                }
+                onClick={() =>
+                  pluginPanelActions
+                    .find(
+                      (action) =>
+                        action.pluginId === "files-editor" &&
+                        action.id === "plugin-action:files-editor:files",
+                    )
+                    ?.onSelect()
+                }
+              >
+                <Icon name="Folder" />
+                {t("Files")}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={!openBrowser}
+                onClick={() => openBrowser?.()}
+              >
+                <Icon name="Globe" />
+                {t("Browser")}
+              </Button>
+            </WorkspaceHeaderActions>
+          ) : undefined
+        }
         actionsMenu={({
           includeResponsiveActions,
           headerActions,
@@ -1490,6 +1569,7 @@ function ThreadDetailViewInternal(
   const threadScreen = (
     <ThreadScreen
       composer={{
+        workspaceLayout,
         environmentCheckout: threadCheckoutDisplay,
         environmentChrome: composerEnvironmentChrome,
         contextEnvironmentId: threadEnvironmentId,

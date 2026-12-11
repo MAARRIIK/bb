@@ -16,7 +16,10 @@ import {
   getThread,
   getThreadProviderAccountBinding,
 } from "@bb/db";
-import { requestBoundProviderModels } from "../providers/provider-account-bindings.js";
+import {
+  requestBoundProviderModels,
+  requestBoundProviderModelsForPlacement,
+} from "../providers/provider-account-bindings.js";
 import type { HostDaemonBridgeLaunch } from "@bb/host-daemon-contract";
 import type { LoggedWorkSessionDeps } from "../../types.js";
 import { ApiError } from "../../errors.js";
@@ -528,11 +531,15 @@ async function resolveExecutionOptions(
   boundThreadId: string | null = null,
 ): Promise<SystemExecutionOptionsResponse> {
   if (query.accountBindingId !== undefined) {
-    if (query.environmentId === undefined || query.providerId === undefined)
+    if (
+      query.providerId === undefined ||
+      (query.environmentId === undefined &&
+        (query.hostId === undefined || query.projectId === undefined))
+    )
       throw new ApiError(
         400,
         "invalid_request",
-        "An account-bound model catalog requires an environment and provider",
+        "An account-bound model catalog requires a provider and an exact environment or project/machine placement",
       );
     await deps.providerRegistry.whenProviderRegistered(query.providerId);
     const provider = deps.providerRegistry.get(query.providerId)?.info;
@@ -546,19 +553,56 @@ async function resolveExecutionOptions(
         "provider_unavailable",
         "The selected account provider is unavailable",
       );
-    const result = await requestBoundProviderModels(deps, {
-      environmentId: query.environmentId,
-      providerId: query.providerId,
-      bindingId: query.accountBindingId,
-      threadId: boundThreadId,
-      ...(query.selectedModel === undefined
-        ? {}
-        : { selectedModel: query.selectedModel }),
-    });
-    const environment = requireEnvironment(deps.db, query.environmentId);
+    const placementHostId =
+      query.environmentId === undefined ? query.hostId : undefined;
+    const placementCwd =
+      placementHostId !== undefined && query.projectId !== undefined
+        ? projectCheckoutPathOnHost(deps, query.projectId, placementHostId)
+        : undefined;
+    if (query.environmentId === undefined && !placementCwd)
+      throw new ApiError(
+        409,
+        "account_binding_placement_unavailable",
+        "The selected account needs a known project workspace on this machine",
+      );
+    const result =
+      query.environmentId !== undefined
+        ? await requestBoundProviderModels(deps, {
+            environmentId: query.environmentId,
+            providerId: query.providerId,
+            bindingId: query.accountBindingId,
+            threadId: boundThreadId,
+            ...(query.selectedModel === undefined
+              ? {}
+              : { selectedModel: query.selectedModel }),
+          })
+        : await requestBoundProviderModelsForPlacement(deps, {
+            hostId: placementHostId!,
+            projectId: query.projectId!,
+            cwd: placementCwd!,
+            providerId: query.providerId,
+            bindingId: query.accountBindingId,
+            ...(query.selectedModel === undefined
+              ? {}
+              : { selectedModel: query.selectedModel }),
+          });
+    if (
+      placementHostId !== undefined &&
+      projectCheckoutPathOnHost(deps, query.projectId!, placementHostId) !==
+        placementCwd
+    )
+      throw new ApiError(
+        409,
+        "account_binding_context_changed",
+        "The selected project workspace changed while loading account models",
+      );
+    const hostId =
+      query.environmentId !== undefined
+        ? requireEnvironment(deps.db, query.environmentId).hostId
+        : placementHostId!;
     return {
       providers: [provider],
-      permissionCeiling: getHostPermissionCeiling(deps, environment.hostId),
+      permissionCeiling: getHostPermissionCeiling(deps, hostId),
       models: result.models,
       selectedOnlyModels: result.selectedOnlyModels,
       modelLoadError: null,

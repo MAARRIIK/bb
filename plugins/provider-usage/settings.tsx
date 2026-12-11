@@ -1,3 +1,5 @@
+import { experimental_useInterfaceLanguage } from "@get-bb/plugin-sdk/app";
+import { UsageLocale, useUsageText } from "./usage-locale.js";
 import {
   useCallback,
   useEffect,
@@ -78,6 +80,7 @@ function usageWindowValue(window: UsageWindow): string {
 }
 
 function UsageWindowRow({ window }: { window: UsageWindow }) {
+  const t = useUsageText();
   const reset = formatReset(window.resetsAt);
   const resetTimestamp = formatUsageResetTimestamp(window.resetsAt);
   return (
@@ -85,7 +88,7 @@ function UsageWindowRow({ window }: { window: UsageWindow }) {
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-xs text-foreground">{window.label}</span>
         <span className="text-right text-xs tabular-nums text-muted-foreground">
-          {formatRemainingUsage(window)} · {usageWindowValue(window)}
+          {t(formatRemainingUsage(window))} · {t(usageWindowValue(window))}
         </span>
       </div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -105,8 +108,8 @@ function UsageWindowRow({ window }: { window: UsageWindow }) {
       )}
       <p className="text-xs text-muted-foreground">
         {window.model === null
-          ? "Shared by all models in this account"
-          : `Model family: ${window.model}`}
+          ? t("Shared by all models in this account")
+          : t(`Model family: ${window.model}`)}
       </p>
     </div>
   );
@@ -140,6 +143,7 @@ function UsageLocationPicker({
   selectedLocationId: string | null;
   onSelectLocation: (locationId: string) => void;
 }) {
+  const t = useUsageText();
   const selectedLocation =
     locations.find((location) => location.id === selectedLocationId) ??
     locations[0];
@@ -152,7 +156,7 @@ function UsageLocationPicker({
           variant="outline"
           size="sm"
           className="max-w-48 gap-1.5"
-          aria-label="Usage source"
+          aria-label={t("Usage source")}
         >
           <Icon
             name={selectedLocation?.kind === "source" ? "Layers" : "Laptop"}
@@ -164,7 +168,7 @@ function UsageLocationPicker({
           <Icon name="ChevronDown" className="size-3.5 shrink-0" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" mobileTitle="Usage source">
+      <DropdownMenuContent align="end" mobileTitle={t("Usage source")}>
         {locations.map((location) => {
           const connected = !location.disabled;
           return (
@@ -201,6 +205,7 @@ function ProviderUsageBlock({
   isError,
   onQuotaRefresh,
 }: ProviderUsageBlockProps) {
+  const t = useUsageText();
   const planLabel = usage?.status === "ok" ? usage.planLabel : null;
   const accountEmail =
     accountLabel ?? (usage?.status === "ok" ? usage.accountEmail : null);
@@ -237,7 +242,7 @@ function ProviderUsageBlock({
             ) : null}
             {refreshError ? (
               <p className="text-xs text-muted-foreground">
-                {refreshError} Showing last update.
+                {refreshError} {t("Showing last update.")}
               </p>
             ) : null}
             <div className="mt-1 text-xs text-muted-foreground">
@@ -262,27 +267,29 @@ function ProviderUsageBlock({
           <span
             title={
               unavailable
-                ? "This account is unavailable."
+                ? t("This account is unavailable.")
                 : account.refreshSupported === true
-                  ? "Refresh this account’s quota."
+                  ? t("Refresh this account’s quota.")
                   : account.refreshSupported === false
-                    ? "This source does not support refreshing quota."
-                    : "Quota refresh availability is unknown."
+                    ? t("This source does not support refreshing quota.")
+                    : t("Quota refresh availability is unknown.")
             }
           >
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              aria-label={`Refresh quota for ${account.accountLabel ?? account.quotaObservation.resource.label}`}
+              aria-label={t(
+                `Refresh quota for ${account.accountLabel ?? account.quotaObservation.resource.label}`,
+              )}
               aria-description={
                 unavailable
-                  ? "This account is unavailable."
+                  ? t("This account is unavailable.")
                   : account.refreshSupported === true
-                    ? "Refresh this account’s quota."
+                    ? t("Refresh this account’s quota.")
                     : account.refreshSupported === false
-                      ? "This source does not support refreshing quota."
-                      : "Quota refresh availability is unknown."
+                      ? t("This source does not support refreshing quota.")
+                      : t("Quota refresh availability is unknown.")
               }
               disabled={
                 isLoading ||
@@ -292,7 +299,7 @@ function ProviderUsageBlock({
               }
               onClick={onQuotaRefresh}
             >
-              Refresh quota
+              {t("Refresh quota")}
             </Button>
           </span>
         )}
@@ -301,7 +308,10 @@ function ProviderUsageBlock({
       {showsUsageWindows ? (
         <div className="pl-6">
           {account.quotaObservation ? (
-            <UsageObservationWindows account={account} />
+            <UsageObservationWindows
+              unavailable={unavailable}
+              account={account}
+            />
           ) : (
             <ProviderUsageBody
               config={config}
@@ -369,6 +379,7 @@ function ProviderUsageBody({
   ProviderUsageBlockProps,
   "config" | "usage" | "isLoading" | "isError"
 >) {
+  const t = useUsageText();
   if (isError) {
     return (
       <p className="text-xs text-muted-foreground">
@@ -379,7 +390,7 @@ function ProviderUsageBody({
   if (!usage) {
     return (
       <p className="text-xs text-muted-foreground">
-        {isLoading ? "Loading usage…" : "Usage not provided."}
+        {isLoading ? t("Loading usage…") : t("Usage not provided.")}
       </p>
     );
   }
@@ -388,7 +399,7 @@ function ProviderUsageBody({
       if (usage.windows.length === 0) {
         return (
           <p className="text-xs text-muted-foreground">
-            No usage limits reported for this plan.
+            {t("No usage limits reported for this plan.")}
           </p>
         );
       }
@@ -402,7 +413,7 @@ function ProviderUsageBody({
     case "not_installed":
       return (
         <p className="text-xs text-muted-foreground">
-          Not installed on this machine.
+          {t("Not installed on this machine.")}
         </p>
       );
     case "unauthenticated":
@@ -437,6 +448,7 @@ export function UsageSettingsContent({
   onRefresh: () => void;
   onQuotaRefresh?: (target: QuotaRefreshTarget) => void;
 }) {
+  const t = useUsageText();
   const selected = selectUsageMachine(machines, selectedId, null);
   const groups = new Map<string, UsageProvider[]>();
   for (const provider of selected?.providers ?? []) {
@@ -475,11 +487,11 @@ export function UsageSettingsContent({
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-1.5">
             <h2 className="min-w-0 text-sm font-semibold text-foreground">
-              Usage limits
+              {t("Usage limits")}
             </h2>
           </div>
           <p className="mt-0.5 text-xs leading-snug text-subtle-foreground/75">
-            Your provider subscription usage.
+            {t("Your provider subscription usage.")}
           </p>
         </div>
         <div className="shrink-0 self-start">
@@ -501,7 +513,7 @@ export function UsageSettingsContent({
                 selected?.providers.some(
                   (account) => account.quotaObservation !== undefined,
                 )
-                  ? "Choose an account to refresh quota."
+                  ? t("Choose an account to refresh quota.")
                   : undefined
               }
             >
@@ -519,18 +531,18 @@ export function UsageSettingsContent({
                   selected?.providers.some(
                     (account) => account.quotaObservation !== undefined,
                   )
-                    ? "Choose an account to refresh quota."
+                    ? t("Choose an account to refresh quota.")
                     : undefined
                 }
                 onClick={onRefresh}
                 aria-label={
                   loading
-                    ? "Reloading usage data"
+                    ? t("Reloading usage data")
                     : selected?.providers.some(
                           (account) => account.quotaObservation !== undefined,
                         )
-                      ? "Choose an account to refresh quota"
-                      : "Reload usage data"
+                      ? t("Choose an account to refresh quota")
+                      : t("Reload usage data")
                 }
               >
                 <Icon
@@ -657,6 +669,7 @@ export async function refreshQuotaAccount(
 }
 
 export function UsageSettings() {
+  const language = experimental_useInterfaceLanguage();
   const rpc = useRpc<typeof providerUsageRpcContract>();
   const [machines, setMachines] = useState<UsageMachine[]>([]);
   const machinesRef = useRef<UsageMachine[]>([]);
@@ -714,30 +727,32 @@ export function UsageSettings() {
     };
   }, [rpc, selectedId, refresh, publishMachines]);
   return (
-    <UsageSettingsContent
-      machines={machines}
-      selectedId={selectedId}
-      loading={loading}
-      error={error}
-      onSelect={setSelectedId}
-      onRefresh={() => setRefresh((value) => value + 1)}
-      onQuotaRefresh={(selected) => {
-        const publication = ++publicationRef.current;
-        setLoading(true);
-        void refreshQuotaAccount(
-          (input) => rpc.call("getUsage", input),
-          selected,
-          {
-            disposed: () =>
-              !active.current || publicationRef.current !== publication,
-            currentMachines: () => machinesRef.current,
-            setMachines: publishMachines,
-          },
-        ).finally(() => {
-          if (active.current && publicationRef.current === publication)
-            setLoading(false);
-        });
-      }}
-    />
+    <UsageLocale language={language}>
+      <UsageSettingsContent
+        machines={machines}
+        selectedId={selectedId}
+        loading={loading}
+        error={error}
+        onSelect={setSelectedId}
+        onRefresh={() => setRefresh((value) => value + 1)}
+        onQuotaRefresh={(selected) => {
+          const publication = ++publicationRef.current;
+          setLoading(true);
+          void refreshQuotaAccount(
+            (input) => rpc.call("getUsage", input),
+            selected,
+            {
+              disposed: () =>
+                !active.current || publicationRef.current !== publication,
+              currentMachines: () => machinesRef.current,
+              setMachines: publishMachines,
+            },
+          ).finally(() => {
+            if (active.current && publicationRef.current === publication)
+              setLoading(false);
+          });
+        }}
+      />
+    </UsageLocale>
   );
 }

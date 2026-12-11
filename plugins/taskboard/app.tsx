@@ -23,7 +23,7 @@ import {
   useBbContext,
   useBbNavigate,
   useComposer,
-  useComposerView,
+  experimental_useAppPanel,
   useRealtime,
   useRealtimeConnectionState,
   useRpc,
@@ -32,8 +32,8 @@ import {
   type PluginNewThreadPanelProps,
   type PluginPendingInteractionProps,
   type PluginComposerMention,
-  type PluginThreadHeaderActionProps,
-  type PluginThreadPanelProps
+  type ExperimentalThreadHeaderRowProps,
+  type ExperimentalThreadActionTabProps
 } from '@get-bb/plugin-sdk/app';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -1614,7 +1614,6 @@ function DirectCreateIssueAction({
 }
 
 function ComposerCreateIssueAction() {
-  const view = useComposerView();
   const composer = useComposer();
   const { projectId: contextProjectId } = useBbContext();
   const [capturedPrompt, setCapturedPrompt] = useState<string | null>(null);
@@ -1622,12 +1621,12 @@ function ComposerCreateIssueAction() {
   const [attachmentWarning, setAttachmentWarning] = useState<string | undefined>();
   const [capturing, setCapturing] = useState(false);
   const projectId =
-    view.scope.kind === 'new-thread'
-      ? (view.scope.projectId ?? contextProjectId)
+    composer.scope.kind === 'new-thread'
+      ? (composer.scope.projectId ?? contextProjectId)
       : contextProjectId;
   const currentProjectRef = useRef(projectId);
   currentProjectRef.current = projectId;
-  const hasPrompt = view.draft.text.trim().length > 0 || view.draft.attachmentCount > 0;
+  const hasPrompt = composer.text.trim().length > 0 || composer.attachmentCount > 0;
   const guidance = !projectId
     ? 'Choose a project to create an issue'
     : !hasPrompt
@@ -1647,7 +1646,7 @@ function ComposerCreateIssueAction() {
                 className="size-7 bg-transparent text-foreground hover:bg-state-hover"
                 aria-label="Create Taskboard issue"
                 data-taskboard-create-button
-                disabled={!projectId || !hasPrompt || view.run.isSubmitting || capturing}
+                disabled={!projectId || !hasPrompt || composer.isSubmitting || capturing}
                 onMouseDown={event => event.preventDefault()}
                 onClick={async () => {
                   if (!projectId) {
@@ -1661,15 +1660,15 @@ function ComposerCreateIssueAction() {
                     composer.focus();
                     return;
                   }
-                  const prompt = view.draft.text;
+                  const prompt = composer.text;
                   setCapturing(true);
                   setCapturedImages([]); setAttachmentWarning(undefined);
                   try {
                     const captured = await clipboardTicketImages();
                     setCapturedImages(captured);
-                    if (view.draft.attachmentCount > captured.length) setAttachmentWarning('BB cannot expose existing composer attachments here. Paste any missing images into this ticket.');
+                    if (composer.attachmentCount > captured.length) setAttachmentWarning('BB cannot expose existing composer attachments here. Paste any missing images into this ticket.');
                   } catch {
-                    if (view.draft.attachmentCount > 0) setAttachmentWarning('Could not read clipboard images. Paste the composer images into this ticket.');
+                    if (composer.attachmentCount > 0) setAttachmentWarning('Could not read clipboard images. Paste the composer images into this ticket.');
                   } finally {
                     if (currentProjectRef.current === projectId) setCapturedPrompt(prompt);
                     setCapturing(false);
@@ -1694,7 +1693,7 @@ function ComposerCreateIssueAction() {
             initialImages={capturedImages}
             attachmentWarning={attachmentWarning}
             onCreated={result => {
-              composer.insertMention(result.mention);
+              composer.insert(result.mention, { at: 'end', block: true });
               composer.focus();
             }}
           />
@@ -4872,7 +4871,7 @@ function TrackerList({
 
   const content = (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="tb-frame flex h-full min-h-0 w-full flex-col overflow-hidden">
+      <div className="tb-frame @container flex h-full min-h-0 w-full flex-col overflow-hidden">
         <TrackerFilterBar
           presets={projectId === null ? null : presetState.presets}
           presetsError={presetState.error}
@@ -4964,7 +4963,7 @@ function TrackerList({
                   : 'No work items available'
                 : `${visibleItems.length} ${visibleItems.length === 1 ? 'work item' : 'work items'} shown`}
         </p>
-        <div className="min-h-0 flex-1 overflow-y-auto @container">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           {items === undefined || !boardSettingsReady ? (
             <ListMeasure>
               <LoadingRows />
@@ -7113,8 +7112,8 @@ function ManageView({
   }, [loadRevision, projectId, rpc]);
 
   return (
-    <div className="h-full overflow-y-auto p-3 @container">
-      <div className="mx-auto w-full max-w-4xl space-y-4 pb-8">
+    <div className="h-full overflow-y-auto p-3">
+      <div className="@container mx-auto w-full max-w-4xl space-y-4 pb-8">
         <header className="tb-manage-hero flex flex-col gap-3 rounded-lg border px-4 py-4 @lg:flex-row @lg:items-end @lg:justify-between @lg:px-5">
           <div className="space-y-1">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -7661,7 +7660,7 @@ function TaskboardRightPanel({
         return;
       }
       setComposerAnnouncement(`Added ${safeMention.label} to chat`);
-      composer.insertMention(safeMention);
+      composer.insert(safeMention, { at: 'end', block: true });
       composer.focus();
       toast.success(`Added ${safeMention.label} to chat`);
     },
@@ -7888,7 +7887,7 @@ function TaskboardRightPanel({
   );
 }
 
-function TaskboardThreadPanel({ threadId }: PluginThreadPanelProps) {
+function TaskboardThreadPanel({ threadId }: ExperimentalThreadActionTabProps) {
   const rpc = useRpc<TaskboardRpcContract>();
   const { projectId: contextProjectId, threadId: contextThreadId } =
     useBbContext();
@@ -7925,14 +7924,14 @@ function TaskboardNewThreadPanel({ projectId }: PluginNewThreadPanelProps) {
 
 function TaskboardThreadHeaderAction({
   threadId
-}: PluginThreadHeaderActionProps) {
+}: ExperimentalThreadHeaderRowProps) {
   const { values } = useSettings();
-  const { openThreadPanel } = useBbNavigate();
+  const panel = experimental_useAppPanel();
   const autoOpenedThreadRef = useRef<string | null>(null);
   const openTaskboard = useCallback(
     (showError: boolean) => {
-      const opened = openThreadPanel({
-        actionId: THREAD_PANEL_ACTION_ID,
+      const opened = panel.openTab({
+        tab: { id: THREAD_PANEL_ACTION_ID, context: { kind: 'thread' }, availability: 'action' },
         title: 'Taskboard'
       });
       if (!opened && showError) {
@@ -7940,7 +7939,7 @@ function TaskboardThreadHeaderAction({
       }
       return opened;
     },
-    [openThreadPanel]
+    [panel]
   );
 
   useEffect(() => {
@@ -8264,13 +8263,16 @@ function TaskboardSettingsInfo() {
   );
 }
 
+function FactoryThreadProgressRow({ threadId }: ExperimentalThreadHeaderRowProps) {
+  return <FactoryThreadProgress threadId={threadId} />;
+}
+
 export default definePluginApp(app => {
   registerPreparationApp(app);
   app.slots.messageDirective({ id: 'taskboard-result', component: TaskboardResultDirective });
-  app.slots.experimental_threadHeaderAction({
+  app.slots.experimental_threadHeaderRow({
     id: 'taskboard-live-progress',
-    title: 'Task progress',
-    component: FactoryThreadProgress
+    component: FactoryThreadProgressRow
   });
   app.composer.customize({
     id: 'create-taskboard-issue',
@@ -8279,7 +8281,9 @@ export default definePluginApp(app => {
       { id: 'create-issue', component: ComposerCreateIssueAction }
     ]
   });
-  app.slots.threadPanelAction({
+  app.slots.experimental_tab({
+    context: { kind: 'thread' },
+    availability: 'action',
     id: THREAD_PANEL_ACTION_ID,
     title: 'Taskboard',
     icon: 'Target',
@@ -8293,9 +8297,8 @@ export default definePluginApp(app => {
     component: TaskboardNewThreadPanel,
     layout: 'flush'
   });
-  app.slots.experimental_threadHeaderAction({
+  app.slots.experimental_threadHeaderRow({
     id: 'open-taskboard-panel',
-    title: 'Taskboard',
     component: TaskboardThreadHeaderAction
   });
   app.slots.navPanel({

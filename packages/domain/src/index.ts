@@ -1,6 +1,9 @@
 export * from "./context-snapshot.js";
+export * from "./web-connections.js";
 export * from "./agent-team.js";
 export * from "./agent-team-controller-compiler.js";
+export * from "./agent-team-controller-regions.js";
+export * from "./agent-team-workspace.js";
 export * from "./agent-team-chat.js";
 export * from "./provider-account-binding.js";
 export * from "./active-thinking.js";
@@ -88,3 +91,10 @@ export * from "./environment-removal.js";
 
 export const ARCHIVE_UNDO_GRACE_MS = 30_000;
 export * from "./bundled-personal-profile.js";
+
+export * from "./agent-team-activity.js";
+export * from "./quota.js";
+
+export * from "./quota-reset.js";
+
+export * from "./quota-reset-native.js";

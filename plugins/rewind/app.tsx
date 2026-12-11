@@ -36,24 +36,23 @@ function excerpt(text: string): string | null {
 }
 
 export default definePluginApp((app) => {
-  app.slots.threadPanelAction({
+  app.slots.experimental_tab({
+    context: { kind: "thread" },
+    availability: "action",
     id: PANEL_ACTION_ID,
     title: "Checkpoints",
     icon: "RotateCcw",
     component: CheckpointsPanel,
     layout: "padded",
-    run: ({ openPanel }) => {
-      openPanel({ title: "Checkpoints" });
-    },
   });
 
   app.slots.messageAction({
     id: "rewind-to-here",
     title: "Rewind to here",
     icon: "RotateCcw",
-    run: ({ message, openPanel }) => {
-      const opened = openPanel({
-        actionId: PANEL_ACTION_ID,
+    run: ({ message, panel }) => {
+      const opened = panel.openTab({
+        tab: { id: PANEL_ACTION_ID, context: { kind: "thread" }, availability: "action" },
         title: message.role === "user" ? "Rewind: before message" : "Rewind: after reply",
         params: {
           focus: {
@@ -68,9 +67,8 @@ export default definePluginApp((app) => {
     },
   });
 
-  app.slots.experimental_threadHeaderAction({
+  app.slots.experimental_threadHeaderRow({
     id: "checkpoints",
-    title: "Rewind checkpoints",
     component: HeaderButton,
   });
 
@@ -88,8 +86,8 @@ export default definePluginApp((app) => {
     id: "open-checkpoints",
     title: "Rewind: open checkpoints",
     isAvailable: ({ threadId }) => threadId !== null,
-    run: ({ openPanel }) => {
-      if (!openPanel({ actionId: PANEL_ACTION_ID, title: "Checkpoints" })) toast.error("Open a thread first.");
+    run: ({ panel }) => {
+      if (!panel.openTab({ tab: { id: PANEL_ACTION_ID, context: { kind: "thread" }, availability: "action" }, title: "Checkpoints" })) toast.error("Open a thread first.");
     },
   });
 

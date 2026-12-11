@@ -18,6 +18,7 @@ export interface ThreadCreateServiceRequestInput {
   clientMutationId?: string;
   clientMessageId?: string;
   accountBindingId?: CreateThreadRequest["accountBindingId"];
+  expectedProjectTeam?: CreateThreadRequest["expectedProjectTeam"];
   environment: CreateThreadEnvironmentArgs;
   executionInputSources?: CreateThreadRequest["executionInputSources"];
   /**

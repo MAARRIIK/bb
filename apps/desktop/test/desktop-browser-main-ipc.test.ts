@@ -189,6 +189,7 @@ class RecordingDesktopBrowserViewManager implements DesktopBrowserViewManager {
   prepareWindowReload(): void {}
 
   destroyAll(): void {}
+  async closeWebProfileTabs():Promise<void>{}
 
   detach(args: DetachCall): void {
     this.detachCalls.push(args);

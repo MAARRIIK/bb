@@ -6,10 +6,19 @@ import {
   makeThreadResponse,
 } from "@get-bb/plugin-sdk/testing";
 import plugin from "../server.js";
+import { experimental_createBridgeJsonRpcTestHarness as createBridgeHarness } from "@get-bb/plugin-sdk/provider-bridge/testing";
+import { handleLine } from "./bridge.js";
 import { hostActionInputSchema, webReplySchema } from "./vocabulary.js";
 
 const hosts: ReturnType<typeof createFakePluginHost>[] = [];
 const threadId = "thr_deepseek";
+const profileId = "33333333-3333-4333-8333-333333333330";
+const profileRef = {
+  profileId,
+  storageGeneration: "33333333-3333-4333-8333-333333333331",
+  sessionGeneration: 1,
+  sessionId: "33333333-3333-4333-8333-333333333332",
+};
 const turnKey = "12345678-1234-4234-8234-123456789abc";
 const write = {
   id: "write-1",
@@ -74,6 +83,28 @@ async function setup(
       return { id: input.action.id, output: "executed", exitCode: 0 };
     },
     sdk: {
+      experimental_webConnections: {
+        list: async () => ({
+          profiles: [
+            {
+              id: profileId,
+              hostId: "host-workspace",
+              providerId: "deepseek-web",
+              label: "Account A",
+              revision: 1,
+              storageGeneration: profileRef.storageGeneration,
+              sessionGeneration: 1,
+              sessionId: profileRef.sessionId,
+              state: "unverified",
+              target: null,
+              expiresAt: null,
+              pendingStorageGeneration: null,
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        }),
+      },
       threads: {
         get: async () =>
           makeThreadResponse({
@@ -254,6 +285,7 @@ async function connect(
   connectThreadId = threadId,
 ) {
   return host.harness.callRpc("connect", {
+    profileId,
     threadId: connectThreadId,
     target: frozenTarget,
   });
@@ -289,6 +321,7 @@ describe("DeepSeek Web server policy", () => {
           threadId,
           url: "https://chat.deepseek.com",
           presentation: "reveal",
+          webProfileId: profileId,
         },
       ],
     ]);
@@ -433,7 +466,7 @@ describe("DeepSeek Web server policy", () => {
           return { tab: { tabId: "tab-cancelled" } };
         },
       );
-      const input = { threadId, target: frozenTarget };
+      const input = { threadId, target: frozenTarget, profileId };
       await expect(
         host.harness.callRpc(operation, input, { signal: controller.signal }),
       ).rejects.toThrow(/aborted/i);
@@ -510,6 +543,7 @@ describe("DeepSeek Web server policy", () => {
           threadId,
           url: "https://chat.deepseek.com",
           presentation: "reveal",
+          webProfileId: profileId,
         },
       ],
     ]);
@@ -1450,7 +1484,7 @@ describe("MW2A frozen v2 manual routes", () => {
     expect(await host.bb.storage.kv.get(bindingKey)).toBeUndefined();
     const route = await connect(host);
     expect(route).toMatchObject({
-      version: 2,
+      version: 3,
       providerId: "deepseek-web",
       routeBindingId: expect.any(String),
       ...frozenTarget,
@@ -1470,6 +1504,7 @@ describe("MW2A frozen v2 manual routes", () => {
           threadId,
           url: "https://chat.deepseek.com",
           presentation: "reveal",
+          webProfileId: profileId,
         },
       ],
     ]);
@@ -1480,6 +1515,7 @@ describe("MW2A frozen v2 manual routes", () => {
       const host = await setup();
       await expect(
         host.harness.callRpc("connect", {
+          profileId,
           threadId,
           target: { ...frozenTarget, [field]: "different" },
         }),
@@ -1506,7 +1542,11 @@ describe("MW2A frozen v2 manual routes", () => {
       }),
     );
     await expect(
-      host.harness.callRpc("connect", { threadId, target: frozenTarget }),
+      host.harness.callRpc("connect", {
+        profileId,
+        threadId,
+        target: frozenTarget,
+      }),
     ).rejects.toThrow(/generation|unavailable/i);
     expect(
       host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
@@ -1520,7 +1560,7 @@ describe("MW2A frozen v2 manual routes", () => {
       await expect(
         host.harness.callRpc(
           "connect",
-          { threadId, target: frozenTarget },
+          { profileId, threadId, target: frozenTarget },
           { experimental_caller: { kind: "plugin", pluginId } },
         ),
       ).rejects.toThrow(/explicit client/i);
@@ -1548,6 +1588,8 @@ describe("MW2A frozen v2 manual routes", () => {
           frozenTarget.instanceId,
           "--generation",
           frozenTarget.generation,
+          "--profile",
+          profileId,
         ],
         { experimental_caller },
       );
@@ -1570,12 +1612,14 @@ describe("MW2A frozen v2 manual routes", () => {
         frozenTarget.instanceId,
         "--generation",
         frozenTarget.generation,
+        "--profile",
+        profileId,
       ],
       { experimental_caller: { kind: "client" } },
     );
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
-      version: 2,
+      version: 3,
       providerId: "deepseek-web",
       ...frozenTarget,
     });
@@ -1588,6 +1632,7 @@ describe("MW2A frozen v2 manual routes", () => {
           threadId,
           url: "https://chat.deepseek.com",
           presentation: "reveal",
+          webProfileId: profileId,
         },
       ],
     ]);
@@ -1620,35 +1665,14 @@ describe("MW2A frozen v2 manual routes", () => {
       host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
     ).toEqual([]);
   });
-  it("migrates only an explicit original-target legacy reconnect, preserving the owned tab and conversation", async () => {
-    const host = await setup();
-    const legacy = await seedLegacy(host);
-    const nextSession = randomUUID();
-    host.harness.sdk.stub(
-      "plugins.callRpc",
-      async (input: { method: string; input: unknown }) => {
-        if (input.method === "close") return { state: "closed" };
-        if (input.method === "open")
-          return browserOpenReply(nextSession, input.input);
-        throw new Error("Unexpected browser action during migration");
-      },
-    );
-    const result = await connect(host);
-    expect(result).toMatchObject({
-      version: 2,
-      providerId: "deepseek-web",
-      routeBindingId: expect.any(String),
-      sessionId: nextSession,
-      ...frozenTarget,
-      tabId: legacy.tabId,
-      conversationUrl: legacy.conversationUrl,
-    });
-    expect(await host.bb.storage.kv.get(bindingKey)).toEqual(result);
+  it("preserves a shared legacy route and requires explicit disconnection before private reconnect", async () => {
+    const host = await setup(),
+      legacy = await seedLegacy(host);
+    await expect(connect(host)).rejects.toThrow(/shared-session.*preserved/i);
+    expect(await host.bb.storage.kv.get(bindingKey)).toEqual(legacy);
+    expect(host.harness.sdk.callsTo("plugins.callRpc")).toEqual([]);
     expect(
       host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
-    ).toEqual([]);
-    expect(
-      host.harness.sdk.callsTo("experimental_desktopBrowsers.closeTab"),
     ).toEqual([]);
   });
   it("does not migrate a legacy tab showing another conversation or silently replace it", async () => {
@@ -1669,7 +1693,7 @@ describe("MW2A frozen v2 manual routes", () => {
         ],
       }),
     );
-    await expect(connect(host)).rejects.toThrow(/original.*conversation/i);
+    await expect(connect(host)).rejects.toThrow(/shared-session.*preserved/i);
     expect(await host.bb.storage.kv.get(bindingKey)).toEqual(legacy);
     expect(host.harness.sdk.callsTo("plugins.callRpc")).toEqual([]);
     expect(
@@ -1745,7 +1769,7 @@ describe("MW2A frozen v2 manual routes", () => {
 });
 
 describe("MW2A unsupported v2 records and in-flight context changes", () => {
-  it.each(["version", "providerId", "routeBindingId"])(
+  it.each(["version", "providerId", "routeBindingId", "profile"])(
     "does not synthesize missing v2 %s or reinterpret the record as legacy",
     async (field) => {
       const host = await setup();
@@ -2036,7 +2060,7 @@ describe("MW2A connect cancellation during final workspace validation", () => {
       const outcome = host.harness
         .callRpc(
           "connect",
-          { threadId, target: frozenTarget },
+          { profileId, threadId, target: frozenTarget },
           { signal: controller.signal },
         )
         .then(
@@ -2202,7 +2226,7 @@ describe("MW2A admitted session cleanup before binding publication", () => {
       const outcome = host.harness
         .callRpc(
           "connect",
-          { threadId, target: frozenTarget },
+          { profileId, threadId, target: frozenTarget },
           { signal: controller.signal },
         )
         .then(
@@ -2679,5 +2703,492 @@ describe("DeepSeek Web exchange browser session preflight", () => {
     expect(await host.bb.storage.kv.get(exchangeKey(input.text))).toEqual(
       savedBefore,
     );
+  });
+});
+describe("connected WEB provider delivery", () => {
+  async function beginBridge(bridge: ReturnType<typeof createBridgeHarness>) {
+    const options = {
+      model: "website-current",
+      reasoningLevel: "medium",
+      permissionMode: "full",
+      permissionScope: "full",
+      approvalReviewer: null,
+      permissionEscalation: null,
+      instructions: "Follow explicit project rules.",
+      sessionOptions: { "workspace-actions": false },
+    };
+    const start = randomUUID();
+    bridge.sendRequest(start, "thread/start", {
+      threadId,
+      cwd: "/workspace",
+      instructionMode: "append",
+      options,
+      dynamicTools: [
+        {
+          name: "deepseek_web_exchange",
+          description: "exchange",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+    });
+    const response = await bridge.waitForResponse(start);
+    expect(response.error).toBeUndefined();
+    const identity = z
+      .object({ providerThreadId: z.string() })
+      .parse(response.result);
+    const turn = randomUUID();
+    bridge.sendRequest(turn, "turn/start", {
+      threadId,
+      ...identity,
+      options,
+      clientRequestId: "creq_23456789ab",
+      input: [
+        { type: "text", text: "Return a long formatted answer.", mentions: [] },
+      ],
+    });
+    expect((await bridge.waitForResponse(turn)).error).toBeUndefined();
+    const call = z
+      .object({
+        id: z.string(),
+        params: z.object({
+          tool: z.string(),
+          arguments: z.record(z.string(), z.unknown()),
+        }),
+      })
+      .parse(bridge.messages.find((x) => x.method === "item/tool/call"));
+    return { ...identity, call };
+  }
+  function answer(id: string, content: string) {
+    handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          success: true,
+          contentItems: [{ type: "inputText", text: content }],
+        },
+      }),
+    );
+  }
+  function deltas(bridge: ReturnType<typeof createBridgeHarness>) {
+    return bridge.messages
+      .filter((x) => x.method === "thread/delta")
+      .flatMap((x) => {
+        const parsed = z
+          .object({
+            threadId: z.literal(threadId),
+            deltas: z.array(z.object({ kind: z.string() }).passthrough()),
+          })
+          .parse(x.params);
+        return parsed.deltas;
+      });
+  }
+  it("uses the bridge's exact turn identity through tool/service/journal and delivers one formatted answer only to its origin", async () => {
+    const host = await setup();
+    await connect(host);
+    const text =
+      "# Result\n\n" +
+      "Paragraph. ".repeat(6000) +
+      "\n\n```ts\n  const value = 1;\n    value++;\n```";
+    host.setBrowserReply({ kind: "final", text });
+    const bridge = createBridgeHarness(handleLine);
+    let providerThreadId: string | undefined;
+    try {
+      const started = await beginBridge(bridge);
+      providerThreadId = started.providerThreadId;
+      const { call } = started;
+      expect(call.params.arguments).toMatchObject({
+        replyMode: "text",
+        text: expect.stringContaining("Follow explicit project rules."),
+      });
+      const result = z
+        .string()
+        .parse(
+          await host.harness.callAgentTool(
+            call.params.tool,
+            call.params.arguments,
+            { threadId, projectId: "project-test" },
+          ),
+        );
+      answer(call.id, result);
+      expect(
+        deltas(bridge).filter((d) => d.kind === "item.textClose"),
+      ).toMatchObject([{ text }]);
+      expect(
+        deltas(bridge).filter((d) => d.kind === "turn.boundary"),
+      ).toMatchObject([{ status: "completed" }]);
+      const count = bridge.messages.length;
+      answer(call.id, result);
+      expect(bridge.messages).toHaveLength(count);
+      const replay = await host.harness.callRpc("exchange", {
+        threadId,
+        ...call.params.arguments,
+      });
+      expect(JSON.parse(result)).toEqual(replay);
+      expect(host.browserRuns()).toBe(1);
+      expect(host.browserScripts()[0]).toContain(
+        "Follow explicit project rules.",
+      );
+      expect(host.browserScripts()[0]).toContain(
+        "Return a long formatted answer.",
+      );
+    } finally {
+      if (providerThreadId) {
+        const id = randomUUID();
+        bridge.sendRequest(id, "thread/stop", {
+          threadId,
+          providerThreadId,
+          intent: "release",
+          activeTurnId: null,
+        });
+        await bridge.waitForResponse(id);
+      }
+      bridge.restore();
+    }
+  });
+  it("awaits exact browser cancellation and ignores the prior tool reply after Stop", async () => {
+    const host = await setup();
+    await connect(host);
+    let finish!: (value: unknown) => void;
+    let entered = false,
+      stops = 0;
+    host.harness.sdk.stub(
+      "plugins.callRpc",
+      async (input: {
+        method: string;
+        pluginId: string;
+        input: unknown;
+        signal?: AbortSignal;
+      }) => {
+        if (input.pluginId === "provider-deepseek-web")
+          return host.harness.callRpc(input.method, input.input, {
+            signal: input.signal,
+          });
+        if (input.method === "list") return host.browserSessions();
+        if (input.method === "run") {
+          entered = true;
+          return new Promise((resolve) => (finish = resolve));
+        }
+        if (input.method === "stop") {
+          stops++;
+          return { state: "stopped" };
+        }
+        throw Error("Unexpected browser operation");
+      },
+    );
+    const bridge = createBridgeHarness(handleLine);
+    const controller = new AbortController();
+    let providerThreadId: string | undefined;
+    try {
+      const started = await beginBridge(bridge);
+      providerThreadId = started.providerThreadId;
+      const pending = host.harness.callAgentTool(
+        started.call.params.tool,
+        started.call.params.arguments,
+        { threadId, projectId: "project-test", signal: controller.signal },
+      );
+      await vi.waitFor(() => expect(entered).toBe(true));
+      const stop = randomUUID();
+      bridge.sendRequest(stop, "thread/stop", {
+        threadId,
+        providerThreadId,
+        intent: "interrupt",
+        activeTurnId: null,
+      });
+      expect((await bridge.waitForResponse(stop)).error).toBeUndefined();
+      controller.abort();
+      await vi.waitFor(() => expect(stops).toBe(1));
+      finish({
+        exitCode: 0,
+        text: JSON.stringify({
+          status: "reply",
+          reply: { kind: "final", text: "LATE PRIVATE ANSWER" },
+          conversationUrl: "https://chat.deepseek.com/a/chat/s/preserved",
+        }),
+      });
+      const receipt = z.string().parse(await pending);
+      expect(JSON.parse(receipt)).toMatchObject({
+        status: "blocked",
+        diagnostic: { code: "cancelled", automaticRetry: false },
+      });
+      const count = bridge.messages.length;
+      answer(started.call.id, receipt);
+      expect(bridge.messages).toHaveLength(count);
+      expect(deltas(bridge).filter((d) => d.kind === "item.textClose")).toEqual(
+        [],
+      );
+      expect(
+        deltas(bridge).filter((d) => d.kind === "turn.boundary"),
+      ).toMatchObject([{ status: "interrupted" }]);
+      expect(
+        await host.harness.callRpc("exchange", {
+          threadId,
+          ...started.call.params.arguments,
+        }),
+      ).toMatchObject({ status: "blocked" });
+      expect(stops).toBe(1);
+    } finally {
+      controller.abort();
+      if (providerThreadId) {
+        const id = randomUUID();
+        bridge.sendRequest(id, "thread/stop", {
+          threadId,
+          providerThreadId,
+          intent: "release",
+          activeTurnId: null,
+        });
+        await bridge.waitForResponse(id);
+      }
+      bridge.restore();
+    }
+  });
+});
+describe("WEB terminal delivery fences", () => {
+  it("withholds and replaces a reply if logout changes the private session during the receipt write", async () => {
+    const host = await setup();
+    await connect(host);
+    const set = host.bb.storage.kv.set.bind(host.bb.storage.kv);
+    const spy = vi
+      .spyOn(host.bb.storage.kv, "set")
+      .mockImplementation(async (key, value) => {
+        await set(key, value);
+        if (
+          key.startsWith("exchanges/") &&
+          z
+            .object({
+              state: z.literal("completed"),
+              output: z.object({ status: z.literal("reply") }),
+            })
+            .safeParse(value).success
+        )
+          host.harness.sdk.stub(
+            "experimental_webConnections.list",
+            async () => ({ profiles: [] }),
+          );
+      });
+    try {
+      const input = { threadId, turnKey, text: "logout during receipt write" };
+      expect(await host.harness.callRpc("exchange", input)).toMatchObject({
+        status: "blocked",
+      });
+      const journal = await host.bb.storage.kv.get(
+        `exchanges/${encodeURIComponent(threadId)}/${turnKey}/${createHash("sha256").update(input.text).digest("hex")}`,
+      );
+      expect(JSON.stringify(journal)).not.toContain("Web result");
+      expect(host.browserRuns()).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  it("replaces a reply receipt with a cancellation tombstone when Stop arrives during the final journal write", async () => {
+    const host = await setup();
+    await connect(host);
+    const controller = new AbortController();
+    const set = host.bb.storage.kv.set.bind(host.bb.storage.kv);
+    const spy = vi
+      .spyOn(host.bb.storage.kv, "set")
+      .mockImplementation(async (key, value) => {
+        await set(key, value);
+        if (
+          key.startsWith("exchanges/") &&
+          z
+            .object({
+              state: z.literal("completed"),
+              output: z.object({ status: z.literal("reply") }),
+            })
+            .safeParse(value).success
+        )
+          controller.abort();
+      });
+    try {
+      const input = { threadId, turnKey, text: "stop during receipt write" };
+      const result = await host.harness.callRpc("exchange", input, {
+        signal: controller.signal,
+      });
+      expect(result).toMatchObject({
+        status: "blocked",
+        diagnostic: { code: "cancelled" },
+      });
+      expect(await host.harness.callRpc("exchange", input)).toEqual(result);
+      const journal = await host.bb.storage.kv.get(
+        `exchanges/${encodeURIComponent(threadId)}/${turnKey}/${createHash("sha256").update(input.text).digest("hex")}`,
+      );
+      expect(JSON.stringify(journal)).not.toContain("Web result");
+      expect(host.browserRuns()).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  it("does not submit when the private generation becomes unavailable during browser preflight", async () => {
+    const host = await setup();
+    await connect(host);
+    host.harness.sdk.stub(
+      "plugins.callRpc",
+      async (input: { method: string }) => {
+        if (input.method === "list") {
+          host.harness.sdk.stub(
+            "experimental_webConnections.list",
+            async () => ({ profiles: [] }),
+          );
+          return host.browserSessions();
+        }
+        throw Error("No browser run allowed");
+      },
+    );
+    const output = await host.harness.callRpc("exchange", {
+      threadId,
+      turnKey,
+      text: "do not send stale private profile",
+    });
+    expect(output).toMatchObject({
+      status: "blocked",
+      reason: expect.stringMatching(/No message was sent/),
+    });
+    expect(host.browserRuns()).toBe(0);
+  });
+  it("does not journal or return a reply when Stop arrives during the final private-profile lookup", async () => {
+    const host = await setup();
+    await connect(host);
+    const snapshot = await host.bb.sdk.experimental_webConnections.list({
+      hostId: frozenTarget.hostId,
+    });
+    let checkingReply = false;
+    let resume!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    host.harness.sdk.stub("experimental_webConnections.list", async () => {
+      if (host.browserRuns() === 1 && !checkingReply) {
+        checkingReply = true;
+        await pending;
+      }
+      return snapshot;
+    });
+    const abort = new AbortController();
+    const input = {
+      threadId,
+      turnKey,
+      text: "stop during final identity lookup",
+    };
+    const result = host.harness.callRpc("exchange", input, {
+      signal: abort.signal,
+    });
+    await vi.waitFor(() => expect(checkingReply).toBe(true));
+    abort.abort();
+    resume();
+    const output = await result;
+    expect(output).toMatchObject({ status: "blocked" });
+    expect(JSON.stringify(output)).not.toContain("Web result");
+    const journal = await host.bb.storage.kv.get(
+      `exchanges/${encodeURIComponent(threadId)}/${turnKey}/${createHash("sha256").update(input.text).digest("hex")}`,
+    );
+    expect(JSON.stringify(journal)).not.toContain("Web result");
+    expect(await host.harness.callRpc("exchange", input)).toMatchObject({
+      status: "blocked",
+    });
+    expect(host.browserRuns()).toBe(1);
+  });
+  it("does not expose raw browser errors in exchange diagnostics or its stored receipt", async () => {
+    const host = await setup();
+    await connect(host);
+    host.harness.sdk.stub(
+      "plugins.callRpc",
+      async (input: { method: string }) => {
+        if (input.method === "list") return host.browserSessions();
+        throw Error(
+          "Cookie: secret-cookie; Authorization: Bearer secret-token /Users/private/account",
+        );
+      },
+    );
+    const input = { threadId, turnKey, text: "private error" };
+    const output = await host.harness.callRpc("exchange", input);
+    expect(output).toMatchObject({
+      status: "blocked",
+      reason: expect.stringMatching(/uncertain/),
+    });
+    expect(JSON.stringify(output)).not.toMatch(
+      /secret-cookie|secret-token|Users\/private/,
+    );
+  });
+});
+describe("private WEB profile fencing", () => {
+  it("withholds a stored receipt after the native profile generation changes", async () => {
+    const host = await setup();
+    await connect(host);
+    const input = {
+      threadId,
+      turnKey,
+      text: "private receipt",
+      replyMode: "text",
+    };
+    await host.harness.callRpc("exchange", input);
+    const count = host.browserRuns();
+    host.harness.sdk.stub("experimental_webConnections.list", async () => ({
+      profiles: [
+        {
+          id: profileId,
+          hostId: "host-workspace",
+          providerId: "deepseek-web",
+          label: "Account A",
+          revision: 2,
+          storageGeneration: profileRef.storageGeneration,
+          sessionGeneration: 2,
+          sessionId: randomUUID(),
+          state: "unverified",
+          target: null,
+          expiresAt: null,
+          pendingStorageGeneration: null,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      ],
+    }));
+    expect(await host.harness.callRpc("exchange", input)).toMatchObject({
+      status: "blocked",
+      reason: expect.stringMatching(/private WEB profile/i),
+    });
+    expect(host.browserRuns()).toBe(count);
+    await expect(connect(host)).rejects.toThrow(
+      /another private profile|session generation/,
+    );
+  });
+  it("does not deliver a late response from the prior profile generation", async () => {
+    const host = await setup();
+    await connect(host);
+    let deliver!: (value: unknown) => void;
+    const response = new Promise((resolve) => (deliver = resolve));
+    const entered = vi.fn();
+    host.harness.sdk.stub(
+      "plugins.callRpc",
+      async (input: { method: string }) => {
+        if (input.method === "list") return host.browserSessions();
+        if (input.method === "run") {
+          entered();
+          return response;
+        }
+        throw Error("Unexpected request");
+      },
+    );
+    const result = host.harness.callRpc("exchange", {
+      threadId,
+      turnKey,
+      text: "late private reply",
+    });
+    await vi.waitFor(() => expect(entered).toHaveBeenCalledOnce());
+    host.harness.sdk.stub("experimental_webConnections.list", async () => ({
+      profiles: [],
+    }));
+    deliver({
+      exitCode: 0,
+      text: JSON.stringify({
+        status: "reply",
+        reply: { kind: "final", text: "old private output" },
+        conversationUrl: "https://chat.deepseek.com/a/chat/s/exact",
+      }),
+    });
+    expect(await result).toMatchObject({
+      status: "blocked",
+      reason: expect.stringMatching(/private WEB profile/),
+    });
   });
 });

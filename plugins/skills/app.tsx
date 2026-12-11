@@ -34,7 +34,7 @@ export default definePluginApp((app) => {
     title: "Skills: show this thread's skills",
     isAvailable: (context) => context.threadId !== null,
     run: (context) => {
-      context.openPanel({ actionId: PANEL_ACTION_ID });
+      context.panel.openTab({ tab: { id: PANEL_ACTION_ID, context: { kind: "thread" }, availability: "action" } });
     },
   });
 });

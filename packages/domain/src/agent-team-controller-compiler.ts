@@ -38,7 +38,7 @@ export function compileAgentTeamControllerVertical(args: {
   const definition = args.definition;
   const ceiling = permissionModeSchema.safeParse(args.requestPermissionCeiling);
   if (!ceiling.success) fail("permission_ceiling");
-  if (!isAgentTeamControllerGraphDefinition(definition))
+  if (!isAgentTeamControllerGraphDefinition(definition) || definition.workspacePolicy !== undefined)
     fail("unsupported_definition");
   const graph = definition.execution.graph;
   const controllers = graph.nodes.filter((node) => node.kind === "controller");
@@ -266,7 +266,7 @@ export function compileAgentTeamControllerReworkVertical(args: {
   requestPermissionCeiling: PermissionMode;
 }) {
   const definition = args.definition;
-  if (!isAgentTeamControllerGraphDefinition(definition))
+  if (!isAgentTeamControllerGraphDefinition(definition) || definition.workspacePolicy !== undefined)
     fail("unsupported_definition");
   const graph = definition.execution.graph;
   const reworks = graph.edges.filter(
@@ -368,7 +368,7 @@ export function compileAgentTeamControllerCyclesVertical(args: {
   const definition = args.definition;
   const ceiling = permissionModeSchema.safeParse(args.requestPermissionCeiling);
   if (!ceiling.success) fail("permission_ceiling");
-  if (!isAgentTeamControllerGraphDefinition(definition))
+  if (!isAgentTeamControllerGraphDefinition(definition) || definition.workspacePolicy !== undefined)
     fail("unsupported_definition");
   const graph = definition.execution.graph;
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
@@ -603,7 +603,7 @@ export function compileAgentTeamControllerFanoutVertical(args: {
   const ceiling = permissionModeSchema.safeParse(args.requestPermissionCeiling);
   if (!ceiling.success) fail("permission_ceiling");
   const definition = args.definition;
-  if (!isAgentTeamControllerGraphDefinition(definition))
+  if (!isAgentTeamControllerGraphDefinition(definition) || definition.workspacePolicy !== undefined)
     fail("unsupported_definition");
   const graph = definition.execution.graph;
   const cap = graph.limits.maxConcurrentStages;

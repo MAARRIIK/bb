@@ -55,6 +55,68 @@ import {
 import { AutomationMetadataItem, automationErrorMessage } from "./metadata";
 import { AutomationActionsMenu } from "./actions-menu";
 
+function AutomationTeamAssignment({
+  execution,
+  pending,
+  onUpdate,
+  team = null,
+}: {
+  execution: Extract<AutomationExecution, { mode: "agent" }>;
+  pending: boolean;
+  onUpdate: (update: AgentExecutionUpdate) => Promise<void>;
+  team?: { teamId: string; revision: number; name: string } | null;
+}) {
+  const [error, setError] = useState("");
+  const value = execution.team
+      ? execution.team.teamId + ":" + execution.team.revision
+      : "",
+    available = team ? team.teamId + ":" + team.revision : "";
+  return (
+    <div className="space-y-1">
+      <label className="text-xs">
+        Назначенная команда
+        <select
+          aria-label="Назначенная команда"
+          className="ml-2 max-w-full rounded border bg-background p-1"
+          value={value}
+          disabled={pending || execution.targetThreadId !== undefined}
+          onChange={(event) => {
+            const selected = event.target.value;
+            void onUpdate({
+              team:
+                selected && team
+                  ? { teamId: team.teamId, revision: team.revision }
+                  : null,
+            }).catch(() => setError("Не удалось сохранить команду"));
+          }}
+        >
+          <option value="">По умолчанию проекта</option>
+          {value && value !== available ? (
+            <option value={value} disabled>
+              Сохранённая команда недоступна или изменена
+            </option>
+          ) : null}
+          {team ? (
+            <option value={available}>
+              {team.name} · r{team.revision}
+            </option>
+          ) : null}
+        </select>
+      </label>
+      <p className="text-xs text-muted-foreground">
+        Фиксируется версия прикреплённой команды проекта. Изменение или удаление
+        даёт явную ошибку, без подмены маршрута. Graph launch остаётся
+        недоступным.
+      </p>
+      {error ? (
+        <p role="alert" className="text-xs">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 interface AutomationRunsViewState {
   runs: readonly AutomationRunResponse[];
   nextCursor: string | null;
@@ -79,6 +141,11 @@ interface AutomationDetailViewProps {
   onDelete: () => void;
   onOpenThread: (threadId: string) => void;
   footer?: ReactNode;
+  assignedTeamOption?: {
+    teamId: string;
+    revision: number;
+    name: string;
+  } | null;
 }
 
 function providerModelValue(
@@ -746,6 +813,7 @@ export function AutomationDetailView({
   onDelete,
   onOpenThread,
   footer,
+  assignedTeamOption,
 }: AutomationDetailViewProps) {
   const oneShotLifecycle = getOneShotLifecycle({
     enabled: automation.enabled,
@@ -871,6 +939,14 @@ export function AutomationDetailView({
             />
           }
         >
+          {execution.mode === "agent" ? (
+            <AutomationTeamAssignment
+              team={assignedTeamOption}
+              execution={execution}
+              pending={actionPending}
+              onUpdate={onUpdateAgent}
+            />
+          ) : null}
           {execution.mode === "agent" ? (
             <AgentAutomationDefinition
               execution={execution}

@@ -66,6 +66,8 @@ import {
 import { usePaneContext } from "./PaneContext";
 import { PaneMaximizeButton } from "./PaneMaximizeButton";
 import { ThreadProviderSwitch } from "./ThreadProviderSwitch";
+import { Popover, PopoverContent, PopoverTrigger } from "@bb/shared-ui/popover";
+import { useInterfaceTranslation } from "@/lib/interface-language";
 
 const THREAD_HEADER_ACTION_BUTTON_CLASS = cn(
   COARSE_POINTER_TOOLBAR_ACTION_BUTTON_CLASS,
@@ -130,6 +132,7 @@ interface ThreadDetailHeaderProps {
   thread: PluginThreadActionTarget;
   threadTitle: string;
   workspaceOpenButton?: ReactNode;
+  workspaceActions?: ReactNode;
 }
 
 export function ThreadDetailHeader({
@@ -143,7 +146,9 @@ export function ThreadDetailHeader({
   threadTitle,
   workspaceOpenButton,
   contextCardButton,
+  workspaceActions,
 }: ThreadDetailHeaderProps) {
+  const { t } = useInterfaceTranslation();
   const isCompactViewport = useIsCompactViewport();
   const threadId = thread.id;
   const headerActions = useThreadHeaderActionEntries(thread);
@@ -294,7 +299,7 @@ export function ThreadDetailHeader({
     </>
   );
 
-  const actions = (
+  const workflowActions = (
     <>
       <div
         className="flex items-center gap-1"
@@ -438,6 +443,33 @@ export function ThreadDetailHeader({
     </>
   );
 
+  const actions = workspaceActions ? (
+    <div className="workspace-thread-actions">
+      {workspaceActions}
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label={t("Thread tools")}
+          >
+            <Icon name="MoreHorizontal" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          className="w-auto max-w-full"
+          mobileTitle={t("Thread tools")}
+        >
+          {workflowActions}
+        </PopoverContent>
+      </Popover>
+    </div>
+  ) : (
+    workflowActions
+  );
+
   return (
     <AppPageHeader
       headerRef={headerRef}
@@ -445,7 +477,10 @@ export function ThreadDetailHeader({
       actions={actions}
       isWindowDragRegion={isTopRow}
       ownsWindowTopLeft={ownsWindowTopLeft}
-      className={beginPaneDrag ? "z-[21]" : undefined}
+      className={cn(
+        beginPaneDrag && "z-[21]",
+        workspaceActions && "workspace-thread-header",
+      )}
     />
   );
 }

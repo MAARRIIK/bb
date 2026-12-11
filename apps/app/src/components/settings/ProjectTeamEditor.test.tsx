@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   makeEnvironment,
   makeHost,
@@ -83,22 +83,127 @@ const team = agentTeamDefinitionSchema.parse({
   ],
   edges: [],
 });
+beforeEach(() => {
+  vi.mocked(sdk.hosts.list).mockResolvedValue([]);
+  vi.mocked(sdk.environments.list).mockResolvedValue([]);
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
-function show(definition = team) {
+function show(
+  definition = team,
+  options: { initialRoleId?: string; createRoleId?: string } = {},
+) {
   const { wrapper } = createQueryClientTestHarness();
   const onClose = vi.fn();
   render(
-    <ProjectTeamEditor team={definition} open session={1} onClose={onClose} />,
+    <ProjectTeamEditor
+      team={definition}
+      open
+      session={1}
+      onClose={onClose}
+      {...options}
+    />,
     {
       wrapper,
     },
   );
   return { onClose };
 }
+
+it("keeps role edits across Settings/Instructions tabs and saves only the selected role with the observed team revision", async () => {
+  vi.mocked(sdk.experimental_agentTeams.save).mockResolvedValue(team);
+  const scroll = vi.fn();
+  const prototype = HTMLElement.prototype;
+  const previous = Object.getOwnPropertyDescriptor(prototype, "scrollIntoView");
+  Object.defineProperty(prototype, "scrollIntoView", {
+    value: scroll,
+    configurable: true,
+  });
+  try {
+    show(team, { initialRoleId: "worker" });
+    const field = await screen.findByLabelText("Role name: Worker");
+    expect(scroll.mock.contexts).not.toContain(
+      field.closest("[data-team-role]"),
+    );
+  } finally {
+    if (previous) Object.defineProperty(prototype, "scrollIntoView", previous);
+    else Reflect.deleteProperty(prototype, "scrollIntoView");
+  }
+  expect(screen.queryByLabelText("Role name: Lead")).toBeNull();
+  expect(screen.queryByLabelText("Team rules")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Role name: Worker"), {
+    target: { value: "Updated worker" },
+  });
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Instructions" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  fireEvent.change(screen.getByLabelText("System prompt"), {
+    target: { value: "Updated prompt" },
+  });
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Settings" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  expect(
+    screen.getByLabelText("Role name: Updated worker").getAttribute("value"),
+  ).toBe("Updated worker");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(sdk.experimental_agentTeams.save).toHaveBeenCalledOnce(),
+  );
+  const request = vi.mocked(sdk.experimental_agentTeams.save).mock.calls[0]![0];
+  expect(request.expectedRevision).toBe(3);
+  expect(request.definition.instructions).toEqual(team.instructions);
+  expect(request.definition.roles.find((role) => role.id === "lead")).toEqual(
+    team.roles[0],
+  );
+  expect(
+    request.definition.roles.find((role) => role.id === "worker"),
+  ).toMatchObject({
+    name: "Updated worker",
+    instructions: {
+      systemPrompt: "Updated prompt",
+      rules: "worker rules",
+      revision: 8,
+    },
+  });
+});
+
+it("keeps role removal explicit until the role dialog is saved", async () => {
+  vi.mocked(sdk.experimental_agentTeams.save).mockResolvedValue(team);
+  show(team, { initialRoleId: "worker" });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Remove role: Worker" }),
+  );
+  expect(sdk.experimental_agentTeams.save).not.toHaveBeenCalled();
+  expect(
+    screen.getByText("The role will be removed when you save."),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(sdk.experimental_agentTeams.save).toHaveBeenCalledOnce(),
+  );
+  expect(
+    vi
+      .mocked(sdk.experimental_agentTeams.save)
+      .mock.calls[0]![0].definition.roles.map((role) => role.id),
+  ).toEqual(["lead"]);
+});
+
+it("does not write a team when the selected immutable role is missing", async () => {
+  show(team, { initialRoleId: "missing" });
+  await screen.findByText(
+    "This role is no longer available. Close this dialog and refresh the team.",
+  );
+  expect(
+    screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+  ).toBe(true);
+  expect(sdk.experimental_agentTeams.save).not.toHaveBeenCalled();
+});
 it("saves with CAS and changes only the edited instruction revisions", async () => {
   vi.mocked(sdk.experimental_agentTeams.save).mockResolvedValue(team);
   const { onClose } = show();
@@ -302,6 +407,92 @@ it("saves edited routing with CAS while preserving other roles and instruction r
     preferCached: false,
   });
 });
+it("keeps inline routing across role tabs and revalidates the binding before saving", async () => {
+  routingFixture();
+  vi.mocked(sdk.experimental_agentTeams.save).mockResolvedValue(team);
+  const { onClose } = show(team, { initialRoleId: "lead" });
+  await screen.findByLabelText("Role name: Lead");
+  expect(screen.queryByRole("button", { name: "Apply to draft" })).toBeNull();
+  await selectRouting(
+    "Workspace for verification",
+    "My machine · Project checkout",
+  );
+  await selectRouting("Role model", "Replacement");
+  await selectRouting("Role reasoning", "High");
+  await selectRouting("Role permissions", "Accept Edits");
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Instructions" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  fireEvent.change(screen.getByLabelText("System prompt"), {
+    target: { value: "Inline prompt" },
+  });
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Settings" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  expect(
+    screen.getByRole("button", { name: "Role model" }).textContent,
+  ).toContain("Replacement");
+  vi.mocked(sdk.providers.accountBindings).mockResolvedValue([]);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "selected account binding is unavailable",
+  );
+  expect(sdk.experimental_agentTeams.save).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  routingFixture();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  const request = vi.mocked(sdk.experimental_agentTeams.save).mock.calls[0]![0];
+  expect(request.expectedRevision).toBe(3);
+  expect(request.definition.roles[1]).toEqual(team.roles[1]);
+  expect(request.definition.roles[0]).toMatchObject({
+    id: "lead",
+    model: "replacement",
+    reasoningLevel: "high",
+    accountBindingId: "account",
+    instructions: {
+      systemPrompt: "Inline prompt",
+      rules: "lead rules",
+      revision: 5,
+    },
+  });
+});
+
+it("creates a role from the inline executor fields with a single team save", async () => {
+  routingFixture();
+  vi.mocked(sdk.experimental_agentTeams.save).mockResolvedValue(team);
+  const { onClose } = show(team, {
+    initialRoleId: "new-role",
+    createRoleId: "new-role",
+  });
+  fireEvent.change(await screen.findByLabelText("Role name: New worker"), {
+    target: { value: "Reviewer" },
+  });
+  await selectRouting(
+    "Workspace for verification",
+    "My machine · Project checkout",
+  );
+  await selectRouting("Role provider", "Codex");
+  await selectRouting("Account binding", "No account binding");
+  await selectRouting("Role model", "Replacement");
+  await selectRouting("Role reasoning", "High");
+  await selectRouting("Role permissions", "Accept Edits");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  const request = vi.mocked(sdk.experimental_agentTeams.save).mock.calls[0]![0];
+  expect(request.expectedRevision).toBe(3);
+  expect(request.definition.roles.slice(0, 2)).toEqual(team.roles);
+  expect(request.definition.roles[2]).toMatchObject({
+    id: "new-role",
+    name: "Reviewer",
+    providerId: "codex",
+    model: "replacement",
+    accountBindingId: null,
+  });
+});
+
 it("rechecks an applied binding on save and preserves the draft after revocation", async () => {
   routingFixture();
   const { onClose } = show();
@@ -556,7 +747,7 @@ it("blocks referenced worker removal until the policy is explicitly cleared", as
   expect(saved.limits).toEqual(team.limits);
   expect(saved.edges).toEqual([]);
 });
-it("preserves graph draft references and disables structure and policy controls", async () => {
+it("allows policy changes but protects connected roles and preserves arrows", async () => {
   vi.mocked(sdk.experimental_agentTeams.save).mockResolvedValue(team);
   const graph = agentTeamDefinitionSchema.parse({
     ...team,
@@ -573,7 +764,7 @@ it("preserves graph draft references and disables structure and policy controls"
   await screen.findByLabelText("Team rules");
   expect(
     screen.getByRole("button", { name: "Add worker" }).hasAttribute("disabled"),
-  ).toBe(true);
+  ).toBe(false);
   expect(
     screen
       .getByRole("button", { name: "Remove worker: Worker" })
@@ -581,7 +772,7 @@ it("preserves graph draft references and disables structure and policy controls"
   ).toBe(true);
   expect(
     screen.getByLabelText("Max tasks per request").matches(":disabled"),
-  ).toBe(true);
+  ).toBe(false);
   fireEvent.change(screen.getByLabelText("Team rules"), {
     target: { value: "New graph rules" },
   });
@@ -659,4 +850,64 @@ it("distinguishes duplicate role names using immutable IDs", async () => {
   expect(
     screen.getByRole("checkbox", { name: "Allow delegation to Same · worker" }),
   ).toBeTruthy();
+});
+
+it("edits a controller graph through labeled controls and saves the exact revision without changing accepted settings", async () => {
+  vi.mocked(sdk.experimental_agentTeams.save).mockResolvedValue(team);
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Create graph" }));
+  expect(screen.getByRole("img", { name: "Graph diagram" })).toBeTruthy();
+  expect(screen.getByLabelText("Node role: control").textContent).toContain(
+    "Lead",
+  );
+  expect(
+    screen.getByText(/accepted requests keep their graph/),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(sdk.experimental_agentTeams.save).toHaveBeenCalledOnce(),
+  );
+  const request = vi.mocked(sdk.experimental_agentTeams.save).mock.calls[0]![0];
+  expect(request.expectedRevision).toBe(3);
+  expect(request.definition).toMatchObject({
+    revision: 4,
+    entryRoleId: "lead",
+    execution: {
+      mode: "graph-v1",
+      graph: {
+        version: 2,
+        entryNodeId: "control",
+        nodes: [
+          { id: "control", roleId: "lead", kind: "controller" },
+          { id: "stage-1", roleId: "worker", kind: "stage" },
+        ],
+        edges: [
+          { id: "dispatch-1", producer: "controller-dispatch" },
+          { id: "success-1", trigger: "success" },
+          { id: "failure-1", trigger: "failure" },
+        ],
+      },
+    },
+  });
+  expect(request.definition.roles).toEqual(team.roles);
+  expect(team).not.toHaveProperty("execution");
+});
+it("keeps an invalid graph local and requires removing references before a node", async () => {
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Create graph" }));
+  expect(
+    screen
+      .getByRole("button", { name: "Remove node · stage-1" })
+      .matches(":disabled"),
+  ).toBe(true);
+  fireEvent.change(screen.getAllByLabelText("To node")[0]!, {
+    target: { value: "control" },
+  });
+  expect(screen.getByRole("alert").textContent).toContain(
+    "references must match",
+  );
+  expect(
+    screen.getByRole("button", { name: "Save" }).matches(":disabled"),
+  ).toBe(true);
+  expect(sdk.experimental_agentTeams.save).not.toHaveBeenCalled();
 });

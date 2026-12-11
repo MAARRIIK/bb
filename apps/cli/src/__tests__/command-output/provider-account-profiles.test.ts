@@ -16,6 +16,38 @@ const scope = ["codex", "--environment", "env", "--json"];
 const metadata = { hostId: "host-original", providerId: "codex", profileId };
 describe("bb provider account profile", () => {
   setupCommandOutputTestEnvironment();
+  it("passes an explicit machine pin to both list and create", async () => {
+    const list = vi.fn(async () => ({
+      hostId: "host",
+      providerId: "codex",
+      profiles: [],
+    }));
+    const create = vi.fn(async () => metadata);
+    stubServerApi({
+      "v1.system.providers.:id.account-profiles.$get": list,
+      "v1.system.providers.:id.account-profiles.$post": create,
+    });
+    for (const operation of ["list", "create"])
+      await runCommand(
+        [
+          ...base,
+          "profile",
+          operation,
+          ...scope,
+          "--expected-host",
+          "host-original",
+        ],
+        register,
+      );
+    expect(list).toHaveBeenCalledWith({
+      param: { id: "codex" },
+      query: { environmentId: "env", expectedHostId: "host-original" },
+    });
+    expect(create).toHaveBeenCalledWith({
+      param: { id: "codex" },
+      json: { environmentId: "env", expectedHostId: "host-original" },
+    });
+  });
   it("lists and creates empty profiles independently without capture", async () => {
     const listed = {
       hostId: metadata.hostId,

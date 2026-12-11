@@ -161,7 +161,7 @@ export function describeQueuedMessageWait(
     return t("Preparing team request");
   if (args.waitingOn?.kind === "team-capacity")
     return t(
-      args.waitingOn.scope === "team"
+      args.waitingOn.scope === "workspace" ? "Workspace is owned by another executor" : args.waitingOn.scope === "team"
         ? "Waiting for team capacity"
         : "Waiting for parent task capacity",
     );

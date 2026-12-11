@@ -5,6 +5,7 @@ import { z } from "zod";
 export const providerProfileSignInAdmissionSchema =
   internalProviderAuthKeeperNativeAdmissionSchema;
 export const providerProfileSignInContextParamsSchema = z.strictObject({
+  operation: z.literal("logout").optional(),
   providerId: z.literal("codex"),
   profileId: providerAccountProfileIdSchema,
 });
@@ -17,6 +18,7 @@ export const providerProfileSignInNativeStateSchema = z.enum([
   "waiting",
   "closing",
   "awaiting_capture",
+  "logged_out",
   "cancelled",
   "expired",
   "failed",
@@ -64,26 +66,45 @@ const view = providerProfileSignInAdmissionSchema
     bridgeEpoch: true,
     profileId: true,
     deadlineAt: true,
+    operation: true,
   })
   .extend({
     reason: providerProfileSignInReasonSchema.optional(),
   });
-export const providerProfileSignInViewSchema = z.discriminatedUnion("state", [
-  view.extend({
-    state: z.enum(["starting", "closing"]),
-    quiescent: z.literal(false),
-  }),
-  view.extend({
-    state: z.literal("waiting"),
-    quiescent: z.literal(false),
-    prompt: providerProfileSignInDevicePromptSchema.optional(),
-  }),
-  view.extend({
-    state: z.enum(["awaiting_capture", "cancelled", "expired", "failed"]),
-    quiescent: z.literal(true),
-  }),
-  view.extend({ state: z.literal("interrupted"), quiescent: z.boolean() }),
-]);
+export const providerProfileSignInViewSchema = z
+  .discriminatedUnion("state", [
+    view.extend({
+      state: z.enum(["starting", "closing"]),
+      quiescent: z.literal(false),
+    }),
+    view.extend({
+      state: z.literal("waiting"),
+      quiescent: z.literal(false),
+      prompt: providerProfileSignInDevicePromptSchema.optional(),
+    }),
+    view.extend({
+      state: z.enum([
+        "awaiting_capture",
+        "logged_out",
+        "cancelled",
+        "expired",
+        "failed",
+      ]),
+      quiescent: z.literal(true),
+    }),
+    view.extend({ state: z.literal("interrupted"), quiescent: z.boolean() }),
+  ])
+  .superRefine((value, context) => {
+    if (
+      (value.state === "logged_out" && value.operation !== "logout") ||
+      (value.operation === "logout" &&
+        (value.state === "waiting" || value.state === "awaiting_capture"))
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Native auth state does not match the admitted operation",
+      });
+  });
 export type ProviderProfileSignInAdmission = z.infer<
   typeof providerProfileSignInAdmissionSchema
 >;

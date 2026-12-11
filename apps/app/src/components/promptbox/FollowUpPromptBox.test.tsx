@@ -326,6 +326,26 @@ function createFollowUpPromptBoxProps(
   };
 }
 
+it("keeps the existing session control once inside the workspace model group and preserves permission locking", () => {
+  const props = createFollowUpPromptBoxProps({ kind: "ready" });
+  render(
+    <FollowUpPromptBox
+      {...props}
+      workspaceLayout
+      sessionOptionsControl={<button type="button">Native account</button>}
+      permissionReadOnly
+    />,
+  );
+  const account = screen.getByRole("button", { name: "Native account" });
+  expect(account.closest("[data-workspace-model-control]")).not.toBeNull();
+  expect(
+    screen.getAllByRole("button", { name: "Native account" }),
+  ).toHaveLength(1);
+  expect(mocks.permissionModePicker).toHaveBeenCalledWith(
+    expect.objectContaining({ iconOnly: true, disabled: true }),
+  );
+});
+
 afterEach(() => {
   cleanup();
   resetPluginSlotStoreForTest();

@@ -129,13 +129,14 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.localStorage.clear();
 });
-function show(accountBindingId: string | null = null) {
+function show(accountBindingId: string | null = null, dialog = false) {
   const { wrapper, queryClient } = createQueryClientTestHarness();
   const onApply = vi.fn();
   const onCancel = vi.fn();
   const onPendingChange = vi.fn();
   render(
     <ProjectTeamRoleRouting
+      dialog={dialog}
       projectId="project"
       roleId={role.id}
       initialRouting={{
@@ -547,4 +548,19 @@ it("requires explicit routing and an explicit account decision for a new worker"
   await waitFor(() =>
     expect(onApply).toHaveBeenCalledWith({ ...change(), roleId: "new-worker" }),
   );
+});
+
+it("uses the only ready checkout for an unbound dialog without applying a change", async () => {
+  const { onApply } = show(null, true);
+  await waitFor(() =>
+    expect(sdk.providers.accountBindings).toHaveBeenCalledWith(
+      expect.objectContaining({ environmentId: "env" }),
+    ),
+  );
+  expect(onApply).not.toHaveBeenCalled();
+});
+it("requires explicit checkout selection for a bound account", async () => {
+  const { queryClient } = show("binding", true);
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expect(sdk.providers.accountBindings).not.toHaveBeenCalled();
 });

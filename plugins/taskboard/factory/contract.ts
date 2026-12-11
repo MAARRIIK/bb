@@ -120,7 +120,7 @@ export const factoryCoordinatorSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('failed'), ...coordinatorIntent, error: z.string() }).strict(),
   z.object({
     status: z.literal('ready'), ...coordinatorIntent, threadId: z.string().min(1),
-    nativeStatus: z.enum(['active', 'error', 'idle', 'starting', 'stopping']).default('starting'),
+    nativeStatus: z.enum(['active', 'error', 'idle', 'pending', 'starting', 'stopping']).default('starting'),
     error: z.string().nullable().default(null)
   }).strict()
 ]);

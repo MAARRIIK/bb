@@ -34,6 +34,7 @@ export type ScopedExecutionInputSources =
   | ExistingThreadExecutionInputSources;
 
 export interface UsePromptModelReasoningOptions {
+  accountSelectionEnabled?: boolean;
   enabled?: boolean;
   environmentId?: string;
   environmentHostId?: string;

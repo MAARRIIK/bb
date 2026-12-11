@@ -130,7 +130,7 @@ export function registerProviderCommands(
     .description("List available models for a provider")
     .option(
       "--account-binding <id>",
-      "Confirm models for this binding; requires provider ID and --environment",
+      "Confirm models for this binding; requires provider ID and --environment or --machine with --project",
     )
     .option(
       "--project <id>",
@@ -152,27 +152,47 @@ export function registerProviderCommands(
               "Cannot combine --project with --environment; the environment already selects its workspace.",
             );
           }
-          let boundScope = null;
-          if (opts.accountBinding !== undefined) {
-            if (providerId === undefined || opts.environment === undefined)
-              throw new Error(
-                "--account-binding requires an explicit provider ID and --environment.",
-              );
-            boundScope = {
-              providerId,
-              environmentId: opts.environment,
-              accountBindingId: opts.accountBinding,
-              ...(opts.selectedModel
-                ? { selectedModel: opts.selectedModel }
-                : {}),
-            };
-          }
+          if (
+            opts.accountBinding !== undefined &&
+            (providerId === undefined ||
+              (opts.environment === undefined &&
+                (opts.project === undefined ||
+                  (opts.machine === undefined && opts.host === undefined))))
+          )
+            throw new Error(
+              "--account-binding requires an explicit provider ID and --environment or --machine with --project.",
+            );
           const serverUrl = getUrl();
           const sdk = createCliBbSdk(serverUrl);
           const routing = await resolveMachineEnvironmentRouting(
             opts,
             serverUrl,
           );
+          let boundScope = null;
+          if (opts.accountBinding !== undefined) {
+            if (providerId === undefined)
+              throw new Error(
+                "An account catalog requires an explicit provider ID.",
+              );
+            const placement =
+              routing.environmentId !== undefined
+                ? { environmentId: routing.environmentId }
+                : routing.hostId !== undefined && opts.project !== undefined
+                  ? { hostId: routing.hostId, projectId: opts.project }
+                  : null;
+            if (placement === null)
+              throw new Error(
+                "An account catalog requires an exact workspace or project/machine placement.",
+              );
+            boundScope = {
+              ...placement,
+              providerId,
+              accountBindingId: opts.accountBinding,
+              ...(opts.selectedModel
+                ? { selectedModel: opts.selectedModel }
+                : {}),
+            };
+          }
           const executionOptions = await sdk.providers.models(
             boundScope ?? {
               ...(routing.environmentId !== undefined ||

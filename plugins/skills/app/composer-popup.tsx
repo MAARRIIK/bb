@@ -7,7 +7,7 @@
  *
  * A button at the top opens the full panel, on the skill being shown if any.
  */
-import { useBbNavigate, useComposer } from "@get-bb/plugin-sdk/app";
+import { experimental_useAppPanel, useComposer } from "@get-bb/plugin-sdk/app";
 import { type MouseEvent, useCallback, useRef } from "react";
 import { toast } from "sonner";
 
@@ -56,7 +56,7 @@ function SkillsPopupContent({ threadId }: { threadId: string }) {
   // Mounted each time the popup opens, so each opening scans again; the
   // button's count follows, through the shared list.
   const { state } = useSkillList(threadId);
-  const navigate = useBbNavigate();
+  const panel = experimental_useAppPanel();
   const composer = useComposer();
 
   // The skill whose detail the popup shows, if any: **Open in panel** opens
@@ -75,20 +75,21 @@ function SkillsPopupContent({ threadId }: { threadId: string }) {
 
   function panelOptions() {
     const skill = selection.current;
-    if (skill === null) return { actionId: PANEL_ACTION_ID };
+    const tab = { id: PANEL_ACTION_ID, context: { kind: "thread" }, availability: "action" } as const;
+    if (skill === null) return { tab };
     const name =
       skill.kind === "reported"
         ? skill.name
         : state.status === "ready"
           ? state.data.skills.find((entry) => entry.id === skill.id)?.name
           : undefined;
-    return { actionId: PANEL_ACTION_ID, title: name === undefined ? "Skills" : `Skills: ${name}`, params: { skill } };
+    return { tab, title: name === undefined ? "Skills" : `Skills: ${name}`, params: { skill } };
   }
 
   function openPanel() {
     const options = panelOptions();
     composer.experimental_closePopup();
-    if (!navigate.openThreadPanel(options)) {
+    if (!panel.openTab(options)) {
       toast.error("This view has no side panel. Open the thread itself to see the Skills panel.");
     }
   }

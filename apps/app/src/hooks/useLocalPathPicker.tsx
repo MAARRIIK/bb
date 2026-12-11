@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { normalizeProjectPathInput, type Host } from "@bb/domain";
 import type { HostPlatform } from "@bb/host-daemon-contract";
 import { useDialogState } from "@bb/shared-ui/use-dialog-state";
@@ -93,6 +93,29 @@ export function useLocalPathPicker({
     hostsQuery.isPending,
   );
   const projectPathDialog = useDialogState<ProjectPathDialogTarget>();
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  const rememberFocus = useCallback(() => {
+    const active = document.activeElement;
+    returnFocusRef.current =
+      active instanceof HTMLElement && active !== document.body ? active : null;
+  }, []);
+  useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = projectPathDialog.isOpen;
+    if (!wasOpen || projectPathDialog.isOpen) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = returnFocusRef.current;
+      if (
+        target?.isConnected &&
+        target.closest('[inert], [aria-hidden="true"]') === null &&
+        (document.activeElement === document.body ||
+          document.activeElement?.closest('[data-state="closed"]'))
+      )
+        target.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [projectPathDialog.isOpen]);
   const closeDialog = projectPathDialog.onClose;
 
   const submitPath = useCallback(
@@ -111,6 +134,7 @@ export function useLocalPathPicker({
     (target: ProjectPathDialogTarget) => {
       const targetHostId = target.kind === "update" ? target.hostId : hostId;
       if (isPending || !targetHostId) return;
+      rememberFocus();
 
       if (
         canUseNativeFolderPicker &&
@@ -144,6 +168,7 @@ export function useLocalPathPicker({
     },
     [
       canUseNativeFolderPicker,
+      rememberFocus,
       clientHostId,
       hostId,
       isPending,
@@ -162,12 +187,13 @@ export function useLocalPathPicker({
   const openPathEntry = useCallback(
     (target: ProjectPathDialogTarget) => {
       if (opensPathEntryDialog) {
+        rememberFocus();
         projectPathDialog.onOpen(target);
         return;
       }
       openPicker(target);
     },
-    [opensPathEntryDialog, openPicker, projectPathDialog],
+    [opensPathEntryDialog, openPicker, projectPathDialog, rememberFocus],
   );
 
   return {

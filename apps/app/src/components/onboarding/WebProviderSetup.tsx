@@ -1,273 +1,711 @@
-import { useEffect, useRef, useState } from "react";
-import type { BbDesktopBrowserTarget } from "@bb/desktop-contract";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Icon } from "@bb/shared-ui/icon";
+import type { WebCatalogResponse } from "@bb/server-contract";
 import { Button } from "@bb/shared-ui/button";
-import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
-import { BrowserTabContent } from "@/components/secondary-panel/BrowserTabContent";
-import { destroyPersistedBrowserView } from "@/components/secondary-panel/browserViewVisibilityCoordinator";
-import { getDesktopBrowserApi } from "@/lib/bb-desktop";
-import { useInterfaceTranslation } from "@/lib/interface-language";
+import { Input } from "@bb/shared-ui/input";
+import { OptionPicker } from "@/components/pickers/OptionPicker";
+import { WorkspaceProviderIcon } from "@/views/WorkspaceProviderIcon";
+import "@/views/workspace.css";
+import {
+  webProviderCatalog,
+  type WebProfile,
+  type WebProviderId,
+} from "@bb/domain";
 import { sdk } from "@/lib/sdk";
-import { WEB_PROVIDER_OPTIONS } from "@/lib/web-provider-options";
-
-type SetupProps = { hostId: string | null; hostConnected: boolean };
-type BrowserWindowOption = {
+import { useResolvedInterfaceLanguage } from "@/lib/interface-language";
+type Target = {
+  hostId: string;
   instanceId: string;
   generation: string;
-  hostId: string;
   label: string;
 };
-type WindowOptions =
-  | { status: "loading" | "error"; instances: readonly BrowserWindowOption[] }
-  | { status: "ready"; instances: readonly BrowserWindowOption[] };
-type SetupView = {
-  tabId: string;
-  ownerId: string;
-  url: string;
-  target: BbDesktopBrowserTarget;
-  browser: NonNullable<ReturnType<typeof getDesktopBrowserApi>>;
-};
-
-type NativeSetupTarget =
-  | ({ status: "ready" } & Pick<SetupView, "browser" | "target" | "ownerId">)
-  | { status: "unavailable" }
-  | { status: "error" };
-
-async function readNativeSetupTarget(): Promise<NativeSetupTarget> {
-  try {
-    const browser = getDesktopBrowserApi();
-    if (browser === null || browser.getTarget === undefined)
-      return { status: "unavailable" };
-    const target = await browser.getTarget();
-    if (target === null) return { status: "unavailable" };
-    return {
-      status: "ready",
-      browser,
-      target,
-      ownerId: "web-setup:" + crypto.randomUUID(),
-    };
-  } catch {
-    return { status: "error" };
-  }
-}
-
-export function WebProviderSetup(props: SetupProps) {
+export function WebProviderSetup(props: {
+  hostId: string | null;
+  hostConnected: boolean;
+  providerId?: WebProviderId;
+  hostControl?: ReactNode;
+  hostLabel?: string;
+}) {
   return (
-    <WebProviderSetupScope
-      key={JSON.stringify([props.hostId, props.hostConnected])}
+    <WebProfileSetup
+      key={props.hostId + ":" + props.hostConnected + ":" + props.providerId}
       {...props}
     />
   );
 }
-
-function WebProviderSetupScope({ hostId, hostConnected }: SetupProps) {
-  const { t } = useInterfaceTranslation();
-  const available = hostId !== null && hostConnected;
-  const [windows, setWindowOptions] = useState<WindowOptions>({
-    status: available ? "loading" : "ready",
-    instances: [],
+function WebProfileSetup({
+  hostId,
+  hostConnected,
+  providerId: fixedProviderId,
+  hostControl,
+  hostLabel,
+}: {
+  providerId?: WebProviderId;
+  hostControl?: ReactNode;
+  hostLabel?: string;
+  hostId: string | null;
+  hostConnected: boolean;
+}) {
+  const ru = useResolvedInterfaceLanguage() === "ru";
+  const [profiles, setProfiles] = useState<WebProfile[]>([]);
+  const [catalog, setCatalog] = useState<WebCatalogResponse>({
+    providers: [...webProviderCatalog],
   });
-  const [retry, setRetry] = useState(0);
-  const [instanceId, setInstanceId] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [view, setView] = useState<SetupView | null>(null);
-  const attempt = useRef({ value: 0 });
-  const active = useRef(false);
+  const [windows, setWindows] = useState<Target[]>([]);
+  const [windowId, setWindowId] = useState("");
+  const [providerId, setProviderId] = useState<WebProviderId>(
+    fixedProviderId ?? "deepseek-web",
+  );
+  const [name, setName] = useState("");
+  const [newProfile, setNewProfile] = useState<WebProfile | null>(null);
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const [logout, setLogout] = useState<{ id: string; revision: number } | null>(
+    null,
+  );
+  const [loaded, setLoaded] = useState(false),
+    [refresh, setRefresh] = useState(0);
+  const alive = useRef(false),
+    pending = useRef(false);
   useEffect(() => {
-    active.current = true;
-    const pending = attempt.current;
+    alive.current = true;
     return () => {
-      active.current = false;
-      pending.value++;
+      alive.current = false;
     };
   }, []);
   useEffect(() => {
-    if (!available) return;
-    let cancelled = false;
-    void sdk.experimental_desktopBrowsers.listInstances({ hostId }).then(
-      (result) => {
-        if (!cancelled)
-          setWindowOptions({
-            status: "ready",
-            instances: result.instances.filter(
-              (instance) => instance.hostId === hostId,
-            ),
-          });
+    let stopped = false;
+    if (hostId === null || !hostConnected) return;
+    void Promise.all([
+      sdk.experimental_webConnections.list({ hostId }),
+      sdk.experimental_desktopBrowsers.listInstances({ hostId }),
+      sdk.experimental_webConnections.catalog(),
+    ]).then(
+      ([data, native, catalog]) => {
+        if (stopped) return;
+        setCatalog(catalog);
+        setProfiles(data.profiles);
+        setWindows(native.instances.filter((x) => x.hostId === hostId));
+        setLoaded(true);
       },
-      () => {
-        if (!cancelled) setWindowOptions({ status: "error", instances: [] });
+      (failure) => {
+        if (!stopped) {
+          setError(
+            failure instanceof Error ? failure.message : String(failure),
+          );
+          setLoaded(true);
+        }
       },
     );
     return () => {
-      cancelled = true;
+      stopped = true;
     };
-  }, [available, hostId, retry]);
-  useEffect(() => {
-    if (view === null) return;
-    return () =>
-      destroyPersistedBrowserView({
-        desktopBrowser: view.browser,
-        tabId: view.tabId,
-      });
-  }, [view]);
-  const close = () => {
-    attempt.current.value++;
-    setBusy(false);
-    setView(null);
-    setError("");
-  };
-  const open = async (url: string) => {
-    const selected = windows.instances.find(
-      (instance) =>
-        instance.instanceId === instanceId && instance.hostId === hostId,
-    );
-    if (!available || !selected || busy || view !== null) return;
-    const ticket = ++attempt.current.value;
+  }, [hostId, hostConnected, refresh]);
+  const perform = async (operation: () => Promise<unknown>) => {
+    if (pending.current) return;
+    pending.current = true;
     setBusy(true);
     setError("");
-    const binding = await readNativeSetupTarget();
-    if (!active.current || ticket !== attempt.current.value) return;
-    if (binding.status === "error") {
-      setError(t("Could not open the selected window."));
-    } else if (binding.status === "unavailable") {
-      setError(t("Open setup in the selected AI IDE window to sign in there."));
-    } else {
-      const { browser, target, ownerId } = binding;
-      if (
-        target.hostId !== selected.hostId ||
-        target.instanceId !== selected.instanceId ||
-        target.generation !== selected.generation
-      ) {
-        setError(
-          t("Open setup in the selected AI IDE window to sign in there."),
-        );
-      } else {
-        setView({ tabId: "browser:" + ownerId, ownerId, url, target, browser });
-      }
+    try {
+      await operation();
+    } catch (failure) {
+      if (alive.current)
+        setError(failure instanceof Error ? failure.message : String(failure));
     }
-    if (active.current && ticket === attempt.current.value) setBusy(false);
+    pending.current = false;
+    if (alive.current) {
+      setBusy(false);
+      setRefresh((x) => x + 1);
+    }
   };
+  const action = (
+    profile: WebProfile,
+    operation: "login" | "finish" | "cancel" | "status" | "logout",
+    revision?: number,
+  ) =>
+    perform(async () => {
+      const selected = windows.find((x) => x.instanceId === windowId);
+      await sdk.experimental_webConnections.action({
+        profileId: profile.id,
+        expectedRevision: revision ?? profile.revision,
+        operation,
+        target: selected
+          ? {
+              hostId: selected.hostId,
+              instanceId: selected.instanceId,
+              generation: selected.generation,
+            }
+          : null,
+      });
+      if (alive.current) setLogout(null);
+    });
+  const enabled = hostId !== null && hostConnected && loaded && !busy;
+  const state = (value: WebProfile["state"]) =>
+    ru
+      ? {
+          "signed-out": "Нет локальной сессии",
+          "manual-login": "Ручной вход открыт",
+          unverified: "Ручной вход завершён; авторизация не подтверждена",
+          cancelled: "Вход отменён",
+          expired: "Сессия входа истекла",
+          "cleanup-required": "Требуется завершить выход",
+        }[value]
+      : value;
+  const profileControls = (profile: WebProfile) =>
+    fixedProviderId ? (
+      <div className="workspace-web-session">
+        {profile.state === "manual-login" ? (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              disabled={!enabled}
+              onClick={() => void action(profile, "finish")}
+            >
+              {ru ? "Я вошёл на сайт" : "Finish manual sign-in"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!enabled}
+              onClick={() => void action(profile, "cancel")}
+            >
+              {ru ? "Отменить" : "Cancel sign-in"}
+            </Button>
+          </div>
+        ) : (
+          <Button
+            type="button"
+            className="workspace-web-connect-primary"
+            disabled={
+              !enabled || !windowId || profile.state === "cleanup-required"
+            }
+            onClick={() => void action(profile, "login")}
+          >
+            <Icon name="ExternalLink" className="size-4" />
+            {ru ? "Открыть вход на сайт" : "Start manual sign-in"}
+          </Button>
+        )}
+        {!windowId ? (
+          <p className="text-sm text-muted-foreground">
+            {ru
+              ? "Выберите окно в «Где открыть вход»."
+              : "Choose a window under Where to sign in."}
+          </p>
+        ) : null}
+        <details className="workspace-web-session-details">
+          <summary>{ru ? "Действия с сессией" : "Session actions"}</summary>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!enabled}
+              onClick={() => void action(profile, "status")}
+            >
+              {ru ? "Проверить сессию" : "Session status"}
+            </Button>
+            {logout?.id === profile.id ? (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!enabled}
+                  onClick={() =>
+                    void action(profile, "logout", logout.revision)
+                  }
+                >
+                  {ru ? "Подтвердить выход" : "Confirm local logout"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setLogout(null)}
+                >
+                  {ru ? "Отмена" : "Cancel"}
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!enabled || profile.target === null}
+                onClick={() =>
+                  setLogout({ id: profile.id, revision: profile.revision })
+                }
+              >
+                {ru ? "Выйти на этой машине" : "Log out local WEB session"}
+              </Button>
+            )}
+          </div>
+        </details>
+      </div>
+    ) : (
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={
+            !enabled ||
+            !windowId ||
+            profile.state === "manual-login" ||
+            profile.state === "cleanup-required"
+          }
+          onClick={() => void action(profile, "login")}
+        >
+          {ru ? "Начать ручной вход" : "Start manual sign-in"}
+        </Button>
+        {profile.state === "manual-login" ? (
+          <>
+            <Button
+              type="button"
+              disabled={!enabled}
+              onClick={() => void action(profile, "finish")}
+            >
+              {ru ? "Завершить ручной вход" : "Finish manual sign-in"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!enabled}
+              onClick={() => void action(profile, "cancel")}
+            >
+              {ru ? "Отменить вход" : "Cancel sign-in"}
+            </Button>
+          </>
+        ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!enabled}
+          onClick={() => void action(profile, "status")}
+        >
+          {ru ? "Статус сессии" : "Session status"}
+        </Button>
+        {logout?.id === profile.id ? (
+          <>
+            <Button
+              type="button"
+              disabled={!enabled}
+              onClick={() => void action(profile, "logout", logout.revision)}
+            >
+              {ru ? "Подтвердить локальный выход" : "Confirm local logout"}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setLogout(null)}
+            >
+              {ru ? "Отмена" : "Cancel"}
+            </Button>
+          </>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!enabled || profile.target === null}
+            onClick={() =>
+              setLogout({ id: profile.id, revision: profile.revision })
+            }
+          >
+            {ru ? "Выйти из локальной WEB-сессии" : "Log out local WEB session"}
+          </Button>
+        )}
+      </div>
+    );
+  if (fixedProviderId) {
+    const active =
+      profiles.find((profile) => profile.id === newProfile?.id) ?? newProfile;
+    const existing = profiles.filter(
+      (profile) =>
+        profile.providerId === fixedProviderId && profile.id !== active?.id,
+    );
+    const provider = catalog.providers.find(
+      (provider) => provider.id === fixedProviderId,
+    );
+    return (
+      <section className="workspace-web-connect" aria-label="WEB">
+        <ol
+          className="workspace-web-connect-steps"
+          aria-label={ru ? "Шаги подключения" : "Connection steps"}
+        >
+          <li data-current={!active}>
+            <span>1</span>
+            {ru ? "Аккаунт" : "Account"}
+          </li>
+          <li data-current={!!active}>
+            <span>2</span>
+            {ru ? "Вход на сайт" : "Website sign-in"}
+          </li>
+        </ol>
+        {provider?.route === "unsupported" ? (
+          <p className="workspace-web-connect-capability">
+            {ru
+              ? "Вход на сайт доступен. Чат с этой моделью в IDE пока не поддерживается."
+              : "Website sign-in is available. Model chat in the IDE is not supported yet."}
+          </p>
+        ) : null}
+        {active ? (
+          <div className="workspace-web-connect-account">
+            <Icon name="Check" className="size-5" />
+            <div>
+              <strong>{active.label}</strong>
+              <p>
+                {ru
+                  ? "Профиль создан. Войдите в аккаунт на сайте."
+                  : "Profile created. Sign in on the website."}
+              </p>
+            </div>
+          </div>
+        ) : null}
+        <form
+          className="workspace-web-connect-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!enabled || hostId === null || !name.trim() || active) return;
+            void perform(async () => {
+              const created = await sdk.experimental_webConnections.create({
+                hostId,
+                providerId: fixedProviderId,
+                label: name.trim(),
+              });
+              if (
+                created.hostId !== hostId ||
+                created.providerId !== fixedProviderId
+              )
+                throw new Error("Account context changed");
+              if (alive.current) {
+                setNewProfile(created);
+                setName("");
+              }
+            });
+          }}
+        >
+          {!active ? (
+            <label className="workspace-web-connect-name">
+              <span>{ru ? "Название аккаунта" : "Account profile name"}</span>
+              <Input
+                value={name}
+                maxLength={100}
+                disabled={!enabled}
+                placeholder={
+                  ru
+                    ? "Например, Личный или Рабочий"
+                    : "For example, Personal or Work"
+                }
+                onChange={(event) => setName(event.target.value)}
+              />
+            </label>
+          ) : null}
+          <details
+            className="workspace-web-connect-target"
+            open={hostId === null || (!!active && !windowId)}
+          >
+            <summary>
+                <Icon name="ComputerTerminal01" className="size-4" />
+              <span>
+                {ru ? "Где открыть вход" : "Where to sign in"}
+                <small>
+                  {windows.find((window) => window.instanceId === windowId)
+                    ?.label ??
+                    hostLabel ??
+                    (ru ? "Выберите машину" : "Choose a machine")}
+                </small>
+              </span>
+              <Icon name="ChevronDown" className="size-4" />
+            </summary>
+            <div className="workspace-web-connect-target-fields">
+              {hostControl}
+              <div className="workspace-web-field">
+                <span>{ru ? "Окно для входа" : "Sign-in window"}</span>
+                <OptionPicker
+                  label={ru ? "Окно AI IDE" : "AI IDE window"}
+                  value={windowId}
+                  disabled={!enabled}
+                  onChange={setWindowId}
+                  className="workspace-form-select"
+                  contentClassName="workspace-form-menu"
+                  options={[
+                    {
+                      value: "",
+                      label: ru
+                        ? "Выберите окно"
+                        : "Choose a window explicitly",
+                    },
+                    ...windows.map((window) => ({
+                      value: window.instanceId,
+                      label: window.label,
+                    })),
+                  ]}
+                />
+              </div>
+            </div>
+          </details>
+          {!hostConnected || hostId === null ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {ru
+                ? "Выберите подключённую машину."
+                : "Choose a connected machine."}
+            </p>
+          ) : !loaded ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {ru ? "Загрузка…" : "Loading…"}
+            </p>
+          ) : null}
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          {!active ? (
+            <Button
+              type="submit"
+              className="workspace-web-connect-primary"
+              disabled={!enabled || !name.trim()}
+            >
+              {ru ? "Продолжить" : "Create private profile"}
+              <Icon name="ArrowRight" className="size-4" />
+            </Button>
+          ) : null}
+        </form>
+        {active ? (
+          <div className="workspace-web-connect-active">
+            {profileControls(active)}
+            <p role="status" className="text-sm text-muted-foreground">
+              {state(active.state)}
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setNewProfile(null)}
+            >
+              {ru ? "Добавить ещё один аккаунт" : "Add another account"}
+            </Button>
+          </div>
+        ) : null}
+        <p className="workspace-web-connect-help">
+          <Icon name="Lock" className="size-4" />
+          <span>
+            {ru
+              ? "Пароль и коды вводятся на сайте. У каждого аккаунта отдельная сессия."
+              : "Enter passwords and codes on the website. Each account has a separate session."}
+          </span>
+        </p>
+        {existing.length > 0 ? (
+          <details className="workspace-web-connect-existing">
+            <summary>
+              {ru ? "Другие аккаунты" : "Other accounts"}
+              <span>{existing.length}</span>
+              <Icon name="ChevronDown" className="size-4" />
+            </summary>
+            <ul>
+              {existing.map((profile) => (
+                <li key={profile.id}>
+                  <strong>{profile.label}</strong>
+                  <p className="text-sm text-muted-foreground">
+                    {state(profile.state)}
+                  </p>
+                  {profileControls(profile)}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="workspace-web-connect-refresh"
+          disabled={busy || !hostConnected}
+          onClick={() => setRefresh((value) => value + 1)}
+        >
+          <Icon name="ArrowReloadHorizontal" className="size-4" />
+          {ru ? "Обновить состояние" : "Refresh WEB"}
+        </Button>
+      </section>
+    );
+  }
   return (
     <section
-      className="space-y-3 border-t border-border pt-5"
-      aria-label={t("WEB (priority for free models)")}
-      onKeyDown={(event) => {
-        if (isNonImeKey(event, "Escape") && (busy || view !== null)) {
-          event.preventDefault();
-          event.stopPropagation();
-          close();
-        }
-      }}
+      className="min-w-0 space-y-4 border-t border-border pt-5"
+      aria-label="WEB"
     >
-      <h3 className="text-sm font-semibold">
-        {t("WEB (priority for free models)")}
-      </h3>
-      <p className="text-sm text-muted-foreground">
-        {t(
-          "Set up website sign-in independently from CLI. Sign in manually in the selected AI IDE window. AI IDE windows share website sessions; access and free quota are not verified.",
-        )}
+      {fixedProviderId ? (
+        <p className="text-sm text-muted-foreground">
+          {catalog.providers.find((provider) => provider.id === fixedProviderId)
+            ?.route === "unsupported"
+            ? ru
+              ? "Вход на сайт доступен. Использование моделей этого сайта в IDE пока не поддерживается."
+              : "Website sign-in is available. Model execution in the IDE is not supported yet."
+            : ru
+              ? "Для этого аккаунта будет создан отдельный профиль браузера."
+              : "A private browser profile will be created for this account."}
+        </p>
+      ) : (
+        <div className="workspace-web-provider-cards">
+          {catalog.providers
+            .filter(
+              (provider) => !fixedProviderId || provider.id === fixedProviderId,
+            )
+            .map((provider) => (
+              <button
+                type="button"
+                key={provider.id}
+                className="workspace-web-provider-card"
+                aria-label={(ru ? "Выбрать " : "Select ") + provider.label}
+                aria-pressed={providerId === provider.id}
+                disabled={busy}
+                onClick={() => setProviderId(provider.id)}
+              >
+                <WorkspaceProviderIcon
+                  providerKind="agent"
+                  provider={{ id: provider.id }}
+                  className="size-6"
+                  aria-hidden="true"
+                />
+                <strong className="text-sm">{provider.label}</strong>
+                <span className="workspace-web-capability">
+                  {provider.route === "unsupported"
+                    ? ru
+                      ? "Только ручной вход"
+                      : "Manual sign-in only"
+                    : provider.route === "blocked"
+                      ? ru
+                        ? "Модели заблокированы"
+                        : "Models blocked"
+                      : ru
+                        ? "Экспериментально"
+                        : "Experimental"}
+                </span>
+                <span
+                  data-web-provider-note=""
+                  className="text-xs text-muted-foreground"
+                >
+                  {provider.route === "blocked"
+                    ? provider.reason
+                    : provider.route === "unsupported"
+                      ? ru
+                        ? "Работа с моделями пока недоступна."
+                        : "Model execution is not available yet."
+                      : ru
+                        ? "Для работы с моделями нужен отдельный профиль DeepSeek."
+                        : "Model execution requires a private DeepSeek profile."}
+                </span>
+              </button>
+            ))}
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">
+        {ru
+          ? "Сессия сайта хранится только на выбранной машине. Пароль, MFA и CAPTCHA вводите вручную. Завершение входа не подтверждает доступ к моделям или остаток квоты."
+          : "Website sessions stay on the selected machine. Enter passwords, MFA and CAPTCHA manually. Finishing sign-in does not verify model access or remaining quota."}
       </p>
-      <select
-        aria-label={t("AI IDE window")}
-        className="w-full rounded-md border bg-background p-2 text-sm"
-        disabled={
-          !available || busy || view !== null || windows.status !== "ready"
-        }
-        value={instanceId}
-        onChange={(event) => setInstanceId(event.target.value)}
-      >
-        <option value="">{t("Choose an AI IDE window")}</option>
-        {windows.instances.map((instance) => (
-          <option key={instance.instanceId} value={instance.instanceId}>
-            {instance.label}
-          </option>
-        ))}
-      </select>
-      {!available ? (
-        <p role="status">{t("Connect the selected computer to set up WEB.")}</p>
-      ) : null}
-      {windows.status === "loading" ? (
-        <p role="status">{t("Loading AI IDE windows…")}</p>
-      ) : null}
-      {available &&
-      windows.status === "ready" &&
-      windows.instances.length === 0 ? (
+      {!hostConnected || hostId === null ? (
         <p role="status">
-          {t("No AI IDE windows are available on this computer.")}
+          {ru
+            ? "Подключите выбранную машину для WEB."
+            : "Connect the chosen host for WEB."}
         </p>
       ) : null}
-      {windows.status === "error" ? (
-        <div role="alert">
-          <p>{t("Could not load AI IDE windows.")}</p>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setWindowOptions({ status: "loading", instances: [] });
-              setRetry((value) => value + 1);
-            }}
-          >
-            {t("Retry")}
-          </Button>
-        </div>
-      ) : null}
-      <div className="grid gap-2 sm:grid-cols-2">
-        {WEB_PROVIDER_OPTIONS.map((provider) => (
-          <Button
-            key={provider.id}
-            type="button"
-            variant="outline"
-            disabled={
-              !available ||
-              busy ||
-              view !== null ||
-              !instanceId ||
-              windows.status !== "ready"
-            }
-            onClick={() => void open(provider.url)}
-          >
-            {provider.label} · {t("Sign in on the website")}
-          </Button>
-        ))}
+      <div className="workspace-web-field">
+        <span>{ru ? "Окно для входа" : "Sign-in window"}</span>
+        <OptionPicker
+          label={ru ? "Окно AI IDE" : "AI IDE window"}
+          value={windowId}
+          disabled={!enabled}
+          onChange={setWindowId}
+          className="workspace-form-select"
+          contentClassName="workspace-form-menu"
+          options={[
+            {
+              value: "",
+              label: ru ? "Выберите окно явно" : "Choose a window explicitly",
+            },
+            ...windows.map((window) => ({
+              value: window.instanceId,
+              label: window.label,
+            })),
+          ]}
+        />
       </div>
+      <form
+        className="workspace-web-profile-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!enabled || hostId === null || !name.trim()) return;
+          void perform(async () => {
+            await sdk.experimental_webConnections.create({
+              hostId,
+              providerId,
+              label: name.trim(),
+            });
+            if (alive.current) setName("");
+          });
+        }}
+      >
+        <div className="workspace-web-field">
+          <span>{ru ? "Провайдер" : "Provider"}</span>
+          <strong className="text-sm font-medium">
+            {webProviderCatalog.find((entry) => entry.id === providerId)?.label}
+          </strong>
+        </div>
+        <label className="block space-y-1 text-sm">
+          <span>{ru ? "Имя профиля аккаунта" : "Account profile name"}</span>
+          <Input
+            value={name}
+            maxLength={100}
+            disabled={!enabled}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={!enabled || !name.trim()}
+        >
+          {ru ? "Создать отдельный профиль" : "Create private profile"}
+        </Button>
+      </form>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={busy || !hostConnected}
+        onClick={() => setRefresh((x) => x + 1)}
+      >
+        {ru ? "Обновить WEB" : "Refresh WEB"}
+      </Button>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="break-words text-sm text-destructive">
           {error}
         </p>
       ) : null}
-      {busy || view !== null ? (
-        <Button type="button" variant="ghost" onClick={close}>
-          {t(busy ? "Cancel web sign-in" : "Finish web sign-in")}
-        </Button>
-      ) : null}
-      {view ? (
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">
-            {t(
-              "Complete CAPTCHA, MFA or email verification yourself. This setup tab is never an agent conversation.",
-            )}
-          </p>
-          <div
-            className="h-[min(32rem,60dvh)] overflow-hidden rounded-lg border"
-            data-web-setup-browser
-          >
-            <BrowserTabContent
-              persistHistory={false}
-              key={view.tabId}
-              tabId={view.tabId}
-              threadId={view.ownerId}
-              initialUrl={view.url}
-              desktopTarget={view.target}
-              addressFocusRequest={null}
-              canShowNativeBrowserView
-              visibilityCoordinator={null}
-              environmentId={null}
-              onUpdate={() => {}}
-              onOpenInNewTab={null}
-            />
-          </div>
-        </div>
-      ) : null}
+      <ul className="space-y-4">
+        {profiles
+          .filter(
+            (profile) =>
+              !fixedProviderId || profile.providerId === fixedProviderId,
+          )
+          .map((profile) => (
+            <li
+              key={profile.id}
+              className="min-w-0 space-y-2 rounded border border-border p-3"
+            >
+              <h4 className="break-words text-sm font-medium">
+                {profile.label} ·{" "}
+                {
+                  webProviderCatalog.find((p) => p.id === profile.providerId)
+                    ?.label
+                }
+              </h4>
+              <p role="status" className="text-sm">
+                {state(profile.state)}
+              </p>
+              {profileControls(profile)}
+            </li>
+          ))}
+      </ul>
     </section>
   );
 }

@@ -55,6 +55,7 @@ const UNPREFIXED_BUNDLED_PLUGIN_IDS = [
   "provider-claude-code",
   "provider-codex",
   "provider-deepseek-web",
+  "provider-openrouter",
   "provider-pi",
   "provider-retry",
   "push-notifications",

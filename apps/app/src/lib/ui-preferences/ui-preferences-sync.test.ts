@@ -381,7 +381,7 @@ describe("ui preferences sync", () => {
     expect(store.get(modeAtom)).toBe("machine");
   });
 
-  it("adopts the server value when the retry also conflicts", async () => {
+  it("restores the server value and reports an unsaved change when both writes conflict", async () => {
     const { modeAtom, store } = startSyncedHarness(
       serverResponse({
         "sidebar.organizationMode": { revision: 1, value: "project" },
@@ -405,7 +405,9 @@ describe("ui preferences sync", () => {
     await waitForUiPreferenceWrites();
     expect(mocks.set).toHaveBeenCalledTimes(2);
     expect(store.get(modeAtom)).toBe("project");
-    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(mocks.toastError).toHaveBeenCalledWith("Couldn’t save UI preference", {
+      description:"Another window changed it repeatedly. The current server value was restored. Try your change again.",
+    });
   });
 
   it("coalesces writes issued while one is in flight and skips reconcile meanwhile", async () => {

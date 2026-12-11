@@ -65,13 +65,15 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
     composerActions: [],
   });
   bb.rpc.register(rpcContract, {
+    profiles:({threadId})=>service.profiles(threadId),
     desktops: ({ threadId }) => service.desktops(threadId),
-    connect: ({ threadId, target }, ctx) =>
+    connect: ({ threadId, target,profileId }, ctx) =>
       service.connect(
         threadId,
         target,
         ctx.experimental_signal,
         ctx.experimental_caller,
+        profileId,
       ),
     status: ({ threadId }, ctx) =>
       service.status(threadId, ctx.experimental_signal),
@@ -206,6 +208,7 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
           summary:
             "Explicitly connect a dedicated DeepSeek tab to a frozen AI IDE window target",
           options: {
+            profile: {type:"string",required:true,description:"Private DeepSeek WEB profile ID from bb web list"},
             thread: threadOption,
             desktop: {
               type: "string",
@@ -237,6 +240,7 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
                   }),
                   ctx.signal ?? new AbortController().signal,
                   ctx.experimental_caller,
+                  input.options.profile,
                 ),
               ),
             };

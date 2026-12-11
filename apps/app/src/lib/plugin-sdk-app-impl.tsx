@@ -6,7 +6,7 @@ import {
   LazyPluginDiff,
   LazyPluginSourceCode,
 } from "@/components/plugin/lazy-plugin-renderers";
-import { ProviderIcon } from "@/components/plugin/ProviderIcon";
+import { WorkspaceAwareProviderIcon as ProviderIcon } from "@/views/WorkspaceProviderIcon";
 import { Icon } from "@bb/shared-ui/icon";
 import type {
   ExperimentalInfoListRowProps,

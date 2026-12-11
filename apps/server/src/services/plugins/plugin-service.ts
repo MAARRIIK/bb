@@ -1,3 +1,4 @@
+import { resolveAgentTeamCliContext } from "../teams/agent-team-policy-context.js";
 import {
   capturePluginUse,
   forgetPluginRecommendation,
@@ -2397,6 +2398,9 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
     async runCliCommand(id, argv, ctx) {
       const fail = (code: string, message: string) =>
         pluginCliFailureResult({ code, message }, argv.includes("--json"));
+      let scopedContext: PluginCliContext;
+      try { scopedContext = resolveAgentTeamCliContext(deps.db, ctx); }
+      catch { return fail("managed_cli_context_unavailable", "Managed CLI requires its accepted thread and project context"); }
       const plugin = loaded.get(id);
       if (!plugin) {
         const row = getInstalledPlugin(deps.db, id);
@@ -2418,7 +2422,7 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
         plugin,
         `cli ${registration.name}`,
         async (signal) => {
-          const result = await registration.run(argv, { ...ctx, signal });
+          const result = await registration.run(argv, { ...scopedContext, signal });
           if (typeof result?.exitCode !== "number") {
             throw new Error(
               "cli run() must return { exitCode: number, stdout?, stderr? }",

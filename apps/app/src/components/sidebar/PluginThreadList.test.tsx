@@ -20,6 +20,13 @@ import type { PluginThreadListSlot } from "@/lib/plugin-slots";
 import { PluginThreadList } from "./PluginThreadList";
 
 const toast = vi.hoisted(() => ({ error: vi.fn() }));
+const projectCreation = vi.hoisted(() => ({
+  isAvailable: true,
+  openCreateDialog: vi.fn(),
+}));
+vi.mock("@/hooks/useQuickCreateProject", () => ({
+  useQuickCreateProjectController: () => projectCreation,
+}));
 vi.mock("@/components/ui/app-toast", () => ({ appToast: toast }));
 
 function pluginReplacement(
@@ -96,6 +103,8 @@ describe("PluginThreadList", () => {
       searchQuery: "",
     });
     expect("Original" in (seen[0] ?? {})).toBe(false);
+    seen[0]?.experimental_onCreateProject?.();
+    expect(projectCreation.openCreateDialog).toHaveBeenCalledOnce();
   });
 
   it("replaces a crashed list with the crashed placeholder and remounts on reload", () => {

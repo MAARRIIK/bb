@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { BbPluginApi } from '@get-bb/plugin-sdk';
 import { posix, win32 } from 'node:path';
 import { formatWorkItemContext, type WorkItem } from '../contract.js';
@@ -725,17 +726,26 @@ export function createFactoryService(
       if (paths.isAbsolute(relativePath) || relativePath.split(/[\\/]/).includes('..') || relativePath.includes('\0')) {
         throw new Error('File is outside the run workspace.');
       }
-      const result = await sdk.environments.diffPatch({
-        environmentId: run.environmentId, paths: [relativePath],
-        target: environment.mergeBaseBranch
-          ? { type: 'all', mergeBaseBranch: environment.mergeBaseBranch }
-          : { type: 'uncommitted' }
+      const target = environment.mergeBaseBranch
+        ? { type: 'all', mergeBaseBranch: environment.mergeBaseBranch }
+        : { type: 'uncommitted' };
+      const key = JSON.stringify([run.environmentId, target, false, relativePath, 'current']);
+      const results = await sdk.plugins.callRpc({
+        pluginId: 'bb--git', method: 'patches', input: { keys: [key] },
+        outputSchema: z.record(z.string(), z.discriminatedUnion('outcome', [
+          z.object({ outcome: z.literal('available'), patch: z.object({ path: z.string(), patch: z.string(), truncated: z.boolean() }) }),
+          z.object({ outcome: z.literal('not_applicable'), message: z.string() }),
+          z.object({ outcome: z.literal('unavailable'), failure: z.object({ message: z.string() }) })
+        ]))
       });
+      const result = results[key];
+      if (!result) throw new Error('Missing requested patch result.');
       if (result.outcome !== 'available') return {
         patch: null, message: result.outcome === 'unavailable' ? result.failure.message : result.message,
         truncated: false
       };
-      const file = result.patches.find(candidate => candidate.path === relativePath);
+      if (result.patch.path !== relativePath) throw new Error('Patch path does not match the requested file.');
+      const file = result.patch;
       return {
         patch: file?.patch ? file.patch.slice(0, 200_000) : null,
         message: file?.patch ? null : 'No current patch is available. The file may be committed, unchanged, or binary.',

@@ -7,10 +7,15 @@ import { PluginSlotMount } from "./PluginSlotMount";
 
 export function PluginHomepageSections({
   projectId,
+  placement = "after-composer",
 }: {
+  placement?: "before-composer" | "after-composer";
   projectId: string | null;
 }) {
-  const homepageSections = usePluginSlotKind("homepageSections");
+  const homepageSections = usePluginSlotKind("homepageSections").filter(
+    (section) =>
+      (section.experimental_placement ?? "after-composer") === placement,
+  );
   if (homepageSections.length === 0) return null;
   return (
     <PluginHomepageSectionList

@@ -102,10 +102,17 @@ bb provider list --json
 [{id, displayName, available, capabilities, reasoningLevels, serviceTiers}] (bare array)
 
 bb provider account list <providerId> --environment <id> --json
-[{bindingId, hostId, providerId, revision, profileKind, createdAt, revokedAt}] (up to 200 active bindings, newest first)
+[{bindingId, hostId, providerId, revision, profileKind, profileId, createdAt, revokedAt}] (up to 200 active bindings, newest first)
 
 bb provider account capture <providerId> --environment <id> --json
-{binding: {bindingId, hostId, providerId, revision, profileKind, createdAt, revokedAt}, created}
+{binding: {bindingId, hostId, providerId, revision, profileKind, profileId, createdAt, revokedAt}, created}
+
+bb provider account registry list <providerId> --environment <id> --expected-host <id> --json
+{hostId, providerId, defaultAccountRef, capabilities, policy: {requiredHostDaemonProtocolVersion, host: {connected, compatible, platform}, signIn: {providerSupported, platformSupported, publicStartEnabled: false, startBlocker}, profileUsage: {supported: false, scope: machine_provider_only}, logout: {supported: false}}, entries}
+
+The policy scope is the literal string "machine_provider_only". Registry mutations
+return the same DTO. A platform support flag describes code support, not a live
+execution certificate; public sign-in remains OFF, logout/profile usage unavailable.
 
 bb provider models [providerId] --json
 [{id, model, displayName, supportedReasoningEfforts, defaultReasoningEffort, supportedServiceTiers?, isDefault}] (bare array)
@@ -150,9 +157,16 @@ Explicit owner-only Codex profile sign-in (public start remains source-gated):
 
 bb provider account profile sign-in start <profileId> --environment <id> --expected-host <id> --client-request <id> --json
 bb provider account profile sign-in status <runId> --json
+bb provider account profile sign-in continue <runId> --json
 bb provider account profile sign-in cancel <runId> --json
 bb provider account profile sign-in capture <runId> --json
 
-Only an explicit start/status owner response can contain a transient device-code
+Only an explicit start/continue/status owner response can contain a transient device-code
 prompt. Do not retain that output in thread history or logs. Capture is separate
 and returns opaque binding metadata. Replays never automatically restart login.
+
+Failed, expired and uncertain snapshots remain JSON run responses and exit
+non-zero in the CLI. Native profile logout is unsupported: bb provider account
+profile logout <providerId> <profileId> --environment <id> --expected-host <id>
+--json returns an error with account_profile_logout_unsupported, without
+substituting revoke or clearing credentials.

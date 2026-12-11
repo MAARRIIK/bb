@@ -1,4 +1,5 @@
-import { requireAgentTeamChatExecutionSupported } from "./agent-team-chat-capabilities.js";
+import { bootstrapAgentTeamControllerGraphChatLaunch } from "./agent-team-graph-launch.js";
+import { isAgentTeamControllerGraphDefinition } from "@bb/domain";
 import { getAgentTeamThreadOwner } from "./agent-team-thread-ownership.js";
 import { and, eq, isNull } from "drizzle-orm";
 import {
@@ -7,6 +8,10 @@ import {
   afterCommit,
   closeAgentTeamChatLaunchInTransaction,
   getAgentTeamChatLaunch,
+  getAgentTeamRequest,
+  getAgentTeamChatIntent,
+  getAgentTeamControllerGraphChatRoutePin,
+  agentTeamChatLaunchMembers,
   getThread,
   getAgentTeamExecutionByTask,
   getAgentTeamRequestByOriginKey,
@@ -118,7 +123,11 @@ type LaunchOrigin = ReturnType<typeof requireLaunchOrigin>;
 
 function requireEntryRole(context: TaskContext) {
   if (getAgentTeamExecutionMode(context.request.snapshot) === "graph-v1")
-    requireAgentTeamChatExecutionSupported(context.request.snapshot);
+    throw new ApiError(
+      409,
+      "agent_team_graph_unsupported",
+      "A graph cannot use the manual root launcher",
+    );
   const role = context.request.snapshot.roles.find(
     (entry) => entry.id === context.request.snapshot.entryRoleId,
   );
@@ -495,6 +504,35 @@ export async function startAgentTeamRequest(
   }
 }
 
+export async function startAdmittedTeamChat(
+  deps: LaunchDeps,
+  launchId: string,
+) {
+  const launch = getAgentTeamChatLaunch(deps.db, launchId);
+  const request = launch && getAgentTeamRequest(deps.db, launch.requestId);
+  if (!request || !isAgentTeamControllerGraphDefinition(request.snapshot)) {
+    await startAgentTeamRequest(deps, { admittedLaunchId: launchId });
+    return;
+  }
+  if (closeUnavailableAdmittedLaunch(deps, launchId)) return;
+  const member = deps.db
+    .select({ intentId: agentTeamChatLaunchMembers.intentId })
+    .from(agentTeamChatLaunchMembers)
+    .where(eq(agentTeamChatLaunchMembers.launchId, launchId))
+    .get();
+  const intent = member && getAgentTeamChatIntent(deps.db, member.intentId);
+  if (!intent || intent.routeHash !== launch.routeHash)
+    throw new AgentTeamStateError("invalid", "Missing frozen controller route");
+  const { compilerVersion } = getAgentTeamControllerGraphChatRoutePin(
+    intent,
+    intent.routeHash,
+  );
+  bootstrapAgentTeamControllerGraphChatLaunch(deps, {
+    launchId,
+    compilerVersion,
+  });
+}
+
 export function agentTeamChatLaunchRecoverySweep(deps: LaunchDeps) {
   return defineItemSweep({
     name: "agent-team-chat-launch-recovery",
@@ -508,7 +546,7 @@ export function agentTeamChatLaunchRecoverySweep(deps: LaunchDeps) {
     process: async (launch) => {
       if (closeUnavailableAdmittedLaunch(deps, launch.id)) return;
       try {
-        await startAgentTeamRequest(deps, { admittedLaunchId: launch.id });
+        await startAdmittedTeamChat(deps, launch.id);
       } catch (error) {
         if (
           error instanceof AgentTeamStateError &&

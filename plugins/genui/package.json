@@ -26,8 +26,8 @@
     "prepare:bundled": "bb-plugin-build prepare-bundled && node scripts/stage-assets.mjs"
   },
   "engines": {
-    "bb": ">=0.45",
-    "bbPluginSdk": ">=0.6.15"
+    "bb": ">=0.51.6",
+    "bbPluginSdk": ">=0.6.182"
   },
   "bb": {
     "name": "Generative UI",

@@ -131,11 +131,14 @@ export const systemExecutionOptionsQuerySchema = z
   .superRefine((query, context) => {
     if (
       query.accountBindingId !== undefined &&
-      (query.environmentId === undefined || query.providerId === undefined)
+      (query.providerId === undefined ||
+        (query.environmentId === undefined &&
+          (query.hostId === undefined || query.projectId === undefined)))
     ) {
       context.addIssue({
         code: "custom",
-        message: "accountBindingId requires environmentId and providerId",
+        message:
+          "accountBindingId requires providerId and an exact environment or project/machine placement",
       });
     }
     if (query.projectId !== undefined && query.environmentId !== undefined) {
@@ -149,7 +152,7 @@ export type SystemExecutionOptionsQuery = z.infer<
   typeof systemExecutionOptionsQuerySchema
 >;
 
-export const systemUsageLimitsQuerySchema = z.object({
+export const systemUsageLimitsQuerySchema = z.strictObject({
   refresh: z.enum(["true", "false"]).optional(),
   hostId: z.string().min(1).optional(),
   providerId: z.string().min(1).optional(),

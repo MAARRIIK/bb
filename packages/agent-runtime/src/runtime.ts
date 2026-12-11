@@ -1,3 +1,4 @@
+import { quotaNativeAnswerSchema } from "@bb/domain";
 import { isDeepStrictEqual } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
@@ -3952,6 +3953,28 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       });
     },
 
+    async providerQuotaReset({ providerId, request }) {
+      if (providerId !== "codex" || !runtime.hasThread(request.threadId))
+        return { supported: false, reason: "session_unavailable" };
+      assertProviderSessionFinalized(request.threadId);
+      if (
+        threadIdentityRegistry.resolveProviderForThread(request.threadId) !==
+        "codex"
+      )
+        return { supported: false, reason: "binding_changed" };
+      const proc = requireProviderProcessForThread(request.threadId);
+      const plan = buildProviderCommandPlan(proc, {
+        type: "provider/quota/reset",
+        request,
+      });
+      if (plan.kind === "noop")
+        return { supported: false, reason: "unsupported_contract" };
+      return await sendCommand({
+        proc,
+        message: plan,
+        resultSchema: quotaNativeAnswerSchema,
+      });
+    },
     async providerUsage({ providerId, bridgeLaunch, cwd }) {
       await runtime.ensureProvider({ providerId, bridgeLaunch });
       const proc = providerProcesses.requireProviderProcess({

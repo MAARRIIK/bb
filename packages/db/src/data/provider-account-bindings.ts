@@ -1,5 +1,6 @@
 import {
   ProviderAccountProfileAuthRunStateError,
+  isProviderAccountProfileSignedOut,
   assertProviderAccountProfileAuthCaptureInTransaction,
   acknowledgeProviderAccountProfileAuthRevocationInTransaction,
   completeProviderAccountProfileAuthCaptureInTransaction,
@@ -14,6 +15,7 @@ import {
   providerAccountBindingSnapshotSchema,
   providerAccountProfileIdSchema,
   providerCurrentAccountIdentitySchema,
+  providerAccountDisplayNameSchema,
   type AgentTeamDefinition,
   type ProviderAccountBindingSnapshot,
   type ProviderCurrentAccountIdentity,
@@ -346,6 +348,7 @@ export function listActiveProviderAccountBindings(
           eq(providerAccountBindings.hostId, args.hostId),
           eq(providerAccountBindings.providerId, args.providerId),
           isNull(providerAccountBindings.revokedAt),
+          isNull(providerAccountBindings.removedAt),
         ),
       )
       .orderBy(
@@ -356,6 +359,78 @@ export function listActiveProviderAccountBindings(
       .all(),
   ).map(bindingValue);
 }
+export function listProviderAccountRegistry(
+  db: DbQueryConnection,
+  args: { hostId: string; providerId: string },
+) {
+  return readStoredAccountBindings(() =>
+    db.select().from(providerAccountBindings)
+      .where(and(
+        eq(providerAccountBindings.hostId, args.hostId),
+        eq(providerAccountBindings.providerId, args.providerId),
+      ))
+      .orderBy(desc(providerAccountBindings.createdAt), desc(providerAccountBindings.id))
+      .limit(200).all(),
+  ).map(bindingValue);
+}
+
+export function getDefaultProviderAccountRef(
+  db: DbQueryConnection,
+  args: { hostId: string; providerId: string },
+): string | null {
+  return db.select({ id: providerAccountBindings.id }).from(providerAccountBindings)
+    .where(and(
+      eq(providerAccountBindings.hostId, args.hostId),
+      eq(providerAccountBindings.providerId, args.providerId),
+      eq(providerAccountBindings.isDefault, true),
+    )).get()?.id ?? null;
+}
+
+export function updateProviderAccountRegistryInTransaction(
+  tx: DbTransaction,
+  args: { hostId: string; providerId: string } & (
+    | { operation: "rename"; accountRef: string; displayName: string | null }
+    | { operation: "remove" | "restore"; accountRef: string; now: number }
+    | { operation: "default"; accountRef: string | null }
+  ),
+): void {
+  if (args.accountRef !== null) {
+    const row = getProviderAccountBinding(tx, args.accountRef);
+    if (row === null || row.hostId !== args.hostId || row.providerId !== args.providerId)
+      throw new ProviderAccountBindingStateError("not_found", "Account reference not found in this scope");
+    if (args.operation === "restore" || args.operation === "default") {
+      if (row.revokedAt !== null || (args.operation === "default" && row.removedAt !== null))
+        throw new ProviderAccountBindingStateError("conflict", "Account reference is not selectable");
+      assertProfileNotRevoked(tx, row);
+    }
+  }
+  if (args.operation === "default") {
+    tx.update(providerAccountBindings).set({ isDefault: false })
+      .where(and(
+        eq(providerAccountBindings.hostId, args.hostId),
+        eq(providerAccountBindings.providerId, args.providerId),
+        eq(providerAccountBindings.isDefault, true),
+      )).run();
+    if (args.accountRef !== null)
+      tx.update(providerAccountBindings).set({ isDefault: true })
+        .where(eq(providerAccountBindings.id, args.accountRef)).run();
+    return;
+  }
+  if (args.operation === "rename") {
+    const displayName = args.displayName === null ? null : providerAccountDisplayNameSchema.parse(args.displayName);
+    tx.update(providerAccountBindings).set({ displayName })
+      .where(eq(providerAccountBindings.id, args.accountRef)).run();
+    return;
+  }
+  if (!Number.isSafeInteger(args.now) || args.now < 0)
+    throw new ProviderAccountBindingStateError("invalid", "Invalid account removal time");
+  tx.update(providerAccountBindings).set({ removedAt: args.operation === "remove" ? args.now : null })
+    .where(and(
+      eq(providerAccountBindings.id, args.accountRef),
+      ...(args.operation === "remove" ? [isNull(providerAccountBindings.removedAt)] : []),
+    )).run();
+}
+
 export function captureProviderAccountBindingInTransaction(
   tx: DbTransaction,
   args: {
@@ -408,6 +483,7 @@ export function captureProviderAccountBindingInTransaction(
         completeProviderAccountProfileAuthCaptureInTransaction(tx, {
           claim: authCaptureClaim,
           bindingId,
+          identity,
           now: Date.now(),
         }),
       );
@@ -424,6 +500,7 @@ export function captureProviderAccountBindingInTransaction(
         previous.hostId !== args.hostId ||
         previous.providerId !== args.providerId ||
         previous.revokedAt !== null ||
+        previous.removedAt !== null ||
         !same(previous.identity, identity)
       )
         throw new ProviderAccountBindingStateError(
@@ -470,6 +547,7 @@ export function captureProviderAccountBindingInTransaction(
   if (
     !binding ||
     binding.revokedAt !== null ||
+    binding.removedAt !== null ||
     binding.hostId !== args.hostId ||
     binding.providerId !== args.providerId ||
     !same(identityValue(binding.identity), identity)
@@ -484,7 +562,7 @@ export function captureProviderAccountBindingInTransaction(
 export function getProviderAccountBindingSnapshot(
   db: DbQueryConnection,
   id: string,
-  args: { hostId: string; providerId: string },
+  args: { hostId: string; providerId: string; allowRemoved?: boolean },
 ): ProviderAccountBindingSnapshot {
   const row = getProviderAccountBinding(db, id);
   if (!row)
@@ -494,6 +572,7 @@ export function getProviderAccountBindingSnapshot(
     );
   if (
     row.revokedAt !== null ||
+    (row.removedAt !== null && args.allowRemoved !== true) ||
     row.hostId !== args.hostId ||
     row.providerId !== args.providerId
   )
@@ -502,6 +581,9 @@ export function getProviderAccountBindingSnapshot(
       "Account binding is not active for this host and provider",
     );
   assertProfileNotRevoked(db, row);
+  if (row.identity.profile.kind === "registered" && isProviderAccountProfileSignedOut(db, {
+    hostId: row.hostId, providerId: row.providerId, profileId: row.identity.profile.profileId,
+  })) throw new ProviderAccountBindingStateError("conflict", "Account profile requires sign-in");
   return snapshotValue({
     bindingId: row.id,
     revision: row.revision,
@@ -518,7 +600,7 @@ export function assertProviderAccountBindingCurrent(
   const current = getProviderAccountBindingSnapshot(
     db,
     snapshot.bindingId,
-    snapshot,
+    { ...snapshot, allowRemoved: true },
   );
   if (!same(current, snapshot))
     throw new ProviderAccountBindingStateError(

@@ -22,6 +22,8 @@ export {
 export { BbHttpError as experimental_BbHttpError } from "@bb/sdk/http-error";
 export type {
   ExperimentalAgentTeamsArea,
+  ExperimentalIdeToolsArea,
+  ExperimentalWebConnectionsArea,
   ExperimentalDesktopBrowsersArea,
   ExperimentalDesktopBrowserScope,
   ExperimentalDesktopBrowserLease,
@@ -48,3 +50,7 @@ export {
  * half of it. Experimental: see docs/api_to_audit.md.
  */
 export { sliceUtf16Head as experimental_sliceUtf16Head } from "@bb/text-utils";
+export { evaluateQuotaWindow as experimental_evaluateQuotaWindow } from "@bb/domain";
+export type { QuotaSnapshot, QuotaTarget, QuotaWindow } from "@bb/domain";
+
+export type {ExperimentalQuotaArea} from "@bb/sdk";

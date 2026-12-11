@@ -1,7 +1,7 @@
+import { captureChatIntent } from "./agent-team-chat-capabilities.js";
 import { isDeepStrictEqual } from "node:util";
 import {
   AgentTeamStateError,
-  captureAgentTeamChatIntentInTransaction,
   getEnvironment,
   getThread,
   type PublicThreadMessageMutationIdentity,
@@ -221,7 +221,7 @@ export async function createAgentTeamChatOrigin(
               );
           }
         }
-        const captured = captureAgentTeamChatIntentInTransaction(tx, {
+        const captured = captureChatIntent(tx, {
           identity: {
             operation: "create",
             clientMutationId: args.identity.clientMutationId,

@@ -11,7 +11,7 @@ export function formatUsageReset(resetsAt: string | null): string | null {
   const reset = new Date(resetsAt);
   if (Number.isNaN(reset.getTime())) return null;
   const diffMs = reset.getTime() - Date.now();
-  if (diffMs <= 0) return "Resetting now";
+  if (diffMs <= 0) return "Reset time passed; refresh required";
   const minutes = Math.round(diffMs / 60_000);
   if (minutes < 60) return `Resets in ${minutes} min`;
   const hours = Math.floor(minutes / 60);

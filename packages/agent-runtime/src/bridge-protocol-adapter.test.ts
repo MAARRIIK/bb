@@ -162,6 +162,33 @@ describe("handshake gating", () => {
         envVars: { CONTRIBUTED: "1" },
       },
     });
+    const resetRequest = {
+      action: "read" as const,
+      threadId: "bound",
+      binding: {
+        bindingId: "binding",
+        revision: 1,
+        hostId: "host",
+        providerId: "codex",
+        identity: {
+          evidenceVersion: 1 as const,
+          routeMode: "nativeDirect" as const,
+          assurance: "ephemeral-auth-owner-v1" as const,
+          profile: { kind: "current" as const, fingerprint: "a".repeat(64) },
+          account: { id: "account", userId: "user" },
+        },
+      },
+    };
+    expect(
+      adapter.buildCommandPlan({
+        type: "provider/quota/reset",
+        request: resetRequest,
+      }),
+    ).toEqual({
+      kind: "request",
+      method: "provider/quota/reset",
+      params: resetRequest,
+    });
     expect(adapter.buildCommandPlan({ type: "provider/usage" })).toEqual({
       kind: "request",
       method: "provider/usage",

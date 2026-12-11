@@ -791,7 +791,7 @@ function describeCoreWait(waitingOn: QueuedMessageWaitingOn | null): string {
     case "team-busy":
       return "the team is processing the previous request";
     case "team-capacity":
-      return waitingOn.scope === "team"
+      return waitingOn.scope === "workspace" ? "another executor owns this workspace" : waitingOn.scope === "team"
         ? "the team execution limit is occupied"
         : "the parent task's concurrent child limit is occupied";
     case "dependency":

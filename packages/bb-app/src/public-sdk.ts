@@ -64,6 +64,9 @@ export class BBSdk implements BbSdk {
   readonly environments: BbSdk["environments"];
   readonly experimental_agentTeams: BbSdk["experimental_agentTeams"];
   readonly experimental_desktopBrowsers: BbSdk["experimental_desktopBrowsers"];
+  readonly experimental_webConnections: BbSdk["experimental_webConnections"];
+  readonly experimental_quota: BbSdk["experimental_quota"];
+  readonly experimental_ideTools: BbSdk["experimental_ideTools"];
   readonly experimental_promptHistory: BbSdk["experimental_promptHistory"];
   readonly experimental_ownerAuth: BbSdk["experimental_ownerAuth"];
   readonly experimental_server: BbSdk["experimental_server"];
@@ -87,6 +90,9 @@ export class BBSdk implements BbSdk {
     this.environments = sdk.environments;
     this.experimental_agentTeams = sdk.experimental_agentTeams;
     this.experimental_desktopBrowsers = sdk.experimental_desktopBrowsers;
+    this.experimental_webConnections = sdk.experimental_webConnections;
+    this.experimental_quota = sdk.experimental_quota;
+    this.experimental_ideTools = sdk.experimental_ideTools;
     this.experimental_promptHistory = sdk.experimental_promptHistory;
     this.experimental_ownerAuth = sdk.experimental_ownerAuth;
     this.experimental_server = sdk.experimental_server;

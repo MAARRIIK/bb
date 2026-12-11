@@ -368,7 +368,8 @@ export class RuntimeAuthProviderProcessManager {
         view.generation !== admission.generation ||
         view.profileId !== admission.profileId ||
         view.bridgeEpoch !== admission.bridgeEpoch ||
-        view.deadlineAt !== admission.deadlineAt
+        view.deadlineAt !== admission.deadlineAt ||
+        view.operation !== admission.operation
       )
         return false;
       if (record.phase === "active") return !view.quiescent;
@@ -417,6 +418,9 @@ export class RuntimeAuthProviderProcessManager {
         record.phase !== "active" ||
         record.context === null ||
         !isDeepStrictEqual(args.params, {
+          ...(scope.attemptPin.operation
+            ? { operation: scope.attemptPin.operation }
+            : {}),
           providerId: scope.providerId,
           profileId: scope.profileId,
         })
@@ -476,6 +480,7 @@ export class RuntimeAuthProviderProcessManager {
     return (
       context !== null &&
       isDeepStrictEqual(admission, {
+        ...(pin.operation ? { operation: pin.operation } : {}),
         hostId: pin.hostId,
         hostSessionId: pin.originalHostSessionId,
         providerId: pin.providerId,
@@ -558,7 +563,9 @@ export class RuntimeAuthProviderProcessManager {
       view.generation !== pin.generation ||
       view.profileId !== pin.profileId ||
       view.bridgeEpoch !== record.context?.bridgeEpoch ||
-      view.deadlineAt !== pin.deadlineAt
+      view.deadlineAt !== pin.deadlineAt ||
+      view.operation !== pin.operation ||
+      (view.state === "logged_out" && pin.operation !== "logout")
     )
       throw new ProviderAuthProcessError("request_failed");
     if (view.quiescent) {

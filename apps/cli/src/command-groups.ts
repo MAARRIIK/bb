@@ -25,6 +25,9 @@ function group<Module>(
 }
 
 export const CORE_COMMAND_GROUPS: readonly CommandGroup[] = [
+ group("quota",()=>import("./commands/quota.js"),m=>(program,deps)=>m.registerQuotaCommands(program,deps.getUrl)),
+  group("ide",()=>import("./commands/ide.js"),m=>(program,deps)=>m.registerIdeCommands(program,deps.getUrl)),
+  group("web",()=>import("./commands/web.js"),(m)=>(program,deps)=>m.registerWebCommands(program,deps.getUrl)),
   group(
     "browser",
     () => import("./commands/browser.js"),

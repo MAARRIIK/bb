@@ -519,21 +519,18 @@ describe("OnboardingFlow", () => {
   });
 });
 
-it("offers CLI and four manual WEB sign-ins independently without starting CLI or a conversation", () => {
+it("offers CLI and the WEB profile catalog independently without starting auth or a conversation", () => {
   renderFlow({ initialStep: "agent", catalog: ["codex"], cachedStates: [] });
   const cli = screen.getByRole("region", { name: "CLI" });
   const web = screen.getByRole("region", {
-    name: "WEB (priority for free models)",
+    name: "WEB",
   });
   expect(
     cli.compareDocumentPosition(web) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   for (const name of ["Claude Web", "Kimi Web", "Qwen Web", "DeepSeek Web"])
-    expect(
-      within(web)
-        .getByRole("button", { name: name + " · Sign in on the website" })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+    expect(within(web).getAllByText(name).length).toBeGreaterThan(0);
+  expect(within(web).getByRole("button",{name:"Create private profile"}).hasAttribute("disabled")).toBe(true);
   expect(
     sdkCalls.some((call) => /signIn|createThread|sendMessage/.test(call)),
   ).toBe(false);
@@ -546,11 +543,11 @@ it("unmounts manual WEB setup as soon as the guide starts closing while preservi
     cachedStates: [],
   });
   expect(
-    screen.getByRole("region", { name: "WEB (priority for free models)" }),
+    screen.getByRole("region", { name: "WEB" }),
   ).toBeTruthy();
   setClosing(true);
   expect(
-    screen.queryByRole("region", { name: "WEB (priority for free models)" }),
+    screen.queryByRole("region", { name: "WEB" }),
   ).toBeNull();
   expect(screen.getByRole("region", { name: "CLI" })).toBeTruthy();
 });

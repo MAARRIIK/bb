@@ -627,6 +627,7 @@ describe("public thread fork route", () => {
         throw new Error("Expected thread.start");
       }
       const forkDescriptor = failedStart.command.fork;
+      expect(failedStart.command.input).toEqual([]);
       expect(forkDescriptor).toEqual({
         sourceProviderThreadId: "provider-fork-source",
       });
@@ -653,9 +654,17 @@ describe("public thread fork route", () => {
         ({ command }) =>
           command.type === "thread.start" && command.threadId === fork.id,
       );
+      const retryNotice = [
+        {
+          type: "text",
+          text: "The previous request may already have started. Check its outcome before repeating any work. Please continue.",
+          mentions: [],
+          visibility: "agent-only",
+        },
+      ];
       expect(retriedStart.command).toMatchObject({
         fork: forkDescriptor,
-        input: [],
+        input: retryNotice,
       });
       expect(
         hostDaemonCommandSchema.safeParse(retriedStart.command).success,
@@ -688,7 +697,7 @@ describe("public thread fork route", () => {
       );
       expect(sentStart.command).toMatchObject({
         fork: forkDescriptor,
-        input: textInput("Continue the fork"),
+        input: [...retryNotice, ...textInput("Continue the fork")],
       });
     });
   });

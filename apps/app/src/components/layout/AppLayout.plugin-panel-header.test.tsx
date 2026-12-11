@@ -265,6 +265,40 @@ describe("AppLayout plugin panel header", () => {
     expect(screen.queryByTestId("app-page-header")).toBeNull();
   });
 
+  it.each(["teams", "models", "usage", "diagnostics"])(
+    "keeps %s page headings in their page and preserves the sidebar toggle",
+    (page) => {
+      viewportState.navigationPlacement = "list";
+      render(
+        <MemoryRouter initialEntries={[`/workspace/${page}`]}>
+          <AppLayout>
+            <div>Workspace body</div>
+          </AppLayout>
+        </MemoryRouter>,
+      );
+      expect(screen.queryByTestId("app-page-header")).toBeNull();
+      expect(screen.getByText("Workspace body")).toBeTruthy();
+      expect(screen.getByTestId("app-sidebar-trigger-overlay")).toBeTruthy();
+      expect(screen.queryByTestId("workspace-native-titlebar")).toBeNull();
+    },
+  );
+
+  it.each(["teams", "models", "usage", "diagnostics"])(
+    "reserves native titlebar space before the %s page",
+    (page) => {
+      viewportState.macosChrome = true;
+      viewportState.navigationPlacement = "list";
+      render(
+        <MemoryRouter initialEntries={[`/workspace/${page}`]}>
+          <AppLayout><div>Workspace body</div></AppLayout>
+        </MemoryRouter>,
+      );
+      const titlebar = screen.getByTestId("workspace-native-titlebar");
+      expect(titlebar.getAttribute("aria-hidden")).toBe("true");
+      expect(titlebar.nextElementSibling?.contains(screen.getByText("Workspace body"))).toBe(true);
+    },
+  );
+
   it("mounts app overlays inside the app-level thread actions provider", () => {
     renderPluginPanelRoute();
 

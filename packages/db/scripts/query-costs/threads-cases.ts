@@ -557,6 +557,7 @@ const RUN_STATE_CASES: readonly QueryCostCase<ThreadsSeed>[] = [
             requests: [],
             status: "starting",
             stop: {
+              owner: null,
               ackedAt: null,
               reason: "manual-stop",
               requestedAt: 1,

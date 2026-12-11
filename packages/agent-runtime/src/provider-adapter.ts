@@ -1,3 +1,4 @@
+import type { QuotaNativeRequest } from "@bb/domain";
 import type {
   ClientTurnRequestId,
   ProviderAccountBindingSnapshot,
@@ -73,6 +74,7 @@ export type AdapterCommand =
       cwd?: string;
       envVars: Record<string, string>;
     }
+  | { type: "provider/quota/reset"; request: QuotaNativeRequest }
   | { type: "provider/usage"; cwd?: string }
   | {
       type: "provider/installation/status";

@@ -27,7 +27,10 @@ export function RestoreNoteBanner() {
     }
   };
   const insert = () => {
-    composer.updateText((draft) => (draft.trim().length === 0 ? current.text : `${current.text}\n\n${draft}`));
+    composer.replace((draft) => {
+      const prefix = draft.text.trim().length === 0 ? current.text : `${current.text}\n\n`;
+      return { text: prefix + (draft.text.trim().length === 0 ? "" : draft.text), mentions: draft.text.trim().length === 0 ? [] : draft.mentions.map((mention) => ({ ...mention, from: mention.from + prefix.length, to: mention.to + prefix.length })) };
+    });
     composer.focus();
     void dismiss();
   };

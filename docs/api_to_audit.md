@@ -1,8 +1,161 @@
 # APIs To Audit
 
+## Version-gated native reset and scheduler team assignment
+
+`experimental_quota.resetTargets/resetState/resetManual/resetReconcile/resetPolicy`
+are the same owner-only path core Settings and bb quota reset use. Manual requires
+confirmed=true and a stable clientRequestId, persisted before native dispatch.
+Policy is per quota owner plus pinned account/binding/thread, CAS revision, OFF by
+default. Both manual and auto use one durable epoch/claim/key; policy authority is
+checked within the admission transaction. Raw provider errors never become audit
+payloads. Unknown outcomes never free credit fences or trigger fresh intent replay.
+
+`internal_DO_NOT_USE_quotaNativeRequestSchema` and
+`internal_DO_NOT_USE_quotaNativeAnswerSchema` on the provider-bridge subpath are
+first-party plumbing used only by the Codex bridge/live-quota-reset helper. The
+core runtime and host command use the same domain schemas. Host protocol296 gates
+the new nonretryable provider.quota_reset command; the native adapter additionally
+requires exact CLI0.174.0. It uses only an already opened exact bound native child,
+with a distinct lease for each actual connection and current-account checks around
+every await. No ambient maintenance or new child fallback is permitted.
+
+`threads.spawn.expectedProjectTeam` pins attached team ID/revision for scheduled
+requests through the existing common thread/team service. Automations persist the
+original execution and occurrence message IDs before sending, replay those IDs
+on uncertainty/restart, and never widen to a different team or ordinary provider.
+Public graph execution remains OFF. Stabilization requires source/produced-native
+version, binding/lease, timeout/replay, owner/auth, policy/Stop/rebind, scheduler
+occurrence/DST and installed/manual validation. Agent consume tests are synthetic.
+
+## Exact-account quota foundation (M6.01–M6.03)
+
+Settings → Providers → Source account usage mounts the same Provider usage settings
+component as Installed plugins → Provider usage. Both read one plugin-owned cache;
+there is no second collector or summed quota counter. Known provider-issued owners
+are deduplicated across the broad inventory, while unknown identities remain
+separate. An explicit machine selection can inspect that machine's local source.
+A local account label or isolated auth profile never proves ownership of ambient
+machine limits: registry profile usage remains explicitly unsupported.
+
+Owner-only `sdk.experimental_quota.inventory/read/ledger` and `bb quota sources`,
+`bb quota read --target '<exact target JSON>' [--refresh]`, `bb quota ledger <accountRef>`
+use the same source. Inventory is cheap and returns cached observations. A target
+pins machine, plugin, resource, provider and nullable accountKey; refresh requires
+known identity and producer capability. Identity is checked before collection and
+again after await. A changed target returns conflict, never another account.
+
+Each window retains its own kind, duration, amount timestamp, reset instant,
+precision and measurement source. `experimental_evaluateQuotaWindow(window, now,
+available)` from the Plugin SDK root returns remaining/freshness/authority. A newer
+header does not freshen an older amount. Future observations are clock-skew; passed
+reset instants require rereading and never manufacture 100% quota. Approximate,
+unknown, stale, unavailable and unsupported values cannot authorize reset.
+
+Migration206 adds durable exhaustion epochs, reset operations and audit events.
+Manual and auto callers share one immediate SQLite claim per trusted account owner
+and exhaustion epoch; the claim fixes one operation, credit and idempotency key
+before any consume. Only fresh authoritative positive recovery opens a later epoch.
+Unknown outcomes survive restart and fence new credits. Explicit reconciliation
+uses the same key and the existing version-gated Codex adapter, with exact binding,
+transport lease and authoritative readback. Its 60-second reconciliation ceiling
+never releases the uncertainty fence. No raw adapter errors are persisted.
+
+This is the bounded source/controlled-adapter foundation. No public consume route,
+real account reset, scheduler auto opt-in, live vendor claim or installed-IDE update
+is introduced here. Those integration gates remain M6.04/M6.05 and M8.
+
+
+## Explicit-context IDE tools
+
+`bb.sdk.experimental_ideTools.prepare/search/diagnostics/preferencesExport/preferencesApply/preferencesReset`
+uses owner-only `/ide-tools` routes shared by Settings → IDE helper, search &
+diagnostics and `bb ide`. Machine credentials are denied; browser mutation
+guards and no-store apply. No new native wire primitive or protocol version.
+
+prepare packages explicit question/context as an ordinary-chat proposal.
+It performs zero inference or settings actions and returns the complete draft
+for review. Opening it uses the existing root compose initialPrompt path,
+which preserves a nonempty draft. Normal composer model/account/permission,
+submission, Stop and usage policy apply to an eventual explicit send.
+
+search requires exact project/host, validates an optional ready environment
+before its scoped host.list_paths call, bounds thread titles with keyset paging
+and pins cursors to query/scope/limit. First-page project/file names and up to20
+UI command matches use existing file-preview/navigation and command registry
+paths. It excludes hidden/archived threads and never presents title search as
+full history search. The core full-text palette remains separate.
+
+diagnostics constructs an allowlisted DTO before serialization; thread title,
+startup context, prompts, account/session identities, raw errors and environment
+values never enter it. generatedAt is distinct from persisted observedAt.
+Dispatch executionId is not relabeled as providerRunId. Graph activity continues
+to provide its exact scoped task/input/attempt/native IDs.
+
+Portable preferences version1 contains exactly two core booleans:
+threadContextCard.pinned and sidebar.updates.providerCli. Legacy sidebar
+organization/sort keys no longer own the active Thread list plugin's layout and
+are excluded. Plugin preferences and appearance retain their existing owners.
+All expected revisions are checked in one SQLite transaction before updates;
+reset uses the same CAS path. UI export downloads only the document, never
+revisions or unrelated settings. No credentials/history reset or generic import.
+
+Stabilization requires installed UI/keyboard/mobile acceptance, owner/auth and
+redaction canaries, stale/abort/paging and two-window conflict checks, no hidden
+model requests, and a review of the deliberately narrow portable schema.
+
+## Owner account continue and unsupported logout contracts
+
+`bb.sdk.providers.experimental_accountProfiles.signIn.continue({runId})` uses
+the same service function as status, with the original frozen run/host scope.
+It only observes device-code progress and never starts another login or captures.
+The CLI uses that SDK route; failed/expired/uncertain are non-zero CLI outcomes.
+`bb.sdk.providers.experimental_accountProfiles.logout` takes the exact
+environment/provider/profile/expectedHost scope and currently always rejects.
+No current adapter has a verified native logout primitive: registry capabilities
+report logout:false and the route returns account_profile_logout_unsupported.
+The return type is Promise<never>; there is no invented successful logout DTO.
+Revoke, soft removal and sign-in cancel remain separate operations.
+
+Account/profile/registry and sign-in HTTP routes share a static error projection
+before serialization. Safe codes survive, private validation/native details do
+not. No-store is registered before global owner auth, including401 responses;
+machine/plugin/caller-thread credentials remain denied before validation.
+Before stabilization, audit UI disabled/unsupported states, live native logout
+and any future success DTO, the auth matrix, wrong/expired cookies, replay,
+secret canaries and SDK/CLI parity. Public start remains separately source-gated.
+
+## Captured account registry
+
+`bb.sdk.providers.experimental_accountRegistry.list/rename/remove/restore/setDefault`
+uses the owner-only `/system/providers/:id/account-registry` routes and
+`readProviderAccountRegistry/changeProviderAccountRegistry` services shared by
+the CLI. Stable accountRef equals bindingId; it carries no native identity or
+credential. Every operation pins environmentId/providerId/expectedHostId.
+Soft removal hides new selections; restore cannot undo revocation. Metadata
+never changes identity revision, accepted snapshots or native homes.
+The host/provider default is resolved once for future root thread admission.
+Explicit null bypasses it. Removed/revoked defaults remain selected and fail
+closed until the owner changes or clears them. Adapter capabilities are derived
+from enabled available provider declarations, without changing connection routes.
+The required registry policy DTO adds server-owned protocol/connection/platform
+metadata and an explicit source sign-in gate, separate from adapter capabilities.
+publicStartEnabled, logout.supported and profileUsage.supported remain false.
+Platform support is an implementation path, not runtime acceptance. Offline
+metadata is preserved. Strict schema rejects invented successful auth/quota or
+private host fields. See docs/plans/provider-account-ui-contract.md for the
+shared UI/SDK/CLI contract, errors and platform gaps; M2b remains product-open.
+Before stabilization, audit UI parity in M5, offline metadata, exact-scope
+authority, migration/reopen, accepted-work isolation, default races, explicit-null
+CLI parity and live provider conformance. Public sign-in remains separately gated.
+Plugin Guide: Agent providers.
+
 ## Project agent team configuration
 
-`bb.sdk.experimental_agentTeams` exposes `list`, `get`, `save`, `bind` and `destination`.
+`bb.sdk.experimental_agentTeams` exposes `list`, `get`, `save`, `archive`, `bind` and `destination`.
+Archive requires the current team revision and rejects a bound team; detach it
+explicitly first. The core settings, SDK and CLI share the same server service.
+Accepted snapshots, history and running work are preserved. Before stabilization,
+verify archive CAS, owner authorization and durable history preservation.
 Destination metadata uses the normal public thread authorization policy and
 contains no definition instructions or account details. Managed execution
 threads report provider routing. A team origin without a binding reports
@@ -3347,6 +3500,13 @@ Docs: `frontend-core-slots.md`.
 
 ## `app.slots.experimental_threadList` (`@get-bb/plugin-sdk/app`)
 
+`PluginThreadListProps.experimental_onCreateProject` opens the host's existing
+quick-create project dialog when a connected machine is available. The list
+does not create projects itself or choose a machine. The optional callback
+preserves compatibility with older hosts; lists disable their create control
+when it is absent. Project persistence remains the existing SDK/CLI project
+create path. Audit keyboard focus and unavailable-host behavior before promotion.
+
 **Kept experimental (2026-08-22).** bb's own sidebar list (the bundled
 `thread-list` plugin) and Conductor ship through it, as do the
 replacement-lab examples and about 36 community plugins. No shipped consumer
@@ -5939,12 +6099,21 @@ separate gates before live use.
 
 ## Owner profile sign-in routes and SDK area
 
-`bb.sdk.providers.experimental_accountProfiles.signIn.start/status/cancel/capture`
+`bb.sdk.providers.experimental_accountProfiles.signIn.start/continue/status/cancel/capture`
 use the same owner-only HTTP routes as the CLI. Codex is fixed in the path;
 start accepts environmentId/expectedHostId/profileId/clientRequestId, and the
 other actions accept only runId. No home/env/epoch/generation/command override
-is accepted. Public start remains source-gated pending the complete owner,
-privacy and retirement/recovery gate; registration alone is not feature readiness.
+is accepted. Public start is enabled only for connected, compatible Codex hosts
+on supported platforms after the owner/privacy/retirement source gate.
+Windows native auth remains unsupported; source support does not certify live or installed execution.
+
+Native logout uses the same durable auth-run service and exclusive keeper with
+an immutable logout purpose. The owner SDK/CLI/UI send the exact profile, host,
+environment and stable clientRequestId. Only logged_out with retirement proof
+confirms completion; failed/uncertain require explicit recovery. Status/cancel
+use the original runId. No capture, binding retarget or revocation is substituted.
+The signed-out binding remains immutable and requires same-owner reauthentication
+before new admissions. Profile quota is still a separate M6 gate.
 
 The server shares one process-owned auth-run service/epoch per runtime hub with
 its metadata sweep and revocation path. Startup adopts/quarantines old metadata
@@ -5965,3 +6134,44 @@ this does not isolate a shell running as the same OS user. Stabilization require
 actual owner/machine/plugin/no-store/privacy tests, immutable request replay,
 old-host revoke ordering/retry, and trusted retirement proof for epoch-loss
 capture recovery before enabling public start. Missing proof remains fail-closed.
+
+## M4.09 team activity and policy context
+
+`SDK.experimental_agentTeams.activity({threadId, requestId?, cursor?, limit?})` is an owner-only bounded read through the core `readAgentTeamActivity` service. Thread origins may select their own requests; managed threads are bound to their persisted request. It returns frozen role configuration separately from real execution/input/native identities and safe diagnostic codes. The workspace constructor's queue, Tasks and Exchange views use this same read after explicit conversation selection, check project/team/origin identity, and pin subsequent pages to the observed request/generation. They withhold cached rows after a missing selection or read failure and do not provide a project-wide aggregate feed. No runtime, events or result verdict is written. Stabilization requires source/ownership/cursor/retry/Stop/reopen conformance, installed graph consumption and public graph gate review.
+
+Activity graph nodes and normalized edges come from the accepted definition snapshot. Decision source fields include exact execution, task and input IDs when resolvable; a result's managed input takes precedence over its review producer input. Matching includes the target task generation. The Agents page and thread Team execution tab consume this read without a parallel runtime, preserving separate attempts, pinned request generations across pages, explicit stale errors and a bounded viewing limit. These consumers do not enable public graph launch.
+
+Activity also returns `task.title`, the first non-empty prompt line normalized for whitespace and bounded to 200 Unicode code points, and `activityAt`, milliseconds since epoch for the latest persisted fact represented by that row. Full prompt bodies, role instructions, outputs, failure details and account material remain omitted. A stale attempt does not inherit the newer task generation's update time. This is a task/attempt projection, not a complete event journal. Older server responses parse these fields as null; the UI falls back to the task ID and does not invent a timestamp. The same fields are available through `bb project team activity`. This server read change does not alter the host-daemon wire protocol.
+
+`PluginAgentConfigurationContext.experimental_teamContext` and the same optional field in `agents.contributeInstructions` are server-derived policy facts; null means ordinary execution and absence supports older clients. Core runtime config uses `resolveAgentTeamPolicyContext`; Advisor and Memory consume this same path. Plugin metadata cannot set it. It requires explicit per-thread Advisor activation for managed execution and links team memory to the current project store; global lookup is explicit. Audit server context propagation, plugin scope isolation and future installed UI before stabilization.
+
+M4.09 also supplies `PluginCliContext.experimental_teamContext` at the common PluginService CLI boundary. It is recomputed from persisted thread ownership, frozen, and cannot be supplied by CLI body or plugin metadata. Managed project mismatch fails before plugin execution; omitted project is filled from the accepted request. Ordinary CLI contexts retain their existing shape.
+## Private WEB profiles
+
+`SDK.experimental_webConnections.catalog/list/create/action` is the common owner-only path for Settings → Providers → WEB profiles, onboarding WEB and `bb web`. Profile IDs, host, provider, storage generation, session generation and CAS revision are explicit. Native cookies/session storage never leave the host. Login opens a manual native window; finish reports `unverified`; cancellation retires the exact generation; logout closes this profile's auth windows and views, clears only its partition and rotates its storage identity. Unknown cleanup remains `cleanup-required` and blocks routing until explicit retry. Status cannot start login or approve cleanup. Password autofill is disabled; no password manager, automatic password entry or cookie import participates in this flow.
+
+`SDK.experimental_desktopBrowsers.createTab({webProfileId,...})` resolves the exact ready-for-manual-review profile through the same core service, validates its host/state and sends an immutable private profile reference to native. Private native view IDs use reserved `web-private:` IDs. The native manager refuses to recreate a missing private view through renderer attachment, preventing shared-partition fallback on restart. Child pages inherit the exact leased profile. Native daemon protocol295 introduces profile lifecycle RPC and optional private create reference; older daemons cannot run the new commands. Existing browser sessions remain shared unless this explicit profile reference is selected.
+
+DeepSeek Web bindings v3 and receipts include the exact private profile reference. Old shared v1/v2 bindings remain recoverable metadata for explicit disconnect; no account inference or automatic migration occurs. Claude/Kimi/Qwen entries explicitly report absent model adapters. Stabilization requires actual provider manual-login/expiry/logout, private A/B restart isolation, native platform packaging, stale generation and lost-response cleanup evidence, plus UI/SDK/CLI parity. Controlled native local-page proof is separate from live account and installed IDE acceptance.
+
+MW.04–MW.06 add post-await and post-journal Stop fences to the same DeepSeek exchange path used by its native bridge tool, plugin RPC/SDK and CLI. New blocked receipts optionally carry a bounded diagnostic code, `sendOutcome: not_sent|unknown` and `automaticRetry: false`; older receipts stay readable and never authorize replay. Browser exceptions and raw website alerts are excluded from new exchange/inspection failure messages. UI refresh rereads private profile readiness without selecting another account or generation. Source bundles/native controlled proof do not establish live vendor DOM/authentication or installed-platform acceptance.
+
+## Workspace navigation and homepage placement
+
+Memory plugin RPC `experimental_teamMemoryGet/experimental_teamMemorySave`
+uses the pure `plugins/memory/team-context.ts` schemas. Core's team Memory
+editor and `bb memory team-get/team-save` share the plugin's handlers and
+existing project SQLite store. Each request resolves the actual core team in
+the explicit project. Writes require matching record id plus version, reuse
+content validation and append-only history, and never copy context into rules.
+Stabilization requires scope/identity, stale-write and delete/recreate tests,
+UI draft retention, and installed plugin/core compatibility. Graph connection
+edits use the existing core team draft builder and SDK save with revision CAS;
+the manual task control only opens a canonical unsent compose draft, with an
+explicit merge choice when a draft exists. Public graph execution remains off.
+
+`ExperimentalSidebarNavigationAction` adds `experimental_open-workspace` with `page: teams | models | usage | diagnostics | browser`. The host resolves only these allowlisted routes under /workspace and applies the same current/tab behavior as its other resource navigation. Core sidebar rows and TailGrids Workspace both call the existing navigation activation owner; no plugin URL or separate action dispatcher is introduced. Existing settings and workspace pages reuse the same account, team, quota and diagnostic services. The browser destination activates one blank browser tab through the existing root compose `usePanelBrowser` owner, also used by the core Browser button. The single-use request is consumed only by the focused pane, forwards no URL, and reports native unavailability in web clients.
+
+`PluginHomepageSectionRegistration.experimental_placement` selects before-composer or after-composer. Absence preserves after-composer. RootComposeSecondaryContent uses this registration through PluginHomepageSections on compact and desktop, sharing the existing composer and draft identity. TailGrids Welcome is the first caller before the composer; other sections remain after it.
+
+Stabilization: navigation contract tests cover allowlisted pages, active state and tab targets; homepage tests cover placement and preserving the composer across layout changes; source browser QA must cover desktop/compact keyboard flows and data-backed pages. Installed and user visual acceptance are separate gates. Plugin Guide: sidebar-navigation and homepage-section.

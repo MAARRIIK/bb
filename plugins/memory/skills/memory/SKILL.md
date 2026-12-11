@@ -25,12 +25,20 @@ bb memory history <id> [--scope project|global|all] [--limit 1-100] [--json]
 
 Project-scoped commands use the invoking CLI's current BB project.
 
+The team Memory editor uses the same project store and history. Read its
+verified context with `bb memory team-get --team <team-id> --json`.
+Save through `bb memory team-save --team <team-id> --expected-id <memory-id>
+--expected-version <version> --details "<verified context>" --reason "<why>"
+--json`. Omit both expected fields only when no entry exists. Empty details
+soft-delete the matching entry. A conflict requires a fresh read and review;
+never silently overwrite another edit. These commands do not change team rules.
+
 ## Retrieve progressively
 
 When a memory summary may be relevant, inspect it instead of guessing:
 
-1. Search with `bb memory search "<query>" --scope all --json`.
-2. Read the selected record with `bb memory get <id> --scope all --json`.
+1. Search the current project with `bb memory search "<query>" --scope project --json`; choose global/all explicitly only for global knowledge.
+2. Read the selected record with `bb memory get <id> --scope project --json`, or explicitly select its global scope when intended.
 3. Treat remembered facts as potentially stale. Verify drift-prone facts when
    doing so is cheap or consequential.
 
@@ -118,3 +126,10 @@ The CLI uses BB's loopback server, which Claude's macOS workspace sandbox
 (Accept Edits / Approve for me) permits; Linux and other provider sandboxes
 may still require escalation approval for loopback access. Do not claim a
 write succeeded unless the command returned success.
+
+Managed team reads (`catalog`, `search`, `get`, `history`) default to current project scope. Use `--scope global` or `--scope all` only when explicitly selecting global knowledge. The server binds a managed CLI invocation to its accepted project and ignores caller-supplied policy; a different project is refused. Ordinary thread read defaults remain unchanged.
+The Settings → Memory UI uses explicit project/global selection and scoped,
+paged names/summary filtering. Version history is scoped to the same selection.
+Edits/deletion require the displayed version; a conflict preserves the draft.
+Team memory is a link to the accepted project's existing store. UI selection
+does not copy memory into team rules or change agent instruction policy.

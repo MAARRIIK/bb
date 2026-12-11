@@ -1,9 +1,7 @@
+import { registerQuotaRoutes } from "./routes/quota.js";
 import { getProviderProfileSignInLifetime } from "./services/providers/provider-profile-sign-in-lifecycle.js";
-import {
-  registerProviderProfileSignInRoutes,
-  providerProfileSignInNoStore,
-  PROVIDER_PROFILE_SIGN_IN_PATH,
-} from "./routes/provider-profile-sign-in.js";
+import { registerProviderProfileSignInRoutes } from "./routes/provider-profile-sign-in.js";
+import { registerProviderAccountNoStore } from "./routes/provider-account-boundary.js";
 import { registerServerOwnerAuth } from "./services/server-owner-auth.js";
 import { createPluginUpdateJobs } from "./services/plugins/plugin-update-jobs.js";
 import { registerPluginUpdateJobRoutes } from "./routes/plugin-update-jobs.js";
@@ -24,6 +22,8 @@ import {
 import { getMachineEnrollmentService } from "./services/machines/machine-services.js";
 import { withManualMachineProvider } from "./services/machines/manual-provider.js";
 import { registerDesktopBrowserRoutes } from "./routes/desktop-browsers.js";
+import { registerWebConnectionRoutes } from "./routes/web-connections.js";
+import { registerIdeToolRoutes } from "./routes/ide-tools.js";
 import {
   INSTALL_MACHINE_SCRIPT_PATH,
   INSTALL_MACHINE_WINDOWS_SCRIPT_PATH,
@@ -472,10 +472,7 @@ export function createApp(
 ): ServerApp {
   const app = new Hono();
   const providerProfileSignIn = getProviderProfileSignInLifetime(deps);
-  app.use(
-    "/api/v1" + PROVIDER_PROFILE_SIGN_IN_PATH,
-    providerProfileSignInNoStore,
-  );
+  registerProviderAccountNoStore(app, "/api/v1");
   const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({
     app,
   });
@@ -930,6 +927,9 @@ export function createApp(
   registerFileRoutes(publicApi, deps);
   registerHostRoutes(publicApi, deps, pluginService);
   registerDesktopBrowserRoutes(publicApi, deps);
+  registerWebConnectionRoutes(publicApi, deps);
+  const quotaControls = registerQuotaRoutes(publicApi, deps, pluginService);
+  registerIdeToolRoutes(publicApi, deps);
   registerTerminalRoutes(publicApi, deps);
   registerEnvironmentRoutes(publicApi, deps, pluginService);
   registerThreadRoutes(publicApi, deps, pluginService);
@@ -1109,6 +1109,7 @@ export function createApp(
   return {
     app,
     closeWebSockets: () => {
+      quotaControls.dispose();
       ownerAuth.dispose();
       providerProfileSignIn.dispose();
       endDaemonSessionChannels(

@@ -8,6 +8,29 @@ export type InterfaceTranslator = (
 const russian = new Map<string, string>(
   Object.entries({
     Configuration: "Настройки",
+    "Choose which agents you use in AI. Drag to reorder them in provider pickers.":
+      "Выберите доступных агентов. Перетаскивайте строки, чтобы изменить их порядок в меню выбора.",
+    "Allow faster service tiers": "Разрешить ускоренные режимы",
+    "Turn this off to use the default service tier for all new turns, including those from queued messages and automations.":
+      "Разрешает Fast mode для провайдеров, которые его поддерживают. Если выключить, новые сообщения и автоматизации используют обычную скорость.",
+    "Release idle agent sessions": "Останавливать неактивных агентов",
+    "Stop agents that have been idle this long to free memory. Threads keep their history and pick up on your next message. Checked every 5 minutes.":
+      "Освобождает память после выбранного времени бездействия. История сохраняется, работа продолжится со следующим сообщением. Проверка — каждые 5 минут.",
+    "Collapse finished turns": "Сворачивать завершённые шаги",
+    "When a turn finishes, fold its work into one Worked for row and keep the final answer visible. Turn off collapsing to keep every step of a finished turn visible.":
+      "После ответа действия агента сворачиваются в одну строку, итоговый ответ остаётся видимым. Выключите для нужного провайдера, чтобы видеть все шаги.",
+
+    "New thread": "Новый диалог",
+    "Loading projects…": "Загрузка проектов…",
+    "All projects": "Все проекты",
+    "No project": "Без проекта",
+    "Permission mode": "Права агента",
+    "Thread tools": "Инструменты диалога",
+    "Work in a project": "Выберите проект",
+    Changes: "Изменения",
+    Terminal: "Терминал",
+    "Changes are available in a thread workspace":
+      "Изменения доступны в рабочей области диалога",
     "Project team": "Команда проекта",
     "Chat destination": "Кому отправлять сообщения",
     "No team": "Без команды",
@@ -77,6 +100,8 @@ const russian = new Map<string, string>(
       "Команда выполняет предыдущий запрос",
     "Preparing team request": "Подготовка запроса команды",
     "Waiting for team capacity": "Команда занята · ожидание свободного места",
+    "Workspace is owned by another executor":
+      "Рабочая папка занята другим исполнителем",
     "Waiting for parent task capacity":
       "Родительское задание занято · ожидание свободного места",
     "Waiting for {host} to be ready": "Ожидание готовности {host}",
@@ -171,6 +196,15 @@ const russian = new Map<string, string>(
     Permissions: "Разрешения",
     "Choose permissions": "Выбери разрешения",
     "Full access": "Полный доступ",
+    "Full Access": "Полный доступ",
+    "Accept Edits": "Разрешить правки",
+    "Approve for me": "Подтверждать автоматически",
+    "Applies edits inside the workspace automatically. Anything beyond the workspace asks you first.":
+      "Правки в рабочей папке применяются автоматически. Для действий вне неё требуется подтверждение.",
+    "Same workspace sandbox, with requests reviewed automatically. High-risk actions can still come back to you.":
+      "Рабочая папка остаётся в песочнице, запросы проверяются автоматически. Опасные действия могут потребовать вашего подтверждения.",
+    "No sandbox and no approvals — the agent can run anything on your machine.":
+      "Без песочницы и подтверждений: агент может выполнять любые команды на этой машине.",
     "Automatic approval": "Автоматическое подтверждение",
     "Approve commands": "Подтверждать команды",
     Reasoning: "Обдумывание",
@@ -232,8 +266,6 @@ const russian = new Map<string, string>(
     "Could not open the selected window.": "Не удалось открыть выбранное окно.",
     "Open setup in the selected AI IDE window to sign in there.":
       "Откройте настройки в выбранном окне AI IDE, чтобы войти на сайте.",
-    "Set up website sign-in independently from CLI. Sign in manually in the selected AI IDE window. AI IDE windows share website sessions; access and free quota are not verified.":
-      "Вход на сайты настраивается отдельно от CLI. Войдите вручную в выбранном окне AI IDE. Окна используют общие сеансы сайтов; доступ и бесплатная квота не проверены.",
     "Complete CAPTCHA, MFA or email verification yourself. This setup tab is never an agent conversation.":
       "Пройдите CAPTCHA, MFA или проверку почты самостоятельно. Эта вкладка настройки не является диалогом агента.",
     "Connect the selected computer to set up WEB.":
@@ -242,6 +274,7 @@ const russian = new Map<string, string>(
     "No AI IDE windows are available on this computer.":
       "На этом компьютере нет доступных окон AI IDE.",
     "AI services": "Сервисы ИИ",
+    "IDE helper, search & diagnostics": "Помощник IDE, поиск и диагностика",
     Appearance: "Оформление",
     Keyboard: "Клавиатура",
     Browser: "Браузер",
@@ -257,6 +290,15 @@ const russian = new Map<string, string>(
     Community: "Сообщество",
     "Archived threads": "Архив диалогов",
     Archived: "Архив",
+    Archive: "Архивировать",
+    "Confirm archive": "Подтвердить архивирование",
+    "Archive this team? Accepted work and history are kept.":
+      "Архивировать команду? Принятая работа и история сохранятся.",
+    "Detach a team before archiving it.":
+      "Перед архивированием отсоедините команду от проекта.",
+    "Could not archive team.": "Не удалось архивировать команду.",
+    "Team execution": "Выполнение команды",
+    "Graph draft: execution unavailable": "Черновик графа: запуск недоступен",
     Plugins: "Плагины",
     "This phone": "Этот телефон",
     "This device": "Это устройство",
@@ -406,6 +448,7 @@ const russian = new Map<string, string>(
     "Reorder {label}": "Изменить порядок: {label}",
     "Show {label} in footer": "Показывать внизу боковой панели: {label}",
     "Mobile apps": "Мобильные приложения",
+    "Settings and actions": "Настройки и действия",
     "Report a bug": "Сообщить об ошибке",
     "App links": "Ссылки приложений",
     "BB asks before opening links like linear:// in another app. Approvals stay on this device and aren't synced.":

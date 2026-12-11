@@ -1,4 +1,5 @@
 import { threadExecutionKindValues } from "@bb/domain";
+import type { WebProfile } from "@bb/domain";
 import { agentTeamChatLaunches } from "./agent-team-chat-launch-schema.js";
 import { agentTeamTaskResults } from "./agent-team-schema.js";
 import {
@@ -133,7 +134,13 @@ export const hosts = sqliteTable(
     resource: text("resource", { mode: "json" }).$type<JsonValue>(),
     phase: text("phase")
       .$type<
-        "creating" | "active" | "suspending" | "suspended" | "resuming" | "removing" | "destroyed"
+        | "creating"
+        | "active"
+        | "suspending"
+        | "suspended"
+        | "resuming"
+        | "removing"
+        | "destroyed"
       >()
       .notNull()
       .default("active"),
@@ -141,7 +148,9 @@ export const hosts = sqliteTable(
     statusMessage: text("status_message"),
     removeRetryAt: integer("remove_retry_at"),
     teardownAttempt: integer("teardown_attempt").notNull().default(0),
-    teardownStatus: text("teardown_status").$type<"running" | "failed" | "removed">(),
+    teardownStatus: text("teardown_status").$type<
+      "running" | "failed" | "removed"
+    >(),
     teardownBlockedByEnvironmentId: text("teardown_blocked_by_environment_id"),
     maxPermissionMode: text("max_permission_mode")
       .$type<PermissionMode>()
@@ -157,7 +166,9 @@ export const hosts = sqliteTable(
     index("hosts_last_seen_idx").on(table.lastSeenAt),
     index("hosts_pending_provider_idx")
       .on(table.machineProviderId)
-      .where(sql`${table.destroyedAt} IS NULL AND ${table.phase} <> 'destroyed'`),
+      .where(
+        sql`${table.destroyedAt} IS NULL AND ${table.phase} <> 'destroyed'`,
+      ),
     uniqueIndex("hosts_live_launch_key_idx")
       .on(table.launchKey)
       .where(sql`${table.destroyedAt} is null`),
@@ -199,7 +210,9 @@ export const projectExecutionDefaults = sqliteTable(
     permissionMode: text("permission_mode").$type<PermissionMode>().notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
-  (table) => [uniqueIndex("project_execution_defaults_project_idx").on(table.projectId)],
+  (table) => [
+    uniqueIndex("project_execution_defaults_project_idx").on(table.projectId),
+  ],
 );
 
 export const systemExperiments = sqliteTable("system_experiments", {
@@ -251,8 +264,12 @@ export const uiPreferences = sqliteTable("ui_preferences", {
 
 export const appSettings = sqliteTable("app_settings", {
   id: text("id").primaryKey(),
-  caffeinate: integer("caffeinate", { mode: "boolean" }).notNull().default(false),
-  showKeyboardHints: integer("show_keyboard_hints", { mode: "boolean" }).notNull().default(true),
+  caffeinate: integer("caffeinate", { mode: "boolean" })
+    .notNull()
+    .default(false),
+  showKeyboardHints: integer("show_keyboard_hints", { mode: "boolean" })
+    .notNull()
+    .default(true),
   steerActiveThreadOnEnter: integer("steer_active_thread_on_enter", {
     mode: "boolean",
   })
@@ -263,7 +280,9 @@ export const appSettings = sqliteTable("app_settings", {
   })
     .notNull()
     .default(false),
-  codexMemoryEnabled: integer("codex_memory_enabled", { mode: "boolean" }).notNull().default(true),
+  codexMemoryEnabled: integer("codex_memory_enabled", { mode: "boolean" })
+    .notNull()
+    .default(true),
   claudeCodeMemoryEnabled: integer("claude_code_memory_enabled", {
     mode: "boolean",
   })
@@ -418,7 +437,14 @@ export const pluginStateSnapshots = sqliteTable(
     secretsPath: text("secrets_path"),
     registrationPath: text("registration_path"),
     status: text("status", {
-      enum: ["pending", "ready", "rollback-pending", "restoring", "restored", "failed"],
+      enum: [
+        "pending",
+        "ready",
+        "rollback-pending",
+        "restoring",
+        "restored",
+        "failed",
+      ],
     }).notNull(),
     rollbackCandidateVersion: text("rollback_candidate_version"),
     rollbackCandidateLabel: text("rollback_candidate_label"),
@@ -476,7 +502,10 @@ export const pluginSchedules = sqliteTable(
 export const appTheme = sqliteTable("app_theme", {
   id: text("id").primaryKey(),
   themeId: text("theme_id").notNull(),
-  faviconColor: text("favicon_color").$type<FaviconColorPreference>().notNull().default("default"),
+  faviconColor: text("favicon_color")
+    .$type<FaviconColorPreference>()
+    .notNull()
+    .default("default"),
   updatedAt: integer("updated_at").notNull(),
 });
 
@@ -490,15 +519,22 @@ export const projectSources = sqliteTable(
     type: text("type").$type<ProjectSourceType>().notNull(),
     hostId: text("host_id").references(() => hosts.id, { onDelete: "cascade" }),
     path: text("path"),
-    ownsPath: integer("owns_path", { mode: "boolean" }).notNull().default(false),
-    isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
+    ownsPath: integer("owns_path", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    isDefault: integer("is_default", { mode: "boolean" })
+      .notNull()
+      .default(false),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
   (table) => [
     index("project_sources_project_idx").on(table.projectId),
     index("project_sources_host_idx").on(table.hostId),
-    uniqueIndex("project_sources_project_host_idx").on(table.projectId, table.hostId),
+    uniqueIndex("project_sources_project_host_idx").on(
+      table.projectId,
+      table.hostId,
+    ),
     uniqueIndex("project_sources_default_project_idx")
       .on(table.projectId)
       .where(sql`${table.isDefault} = 1`),
@@ -523,37 +559,54 @@ export const environments = sqliteTable(
       .notNull()
       .references(() => hosts.id, { onDelete: "cascade" }),
     path: text("path"),
-    isGitRepo: integer("is_git_repo", { mode: "boolean" }).notNull().default(false),
-    isWorktree: integer("is_worktree", { mode: "boolean" }).notNull().default(false),
+    isGitRepo: integer("is_git_repo", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    isWorktree: integer("is_worktree", { mode: "boolean" })
+      .notNull()
+      .default(false),
     branchName: text("branch_name"),
     baseBranch: text("base_branch"),
     defaultBranch: text("default_branch"),
     mergeBaseBranch: text("merge_base_branch"),
     environmentProviderId: text("environment_provider_id"),
     environmentProviderPluginId: text("environment_provider_plugin_id"),
-    providerOwnsPath: integer("provider_owns_path", { mode: "boolean" }).notNull().default(false),
+    providerOwnsPath: integer("provider_owns_path", { mode: "boolean" })
+      .notNull()
+      .default(false),
     environmentProviderSelection: text("environment_provider_selection", {
       mode: "json",
     }).$type<EnvironmentProviderSelection>(),
     environmentProviderInstanceKey: text("environment_provider_instance_key"),
     retireAt: integer("retire_at"),
     teardownAttempt: integer("teardown_attempt").notNull().default(0),
-    teardownStatus: text("teardown_status").$type<"running" | "failed" | "removed">(),
+    teardownStatus: text("teardown_status").$type<
+      "running" | "failed" | "removed"
+    >(),
     teardownMessage: text("teardown_message"),
     resource: text("resource", { mode: "json" }).$type<JsonValue>(),
     ownerThreadId: text("owner_thread_id"),
     heldBy: text("held_by").$type<EnvironmentHolder>(),
-    createPending: integer("create_pending", { mode: "boolean" }).notNull().default(false),
+    createPending: integer("create_pending", { mode: "boolean" })
+      .notNull()
+      .default(false),
     attempt: integer("attempt").notNull().default(0),
     statusMessage: text("status_message"),
     pendingLog: text("pending_log").notNull().default(""),
     claimPath: text("claim_path"),
-    status: text("status").$type<EnvironmentStatus>().notNull().default("provisioning"),
+    status: text("status")
+      .$type<EnvironmentStatus>()
+      .notNull()
+      .default("provisioning"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
   (table) => [
-    uniqueIndex("environments_project_host_path_idx").on(table.projectId, table.hostId, table.path),
+    uniqueIndex("environments_project_host_path_idx").on(
+      table.projectId,
+      table.hostId,
+      table.path,
+    ),
     index("environments_host_path_lookup_idx").on(table.hostId, table.path),
     index("environments_path_idx").on(table.path),
     uniqueIndex("environments_owner_thread_idx")
@@ -568,7 +621,9 @@ export const environments = sqliteTable(
     ),
     index("environments_provider_lifecycle_idx")
       .on(table.environmentProviderId)
-      .where(sql`${table.status} <> 'destroyed' OR ${table.teardownStatus} IS NOT 'removed'`),
+      .where(
+        sql`${table.status} <> 'destroyed' OR ${table.teardownStatus} IS NOT 'removed'`,
+      ),
   ],
 );
 
@@ -588,30 +643,42 @@ export const threads = sqliteTable(
     providerId: text("provider_id").notNull(),
     providerSessionId: text("provider_session_id"),
     modelOverride: text("model_override"),
-    reasoningLevelOverride: text("reasoning_level_override").$type<ReasoningLevel>(),
+    reasoningLevelOverride: text(
+      "reasoning_level_override",
+    ).$type<ReasoningLevel>(),
     title: text("title"),
     titleFallback: text("title_fallback"),
     sectionId: text("section_id").references(() => threadSections.id, {
       onDelete: "set null",
     }),
-    status: text("status", { enum: threadStatusValues }).notNull().default("starting"),
+    status: text("status", { enum: threadStatusValues })
+      .notNull()
+      .default("starting"),
     statusChangedAt: integer("status_changed_at").notNull().default(0),
     startupContext: text("startup_context"),
-    parentThreadId: text("parent_thread_id").references((): AnySQLiteColumn => threads.id, {
-      onDelete: "set null",
-    }),
+    parentThreadId: text("parent_thread_id").references(
+      (): AnySQLiteColumn => threads.id,
+      {
+        onDelete: "set null",
+      },
+    ),
     lifecycleOwnerThreadId: text("lifecycle_owner_thread_id").references(
       (): AnySQLiteColumn => threads.id,
       { onDelete: "restrict" },
     ),
-    sourceThreadId: text("source_thread_id").references((): AnySQLiteColumn => threads.id, {
-      onDelete: "set null",
-    }),
+    sourceThreadId: text("source_thread_id").references(
+      (): AnySQLiteColumn => threads.id,
+      {
+        onDelete: "set null",
+      },
+    ),
     originKind: text("origin_kind", {
       enum: threadOriginKindValues,
     }),
     originPluginId: text("origin_plugin_id"),
-    visibility: text("visibility", { enum: threadVisibilityValues }).notNull().default("visible"),
+    visibility: text("visibility", { enum: threadVisibilityValues })
+      .notNull()
+      .default("visible"),
     parentNotifications: text("parent_notifications", {
       enum: threadParentNotificationsValues,
     })
@@ -646,8 +713,14 @@ export const threads = sqliteTable(
     index("threads_environment_idx").on(table.environmentId),
     index("threads_lifecycle_owner_idx").on(table.lifecycleOwnerThreadId),
     index("threads_parent_idx").on(table.parentThreadId),
-    index("threads_source_origin_idx").on(table.sourceThreadId, table.originKind),
-    index("threads_origin_plugin_archived_idx").on(table.originPluginId, table.archivedAt),
+    index("threads_source_origin_idx").on(
+      table.sourceThreadId,
+      table.originKind,
+    ),
+    index("threads_origin_plugin_archived_idx").on(
+      table.originPluginId,
+      table.archivedAt,
+    ),
     index("threads_section_archived_deleted_idx").on(
       table.sectionId,
       table.archivedAt,
@@ -673,7 +746,9 @@ export const threads = sqliteTable(
       ),
     index("threads_search_order_idx")
       .on(sql`(${table.archivedAt} IS NOT NULL)`, table.updatedAt, table.id)
-      .where(sql`${table.deletedAt} IS NULL AND ${table.visibility} = 'visible'`),
+      .where(
+        sql`${table.deletedAt} IS NULL AND ${table.visibility} = 'visible'`,
+      ),
   ],
 );
 
@@ -687,10 +762,14 @@ export const threadTurnRequests = sqliteTable(
     kind: text("kind", { enum: threadTurnRequestKindValues }).notNull(),
     phase: text("phase", { enum: threadTurnRequestPhaseValues }).notNull(),
     hostId: text("host_id").notNull(),
-    syncTitle: integer("sync_title", { mode: "boolean" }).notNull().default(false),
+    syncTitle: integer("sync_title", { mode: "boolean" })
+      .notNull()
+      .default(false),
     sentAt: integer("sent_at").notNull(),
   },
-  (table) => [index("thread_turn_requests_thread_idx").on(table.threadId, table.sentAt)],
+  (table) => [
+    index("thread_turn_requests_thread_idx").on(table.threadId, table.sentAt),
+  ],
 );
 
 export const threadRunDispatches = sqliteTable(
@@ -711,6 +790,15 @@ export const threadRunDispatches = sqliteTable(
   (table) => [index("thread_run_dispatches_thread_idx").on(table.threadId)],
 );
 
+export type ThreadStopOwner =
+  | { version: 1; operationId: string; purpose: "ordinary" }
+  | {
+      version: 1;
+      operationId: string;
+      purpose: "graph-branch-review";
+      branchOwnerHash: string;
+    };
+
 export const threadRunStates = sqliteTable(
   "thread_run_states",
   {
@@ -725,6 +813,7 @@ export const threadRunStates = sqliteTable(
     stopRequestedAt: integer("stop_requested_at"),
     stopSentAt: integer("stop_sent_at"),
     stopAckedAt: integer("stop_acked_at"),
+    stopOwner: text("stop_owner", { mode: "json" }).$type<ThreadStopOwner>(),
     updatedAt: integer("updated_at").notNull(),
   },
   (table) => [
@@ -738,6 +827,28 @@ export const threadRunStates = sqliteTable(
     check(
       "thread_run_states_stop_check",
       sql`(${table.stopReason} IS NULL) = (${table.stopRequestedAt} IS NULL) AND (${table.stopSentAt} IS NULL OR ${table.stopRequestedAt} IS NOT NULL) AND (${table.stopAckedAt} IS NULL OR ${table.stopRequestedAt} IS NOT NULL)`,
+    ),
+    check(
+      "thread_run_states_stop_owner_check",
+      sql`CASE WHEN ${table.stopOwner} IS NULL THEN 1
+        WHEN json_valid(${table.stopOwner}) THEN coalesce(
+          ${table.stopRequestedAt} IS NOT NULL AND ${table.stopReason} IS NOT NULL
+          AND json_type(${table.stopOwner}) = 'object'
+          AND json_type(${table.stopOwner}, '$.version') = 'integer'
+          AND json_extract(${table.stopOwner}, '$.version') = 1
+          AND json_type(${table.stopOwner}, '$.operationId') = 'text'
+          AND length(CAST(json_extract(${table.stopOwner}, '$.operationId') AS BLOB)) BETWEEN 1 AND 256
+          AND json_type(${table.stopOwner}, '$.purpose') = 'text'
+          AND (
+            (json_extract(${table.stopOwner}, '$.purpose') = 'ordinary'
+              AND json_remove(${table.stopOwner}, '$.version', '$.operationId', '$.purpose') = '{}')
+            OR (json_extract(${table.stopOwner}, '$.purpose') = 'graph-branch-review'
+              AND json_type(${table.stopOwner}, '$.branchOwnerHash') = 'text'
+              AND length(json_extract(${table.stopOwner}, '$.branchOwnerHash')) = 64
+              AND json_extract(${table.stopOwner}, '$.branchOwnerHash') NOT GLOB '*[^0-9a-f]*'
+              AND json_remove(${table.stopOwner}, '$.version', '$.operationId', '$.purpose', '$.branchOwnerHash') = '{}')
+          ), 0)
+        ELSE 0 END`,
     ),
   ],
 );
@@ -805,17 +916,23 @@ export const threadSearchSegments = sqliteTable(
       table.sourceKind,
       table.sourceKey,
     ),
-    index("thread_search_segments_thread_source_seq_idx").on(table.threadId, table.sourceSeq),
+    index("thread_search_segments_thread_source_seq_idx").on(
+      table.threadId,
+      table.sourceSeq,
+    ),
   ],
 );
 
-export const threadConversationOutlines = sqliteTable("thread_conversation_outlines", {
-  threadId: text("thread_id")
-    .primaryKey()
-    .references(() => threads.id, { onDelete: "cascade" }),
-  projectionKey: text("projection_key").notNull(),
-  itemsJson: text("items_json").notNull(),
-});
+export const threadConversationOutlines = sqliteTable(
+  "thread_conversation_outlines",
+  {
+    threadId: text("thread_id")
+      .primaryKey()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    projectionKey: text("projection_key").notNull(),
+    itemsJson: text("items_json").notNull(),
+  },
+);
 
 export const threadDynamicContextFileStates = sqliteTable(
   "thread_dynamic_context_file_states",
@@ -824,7 +941,9 @@ export const threadDynamicContextFileStates = sqliteTable(
       .notNull()
       .references(() => threads.id, { onDelete: "cascade" }),
     fileKey: text("file_key").notNull(),
-    contentStatus: text("content_status").$type<ThreadDynamicContextFileStatus>().notNull(),
+    contentStatus: text("content_status")
+      .$type<ThreadDynamicContextFileStatus>()
+      .notNull(),
     contentHash: text("content_hash").notNull(),
     shownAt: integer("shown_at").notNull(),
     createdAt: integer("created_at").notNull(),
@@ -862,7 +981,10 @@ export const events = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (table) => [
-    uniqueIndex("events_thread_sequence_idx").on(table.threadId, table.sequence),
+    uniqueIndex("events_thread_sequence_idx").on(
+      table.threadId,
+      table.sequence,
+    ),
     index("events_delegating_item_lookup_idx")
       .on(table.threadId, table.itemId, table.sequence, table.itemKind)
       .where(sql`${table.itemKind} IN ('toolCall', 'delegation')`),
@@ -883,7 +1005,11 @@ export const events = sqliteTable(
     index("events_background_task_thread_type_item_sequence_idx")
       .on(table.threadId, table.type, table.itemId, table.sequence)
       .where(sql`${table.itemKind} = 'backgroundTask'`),
-    index("events_thread_type_sequence_idx").on(table.threadId, table.type, table.sequence),
+    index("events_thread_type_sequence_idx").on(
+      table.threadId,
+      table.type,
+      table.sequence,
+    ),
     index("events_thread_type_provider_session_sequence_idx").on(
       table.threadId,
       table.type,
@@ -935,7 +1061,12 @@ export const retainedEventOutputs = sqliteTable(
     value: text("value").notNull(),
     expiresAt: integer("expires_at").notNull(),
   },
-  (table) => [index("retained_event_outputs_expiry_idx").on(table.expiresAt, table.eventId)],
+  (table) => [
+    index("retained_event_outputs_expiry_idx").on(
+      table.expiresAt,
+      table.eventId,
+    ),
+  ],
 );
 
 export const threadPruningCursors = sqliteTable(
@@ -955,7 +1086,9 @@ export const threadPruningCursors = sqliteTable(
     workRevision: integer("work_revision").notNull().default(0),
     cycle: integer("cycle").notNull().default(0),
     latestRootSequence: integer("latest_root_sequence").notNull().default(0),
-    latestContextSequence: integer("latest_context_sequence").notNull().default(0),
+    latestContextSequence: integer("latest_context_sequence")
+      .notNull()
+      .default(0),
     probeEventId: text("probe_event_id"),
     probePhase: integer("probe_phase").notNull().default(0),
     probeSequence: integer("probe_sequence").notNull().default(0),
@@ -1088,7 +1221,9 @@ export const queuedThreadMessages = sqliteTable(
     reasoningLevel: text("reasoning_level").notNull(),
     permissionMode: text("permission_mode").$type<PermissionMode>().notNull(),
     serviceTier: text("service_tier").notNull(),
-    groupWithNext: integer("group_with_next", { mode: "boolean" }).notNull().default(false),
+    groupWithNext: integer("group_with_next", { mode: "boolean" })
+      .notNull()
+      .default(false),
     state: text("state", { enum: queuedMessageStateValues }).notNull(),
     sendAt: integer("send_at"),
     recheckAt: integer("recheck_at"),
@@ -1097,7 +1232,10 @@ export const queuedThreadMessages = sqliteTable(
     failureReason: text("failure_reason"),
     failureCount: integer("failure_count").notNull().default(0),
     nextAttemptAt: integer("next_attempt_at"),
-    payloadKind: text("payload_kind").$type<QueuedMessagePayloadKind>().notNull().default("inline"),
+    payloadKind: text("payload_kind")
+      .$type<QueuedMessagePayloadKind>()
+      .notNull()
+      .default("inline"),
     clientLanguage: text("client_language").$type<ResolvedInterfaceLanguage>(),
     retryOfTurnRequestId: text("retry_of_turn_request_id"),
     retryAttempt: integer("retry_attempt"),
@@ -1122,12 +1260,24 @@ export const queuedThreadMessages = sqliteTable(
       table.createdAt,
       table.id,
     ),
-    index("queued_thread_messages_thread_sort_idx").on(table.threadId, table.sortKey, table.id),
-    index("queued_thread_messages_due_idx").on(table.state, table.sendAt, table.id),
+    index("queued_thread_messages_thread_sort_idx").on(
+      table.threadId,
+      table.sortKey,
+      table.id,
+    ),
+    index("queued_thread_messages_due_idx").on(
+      table.state,
+      table.sendAt,
+      table.id,
+    ),
     index("queued_thread_messages_recheck_idx")
       .on(table.state, table.recheckAt, table.id)
       .where(sql`${table.recheckAt} IS NOT NULL`),
-    index("queued_thread_messages_retry_idx").on(table.state, table.nextAttemptAt, table.id),
+    index("queued_thread_messages_retry_idx").on(
+      table.state,
+      table.nextAttemptAt,
+      table.id,
+    ),
     index("queued_thread_messages_coalesce_idx")
       .on(table.threadId, table.coalesceKey)
       .where(sql`${table.coalesceKey} IS NOT NULL`),
@@ -1182,12 +1332,18 @@ export const queuedTaskRuns = sqliteTable(
       .notNull()
       .default("provider"),
     teamIntentId: text("team_intent_id"),
-    teamLaunchId: text("team_launch_id").references(() => agentTeamChatLaunches.id, {
-      onDelete: "cascade",
-    }),
-    teamResultId: text("team_result_id").references(() => agentTeamTaskResults.id, {
-      onDelete: "restrict",
-    }),
+    teamLaunchId: text("team_launch_id").references(
+      () => agentTeamChatLaunches.id,
+      {
+        onDelete: "cascade",
+      },
+    ),
+    teamResultId: text("team_result_id").references(
+      () => agentTeamTaskResults.id,
+      {
+        onDelete: "restrict",
+      },
+    ),
     state: text("state", { enum: queuedTaskRunStateValues }).notNull(),
     originalRequestId: text("original_request_id"),
     requestId: text("request_id"),
@@ -1254,14 +1410,21 @@ export const hostDaemonSessions = sqliteTable(
     updatedAt: integer("updated_at").notNull(),
   },
   (table) => [
-    index("host_daemon_sessions_host_status_idx").on(table.hostId, table.status),
+    index("host_daemon_sessions_host_status_idx").on(
+      table.hostId,
+      table.status,
+    ),
     index("host_daemon_sessions_host_latest_idx").on(
       table.hostId,
       table.updatedAt,
       table.createdAt,
       table.id,
     ),
-    index("host_daemon_sessions_closed_prune_idx").on(table.status, table.closedAt, table.id),
+    index("host_daemon_sessions_closed_prune_idx").on(
+      table.status,
+      table.closedAt,
+      table.id,
+    ),
   ],
 );
 
@@ -1298,9 +1461,12 @@ export const terminalSessions = sqliteTable(
     hostId: text("host_id")
       .notNull()
       .references(() => hosts.id, { onDelete: "cascade" }),
-    daemonSessionId: text("daemon_session_id").references(() => hostDaemonSessions.id, {
-      onDelete: "set null",
-    }),
+    daemonSessionId: text("daemon_session_id").references(
+      () => hostDaemonSessions.id,
+      {
+        onDelete: "set null",
+      },
+    ),
     title: text("title").notNull(),
     initialCwd: text("initial_cwd").notNull(),
     cols: integer("cols").notNull(),
@@ -1318,8 +1484,14 @@ export const terminalSessions = sqliteTable(
       table.status,
       table.updatedAt,
     ),
-    index("terminal_sessions_environment_status_idx").on(table.environmentId, table.status),
-    index("terminal_sessions_status_thread_idx").on(table.status, table.threadId),
+    index("terminal_sessions_environment_status_idx").on(
+      table.environmentId,
+      table.status,
+    ),
+    index("terminal_sessions_status_thread_idx").on(
+      table.status,
+      table.threadId,
+    ),
     index("terminal_sessions_host_status_idx").on(table.hostId, table.status),
     index("terminal_sessions_daemon_session_idx").on(table.daemonSessionId),
     index("terminal_sessions_exited_prune_idx")
@@ -1335,7 +1507,10 @@ export const pendingInteractions = sqliteTable(
     threadId: text("thread_id")
       .notNull()
       .references(() => threads.id, { onDelete: "cascade" }),
-    originKind: text("origin_kind").$type<"provider" | "plugin">().notNull().default("provider"),
+    originKind: text("origin_kind")
+      .$type<"provider" | "plugin">()
+      .notNull()
+      .default("provider"),
     turnId: text("turn_id"),
     providerId: text("provider_id"),
     providerThreadId: text("provider_thread_id"),
@@ -1357,13 +1532,19 @@ export const pendingInteractions = sqliteTable(
       table.providerThreadId,
       table.providerRequestId,
     ),
-    index("pending_interactions_thread_created_idx").on(table.threadId, table.createdAt),
+    index("pending_interactions_thread_created_idx").on(
+      table.threadId,
+      table.createdAt,
+    ),
     index("pending_interactions_thread_status_created_idx").on(
       table.threadId,
       table.status,
       table.createdAt,
     ),
-    index("pending_interactions_status_created_idx").on(table.status, table.createdAt),
+    index("pending_interactions_status_created_idx").on(
+      table.status,
+      table.createdAt,
+    ),
     index("pending_interactions_plugin_status_created_idx").on(
       table.pluginId,
       table.status,
@@ -1372,16 +1553,19 @@ export const pendingInteractions = sqliteTable(
   ],
 );
 
-export const environmentHookOperations = sqliteTable("environment_hook_operations", {
-  id: text("id").primaryKey(),
-  operationId: text("operation_id").notNull(),
-  hostId: text("host_id").notNull(),
-  path: text("path").notNull(),
-  kind: text("kind").$type<"setup" | "teardown">().notNull(),
-  startedAt: integer("started_at").notNull(),
-  finishedAt: integer("finished_at"),
-  error: text("error"),
-});
+export const environmentHookOperations = sqliteTable(
+  "environment_hook_operations",
+  {
+    id: text("id").primaryKey(),
+    operationId: text("operation_id").notNull(),
+    hostId: text("host_id").notNull(),
+    path: text("path").notNull(),
+    kind: text("kind").$type<"setup" | "teardown">().notNull(),
+    startedAt: integer("started_at").notNull(),
+    finishedAt: integer("finished_at"),
+    error: text("error"),
+  },
+);
 
 export const projectAttachments = sqliteTable(
   "project_attachments",
@@ -1399,8 +1583,14 @@ export const projectAttachments = sqliteTable(
     deletionClaimedAt: integer("deletion_claimed_at"),
   },
   (table) => [
-    uniqueIndex("project_attachments_project_path_idx").on(table.projectId, table.storedPath),
-    index("project_attachments_project_created_idx").on(table.projectId, table.createdAt),
+    uniqueIndex("project_attachments_project_path_idx").on(
+      table.projectId,
+      table.storedPath,
+    ),
+    index("project_attachments_project_created_idx").on(
+      table.projectId,
+      table.createdAt,
+    ),
     index("project_attachments_deletion_idx")
       .on(table.projectId, table.deletionClaimedAt, table.id)
       .where(sql`${table.deletionClaimedAt} IS NOT NULL`),
@@ -1457,7 +1647,9 @@ export const threadProviderTransitions = sqliteTable(
     sourceProviderSessionId: text("source_provider_session_id"),
     sourceProviderThreadId: text("source_provider_thread_id"),
     sourceModelOverride: text("source_model_override"),
-    sourceReasoningLevelOverride: text("source_reasoning_level_override").$type<ReasoningLevel>(),
+    sourceReasoningLevelOverride: text(
+      "source_reasoning_level_override",
+    ).$type<ReasoningLevel>(),
     targetProviderId: text("target_provider_id").notNull(),
     targetProviderSessionId: text("target_provider_session_id").notNull(),
     targetProviderThreadId: text("target_provider_thread_id"),
@@ -1498,7 +1690,10 @@ export const threadProviderTransitions = sqliteTable(
     index("thread_provider_transitions_pending_host_idx")
       .on(table.hostId, table.updatedAt)
       .where(sql`${table.phase} NOT IN ('completed', 'rolled_back')`),
-    check("thread_provider_transitions_revision_check", sql`${table.revision} >= 1`),
+    check(
+      "thread_provider_transitions_revision_check",
+      sql`${table.revision} >= 1`,
+    ),
     check(
       "thread_provider_transitions_generation_check",
       sql`${table.targetProviderSessionId} IS NOT ${table.sourceProviderSessionId}`,
@@ -1518,20 +1713,53 @@ export const threadProviderTransitions = sqliteTable(
   ],
 );
 
-export const projectAttachmentBackfills = sqliteTable("project_attachment_backfills", {
-  projectId: text("project_id")
-    .primaryKey()
-    .references(() => projects.id, { onDelete: "cascade" }),
-  phase: text("phase")
-    .$type<"files" | "events" | "queue" | "history-thread" | "history-project" | "done">()
-    .notNull(),
-  threadCursor: text("thread_cursor").notNull(),
-  inputCursor: integer("input_cursor").notNull(),
-  inputId: text("input_id").notNull(),
-  inputSequence: integer("input_sequence").notNull(),
-  attemptedAt: integer("attempted_at").notNull(),
-  error: text("error"),
-});
+export const projectAttachmentBackfills = sqliteTable(
+  "project_attachment_backfills",
+  {
+    projectId: text("project_id")
+      .primaryKey()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    phase: text("phase")
+      .$type<
+        | "files"
+        | "events"
+        | "queue"
+        | "history-thread"
+        | "history-project"
+        | "done"
+      >()
+      .notNull(),
+    threadCursor: text("thread_cursor").notNull(),
+    inputCursor: integer("input_cursor").notNull(),
+    inputId: text("input_id").notNull(),
+    inputSequence: integer("input_sequence").notNull(),
+    attemptedAt: integer("attempted_at").notNull(),
+    error: text("error"),
+  },
+);
 
 export * from "./agent-team-graph-schema.js";
 export * from "./provider-account-profile-auth-schema.js";
+export const webConnectionProfiles = sqliteTable(
+  "web_connection_profiles",
+  {
+    id: text("id").primaryKey(),
+    hostId: text("host_id")
+      .notNull()
+      .references(() => hosts.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+    createdAt: integer("created_at").notNull(),
+    record: text("record", { mode: "json" }).$type<WebProfile>().notNull(),
+  },
+  (table) => [
+    index("web_connection_profiles_host_created_idx").on(
+      table.hostId,
+      table.createdAt,
+      table.id,
+    ),
+  ],
+);
+
+export * from "./quota-reset-schema.js";
+
+export * from "./quota-reset-controls-schema.js";

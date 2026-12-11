@@ -32,6 +32,7 @@ const linearApiKeySetting = {
 };
 
 interface RenderSidebarOptions {
+  embedded?: boolean;
   activePluginId?: string | null;
   pluginSettingSearch?: Partial<SettingsSidebarPluginSettingSearch>;
 }
@@ -49,6 +50,7 @@ function LocationProbe() {
 }
 
 function renderSidebar({
+  embedded,
   activePluginId = null,
   pluginSettingSearch,
 }: RenderSidebarOptions = {}) {
@@ -57,6 +59,7 @@ function renderSidebar({
       <LocationProbe />
       <SidebarProvider>
         <SettingsSidebarContent
+          embedded={embedded}
           backTo={null}
           isResizing={false}
           navigation={{
@@ -82,6 +85,19 @@ function renderSidebar({
 afterEach(cleanup);
 
 describe("SettingsSidebarContent plugin navigation", () => {
+  it("keeps canonical sections and setting search in embedded navigation without sidebar chrome", () => {
+    renderSidebar({ embedded: true });
+    expect(screen.getByRole("navigation", { name: "Settings" })).toBeTruthy();
+    expect(screen.queryByTestId("settings-sidebar-resize-handle")).toBeNull();
+    expect(screen.queryByTestId("settings-sidebar-top-reserve-row")).toBeNull();
+    const input = search("theme");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByTestId("location").textContent).toBe(
+      "/settings/appearance",
+    );
+    expect(screen.getByTestId("location").dataset.anchor).toBe("Palette");
+  });
   it("offers installed-plugin management and configurable plugin settings", () => {
     renderSidebar();
     expect(

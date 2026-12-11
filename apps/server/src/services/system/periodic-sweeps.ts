@@ -5,6 +5,7 @@ import { agentTeamChatLaunchRecoverySweep } from "../teams/agent-team-launch.js"
 import { agentTeamChatSettlementRecoverySweep } from "../teams/agent-team-chat-lifecycle.js";
 import { providerTransitionRecoverySweep } from "../threads/provider-transitions.js";
 import { agentTeamStopRecoverySweep } from "../teams/agent-team-stop.js";
+import { agentTeamBranchStopRecoverySweep } from "../teams/agent-team-branch-stop-reconcile.js";
 import {
   agentTeamOriginDeliveryRecoverySweep,
   agentTeamResultRecoverySweep,
@@ -811,6 +812,13 @@ export const PERIODIC_SWEEP_JOBS: readonly PeriodicSweepJob[] = [
   {
     cadenceMs: 1000,
     category: "durable-intent-retry",
+    name: "agent-team-branch-stop-recovery",
+    background: true,
+    sweep: agentTeamBranchStopRecoverySweep,
+  },
+  {
+    cadenceMs: 1000,
+    category: "durable-intent-retry",
     name: "agent-team-graph-materialization-recovery",
     background: true,
     sweep: agentTeamGraphMaterializationRecoverySweep,
@@ -991,6 +999,9 @@ export async function runStartupRecoverySweep(
   );
   await runStartupRecoveryStep(deps, "agent-team-stop-recovery", () =>
     agentTeamStopRecoverySweep(deps).run(deps, Date.now()),
+  );
+  await runStartupRecoveryStep(deps, "agent-team-branch-stop-recovery", () =>
+    agentTeamBranchStopRecoverySweep(deps).run(deps, Date.now()),
   );
   await runStartupRecoveryStep(
     deps,

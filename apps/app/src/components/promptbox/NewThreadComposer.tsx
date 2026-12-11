@@ -1,4 +1,6 @@
 import { useInterfaceTranslation } from "@/lib/interface-language";
+import { useDraftSubmission } from "@/hooks/useDraftSubmission";
+import { ComposerAccountPicker } from "./ComposerAccountPicker";
 import { useProjectAgentTeams } from "@/hooks/queries/agent-team-queries";
 import { createCoreComposerActions } from "@/lib/plugin-composer-handle";
 import {
@@ -211,6 +213,7 @@ function readNewThreadComposerSelection(
 }
 
 interface NewThreadComposerPromptOptions {
+  contextLayout?: boolean;
   id?: string;
   placeholder?: string;
   autoFocus?: boolean;
@@ -1174,6 +1177,7 @@ export function NewThreadComposer({
       seed?.reasoningLevel === undefined ||
       seed?.permissionMode === undefined);
   const creationOptions = useThreadCreationOptions({
+    accountSelectionEnabled: !teamMode,
     scope: selectionScope,
     preferenceProjectId: projectId,
     catalogProjectId: isProjectless ? undefined : projectId,
@@ -1191,6 +1195,7 @@ export function NewThreadComposer({
     initialEnvironmentSelectionValue: environmentSeed?.selectionValue,
   });
   const {
+    account,
     activeModel,
     executionInputSources,
     executionOptionsRouting,
@@ -1702,7 +1707,13 @@ export function NewThreadComposer({
   }, [initialPromptDraft, seedInitialPrompt]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [isCopyingAttachments, setIsCopyingAttachments] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isLocalSubmitting, setIsSubmitting] = useState(false);
+  const {
+    isSubmitting: isDraftSubmitting,
+    submitDraft: submitSharedDraft,
+    identifyRequest,
+  } = useDraftSubmission(promptDraft.storageKey);
+  const isSubmitting = isLocalSubmitting || isDraftSubmitting;
   const isCopyingAttachmentsRef = useRef(false);
   const isSubmittingRef = useRef(false);
   const uploadPromptAttachment = useUploadPromptAttachment();
@@ -1887,8 +1898,13 @@ export function NewThreadComposer({
   const nativeSubmissionBlocker = resolveNewThreadBlocker({
     environmentProviderInputsBlocker:
       machineProviderInputs.blockedReason ?? environmentProviderInputsBlocker,
-    environmentSetupRequiredReason:
-      environmentSetupRequiredReason ?? machineServerAccessReason,
+    environmentSetupRequiredReason: account.unavailable
+      ? t("The selected account workspace is unavailable. Select it again.")
+      : account.invalid
+        ? t(
+            "The selected account is unavailable. Choose an account explicitly.",
+          )
+        : (environmentSetupRequiredReason ?? machineServerAccessReason),
     isCopyingAttachments,
     isLoadingModels: teamMode ? false : isLoadingModels,
     isSubmitting,
@@ -1947,6 +1963,9 @@ export function NewThreadComposer({
         projectId,
         ...(teamMode ? { teamDestination: true as const } : {}),
         providerId: entryRole?.providerId ?? selectedProviderId,
+        ...(!teamMode && account.bindingId !== undefined
+          ? { accountBindingId: account.bindingId }
+          : {}),
         model: entryRole?.model ?? selectedThreadModel,
         reasoningLevel: entryRole?.reasoningLevel ?? reasoningLevel,
         permissionMode: entryRole?.permissionMode ?? permissionMode,
@@ -1964,19 +1983,24 @@ export function NewThreadComposer({
         ...(sendAt === undefined ? {} : { sendAt }),
         ...(pluginSubmission === undefined ? {} : { pluginSubmission }),
       };
-      await submitNewThreadRequest({
-        request,
-        submittedDraft,
-        promptDraft,
-        onSubmit,
-        clearReuseEnvironment,
-        isSubmittingRef,
-        setIsSubmitting,
-        setAttachmentError,
-      });
+      await submitSharedDraft(async () =>
+        submitNewThreadRequest({
+          request: await identifyRequest(request),
+          submittedDraft,
+          promptDraft,
+          onSubmit,
+          clearReuseEnvironment,
+          isSubmittingRef,
+          setIsSubmitting,
+          setAttachmentError,
+        }),
+      );
     },
     [
       clearReuseEnvironment,
+      account.bindingId,
+      submitSharedDraft,
+      identifyRequest,
       entryRole,
       teamMode,
       executionInputSources,
@@ -2167,6 +2191,7 @@ export function NewThreadComposer({
           }
           promptDraft={promptDraft}
           id={options.id}
+          contextLayout={options.contextLayout}
           focusRequest={promptBoxFocusRequest}
           onSubmit={(extras) =>
             handleSubmit(options.blocker?.message ?? null, extras)
@@ -2231,6 +2256,14 @@ export function NewThreadComposer({
               onChange: handlePermissionChange,
               supported: supportsPermissionModeSelection,
             },
+            accountControl:
+              teamMode ||
+              !(account.applicable || account.contextChanged) ? null : (
+                <ComposerAccountPicker
+                  account={account}
+                  disabled={isSubmitting}
+                />
+              ),
             sessionOptionsControl:
               teamMode || placedSessionOptions.footer.length === 0 ? null : (
                 <SessionOptionsMenu
@@ -2343,6 +2376,7 @@ export function NewThreadComposer({
     },
     [
       projectTeamLabel,
+      account,
       teamMode,
       activeModel,
       attachmentError,

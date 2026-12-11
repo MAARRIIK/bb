@@ -16,6 +16,7 @@ type ThreadResponse = PluginThreadEventPayloads["thread.created"]["thread"];
 type QueueEntry = PluginThreadEventPayloads["message.queued"]["entry"];
 type TurnFailedEvent = PluginThreadEventPayloads["turn.failed"];
 type PluginAgentConfigurationContextOverrides = {
+  experimental_teamContext?: PluginAgentConfigurationContext["experimental_teamContext"];
   pluginMetadata?: PluginAgentConfigurationContext["pluginMetadata"];
   thread?: Partial<PluginAgentConfigurationContext["thread"]>;
   project?: Partial<PluginAgentConfigurationContext["project"]>;
@@ -142,6 +143,7 @@ export function makePluginAgentConfigurationContext(
   overrides: PluginAgentConfigurationContextOverrides = {},
 ): PluginAgentConfigurationContext {
   const context: PluginAgentConfigurationContext = {
+    experimental_teamContext: overrides.experimental_teamContext ?? null,
     pluginMetadata: {},
     thread: {
       id: "thread-test",
@@ -171,6 +173,7 @@ export function makePluginAgentConfigurationContext(
     origin: { kind: null, pluginId: null },
   };
   return {
+    experimental_teamContext: context.experimental_teamContext,
     pluginMetadata: overrides.pluginMetadata ?? context.pluginMetadata,
     thread: { ...context.thread, ...overrides.thread },
     project: { ...context.project, ...overrides.project },

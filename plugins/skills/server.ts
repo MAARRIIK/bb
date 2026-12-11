@@ -28,7 +28,10 @@ export default async function plugin(bb: BbPluginApi) {
       host.call("read", { provider: workspace.provider, cwd: workspace.cwd, skillId }, { hostId: workspace.hostId }),
     async bbSkills(workspace) {
       const { skills } = await bb.sdk.skills.list(scopeOf(workspace));
-      return skills;
+      return skills.map((skill) => ({
+        ...skill,
+        provider: skill.providers.includes(workspace.provider) ? workspace.provider : skill.providers[0] ?? null,
+      }));
     },
     async bbSkillContent(workspace, skillId) {
       const { content } = await bb.sdk.skills.getContent({ ...scopeOf(workspace), skillId, path: "SKILL.md" });

@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useComposerAccountSelection } from "./useComposerAccountSelection";
 import type {
   AvailableModel,
   PermissionMode,
@@ -108,6 +109,7 @@ type ProviderModelReasoningSelectionSetter = (
 ) => void;
 
 interface UseThreadCreationOptionsResult<TExecutionInputSources> {
+  account: ReturnType<typeof useComposerAccountSelection>;
   executionOptionsRouting: SystemProvidersQuery;
   selectedProviderId: string;
   setSelectedProviderId: StringSelectionSetter;
@@ -444,14 +446,30 @@ export function useThreadCreationOptions(
   const selectedProviderCatalogScope = useKnownProviderModelCatalogScope(
     rawSelectedProviderId,
   );
-  const executionOptionsProjectId =
+  const baseExecutionOptionsProjectId =
     catalogProjectId !== undefined &&
     executionOptionsRouting.environmentId === undefined &&
     selectedProviderCatalogScope === "workspace"
       ? catalogProjectId
       : undefined;
+  const account = useComposerAccountSelection({
+    enabled: options?.accountSelectionEnabled ?? false,
+    providerId: executionOptionsProviderId ?? null,
+    environmentId: executionOptionsRouting.environmentId ?? null,
+    hostId: executionOptionsRouting.hostId ?? null,
+  });
+  const executionOptionsProjectId =
+    typeof account.bindingId === "string" &&
+    executionOptionsRouting.environmentId === undefined
+      ? (catalogProjectId ?? preferenceProjectId ?? undefined)
+      : baseExecutionOptionsProjectId;
+  const accountBlocked =
+    account.isLoading || account.unavailable || account.invalid;
   const executionOptionsQuery = useSystemExecutionOptions({
-    enabled: executionOptionsQueryEnabled,
+    enabled: executionOptionsQueryEnabled && !accountBlocked,
+    ...(typeof account.bindingId === "string"
+      ? { accountBindingId: account.bindingId }
+      : {}),
     ...executionOptionsRouting,
     providerId: executionOptionsProviderId,
     projectId: executionOptionsProjectId,
@@ -460,10 +478,11 @@ export function useThreadCreationOptions(
   const systemConfig = useSystemConfig();
   const providers = executionOptionsQuery.data?.providers ?? EMPTY_PROVIDERS;
   const isLoadingModels =
-    executionOptionsQueryEnabled &&
-    (executionOptionsQuery.isLoading ||
-      (executionOptionsQuery.isPlaceholderData &&
-        (executionOptionsQuery.data?.models.length ?? 0) === 0));
+    account.isLoading ||
+    (executionOptionsQueryEnabled &&
+      (executionOptionsQuery.isLoading ||
+        (executionOptionsQuery.isPlaceholderData &&
+          (executionOptionsQuery.data?.models.length ?? 0) === 0)));
   const modelLoadError =
     executionOptionsQuery.data?.modelLoadError ?? NO_MODEL_LOAD_ERROR;
   const modelLoadFailed =
@@ -622,7 +641,13 @@ export function useThreadCreationOptions(
     modelCatalogIsVerified &&
     baseCatalogSelection.activeModel?.reasoningDiscovery === "unknown";
   const selectedModelQuery = useSystemExecutionOptions({
-    enabled: executionOptionsQueryEnabled && needsSelectedModelDiscovery,
+    enabled:
+      executionOptionsQueryEnabled &&
+      !accountBlocked &&
+      needsSelectedModelDiscovery,
+    ...(typeof account.bindingId === "string"
+      ? { accountBindingId: account.bindingId }
+      : {}),
     ...executionOptionsRouting,
     providerId: effectiveProviderId,
     projectId: executionOptionsProjectId,
@@ -1160,6 +1185,7 @@ export function useThreadCreationOptions(
 
   return {
     executionOptionsRouting,
+    account,
     selectedProviderId: effectiveProviderId,
     setSelectedProviderId,
     setProviderModelReasoning,

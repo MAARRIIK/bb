@@ -138,6 +138,16 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
   },
   "desktop.broker.prove": { proof: "a".repeat(64) },
   "desktop.browser.list_instances": { instances: [] },
+  "desktop.browser.web_profile": {
+    profileId: "11111111-1111-4111-8111-111111111111",
+    storageGeneration: "11111111-1111-4111-8111-111111111112",
+    sessionGeneration: 1,
+    sessionId: "11111111-1111-4111-8111-111111111113",
+    state: "unverified",
+    authentication: "unverified",
+    windowOpen: false,
+    expiresAt: null,
+  },
   "desktop.browser.list_tabs": { tabs: [] },
   "desktop.browser.create_tab": {
     tab: {
@@ -470,6 +480,7 @@ const ONLINE_RPC_RESPONSE_RESULT_FIXTURES: OnlineRpcResponseResultFixtures = {
       loginCommand: "agent login",
     },
   },
+  "provider.quota_reset": { supported: false, reason: "session_unavailable" },
   "provider.usage": {
     supported: true,
     usage: {
@@ -722,6 +733,12 @@ function terminalDataBase64(byteLength: number): string {
 }
 
 const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
+  "hostDaemonOnlineRpcCommandSchema.webProfile":
+    "Only explicit WEB profile tabs carry a private storage/session reference; ordinary browser tabs retain the shared partition.",
+  "hostDaemonOnlineRpcCommandSchema.operation":
+    "Legacy native profile sign-in commands default to sign-in; explicit logout uses the durable native operation pin.",
+  "hostDaemonOnlineRpcCommandSchema.attemptPin.operation":
+    "Legacy attempt pins retain sign-in meaning; explicit native logout pins its operation.",
   "hostDaemonCommandSchema.cwd":
     "Bound metadata carries the accepted environment workspace for a cold profile-scoped native operation; legacy unbound commands omit it.",
   "hostDaemonCommandSchema.accountBinding":
@@ -1197,10 +1214,13 @@ describe("host-daemon command schemas", () => {
   });
 
   it("uses the current host-daemon protocol version", () => {
-    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(293);
+    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(296);
     expect(contract.isCompatibleHostDaemonProtocolVersion(291)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(292)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(293)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(293)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(294)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(295)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(296)).toBe(true);
     expect(HOST_ARTIFACT_MAX_BYTES).toBe(256 * 1024 * 1024);
   });
 
@@ -1290,7 +1310,10 @@ describe("host-daemon command schemas", () => {
     expect(contract.isCompatibleHostDaemonProtocolVersion(290)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(291)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(292)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(293)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(293)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(294)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(295)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(296)).toBe(true);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(247)).toBe(false);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(248)).toBe(true);
   });

@@ -1,4 +1,8 @@
 import { useState } from "react";
+import { useInterfaceTranslation } from "@/lib/interface-language";
+import { Link } from "react-router-dom";
+import { workspaceProviderDirectory } from "@/views/workspace-provider-directory";
+import { workspaceProviderLabel } from "@/views/workspace-provider-label";
 import { arrayMove } from "@dnd-kit/sortable";
 import {
   defaultAppSettings,
@@ -26,7 +30,7 @@ import {
   SettingsSection,
   SettingsWithControl,
 } from "@/components/ui/settings-section";
-import { ProviderIcon } from "@/components/plugin/ProviderIcon";
+import { WorkspaceAwareProviderIcon as ProviderIcon } from "@/views/WorkspaceProviderIcon";
 import { useSetProviderEnabled } from "@/hooks/mutations/provider-mutations";
 import {
   useSystemProviderCatalog,
@@ -41,13 +45,20 @@ import {
   useSortableSettingsRow,
 } from "./sortable-settings-rows";
 
-function idleTimeoutLabel(minutes: number): string {
-  return minutes === 0 ? "ASAP" : `${minutes} minutes`;
+function idleTimeoutLabel(minutes: number, ru = false): string {
+  return minutes === 0
+    ? ru
+      ? "Сразу"
+      : "ASAP"
+    : ru
+      ? `${minutes} мин`
+      : `${minutes} minutes`;
 }
 
 interface ProvidersSettingsSectionProps {
   disabled: boolean;
   generalSettings: AppSettings;
+  onNavigateAccounts?: () => void;
   onGeneralSettingsChange: (
     patch: Partial<AppSettings>,
   ) => Promise<unknown> | void;
@@ -136,6 +147,7 @@ function ProviderActionsMenu({
   onToggle: () => void;
   onMakeDefault: (() => void) | null;
 }) {
+  const { t } = useInterfaceTranslation();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -157,7 +169,7 @@ function ProviderActionsMenu({
               if (checked) onMakeDefault?.();
             }}
           >
-            Default
+            {t("Default")}
           </DropdownMenuCheckboxItem>
         ) : null}
         <DropdownMenuItem
@@ -165,7 +177,7 @@ function ProviderActionsMenu({
           onSelect={onToggle}
           variant={enabled ? "destructive" : "default"}
         >
-          {enabled ? "Disable" : "Enable"}
+          {t(enabled ? "Disable" : "Enable")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -189,6 +201,7 @@ function SortableProviderRow({
   provider,
   onDisable,
 }: SortableProviderRowProps) {
+  const { t } = useInterfaceTranslation();
   const { setNodeRef, style, isDragging, handle } = useSortableSettingsRow({
     id: provider.id,
     disabled,
@@ -210,12 +223,12 @@ function SortableProviderRow({
       {handle}
       <ProviderRowIcon provider={provider} />
       <span className="min-w-0 flex-1 truncate font-medium">
-        {provider.displayName}
+        {workspaceProviderLabel(provider.displayName)}
       </span>
       {!provider.available ? (
-        <SettingsBadge>Unavailable</SettingsBadge>
+        <SettingsBadge>{t("Unavailable")}</SettingsBadge>
       ) : isDefault ? (
-        <SettingsBadge>Default</SettingsBadge>
+        <SettingsBadge>{t("Default")}</SettingsBadge>
       ) : null}
       <ProviderActionsMenu
         provider={provider}
@@ -257,7 +270,7 @@ function CompletedTurnDisplayRow({
     <SettingsRow>
       <ProviderRowIcon provider={provider} />
       <span className="min-w-0 flex-1 truncate font-medium">
-        {provider.displayName}
+        {workspaceProviderLabel(provider.displayName)}
       </span>
       <Switch
         checked={display === "collapse"}
@@ -281,7 +294,10 @@ export function ProvidersSettingsSection({
   disabled,
   generalSettings,
   onGeneralSettingsChange,
+  onNavigateAccounts,
 }: ProvidersSettingsSectionProps) {
+  const { t, language } = useInterfaceTranslation();
+  const ru = language === "ru";
   const providersQuery = useSystemProviders();
   const catalogQuery = useSystemProviderCatalog();
   const setEnabled = useSetProviderEnabled();
@@ -294,6 +310,24 @@ export function ProvidersSettingsSection({
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
   const providers = applyProviderOrder(serverProviders, optimisticOrder);
   const ids = providers.map((provider) => provider.id);
+  const directory = workspaceProviderDirectory(providers);
+  const setupProviders = workspaceProviderDirectory(catalog).connections.filter(
+    (provider) =>
+      provider.enabled && provider.pluginEnabled && !ids.includes(provider.id),
+  );
+  const renderProvider = (provider: ProviderInfo) => (
+    <SortableProviderRow
+      key={provider.id}
+      disabled={controlsDisabled}
+      onDisable={() =>
+        setEnabled.mutate({ providerId: provider.id, enabled: false })
+      }
+      generalSettings={generalSettings}
+      index={ids.indexOf(provider.id)}
+      onGeneralSettingsChange={onGeneralSettingsChange}
+      provider={provider}
+    />
+  );
 
   const handleReorder = (activeId: string, overId: string): void => {
     const next = reorderProviderIds(ids, activeId, overId);
@@ -321,7 +355,7 @@ export function ProvidersSettingsSection({
       >
         {providersQuery.isPending ? (
           <p className="text-sm text-muted-foreground">Loading providers…</p>
-        ) : providers.length === 0 && disabledProviders.length === 0 ? (
+        ) : providers.length === 0 && catalog.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No providers available. Install a provider plugin in Settings →
             Plugins.
@@ -332,19 +366,53 @@ export function ProvidersSettingsSection({
             disabled={disabled}
             onReorder={handleReorder}
           >
-            {providers.map((provider, index) => (
-              <SortableProviderRow
-                key={provider.id}
-                disabled={controlsDisabled}
-                onDisable={() =>
-                  setEnabled.mutate({ providerId: provider.id, enabled: false })
-                }
-                generalSettings={generalSettings}
-                index={index}
-                onGeneralSettingsChange={onGeneralSettingsChange}
-                provider={provider}
-              />
+            <h3 className="pb-2 text-xs font-medium text-muted-foreground">
+              {ru ? "Подключения" : "Connections"}
+            </h3>
+            {directory.connections.map(renderProvider)}
+            {setupProviders.map((provider) => (
+              <SettingsRow key={provider.id}>
+                <span className="-ml-2 w-7 shrink-0" aria-hidden="true" />
+                <ProviderRowIcon provider={provider.info ?? provider} />
+                <span className="min-w-0 flex-1 truncate font-medium">
+                  {workspaceProviderLabel(provider.displayName)}
+                </span>
+                <SettingsBadge>
+                  {ru ? "Требуется настройка" : "Setup required"}
+                </SettingsBadge>
+                <Link
+                  className="text-sm underline"
+                  to={`/settings/plugins/${encodeURIComponent(provider.pluginId)}`}
+                >
+                  {ru ? "Настроить" : "Set up"}
+                </Link>
+              </SettingsRow>
             ))}
+            <h3 className="pt-4 pb-2 text-xs font-medium text-muted-foreground">
+              WEB
+            </h3>
+            {directory.web.map(({ catalog: entry, provider }) =>
+              provider ? (
+                renderProvider(provider)
+              ) : disabledProviders.some(
+                  (row) => row.id === entry.id,
+                ) ? null : (
+                <SettingsRow key={entry.id}>
+                  <span className="-ml-2 w-7 shrink-0" aria-hidden="true" />
+                  <ProviderRowIcon provider={{ id: entry.id, logoUrl: null }} />
+                  <span className="min-w-0 flex-1 truncate font-medium">
+                    {entry.label}
+                  </span>
+                  <Link
+                    className="text-sm underline"
+                    onClick={onNavigateAccounts}
+                    to={`/workspace/models?connect=web&webProvider=${entry.id}`}
+                  >
+                    {ru ? "Настроить WEB" : "Set up WEB"}
+                  </Link>
+                </SettingsRow>
+              ),
+            )}
             {disabledProviders.map((provider) => (
               <SettingsRow key={provider.id} className="text-muted-foreground">
                 <span className="-ml-2 w-7 shrink-0" aria-hidden="true" />
@@ -354,7 +422,7 @@ export function ProvidersSettingsSection({
                 <span className="min-w-0 flex-1 truncate font-medium">
                   {provider.displayName}
                 </span>
-                <SettingsBadge>Disabled</SettingsBadge>
+                <SettingsBadge>{t("Disabled")}</SettingsBadge>
                 <ProviderActionsMenu
                   provider={provider}
                   enabled={false}
@@ -373,7 +441,22 @@ export function ProvidersSettingsSection({
           </SortableSettingsRowList>
         )}
       </SettingsSection>
-      <SettingsSection title="Configuration">
+      <SettingsSection title={ru ? "Аккаунты" : "Accounts"}>
+        <p className="mb-3 text-sm text-muted-foreground">
+          {ru
+            ? "Добавление аккаунтов, вход и выбор профиля — в одном месте."
+            : "Add accounts, sign in and choose profiles in one place."}
+        </p>
+        <Link
+          className="workspace-outline inline-flex"
+          to="/workspace/models"
+          onClick={onNavigateAccounts}
+        >
+          {ru ? "Открыть модели и аккаунты" : "Open models and accounts"}{" "}
+          <Icon name="ArrowRight" className="size-4" />
+        </Link>
+      </SettingsSection>
+      <SettingsSection title={ru ? "Поведение агентов" : "Configuration"}>
         <div className="space-y-5">
           <SettingsWithControl
             label="Allow faster service tiers"
@@ -387,7 +470,7 @@ export function ProvidersSettingsSection({
                   allowFastServiceTier: enabled,
                 })
               }
-              aria-label="Allow faster service tiers"
+              aria-label={t("Allow faster service tiers")}
             />
           </SettingsWithControl>
           <SettingsWithControl
@@ -401,10 +484,11 @@ export function ProvidersSettingsSection({
                   size="sm"
                   className={SETTINGS_DROPDOWN_TRIGGER_CLASS}
                   disabled={disabled}
-                  aria-label="Release idle agent sessions"
+                  aria-label={t("Release idle agent sessions")}
                 >
                   {idleTimeoutLabel(
                     generalSettings.idleProviderSessionTimeoutMinutes,
+                    ru,
                   )}
                   <Icon
                     name="ChevronDown"
@@ -425,10 +509,12 @@ export function ProvidersSettingsSection({
                       })
                     }
                   >
-                    {idleTimeoutLabel(minutes)}
+                    {idleTimeoutLabel(minutes, ru)}
                     {minutes ===
                     defaultAppSettings.idleProviderSessionTimeoutMinutes
-                      ? " (default)"
+                      ? ru
+                        ? " (по умолчанию)"
+                        : " (default)"
                       : null}
                     <Icon
                       name="Check"
@@ -450,16 +536,16 @@ export function ProvidersSettingsSection({
           <div className="mt-4 space-y-3 border-t border-border pt-4">
             <div>
               <h3 className="text-sm font-medium text-foreground">
-                Collapse finished turns
+                {t("Collapse finished turns")}
               </h3>
               <p className="mt-0.5 text-xs leading-snug text-subtle-foreground/75">
-                When a turn finishes, fold its work into one Worked for row and
-                keep the final answer visible. Turn off collapsing to keep every
-                step of a finished turn visible.
+                {t(
+                  "When a turn finishes, fold its work into one Worked for row and keep the final answer visible. Turn off collapsing to keep every step of a finished turn visible.",
+                )}
               </p>
             </div>
             <SettingsRowList>
-              {providers.map((provider) => (
+              {directory.connections.map((provider) => (
                 <CompletedTurnDisplayRow
                   key={provider.id}
                   disabled={disabled}
@@ -468,6 +554,24 @@ export function ProvidersSettingsSection({
                   provider={provider}
                 />
               ))}
+              {directory.web.some((entry) => entry.provider) ? (
+                <h4 className="pt-4 pb-2 text-xs font-medium text-muted-foreground">
+                  WEB
+                </h4>
+              ) : null}
+              {directory.web.flatMap(({ provider }) =>
+                provider
+                  ? [
+                      <CompletedTurnDisplayRow
+                        key={provider.id}
+                        disabled={disabled}
+                        generalSettings={generalSettings}
+                        onGeneralSettingsChange={onGeneralSettingsChange}
+                        provider={provider}
+                      />,
+                    ]
+                  : [],
+              )}
             </SettingsRowList>
           </div>
         )}

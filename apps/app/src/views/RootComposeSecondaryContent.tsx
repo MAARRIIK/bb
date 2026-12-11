@@ -1,4 +1,5 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
+import { useResolvedSidebarNavigation } from "@/components/sidebar/sidebarNavigationProvider";
 import { COARSE_POINTER_HEADER_ICON_BUTTON_CLASS } from "@bb/shared-ui/coarse-pointer-sizing";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { PluginHomepageSections } from "@/components/plugin/PluginHomepageSections";
@@ -61,6 +62,7 @@ type RootSecondaryPanelProps = Omit<
 
 interface RootComposeSecondaryContentProps {
   children: ReactNode;
+  header?: ReactNode;
   compactScrollContent: ReactNode;
   isCompactHomeLayout: boolean;
   contentClassName?: string;
@@ -72,6 +74,7 @@ interface RootComposeSecondaryContentProps {
 
 export function RootComposeSecondaryContent({
   children,
+  header,
   compactScrollContent,
   isCompactHomeLayout,
   contentClassName,
@@ -80,6 +83,10 @@ export function RootComposeSecondaryContent({
   projectId,
   secondaryPanel,
 }: RootComposeSecondaryContentProps) {
+  const navigation = useResolvedSidebarNavigation();
+  const workspace =
+    navigation.kind === "plugin" &&
+    navigation.slot.pluginId === "tailgrids-ide";
   const paneContext = useOptionalPaneContext();
   const secondaryPanelHost = paneContext?.secondaryPanelHost ?? null;
   const composerHost = usePluginComposerHost();
@@ -98,7 +105,10 @@ export function RootComposeSecondaryContent({
   );
 
   const mainContent = (
-    <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden pt-(--bb-window-frame-top)">
+    <div
+      data-workspace-home={workspace ? "" : undefined}
+      className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden pt-(--bb-window-frame-top)"
+    >
       {rendersWindowDragStrip ? (
         <div
           data-testid="root-compose-main-window-drag-strip"
@@ -121,10 +131,17 @@ export function RootComposeSecondaryContent({
           ) : null}
         </div>
       ) : null}
+      {header}
       <RootComposeHome
-        isCompact={isCompactHomeLayout}
+        isCompact={isCompactHomeLayout && !workspace}
         composer={children}
         compactScrollContent={compactScrollContent}
+        beforeComposer={
+          <PluginHomepageSections
+            projectId={projectId}
+            placement="before-composer"
+          />
+        }
         homepageSections={<PluginHomepageSections projectId={projectId} />}
         wideContentClassName={contentClassName}
       />

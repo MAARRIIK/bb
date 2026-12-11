@@ -347,6 +347,9 @@ describe("shared draft submission ownership", () => {
               );
             });
           }
+          await waitFor(() =>
+            expect(mocks.sendMessageMutateAsync).toHaveBeenCalledTimes(1),
+          );
           calls = mocks.sendMessageMutateAsync.mock.calls.length;
         } finally {
           await act(async () => {

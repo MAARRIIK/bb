@@ -74,3 +74,30 @@ with `bb machine provider-cli install <machine> acp-qwen-code` (or
 `bb acp subscriptions login <profile-id> --machine <machine>` flow. SDK clients
 use the same provider installation/health methods and subscription RPCs.
 Custom launch configurations are preserved and retain their own setup requirements.
+
+## Isolated Antigravity on Apple silicon
+
+With Docker Desktop running and both local images built, use
+`bb acp subscriptions isolate work --machine <host-id>`. Omit
+`--machine` to register without opening interactive login. Use a distinct
+lowercase slug for each account. Reusing the same slug reopens the same
+volume on that Docker engine. Select `Antigravity · work` per conversation.
+The provider-acp plugin RPCs are `configureIsolatedAntigravity({name})`
+and `signInIsolatedAntigravity({name, hostId})`. Terminal creation does
+not verify Google login. No Mac project directory is mounted. A profile
+uses persistent Docker volume `bb-agy-home-<slug>`. Removing the custom
+agent does not delete the volume. Anyone with control of Docker on this
+machine can access volumes. This is profile separation, not OS user separation.
+
+Build from the repository root on Apple silicon. The Dockerfile checks the
+archive against the pinned SHA-512 before extracting the executable.
+
+```sh
+set -e
+context=$(mktemp -d)
+curl -fL https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/linux-arm/cli_linux_arm64.tar.gz -o "$context/agy.tar.gz"
+docker --context desktop-linux build --network=none -f plugins/provider-acp/Antigravity.Dockerfile -t bb-agy-local:1.5.29-arm64 "$context"
+docker --context desktop-linux build --network=none -t bb-agy-isolated:1.5.29-arm64 plugins/provider-acp/isolated
+rm "$context/agy.tar.gz"
+rmdir "$context"
+```

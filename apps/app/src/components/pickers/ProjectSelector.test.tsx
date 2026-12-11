@@ -154,11 +154,21 @@ describe("ProjectSelector", () => {
         />,
       );
 
-      const trigger = screen.getByRole("button", { name: "Project: Unavailable" });
-      expect(trigger.querySelector("[data-promptbox-full-label]")?.textContent).toBe("Unavailable");
-      expect(trigger.querySelector("[data-promptbox-compact-label]")?.textContent).toBe("Unavailable");
+      const trigger = screen.getByRole("button", {
+        name: "Project: Unavailable",
+      });
+      expect(
+        trigger.querySelector("[data-promptbox-full-label]")?.textContent,
+      ).toBe("Unavailable");
+      expect(
+        trigger.querySelector("[data-promptbox-compact-label]")?.textContent,
+      ).toBe("Unavailable");
       expect(onChange).not.toHaveBeenCalled();
-      expect(screen.getByRole("option", { name: "Alpha Web" }).getAttribute("aria-current")).toBeNull();
+      expect(
+        screen
+          .getByRole("option", { name: "Alpha Web" })
+          .getAttribute("aria-current"),
+      ).toBeNull();
       fireEvent.click(screen.getByRole("option", { name: "Bravo API" }));
       expect(onChange).toHaveBeenCalledExactlyOnceWith("proj_bravo");
     },
@@ -168,7 +178,10 @@ describe("ProjectSelector", () => {
     const onChange = vi.fn();
     render(
       <ProjectSelector
-        projects={[{ id: "first", name: "Shared" }, { id: "second", name: "Shared" }]}
+        projects={[
+          { id: "first", name: "Shared" },
+          { id: "second", name: "Shared" },
+        ]}
         value="second"
         onChange={onChange}
         defaultOpen
@@ -329,6 +342,9 @@ describe("ProjectSelector", () => {
 
     fireEvent.click(screen.getByRole("option", { name: "New project" }));
     expect(onCreate).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Project: No project" }),
+    );
 
     fireEvent.click(
       screen.getByRole("button", { name: "Project: No project" }),

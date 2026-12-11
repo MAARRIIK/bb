@@ -555,6 +555,9 @@ export class ProviderProfileSignIn {
               expectedHandle: handle,
               method: "provider/account/profiles/sign-in/context",
               params: {
+                ...(attemptPin.operation
+                  ? { operation: attemptPin.operation }
+                  : {}),
                 providerId: command.providerId,
                 profileId: command.profileId,
               },
@@ -642,6 +645,7 @@ export class ProviderProfileSignIn {
         throw new SignInFailure("provider_profile_signin_scope_changed");
       const pin = handle.attempt.attemptPin;
       const admission = providerProfileSignInAdmissionSchema.parse({
+        ...(command.operation ? { operation: command.operation } : {}),
         hostId: command.hostId,
         hostSessionId: command.hostSessionId,
         providerId: command.providerId,
@@ -655,7 +659,8 @@ export class ProviderProfileSignIn {
       if (
         admission.runId !== pin.runId ||
         admission.generation !== pin.generation ||
-        admission.deadlineAt !== pin.deadlineAt
+        admission.deadlineAt !== pin.deadlineAt ||
+        admission.operation !== pin.operation
       )
         throw new SignInFailure("provider_profile_signin_conflict");
       const key = JSON.stringify([admission.runId, admission.generation]);

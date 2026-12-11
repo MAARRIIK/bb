@@ -12,7 +12,6 @@ import { eq, and, sql } from "drizzle-orm";
 import {
   AgentTeamStateError,
   ProviderAccountBindingStateError,
-  captureAgentTeamChatIntentInTransaction,
   events,
   getAgentTeam,
   getAgentTeamChatIntent,
@@ -42,7 +41,7 @@ import type {
 } from "@bb/server-contract";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
 import { ApiError } from "../../errors.js";
-import { requireAgentTeamChatExecutionSupported } from "./agent-team-chat-capabilities.js";
+import { captureChatIntent, requireAgentTeamChatExecutionSupported } from "./agent-team-chat-capabilities.js";
 import { prepareAgentTeamChatIntent } from "../agent-team-chat-preparation.js";
 import {
   readPendingThreadStartContext,
@@ -59,19 +58,38 @@ type EntryPayload = SendMessageRequest | CreateQueuedMessageRequest;
 export function getAttachedProjectChatTeam(
   db: DbQueryConnection,
   projectId: string,
+  expected?: { teamId: string; revision: number },
 ): AgentTeamDefinition | null {
   const binding = db
     .select()
     .from(projectAgentTeamBindings)
     .where(eq(projectAgentTeamBindings.projectId, projectId))
     .get();
-  if (binding === undefined || binding.teamId === null) return null;
+  if (binding === undefined || binding.teamId === null) {
+    if (expected)
+      throw new ApiError(
+        409,
+        "project_team_changed",
+        "Assigned team is no longer attached",
+      );
+    return null;
+  }
   const team = getAgentTeam(db, binding.teamId);
   if (team === null || team.archivedAt !== null || team.projectId !== projectId)
     throw new ApiError(
       409,
       "project_team_unavailable",
       "The attached project team is unavailable. Configure the project team before sending.",
+    );
+  if (
+    expected &&
+    (team.definition.id !== expected.teamId ||
+      team.definition.revision !== expected.revision)
+  )
+    throw new ApiError(
+      409,
+      "project_team_changed",
+      "Assigned team or revision changed",
     );
   requireAgentTeamChatExecutionSupported(team.definition);
   return team.definition;
@@ -502,7 +520,7 @@ async function acceptProjectTeamChatInputImpl(
           expectedEnvironmentIntent: environmentIntent,
         },
       );
-      const captured = captureAgentTeamChatIntentInTransaction(tx, {
+      const captured = captureChatIntent(tx, {
         projectId: currentThread.projectId,
         originThreadId: currentThread.id,
         identity: { operation: args.operation, clientMutationId },

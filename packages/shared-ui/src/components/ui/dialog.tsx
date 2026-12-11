@@ -11,6 +11,7 @@ import {
   MobileTrigger,
   ResponsiveDrawerShell,
   stripRadixContentProps,
+  usePersistentOverlayFocus,
 } from "./responsive-overlay.js";
 import {
   blurActiveKeyboardInputBeforeOverlayOpen,
@@ -20,6 +21,7 @@ import {
 import { Icon } from "../../components/ui/icon.js";
 
 interface ResponsiveDialogContextValue extends ResponsiveOverlayContextValue {
+  modal: boolean;
   titleId: string;
   descriptionId: string;
   registerTitleId: (id: string) => () => void;
@@ -30,6 +32,7 @@ const ResponsiveDialogContext =
   React.createContext<ResponsiveDialogContextValue>({
     isCompactViewport: false,
     open: false,
+    modal: false,
     onOpenChange: () => {},
     titleId: "",
     descriptionId: "",
@@ -45,6 +48,7 @@ function Dialog({
   children,
   open: controlledOpen,
   onOpenChange: controlledOnChange,
+  modal = false,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
   const responsiveRoot = useResponsiveRoot(controlledOpen, controlledOnChange);
@@ -71,6 +75,7 @@ function Dialog({
   const ctx = React.useMemo(
     () => ({
       ...responsiveRoot,
+      modal,
       titleId,
       descriptionId,
       registerTitleId,
@@ -81,6 +86,7 @@ function Dialog({
       registerDescriptionId,
       registerTitleId,
       responsiveRoot,
+      modal,
       titleId,
     ],
   );
@@ -91,6 +97,7 @@ function Dialog({
     <DialogPrimitive.Root
       open={ctx.open}
       onOpenChange={ctx.onOpenChange}
+      modal={modal}
       {...props}
     >
       {children}
@@ -242,12 +249,52 @@ const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
       compactContentClassName,
       onAfterCloseAutoFocus,
       onCloseAutoFocus,
+      onEscapeKeyDown,
       ...props
     },
     ref,
   ) => {
-    const { isCompactViewport, open, onOpenChange, titleId, descriptionId } =
-      useResponsiveDialog();
+    const {
+      isCompactViewport,
+      open,
+      onOpenChange,
+      titleId,
+      descriptionId,
+      modal,
+    } = useResponsiveDialog();
+    const desktopRef = React.useRef<HTMLDivElement>(null);
+    const attachDesktopRef = React.useCallback(
+      (node: HTMLDivElement | null) => {
+        desktopRef.current = node;
+        if (typeof ref === "function") {
+          ref(node);
+        } else if (ref !== null) ref.current = node;
+      },
+      [ref],
+    );
+    const requestDesktopClose = React.useCallback(
+      () => onOpenChange(false),
+      [onOpenChange],
+    );
+    const handledEscapes = React.useRef(new WeakSet<KeyboardEvent>());
+    const handleDesktopEscape = React.useCallback(
+      (event: KeyboardEvent) => {
+        if (handledEscapes.current.has(event)) return;
+        handledEscapes.current.add(event);
+        onEscapeKeyDown?.(event);
+        if (!event.defaultPrevented) requestDesktopClose();
+        event.preventDefault();
+      },
+      [onEscapeKeyDown, requestDesktopClose],
+    );
+    usePersistentOverlayFocus({
+      open: open && !isCompactViewport && !modal,
+      panelRef: desktopRef,
+      requestClose: requestDesktopClose,
+      onEscapeKeyDown: handleDesktopEscape,
+      focusOnOpen: false,
+      restoreFocus: onCloseAutoFocus === undefined,
+    });
     useBrowserDimmingModal(open);
     const scopeProps = usePortalScopeProps();
     const { content, finishClosing } = useChildrenRetainedWhileClosing(
@@ -266,7 +313,7 @@ const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
           onContentAnimationEnd={(settledOpen) => {
             if (!settledOpen) finishClosing();
           }}
-          onEscapeKeyDown={props.onEscapeKeyDown}
+          onEscapeKeyDown={onEscapeKeyDown}
           onPointerDownOutside={props.onPointerDownOutside}
           onInteractOutside={props.onInteractOutside}
           labelledBy={titleId}
@@ -291,13 +338,14 @@ const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
       <DialogPrimitive.Portal>
         <DialogOverlay />
         <DialogPrimitive.Content
-          ref={ref}
+          ref={attachDesktopRef}
           {...scopeProps}
           onCloseAutoFocus={(event) => {
             finishClosing();
             onCloseAutoFocus?.(event);
             queueMicrotask(() => onAfterCloseAutoFocus?.());
           }}
+          onEscapeKeyDown={modal ? onEscapeKeyDown : handleDesktopEscape}
           className={cn(
             "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg grid-cols-[minmax(0,1fr)] translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-sm duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:rounded-lg",
             className,

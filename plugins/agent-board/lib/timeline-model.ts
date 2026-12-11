@@ -717,7 +717,7 @@ export function normalizeBbTimeline(input: NormalizeBbTimelineInput): Normalized
   return finalizeTimeline(input.executionKey, "bb", candidates, {
     active,
     limit: input.limit,
-    sourceTruncated: page?.hasOlderRows === true || input.lifecycleTruncated === true,
+    sourceTruncated: page?.olderCursor != null || input.lifecycleTruncated === true,
     sourceWarning: input.sourceWarning,
     fetchedAt: input.now,
     before: input.before,

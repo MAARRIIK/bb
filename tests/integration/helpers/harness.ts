@@ -230,6 +230,7 @@ async function startIntegrationServer(
     sharedSkillRoots: { user: [], project: [] },
     isDevelopment: false,
     performanceDiagnosticsAvailable: false,
+    ownerAuthEnabled: false,
   };
   const terminalSessions = new TerminalSessionLifecycle({
     attachTimeoutMs: 50,

@@ -1,0 +1,1 @@
+CREATE INDEX `provider_account_bindings_registry_idx` ON `provider_account_bindings` (`host_id`,`provider_id`,`created_at`,`id`);

@@ -539,7 +539,7 @@ export function Carousel({ props }: { props: Props }) {
   const bleed = depth === 1;
 
   return (
-    <div className="group/carousel relative min-w-0">
+    <div className="@container group/carousel relative min-w-0">
       <div
         ref={scroller}
         role="region"
@@ -549,7 +549,7 @@ export function Carousel({ props }: { props: Props }) {
         onKeyDown={onKeyDown}
         style={{ maskImage: fade, WebkitMaskImage: fade }}
         className={cn(
-          "@container min-w-0 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-lg py-1 [scrollbar-width:none] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-scrollbar]:hidden",
+          "min-w-0 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-lg py-1 [scrollbar-width:none] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-scrollbar]:hidden",
           bleed && "-mx-4 scroll-px-4 px-4 sm:-mx-5 sm:scroll-px-5 sm:px-5",
         )}
       >

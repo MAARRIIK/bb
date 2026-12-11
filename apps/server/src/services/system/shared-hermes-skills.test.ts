@@ -108,6 +108,23 @@ it("preserves user folders and broken user links with colliding names", async ()
   expect((await lstat(join(root, "review"))).isSymbolicLink()).toBe(true);
 });
 
+it("reserves packaged IDE skills while sharing Hermes skills with other agents", async () => {
+  const f = await fixture();
+  await f.skill("review", "review");
+  expect(
+    await shareHermesSkills({
+      ...f.args,
+      reservedIdeSkills: new Set(["review"]),
+    }),
+  ).toEqual({ linked: 10, preserved: 1, unsupported: 0 });
+  await expect(
+    lstat(join(f.dataDir, "skills", "review")),
+  ).rejects.toHaveProperty("code", "ENOENT");
+  expect(
+    (await lstat(join(f.home, ".agents", "skills", "review"))).isSymbolicLink(),
+  ).toBe(true);
+});
+
 it("excludes unsupported platforms, archived and organization skills and unsafe names", async () => {
   const f = await fixture();
   await f.skill("apple/notes", "notes", "[macos]");

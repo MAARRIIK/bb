@@ -13,6 +13,8 @@ import type { BoardCard, ExecutionTimeline, ExecutionTimelineInput, GlobalDashbo
 import { BOARD_LIMITS, columnForStatus, countCards, previewText, redactOperationalText } from "./board-model";
 import {
   activityFromEvents,
+  goalSchema,
+  type BoardGoal,
   normalizeThread,
   recentActivityFeed,
   rootSummary,
@@ -161,7 +163,7 @@ export class BoardCollector {
 
   private childrenOf(threadId: string): Promise<ThreadListRow[]> {
     return this.cached(this.childrenCache, threadId, TTL.children, async () =>
-      this.sdk.threads.list({ parentThreadId: threadId, includeHidden: true }),
+      this.sdk.threads.list({ parentThreadId: threadId, includeHidden: true, limit: BOARD_LIMITS.maxThreads }),
     );
   }
 
@@ -190,6 +192,13 @@ export class BoardCollector {
       const result = await this.sdk.threads.output({ threadId });
       return result.output ?? null;
     });
+  }
+
+  private async goalOf(threadId: string): Promise<BoardGoal | null> {
+    const [event] = await this.sdk.threads.events.list({ threadId, order: "desc", limit: "1", types: ["thread/goal/updated", "thread/goal/cleared"] });
+    if (!event || event.type === "thread/goal/cleared") return null;
+    const goal = goalSchema.safeParse(event.data);
+    return goal.success ? goal.data : null;
   }
 
   private modelOf(threadId: string): Promise<string | null> {
@@ -325,6 +334,7 @@ export class BoardCollector {
       { label: string | null; output: string | null }
     >();
     const timelines = new Map<string, TimelineResponse>();
+    const goals = new Map<string, BoardGoal | null>();
     for (const row of rows) {
       const timeline = await this.timelineOf(row.id);
       timelines.set(row.id, timeline);
@@ -344,15 +354,18 @@ export class BoardCollector {
       const isRoot = row.id === rootThreadId;
       const needsOutput = row.status === "idle" || (!isRoot && row.status === "error");
       const needsEvents = row.status === "error";
-      const [model, output, events, queuedMessages] = await Promise.all([
+      const [model, output, events, queuedMessages, goal] = await Promise.all([
         this.modelOf(row.id),
         needsOutput ? this.outputOf(row.id) : Promise.resolve(null),
         needsEvents ? this.eventsTail(row.id) : Promise.resolve(undefined),
         (row.queuedMessageCount ?? 0) > 0
           ? this.queuedMessagesOf(row.id)
           : Promise.resolve(undefined),
+        this.goalOf(row.id),
       ]);
+      goals.set(row.id, goal);
       const facts: ThreadFacts = {
+        goal,
         row,
         timeline,
         events,
@@ -374,6 +387,7 @@ export class BoardCollector {
       throw new Error("Agent Board: root timeline missing");
     }
     const rootFacts: ThreadFacts = {
+      goal: goals.get(rootThreadId) ?? null,
       row: rootRow,
       timeline: rootTimeline,
       isRoot: true,
@@ -556,18 +570,20 @@ export class BoardCollector {
         .map((row) => globalSummaryCard(row, row.id === group.root.id, ctx));
       const timeline = await this.timelineOf(representative.id);
       const status = threadBoardStatus(representative, timeline.rows);
-      const [model, output, events, queuedMessages] = await Promise.all([
+      const [model, output, events, queuedMessages, goal] = await Promise.all([
         this.modelOf(representative.id),
         status === "completed" ? this.outputOf(representative.id) : Promise.resolve(null),
         status === "failed" ? this.eventsTail(representative.id) : Promise.resolve(undefined),
         (representative.queuedMessageCount ?? 0) > 0
           ? this.queuedMessagesOf(representative.id)
           : Promise.resolve(undefined),
+        this.goalOf(representative.id),
       ]);
       const childThreadIds = group.rows
         .filter((row) => row.parentThreadId === representative.id)
         .map((row) => row.id);
       const details = normalizeThread({
+        goal,
         row: representative,
         timeline,
         events,
@@ -673,8 +689,9 @@ export class BoardCollector {
     // Reasoning event kinds are never requested.
     const [timelineResult, lifecycleResult] = await Promise.allSettled([
       cursor?.rowsDone ? Promise.resolve({ rows: [], activeWorkflows: [], activeBackgroundCommands: [], maxSeq: 0,
-        timelinePage: { kind: "older", hasOlderRows: false, olderCursor: null, returnedSegmentCount: 0, segmentLimit: 80 },
-        activePromptMode: null, activeThinking: null, goal: null, modelFallback: null, pendingTodos: null } as TimelineResponse) : this.sdk.threads.timeline({
+        timelinePage: { historySnapshot: "", olderRowsSourceSeqEnd: null, olderCursor: null, returnedSegmentCount: 0 },
+        contextBoundarySeq: null, completedTurnDisplay: "collapse", pendingSteers: [], extensionStates: {}, providerCommands: null, sessionOptions: null, tag: "empty",
+        activePromptMode: null, activeThinking: null, modelFallback: null, pendingTodos: null } satisfies TimelineResponse) : this.sdk.threads.timeline({
         threadId: input.threadId,
         includeNestedRows: "true",
         segmentLimit: String(BOARD_LIMITS.executionTimelineSegmentLimit),
@@ -713,7 +730,7 @@ export class BoardCollector {
       extraEvents: fleetTimelineEvents(jobs, input.executionKey),
     });
     const page = timelineResult.value.timelinePage;
-    const nativeNext = page.hasOlderRows ? page.olderCursor ?? null : null;
+    const nativeNext = page.olderCursor;
     const lifecycleNext = lifecycleEvents.length >= BOARD_LIMITS.executionTimelineMaxEvents ? Math.min(...lifecycleEvents.map(e => e.seq)) : null;
     const retryLifecycle = cursor?.retryLifecycle === true || lifecycleResult.status === "rejected";
     const olderCursor = normalized.nextBefore ? encodeTimelineCursor({

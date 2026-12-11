@@ -29,11 +29,13 @@ export async function shareHermesSkills({
   home = homedir(),
   env = process.env,
   platform = process.platform,
+  reservedIdeSkills = new Set<string>(),
 }: {
   dataDir: string;
   home?: string;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
+  reservedIdeSkills?: ReadonlySet<string>;
 }): Promise<{ linked: number; preserved: number; unsupported: number }> {
   const configuredHome = (
     value: string | undefined,
@@ -134,6 +136,10 @@ export async function shareHermesSkills({
         continue;
       }
       for (const root of roots) {
+        if (root === join(dataDir, "skills") && reservedIdeSkills.has(name)) {
+          result.preserved += 1;
+          continue;
+        }
         await mkdir(root, { recursive: true });
         const destination = join(root, name);
         const existing = await lstat(destination).catch((error: unknown) => {
@@ -153,11 +159,13 @@ export async function shareHermesSkills({
           await symlink(source, destination, "dir");
           result.linked += 1;
         } catch (error) {
-          if (!(
-            error instanceof Error &&
-            "code" in error &&
-            error.code === "EEXIST"
-          ))
+          if (
+            !(
+              error instanceof Error &&
+              "code" in error &&
+              error.code === "EEXIST"
+            )
+          )
             throw error;
           result.preserved += 1;
         }

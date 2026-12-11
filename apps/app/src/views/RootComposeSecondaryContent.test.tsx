@@ -21,6 +21,12 @@ import {
 } from "./RootComposeSecondaryContent";
 import { panelGroupState } from "@/test/react-resizable-panels-stub";
 import { secondaryPanelWidthPercentAtom } from "@/components/secondary-panel/threadSecondaryPanelAtoms";
+import {
+  resetPluginSlotStoreForTest,
+  setPluginSlotRegistrations,
+} from "@/lib/plugin-slots";
+import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
+import { sidebarNavigationProviderAtom } from "@/components/sidebar/sidebarNavigationProvider";
 
 type RootComposeSecondaryContentProps = ComponentProps<
   typeof RootComposeSecondaryContent
@@ -107,8 +113,13 @@ vi.mock("@/components/secondary-panel/ThreadSecondaryPanel", async () => {
 vi.mock("@/components/plugin/PluginHomepageSections", async () => {
   const React = await import("react");
   return {
-    PluginHomepageSections: () =>
-      React.createElement("div", { "data-testid": "plugin-homepage-sections" }),
+    PluginHomepageSections: ({ placement }: { placement?: string }) =>
+      React.createElement("div", {
+        "data-testid":
+          placement === "before-composer"
+            ? "before-composer-sections"
+            : "plugin-homepage-sections",
+      }),
   };
 });
 
@@ -190,11 +201,60 @@ function renderRootCompose(args: RenderRootComposeArgs) {
 
 afterEach(() => {
   cleanup();
+  resetPluginSlotStoreForTest();
   clearDesktopChrome();
   panelGroupState.setLayout.mockReset();
 });
 
 describe("RootComposeSecondaryContent desktop layout", () => {
+  it("keeps workspace context and the same composer in the flowing home when the viewport becomes compact", () => {
+    setPluginSlotRegistrations(
+      "tailgrids-ide",
+      makePluginRegistrationSet({
+        experimentalSidebarNavigations: [
+          {
+            id: "workspace",
+            title: "Workspace",
+            description: "Workspace",
+            placement: "list",
+            component: () => null,
+          },
+        ],
+      }),
+    );
+    const store = createStore();
+    store.set(sidebarNavigationProviderAtom, "tailgrids-ide/workspace");
+    const content = (compact: boolean) => (
+      <Provider store={store}>
+        <CompactViewportOverrideProvider isCompactViewport={compact}>
+          <RootComposeSecondaryContent
+            compactScrollContent={<div data-testid="compact-recents" />}
+            isCompactHomeLayout={compact}
+            isSecondaryPanelOpen={false}
+            onToggleSecondaryPanel={noop}
+            projectId={null}
+            secondaryPanel={createSecondaryPanel(false)}
+          >
+            <div data-testid="workspace-composer">
+              <input aria-label="Draft" defaultValue="Keep my draft" />
+            </div>
+          </RootComposeSecondaryContent>
+        </CompactViewportOverrideProvider>
+      </Provider>
+    );
+    const view = render(content(false));
+    const composer = screen.getByTestId("workspace-composer");
+    view.rerender(content(true));
+    expect(screen.getByTestId("workspace-composer")).toBe(composer);
+    expect(
+      screen.getByRole<HTMLInputElement>("textbox", { name: "Draft" }).value,
+    ).toBe("Keep my draft");
+    expect(screen.queryByTestId("compact-recents")).toBeNull();
+    expect(composer.closest("[data-workspace-home]")).not.toBeNull();
+    view.rerender(content(false));
+    expect(screen.getByTestId("workspace-composer")).toBe(composer);
+  });
+
   it("mounts compact scroll content only while the compact home layout is active and keeps the composer mounted", () => {
     const compactContent = (
       <ul data-testid="compact-recents">

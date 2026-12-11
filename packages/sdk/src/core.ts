@@ -1,7 +1,10 @@
+import {createQuotaArea,type ExperimentalQuotaArea} from "./areas/quota.js";
 import {
   createAgentTeamsArea,
   type ExperimentalAgentTeamsArea,
 } from "./areas/agent-teams.js";
+import { createWebConnectionsArea,type ExperimentalWebConnectionsArea } from "./areas/web-connections.js";
+import { createIdeToolsArea,type ExperimentalIdeToolsArea } from "./areas/ide-tools.js";
 import {
   createOwnerAuthArea,
   type ExperimentalOwnerAuthArea,
@@ -55,6 +58,9 @@ export interface CreateBbSdkWithGuideArgs extends CreateBbSdkArgs {
 }
 
 export interface BbSdkAreas extends BbRealtime {
+  experimental_quota: ExperimentalQuotaArea;
+  experimental_ideTools: ExperimentalIdeToolsArea;
+  experimental_webConnections: ExperimentalWebConnectionsArea;
   experimental_agentTeams: ExperimentalAgentTeamsArea;
   experimental_ownerAuth: ExperimentalOwnerAuthArea;
   experimental_desktopBrowsers: ExperimentalDesktopBrowsersArea;
@@ -89,6 +95,9 @@ export function createBbSdk(
     transport: args.transport,
   });
   const areas: BbSdkAreas = {
+    experimental_quota: createQuotaArea(sdkContext),
+    experimental_ideTools: createIdeToolsArea(sdkContext),
+    experimental_webConnections: createWebConnectionsArea(sdkContext),
     experimental_agentTeams: createAgentTeamsArea(sdkContext),
     experimental_ownerAuth: createOwnerAuthArea(sdkContext),
     experimental_desktopBrowsers: createDesktopBrowsersArea(sdkContext),

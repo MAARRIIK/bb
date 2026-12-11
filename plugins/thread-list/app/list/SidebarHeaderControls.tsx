@@ -18,6 +18,7 @@ import {
 import { SIDEBAR_CONTROL_BUTTON_CLASS } from "@/components/ui/sidebar-row-classes";
 import { ThreadListVisibilityMenuItems } from "./ThreadListVisibility.js";
 import { SidebarHeaderMenuContents } from "./SidebarViewItems.js";
+import { WorkspaceSidebarPresentationContext } from "../rows/ThreadRow.js";
 
 export interface HeaderCreationActions {
   onNewSection?: (anchorSectionId?: SidebarSectionId) => void;
@@ -47,6 +48,7 @@ export function SidebarHeaderControls({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const creation = useContext(HeaderCreationContext);
+  const workspace = useContext(WorkspaceSidebarPresentationContext);
   const compact = useIsCompactViewport();
   const [page, setPage] = useState<"organize" | "sort" | "filter" | null>(null);
   const changeOpen = (next: boolean) => {
@@ -59,7 +61,7 @@ export function SidebarHeaderControls({
         showNewThread ? (
           <SidebarControlButton
             label={`New thread in ${label}`}
-            icon="MessageSquarePlus"
+            icon={workspace ? "Plus" : "MessageSquarePlus"}
             onClick={() => onNewThread?.()}
             disabled={!onNewThread}
           />

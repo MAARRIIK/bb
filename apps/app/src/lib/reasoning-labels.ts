@@ -19,6 +19,26 @@ const STANDARD_REASONING_LABELS: Record<StandardReasoningLevel, string> = {
 
 export type ReasoningLabelSource = Pick<ProviderInfo, "reasoningLevels">;
 
+const russianLevels = new Map<string, string>([
+  ["none", "Без рассуждений"],
+  ["low", "Низкая"],
+  ["medium", "Средняя"],
+  ["high", "Высокая"],
+  ["xhigh", "Очень высокая"],
+  ["max", "Максимальная"],
+  ["ultra", "Ультра"],
+  ["ultracode", "Ultracode"],
+  ["persistent", "Постоянная"],
+]);
+
+export function workspaceReasoningLabel(
+  level: string,
+  label: string,
+  ru: boolean,
+) {
+  return ru ? (russianLevels.get(level) ?? label) : label;
+}
+
 function providerSpecificReasoningLabel(level: ReasoningLevel): string {
   const words = level.split(/[\s_-]+/u).filter((word) => word !== "");
   return words.length === 0

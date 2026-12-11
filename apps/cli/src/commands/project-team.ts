@@ -20,6 +20,18 @@ export function registerProjectTeamCommands(
     .command("team")
     .description("Manage project team definitions and attachment");
   team
+    .command("activity <threadId>")
+    .description("Read paged team task, attempt and native execution facts")
+    .option("--request <id>", "Select an accepted request of this origin")
+    .option("--cursor <cursor>", "Continue the returned activity page")
+    .option("--limit <count>", "Page size (1-100)", "50")
+    .action(action(async (threadId: string, options: { request?: string; cursor?: string; limit: string }) => {
+      if (!/^[1-9][0-9]*$/u.test(options.limit) || Number(options.limit) > 100) throw new Error("Limit must be 1-100.");
+      printJsonResult(await createCliBbSdk(getUrl()).experimental_agentTeams.activity({
+        threadId, requestId: options.request, cursor: options.cursor, limit: Number(options.limit),
+      }));
+    }));
+  team
     .command("destination <threadId>")
     .description("Read a conversation's effective team or provider destination")
     .action(
@@ -43,6 +55,15 @@ export function registerProjectTeamCommands(
         );
       }),
     );
+  team
+    .command("archive <projectId> <teamId>")
+    .description("Archive an unused team without deleting accepted request history")
+    .requiredOption("--team-revision <revision>", "Current team revision")
+    .action(action(async (projectId: string, teamId: string, options: { teamRevision: string }) => {
+      const expectedRevision = revision(options.teamRevision);
+      if (expectedRevision === null) throw new Error("Team revision must be a positive safe integer.");
+      printJsonResult(await createCliBbSdk(getUrl()).experimental_agentTeams.archive({ projectId, teamId, expectedRevision }));
+    }));
   team
     .command("show <projectId> <teamId>")
     .description("Read a team definition")

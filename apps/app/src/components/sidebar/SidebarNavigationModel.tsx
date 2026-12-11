@@ -336,6 +336,7 @@ export function SidebarNavigationModelProvider({
             current.host.onSearchThreads?.();
             current.commandRunner.dispatch("thread.search", null);
             return;
+          case "experimental_open-workspace":
           case "open-extensions":
           case "open-skills": {
             const routePath = getResourceNavigationRoutePath(row.action);
@@ -344,6 +345,7 @@ export function SidebarNavigationModelProvider({
               openInBrowserTab(routePath);
               return;
             }
+            current.host.onNavigate?.();
             void current.navigate(routePath);
             return;
           }

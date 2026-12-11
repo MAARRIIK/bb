@@ -6,11 +6,12 @@ import {
   buildPluginServer,
   resolvePluginBuildToolchain,
 } from "../packages/plugin-build/src/index.ts";
-import { OFFICIAL_PLUGINS } from "../apps/server/src/services/plugins/builtin-registry.ts";
+import { BUILTIN_PLUGINS, OFFICIAL_PLUGINS } from "../apps/server/src/services/plugins/builtin-registry.ts";
 
 const repositoryRoot = resolve(import.meta.dirname, "..");
 // Derived from the registry, so a new store-only plugin needs no edit here.
 const officialNames = OFFICIAL_PLUGINS.map((plugin) => plugin.name);
+const buildableNames = new Set([...officialNames, ...BUILTIN_PLUGINS.map((plugin) => plugin.name)]);
 
 const requested = process.argv.slice(2);
 const selected =
@@ -24,9 +25,9 @@ const toolchain = await resolvePluginBuildToolchain(
 );
 
 for (const plugin of selected) {
-  if (!officialNames.includes(plugin)) {
+  if (!buildableNames.has(plugin)) {
     throw new Error(
-      `unknown official plugin ${JSON.stringify(plugin)}; expected ${officialNames.join(", ")}, or all`,
+      `unknown registered plugin ${JSON.stringify(plugin)}; expected ${[...buildableNames].join(", ")}, or all`,
     );
   }
 }

@@ -115,7 +115,11 @@ import {
 import { AppLayoutSidebar } from "./AppLayoutSidebar";
 import { resolveRouteSidebar } from "./routeSidebar";
 import { NAV_RAIL_COLLAPSED_SIDEBAR_WIDTH } from "@/components/sidebar/navRailWidth";
-import { useSidebarNavigationPlacement } from "@/components/sidebar/sidebarNavigationProvider";
+import {
+  useResolvedSidebarNavigation,
+  sidebarNavigationPlacement,
+} from "@/components/sidebar/sidebarNavigationProvider";
+import { useMediaQuery } from "@bb/shared-ui/hooks/use-media-query";
 import { SidebarHistoryNavigationControls } from "@/components/sidebar/SidebarHistoryNavigationControls";
 import {
   useAppCommandHandler,
@@ -204,30 +208,44 @@ function SidebarStateBridge({
   children,
 }: SidebarStateBridgeProps) {
   const [open, setOpen] = useAtom(sidebarOpenAtom);
-  const hasRail = useSidebarNavigationPlacement() === "rail";
+  const navigation = useResolvedSidebarNavigation();
+  const hasRail = sidebarNavigationPlacement(navigation) === "rail";
+  const workspace =
+    navigation.kind === "plugin" &&
+    navigation.slot.pluginId === "tailgrids-ide";
+  const narrowDesktop = useMediaQuery(
+    "(min-width: 768px) and (max-width: 900px)",
+  );
+  const [narrowOpen, setNarrowOpen] = useState(false);
+  const effectiveOpen = workspace && narrowDesktop ? narrowOpen : open;
   const sidebarWidth = useAtomValue(sidebarWidthAtom);
   const sidebarLiveWidth = useAtomValue(sidebarLiveWidthAtom);
   const handleOpenChange = useCallback<SidebarOpenChangeHandler>(
     (nextOpen) => {
-      setOpen(nextOpen);
+      if (workspace && narrowDesktop) setNarrowOpen(nextOpen);
+      else setOpen(nextOpen);
       window.requestAnimationFrame(dispatchBrowserViewBoundsSync);
     },
-    [setOpen],
+    [setOpen, workspace, narrowDesktop],
   );
   useAppCommandHandler("sidebar.toggle", () => {
-    handleOpenChange(!open);
+    handleOpenChange(!effectiveOpen);
     return true;
   });
   return (
     <SidebarProvider
       width={`${sidebarLiveWidth ?? sidebarWidth}px`}
       collapsedRailWidth={
-        hasRail ? NAV_RAIL_COLLAPSED_SIDEBAR_WIDTH : undefined
+        workspace
+          ? "66px"
+          : hasRail
+            ? NAV_RAIL_COLLAPSED_SIDEBAR_WIDTH
+            : undefined
       }
       framed={usesDesktopChrome}
       data-testid="app-layout-root"
       data-app-shell=""
-      open={open}
+      open={effectiveOpen}
       onOpenChange={handleOpenChange}
     >
       {children}
@@ -613,7 +631,12 @@ function AppLayoutContent({ children }: AppLayoutProps) {
   const startWidthRef = useRef(0);
   const liveWidthRef = useRef(0);
   const animationFrameRef = useRef<number | null>(null);
-  const showHeader = !isThreadView && !isRootView && pluginPanelRoute === null;
+  const isWorkspaceView = location.pathname.startsWith("/workspace/");
+  const showHeader =
+    !isThreadView &&
+    !isRootView &&
+    !isWorkspaceView &&
+    pluginPanelRoute === null;
   const [desktopInfo] = useState(getBbDesktopInfo);
   const desktopWindowState = useDesktopWindowState();
   const usesDesktopChrome = shouldUseMacosDesktopChrome(desktopInfo);
@@ -878,6 +901,12 @@ function AppLayoutContent({ children }: AppLayoutProps) {
                       pluginPanelChrome={pluginPanelChrome}
                       pluginPanelSubPath={pluginPanelSubPath}
                       meta={meta}
+                    />
+                  ) : isWorkspaceView && usesDesktopChrome ? (
+                    <div
+                      data-testid="workspace-native-titlebar"
+                      aria-hidden="true"
+                      className={cn(CHROME_ROW_CLASS, MACOS_WINDOW_DRAG_CLASS, "shrink-0")}
                     />
                   ) : null}
                   <main className="flex min-h-0 flex-1 flex-col p-4 md:p-5">

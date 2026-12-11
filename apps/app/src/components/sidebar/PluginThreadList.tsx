@@ -14,6 +14,7 @@ import {
 } from "@/lib/plugin-frontend-boot-state";
 import { schedulePluginFrontendReconcile } from "@/lib/plugin-frontend-lazy";
 import { ThreadListPlaceholder } from "./ThreadListPlaceholder";
+import { useQuickCreateProjectController } from "@/hooks/useQuickCreateProject";
 
 const THREAD_LIST_SLOT_KIND = "threadList";
 
@@ -27,6 +28,7 @@ export function PluginThreadList({
   onNavigate,
 }: PluginThreadListProps) {
   const { projectId, threadId } = useRouteState();
+  const projectCreation = useQuickCreateProjectController();
   const { isCompactViewport } = useSidebar();
   const bootSettled = usePluginFrontendsSettled();
   const loadFailed = usePluginFrontendLoadFailed();
@@ -81,6 +83,11 @@ export function PluginThreadList({
       onCrash={handleCrash}
     >
       <List
+        experimental_onCreateProject={
+          projectCreation.isAvailable
+            ? projectCreation.openCreateDialog
+            : undefined
+        }
         activeThreadId={threadId ?? null}
         activeProjectId={projectId ?? null}
         isCompactViewport={isCompactViewport}

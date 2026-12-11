@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useImperativeHandle, useState, type ReactNode, type Ref } from "react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import {
   permissionModeRank,
@@ -33,6 +33,9 @@ export type TeamRoleRoutingChange = {
   hostId: string;
   bindingRevision: number | null;
   routing: Routing;
+};
+export type TeamRoleRoutingEditor = {
+  getChange: () => TeamRoleRoutingChange | null;
 };
 const PAGE_SIZE = 50;
 const mergeModels = (
@@ -165,6 +168,8 @@ export function ProjectTeamRoleRouting({
   onApply,
   onCancel,
   onPendingChange,
+  dialog = false,
+  routingRef,
 }: {
   projectId: string;
   roleId: string;
@@ -173,19 +178,27 @@ export function ProjectTeamRoleRouting({
   onApply: (change: TeamRoleRoutingChange) => void;
   onCancel: () => void;
   onPendingChange: (pending: boolean) => void;
+  dialog?: boolean;
+  routingRef?: Ref<TeamRoleRoutingEditor>;
 }) {
   const ru = useResolvedInterfaceLanguage() === "ru";
   const { t } = useInterfaceTranslation();
-  const [environmentId, setEnvironmentId] = useState("");
+  const [chosenEnvironment, setEnvironmentId] = useState<string | null>(null);
   const [providerId, setProviderId] = useState(
     initialRouting?.providerId ?? "",
   );
   const [accountBindingId, setAccountBindingId] = useState<
     string | null | undefined
   >(initialRouting?.accountBindingId);
-  const [model, setModel] = useState("");
-  const [reasoning, setReasoning] = useState("");
-  const [permission, setPermission] = useState<PermissionMode | "">("");
+  const [model, setModel] = useState(
+    dialog ? (initialRouting?.model ?? "") : "",
+  );
+  const [reasoning, setReasoning] = useState(
+    dialog ? (initialRouting?.reasoningLevel ?? "") : "",
+  );
+  const [permission, setPermission] = useState<PermissionMode | "">(
+    dialog ? (initialRouting?.permissionMode ?? "") : "",
+  );
   const [error, setError] = useState<string | null>(null);
   const hosts = useHosts();
   const environments = useInfiniteQuery({
@@ -214,6 +227,22 @@ export function ProjectTeamRoleRouting({
       item.lifecycle.phase === "active" &&
       item.hostLifecycle === "active",
   );
+  const sole =
+    availableEnvironments.length === 1 ? availableEnvironments[0] : undefined;
+  const automatic =
+    dialog &&
+    !initialRouting?.accountBindingId &&
+    !environments.hasNextPage &&
+    !environments.isFetching &&
+    !environments.isError &&
+    !hosts.isError &&
+    sole &&
+    hosts.data?.some(
+      (row) => row.id === sole.hostId && row.status === "connected",
+    )
+      ? sole.id
+      : "";
+  const environmentId = chosenEnvironment ?? automatic;
   const environment = availableEnvironments.find(
     (item) => item.id === environmentId,
   );
@@ -284,7 +313,7 @@ export function ProjectTeamRoleRouting({
               environmentId,
               providerId,
               selectedModel: model || initialRouting?.model,
-              preferCached: false,
+              preferCached: chosenEnvironment === null && !!automatic,
               signal,
             }
           : {
@@ -292,7 +321,7 @@ export function ProjectTeamRoleRouting({
               providerId,
               accountBindingId,
               selectedModel: model || initialRouting?.model,
-              preferCached: false,
+              preferCached: chosenEnvironment === null && !!automatic,
               signal,
             },
       );
@@ -337,6 +366,34 @@ export function ProjectTeamRoleRouting({
     permissions.includes(permission) &&
     !providers.isFetching &&
     !environments.isError;
+  const dirty =
+    (chosenEnvironment !== null && chosenEnvironment !== "") ||
+    providerId !== (initialRouting?.providerId ?? "") ||
+    accountBindingId !== initialRouting?.accountBindingId ||
+    model !== (initialRouting?.model ?? "") ||
+    reasoning !== (initialRouting?.reasoningLevel ?? "") ||
+    permission !== (initialRouting?.permissionMode ?? "");
+  useImperativeHandle(routingRef, () => ({
+    getChange() {
+      if (dialog && !dirty && initialRouting !== null) return null;
+      if (!valid || !environment || accountBindingId === undefined)
+        throw new Error("Review the role settings.");
+      return {
+        projectId,
+        roleId,
+        environmentId,
+        hostId: environment.hostId,
+        bindingRevision: binding?.revision ?? null,
+        routing: {
+          providerId,
+          model,
+          reasoningLevel: reasoning,
+          permissionMode: permission,
+          accountBindingId,
+        },
+      };
+    },
+  }));
   const apply = useMutation({
     onMutate: () => onPendingChange(true),
     onSettled: () => onPendingChange(false),
@@ -383,148 +440,184 @@ export function ProjectTeamRoleRouting({
   const choose = ru ? "Выберите" : "Choose";
   const unavailableAccount =
     typeof accountBindingId === "string" && binding === undefined;
+  const workspacePicker = (
+    <RoutingField dialog={dialog} label={ru ? "Рабочая папка" : "Workspace"}>
+      <OptionPicker
+        label={ru ? "Окружение для проверки" : "Workspace for verification"}
+        value={environmentId}
+        options={[
+          { value: "", label: choose },
+          ...availableEnvironments.map((item) => ({
+            value: item.id,
+            label: `${hosts.data?.find((machine) => machine.id === item.hostId)?.name ?? item.hostId} · ${item.name ?? item.path}${item.branchName ? ` · ${item.branchName}` : ""}`,
+          })),
+        ]}
+        disabled={busy || environments.isPending}
+        onChange={(value) => {
+          setEnvironmentId(value);
+          resetModel();
+        }}
+      />
+    </RoutingField>
+  );
   return (
     <fieldset
       disabled={busy}
-      className="space-y-3 rounded-md border border-border p-3"
+      className={
+        dialog
+          ? "team-role-routing-dialog space-y-3"
+          : "space-y-3 rounded-md border border-border p-3"
+      }
     >
-      <legend className="text-sm font-medium">
+      <legend className={dialog ? "sr-only" : "text-sm font-medium"}>
         {ru ? "Исполнитель роли" : "Role execution settings"}
       </legend>
-      <p className="text-sm text-muted-foreground">
+      <p className={dialog ? "sr-only" : "text-sm text-muted-foreground"}>
         {ru
           ? "Окружение нужно для проверки списка моделей и аккаунтов. Оно не меняет машину команды. Все привязанные роли должны запускаться на одной машине. Проверьте остальные привязанные роли для этой же машины."
           : "The workspace is used to check models and accounts. It does not change the team's machine. All bound roles must run on one machine. Review the other bound roles for the same machine."}
       </p>
-      <div className="flex flex-wrap gap-2">
-        <OptionPicker
-          label={ru ? "Окружение для проверки" : "Workspace for verification"}
-          value={environmentId}
-          options={[
-            { value: "", label: choose },
-            ...availableEnvironments.map((item) => ({
-              value: item.id,
-              label: `${hosts.data?.find((machine) => machine.id === item.hostId)?.name ?? item.hostId} · ${item.name ?? item.path}${item.branchName ? ` · ${item.branchName}` : ""}`,
-            })),
-          ]}
-          disabled={busy || environments.isPending}
-          onChange={(value) => {
-            setEnvironmentId(value);
-            resetModel();
-          }}
-        />
-        <OptionPicker
-          label={ru ? "Провайдер роли" : "Role provider"}
-          value={providerId}
-          options={[
-            { value: "", label: choose },
-            ...(!providers.isPlaceholderData && environment && online
-              ? (providers.data ?? [])
-              : []
-            )
-              .filter((item) => item.available)
-              .map((item) => ({ value: item.id, label: item.displayName })),
-          ]}
-          disabled={
-            busy ||
-            !environment ||
-            !online ||
-            providers.isPending ||
-            providers.isError
-          }
-          onChange={(value) => {
-            setProviderId(value);
-            resetModel();
-          }}
-        />
-        <OptionPicker
-          label={ru ? "Привязка аккаунта" : "Account binding"}
-          value={
-            accountBindingId === undefined
-              ? ""
-              : accountBindingId === null
-                ? "unbound"
-                : `binding:${accountBindingId}`
-          }
-          options={[
-            { value: "", label: choose, disabled: true },
-            {
-              value: "unbound",
-              label: ru ? "Без привязки аккаунта" : "No account binding",
-            },
-            ...compatibleBindings.map((item) => ({
-              value: `binding:${item.bindingId}`,
-              label: `${item.profileId ?? (ru ? "Сохранённая привязка" : "Captured binding")} · ${item.bindingId}`,
-              description: `${item.profileKind} · ${ru ? "Ревизия" : "Revision"} ${item.revision}`,
-            })),
-            ...(unavailableAccount
-              ? [
-                  {
-                    value: `binding:${accountBindingId}`,
-                    label: `${ru ? "Недоступная привязка" : "Unavailable binding"} · ${accountBindingId}`,
-                    disabled: true,
-                  },
-                ]
-              : []),
-          ]}
-          disabled={
-            busy || !environment || (!provider && online) || bindings.isPending
-          }
-          onChange={(value) => {
-            if (value === "unbound") setAccountBindingId(null);
-            else {
-              const selected = compatibleBindings.find(
-                (item) => `binding:${item.bindingId}` === value,
-              );
-              if (!selected) return;
-              setAccountBindingId(selected.bindingId);
+      <div
+        className={dialog ? "team-role-routing-fields" : "flex flex-wrap gap-2"}
+      >
+        {dialog ? null : workspacePicker}
+        <RoutingField dialog={dialog} label={ru ? "Провайдер" : "Provider"}>
+          <OptionPicker
+            label={ru ? "Провайдер роли" : "Role provider"}
+            value={providerId}
+            options={[
+              { value: "", label: choose },
+              ...(!providers.isPlaceholderData && environment && online
+                ? (providers.data ?? [])
+                : []
+              )
+                .filter((item) => item.available)
+                .map((item) => ({ value: item.id, label: item.displayName })),
+            ]}
+            disabled={
+              busy ||
+              !environment ||
+              !online ||
+              providers.isPending ||
+              providers.isError
             }
-            resetModel();
-          }}
-        />
-        <OptionPicker
-          label={ru ? "Модель роли" : "Role model"}
-          value={model}
-          options={[
-            { value: "", label: choose },
-            ...models.map((item) => ({
-              value: item.model,
-              label: item.displayName,
-              description: item.routeProviderId,
-            })),
-          ]}
-          disabled={busy || !catalogReady}
-          onChange={(value) => {
-            setModel(value);
-            setReasoning("");
-            setError(null);
-          }}
-        />
-        <OptionPicker
-          label={ru ? "Рассуждения роли" : "Role reasoning"}
-          value={reasoning}
-          options={[{ value: "", label: choose }, ...efforts]}
-          disabled={busy || !selectedModel}
-          onChange={setReasoning}
-        />
-        <OptionPicker
-          label={ru ? "Разрешения роли" : "Role permissions"}
-          value={permission}
-          options={[
-            { value: "", label: choose },
-            ...PERMISSION_MODE_OPTIONS.filter((item) =>
-              permissions.includes(item.value),
-            ).map((item) => ({
-              ...item,
-              label: t(item.label),
-              description: t(item.description),
-            })),
-          ]}
-          disabled={busy || !catalogReady}
-          onChange={(value) =>
-            setPermission(permissions.find((item) => item === value) ?? "")
-          }
-        />
+            onChange={(value) => {
+              setProviderId(value);
+              resetModel();
+            }}
+          />
+        </RoutingField>
+        <RoutingField dialog={dialog} label={ru ? "Аккаунт" : "Account"}>
+          <OptionPicker
+            label={ru ? "Привязка аккаунта" : "Account binding"}
+            value={
+              accountBindingId === undefined
+                ? ""
+                : accountBindingId === null
+                  ? "unbound"
+                  : `binding:${accountBindingId}`
+            }
+            options={[
+              { value: "", label: choose, disabled: true },
+              {
+                value: "unbound",
+                label: ru ? "Без привязки аккаунта" : "No account binding",
+              },
+              ...compatibleBindings.map((item) => ({
+                value: `binding:${item.bindingId}`,
+                label: `${item.profileId ?? (ru ? "Сохранённая привязка" : "Captured binding")} · ${item.bindingId}`,
+                description: `${item.profileKind} · ${ru ? "Ревизия" : "Revision"} ${item.revision}`,
+              })),
+              ...(unavailableAccount
+                ? [
+                    {
+                      value: `binding:${accountBindingId}`,
+                      label: `${ru ? "Недоступная привязка" : "Unavailable binding"} · ${accountBindingId}`,
+                      disabled: true,
+                    },
+                  ]
+                : []),
+            ]}
+            disabled={
+              busy ||
+              !environment ||
+              (!provider && online) ||
+              bindings.isPending
+            }
+            onChange={(value) => {
+              if (value === "unbound") setAccountBindingId(null);
+              else {
+                const selected = compatibleBindings.find(
+                  (item) => `binding:${item.bindingId}` === value,
+                );
+                if (!selected) return;
+                setAccountBindingId(selected.bindingId);
+              }
+              resetModel();
+            }}
+          />
+        </RoutingField>
+        <RoutingField dialog={dialog} label={ru ? "Модель" : "Model"}>
+          <OptionPicker
+            label={ru ? "Модель роли" : "Role model"}
+            value={model}
+            options={[
+              { value: "", label: choose },
+              ...models.map((item) => ({
+                value: item.model,
+                label: item.displayName,
+                description: item.routeProviderId,
+              })),
+            ]}
+            disabled={busy || !catalogReady}
+            onChange={(value) => {
+              setModel(value);
+              setReasoning("");
+              setError(null);
+            }}
+          />
+        </RoutingField>
+        <RoutingField dialog={dialog} label={ru ? "Рассуждения" : "Reasoning"}>
+          <OptionPicker
+            label={ru ? "Рассуждения роли" : "Role reasoning"}
+            value={reasoning}
+            options={[{ value: "", label: choose }, ...efforts]}
+            disabled={busy || !selectedModel}
+            onChange={setReasoning}
+          />
+        </RoutingField>
+        <RoutingField dialog={dialog} label={ru ? "Права" : "Permissions"}>
+          <OptionPicker
+            label={ru ? "Разрешения роли" : "Role permissions"}
+            value={permission}
+            displayOverride={
+              dialog && !catalogReady
+                ? {
+                    label: t(
+                      PERMISSION_MODE_OPTIONS.find(
+                        (item) => item.value === permission,
+                      )?.label ?? choose,
+                    ),
+                  }
+                : undefined
+            }
+            options={[
+              { value: "", label: choose },
+              ...PERMISSION_MODE_OPTIONS.filter((item) =>
+                permissions.includes(item.value),
+              ).map((item) => ({
+                ...item,
+                label: t(item.label),
+                description: t(item.description),
+              })),
+            ]}
+            disabled={busy || !catalogReady}
+            onChange={(value) =>
+              setPermission(permissions.find((item) => item === value) ?? "")
+            }
+          />
+        </RoutingField>
+        {dialog ? workspacePicker : null}
       </div>
       {environments.hasNextPage ? (
         <Button
@@ -579,7 +672,7 @@ export function ProjectTeamRoleRouting({
             : "The stored binding is unavailable in this workspace. Choose another or explicitly remove it."}
         </p>
       ) : null}
-      {bindings.isSuccess ? (
+      {bindings.isSuccess && !dialog ? (
         <p className="text-sm text-muted-foreground">
           {ru
             ? "Показаны до 200 последних сохранённых привязок этой машины и провайдера. Новые аккаунты здесь не подключаются."
@@ -619,20 +712,41 @@ export function ProjectTeamRoleRouting({
           {error}
         </p>
       ) : null}
-      <div className="flex gap-2">
-        <Button
-          disabled={busy || !valid}
-          onClick={() => {
-            setError(null);
-            apply.mutate();
-          }}
-        >
-          {ru ? "Применить к черновику" : "Apply to draft"}
-        </Button>
-        <Button variant="outline" disabled={busy} onClick={onCancel}>
-          {ru ? "Отменить правки исполнителя" : "Cancel role changes"}
-        </Button>
-      </div>
+      {dialog ? null : (
+        <div className="flex gap-2">
+          <Button
+            disabled={busy || !valid}
+            onClick={() => {
+              setError(null);
+              apply.mutate();
+            }}
+          >
+            {ru ? "Применить к черновику" : "Apply to draft"}
+          </Button>
+          <Button variant="outline" disabled={busy} onClick={onCancel}>
+            {ru ? "Отменить правки исполнителя" : "Cancel role changes"}
+          </Button>
+        </div>
+      )}
     </fieldset>
+  );
+}
+
+function RoutingField({
+  dialog,
+  label,
+  children,
+}: {
+  dialog: boolean;
+  label: string;
+  children: ReactNode;
+}) {
+  return dialog ? (
+    <label className="team-role-routing-field">
+      <span>{label}</span>
+      {children}
+    </label>
+  ) : (
+    children
   );
 }

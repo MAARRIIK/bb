@@ -1038,7 +1038,7 @@ export default async function plugin(bb: BbPluginApi) {
       type: "boolean",
       label: "Enable advisor",
       description: "Require an independent review before an agent completes substantial work.",
-      default: true,
+      default: false,
     },
     autoReview: {
       type: "boolean",
@@ -1271,6 +1271,7 @@ export default async function plugin(bb: BbPluginApi) {
          AND run.advisor_thread_id = advisor_sessions.advisor_thread_id
          AND run.usage_status != 'none'
      )`,
+    `ALTER TABLE advisor_agent_briefings ADD COLUMN managed_team INTEGER NOT NULL DEFAULT 0 CHECK (managed_team IN (0,1))`,
   ]);
   const ledger = createReviewLedger(db);
   const abandonedRuns = ledger.abandonUnfinished(
@@ -1417,14 +1418,25 @@ export default async function plugin(bb: BbPluginApi) {
     return switchedOnAt > (row?.told_at ?? 0);
   }
 
-  /**
-   * The one question every gate asks. An override wins in both directions: the
-   * global setting is the default for threads that never chose, not a ceiling,
-   * so a single thread can still run the advisor while it is off everywhere
-   * else.
-   */
+  function rememberManagedTeam(primaryThreadId: string): void {
+    db.prepare(`INSERT INTO advisor_agent_briefings (primary_thread_id, managed_team)
+      VALUES (?, 1) ON CONFLICT(primary_thread_id) DO UPDATE SET managed_team = 1`).run(primaryThreadId);
+  }
+  function isManagedTeam(primaryThreadId: string): boolean {
+    return z.object({ managed_team: z.literal(1) }).safeParse(
+      db.prepare(`SELECT managed_team FROM advisor_agent_briefings WHERE primary_thread_id = ?`).get(primaryThreadId),
+    ).success;
+  }
+  async function refreshManagedTeamPolicy(primaryThreadId: string): Promise<boolean> {
+    try {
+      const destination = await bb.sdk.experimental_agentTeams.destination({ threadId: primaryThreadId });
+      if (destination.kind === "provider" && destination.reason === "managed") rememberManagedTeam(primaryThreadId);
+      return true;
+    } catch { return false; }
+  }
+
   function advisorEnabledFor(primaryThreadId: string): boolean {
-    return readThreadOverride(primaryThreadId) ?? currentSettings.enabled;
+    return isManagedTeam(primaryThreadId) ? readThreadOverride(primaryThreadId) === true : readThreadOverride(primaryThreadId) ?? currentSettings.enabled;
   }
 
   function threadIsReviewable(thread: {
@@ -1432,7 +1444,8 @@ export default async function plugin(bb: BbPluginApi) {
     originPluginId: string | null;
     visibility?: string;
   }): boolean {
-    if (thread.originPluginId === null) return thread.visibility !== "hidden";
+    if (isManagedTeam(thread.id) && readThreadOverride(thread.id) !== true) return false;
+    if (thread.originPluginId === null) return thread.visibility !== "hidden" || readThreadOverride(thread.id) === true;
     if (NEVER_REVIEWED_ORIGIN_PLUGINS.has(thread.originPluginId)) return false;
     return (
       currentSettings.reviewPluginThreads ||
@@ -1451,7 +1464,7 @@ export default async function plugin(bb: BbPluginApi) {
   function threadToggleState(primaryThreadId: string) {
     const override = readThreadOverride(primaryThreadId);
     return {
-      enabled: override ?? currentSettings.enabled,
+      enabled: advisorEnabledFor(primaryThreadId),
       override,
       globalEnabled: currentSettings.enabled,
     };
@@ -2071,6 +2084,7 @@ export default async function plugin(bb: BbPluginApi) {
     const [primary] = await bb.sdk.threads.list({
       threadIds: [primaryThreadId],
       includeHidden: true,
+      limit: 1,
     });
     return pendingWorkOf({ primaryThreadId, primary, children });
   }
@@ -2122,11 +2136,13 @@ export default async function plugin(bb: BbPluginApi) {
   bb.rpc.register(rpcContract, {
     modelConfiguration,
 
-    threadToggle({ threadId }) {
+    async threadToggle({ threadId }) {
+      await refreshManagedTeamPolicy(threadId);
       return threadToggleState(threadId);
     },
 
-    setThreadToggle({ threadId, enabled }) {
+    async setThreadToggle({ threadId, enabled }) {
+      await refreshManagedTeamPolicy(threadId);
       writeThreadOverride(threadId, enabled);
       publishThreadChanged(threadId);
       return threadToggleState(threadId);
@@ -2523,6 +2539,8 @@ export default async function plugin(bb: BbPluginApi) {
       // can still be holding this tool from when it was on. Re-reading the
       // switch here is what makes "off" actually mean off, rather than "off
       // once the session happens to restart".
+      if (!(await refreshManagedTeamPolicy(context.threadId)))
+        return "Advisor could not verify server team ownership; no review ran and this is not approval.";
       if (!advisorEnabledFor(context.threadId)) {
         return "Advisor is switched off for this thread, so no review ran. This is not an approval — nothing was checked. Finish your work as you normally would.";
       }
@@ -2583,6 +2601,8 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   bb.agents.configure((context) => {
+    if (context.experimental_teamContext) rememberManagedTeam(context.thread.id);
+    if (context.experimental_teamContext && readThreadOverride(context.thread.id) !== true) return { tools: [], skills: [] };
     if (
       !threadIsReviewable({
         id: context.thread.id,
@@ -2604,8 +2624,9 @@ export default async function plugin(bb: BbPluginApi) {
   // so an agent that starts with Advisor on already has the policy. A bb
   // without this hook costs a new thread one redundant briefing at most.
   try {
-    bb.experimental_hooks.on("message.dispatch", (context) => {
+    bb.experimental_hooks.on("message.dispatch", async (context) => {
       try {
+        if (!(await refreshManagedTeamPolicy(context.thread.id))) return { action: "proceed" };
         if (
           context.thread.status === "pending" &&
           threadIsReviewable(context.thread) &&
@@ -3736,6 +3757,15 @@ export default async function plugin(bb: BbPluginApi) {
     trigger: ReviewTrigger,
     signal?: AbortSignal,
   ): Promise<AdvisorOutcome> {
+    try {
+      if (!(await refreshManagedTeamPolicy(primaryThreadId)))
+        return { kind: "unavailable", reason: "Server team ownership could not be verified; no review ran and this is not approval" };
+      const primary = await bb.sdk.threads.get({ threadId: primaryThreadId });
+      if ((primary.visibility === "hidden" || isManagedTeam(primaryThreadId)) && readThreadOverride(primaryThreadId) !== true && trigger !== "manual")
+        return { kind: "unavailable", reason: "Hidden and managed team threads require explicit per-thread Advisor activation; no review ran and this is not approval" };
+    } catch {
+      return { kind: "unavailable", reason: "Advisor could not verify the primary thread policy; no review ran and this is not approval" };
+    }
     let timeline: ReviewTimeline;
     try {
       timeline = await bb.sdk.threads.timeline({
@@ -3975,6 +4005,7 @@ export default async function plugin(bb: BbPluginApi) {
    */
   bb.events.on("thread.active", async ({ thread }) => {
     if (waitingForChildren.delete(thread.id)) publishThreadChanged(thread.id);
+    if (!(await refreshManagedTeamPolicy(thread.id))) return;
     if (
       !threadIsReviewable(thread) ||
       briefingThreads.has(thread.id) ||
@@ -4026,6 +4057,7 @@ export default async function plugin(bb: BbPluginApi) {
     // event payload make this idle transition ineligible for post-turn review.
     const toolReviewed = toolReviewedThreads.delete(thread.id);
     const toolUnavailable = toolUnavailableThreads.delete(thread.id);
+    const policyAvailable = await refreshManagedTeamPolicy(thread.id);
     if (waitingForCompletion.has(thread.id)) {
       if (lastAssistantText) {
         waitingForCompletion.delete(thread.id);
@@ -4040,6 +4072,7 @@ export default async function plugin(bb: BbPluginApi) {
       return;
     }
     if (toolReviewed) return;
+    if (!policyAvailable) return;
     if (
       !advisorEnabledFor(thread.id) ||
       !currentSettings.autoReview ||

@@ -1,3 +1,4 @@
+import type { ExperimentalTeamContext } from "@bb/domain";
 import type { EnvironmentRemoval } from "@bb/domain";
 import type { MachineEnrollmentService } from "../machines/machine-services.js";
 import type { AiServiceRegistry } from "../ai/ai-service-registry.js";
@@ -175,7 +176,7 @@ export interface PluginAgentToolContribution {
 
 export interface PluginInstructionContribution {
   pluginId: string;
-  provider: (ctx: { threadId: string; projectId: string }) => string | null;
+  provider: (ctx: { threadId: string; projectId: string; readonly experimental_teamContext?: ExperimentalTeamContext | null }) => string | null;
 }
 
 export interface PluginResolvedAgentConfiguration {

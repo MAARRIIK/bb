@@ -1,11 +1,9 @@
-import { defineConfig } from "vitest/config";
+// oxlint-disable-next-line bb/forkable-plugin-imports
+import { defineWorkspaceTestConfig, sharedWorkerProjects } from "../../vitest.shared.js";
 
-export default defineConfig({
-  resolve: { tsconfigPaths: true },
-  test: {
-    silent: "passed-only",
-    name: "bb-plugin-memory",
-    include: ["**/*.test.ts", "**/*.test.tsx"],
-    exclude: ["node_modules/**"],
-  },
+export default defineWorkspaceTestConfig({
+  resolve: { tsconfigPaths: true, dedupe: ["react", "react-dom"] },
+  test: { silent: "passed-only", projects: sharedWorkerProjects({
+    pkgDir: __dirname, name: "bb-plugin-memory", include: ["**/*.test.ts", "**/*.test.tsx"],
+  }) },
 });

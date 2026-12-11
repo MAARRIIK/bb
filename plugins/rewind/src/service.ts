@@ -620,7 +620,7 @@ export class RewindService {
       // A bookkeeping error must not turn a safety wait into permission to run.
       this.deps.log.warn(`could not record restore wait: ${errorText(error)}`);
     }
-    return { action: "wait", reason: WAIT_REASON_RESTORE, sendAt: started + RESTORE_TIMEOUT_MS };
+    return { action: "wait", reason: WAIT_REASON_RESTORE, recheckAt: started + RESTORE_TIMEOUT_MS };
   }
 
   /**
@@ -663,7 +663,7 @@ export class RewindService {
         const held = wait?.kind === "restore" ? wait : this.openWait(ctx.thread.id, restoreKey, "restore", null, ours, started);
         this.restoreWaitKeys.set(held.id, restoreKey);
         if (wait?.kind !== "restore") this.waitExcerpts.set(held.id, excerpt(ctx.input.text));
-        return this.finishGate(ctx, started, { action: "wait", reason: WAIT_REASON_RESTORE, sendAt: started + RESTORE_TIMEOUT_MS }, "wait:restore", null, null);
+        return this.finishGate(ctx, started, { action: "wait", reason: WAIT_REASON_RESTORE, recheckAt: started + RESTORE_TIMEOUT_MS }, "wait:restore", null, null);
       } else if (!settings.enabled) {
         outcome = "skipped:disabled";
       } else if (environment === null) {
@@ -738,7 +738,7 @@ export class RewindService {
             // first deadline, until the checkpoint is saved. It is never
             // queued twice: past the deadline it goes, and Send now skips this.
             if (started < wait.createdAt + GATE_WAIT_CAP_MS - 1_000) {
-              return this.finishGate(ctx, started, { action: "wait", reason: WAIT_REASON_SNAPSHOT, sendAt: wait.createdAt + GATE_WAIT_CAP_MS }, "wait:still-saving", row.id, null);
+              return this.finishGate(ctx, started, { action: "wait", reason: WAIT_REASON_SNAPSHOT, recheckAt: wait.createdAt + GATE_WAIT_CAP_MS }, "wait:still-saving", row.id, null);
             }
             this.released.set(row.id, this.now());
             outcome = "released:pending";
@@ -757,7 +757,7 @@ export class RewindService {
                 () => this.releaseWaits((candidate) => candidate.checkpointId === row!.id, "snapshot saved"),
                 () => this.releaseWaits((candidate) => candidate.checkpointId === row!.id, "snapshot failed"),
               );
-              return this.finishGate(ctx, started, { action: "wait", reason: WAIT_REASON_SNAPSHOT, sendAt: started + GATE_WAIT_CAP_MS }, "wait:snapshot", row.id, null);
+              return this.finishGate(ctx, started, { action: "wait", reason: WAIT_REASON_SNAPSHOT, recheckAt: started + GATE_WAIT_CAP_MS }, "wait:snapshot", row.id, null);
             }
           }
         } else if (row.status === "pending") {
@@ -781,7 +781,7 @@ export class RewindService {
           const held = wait?.kind === "restore" ? wait : this.openWait(ctx.thread.id, restoreKey, "restore", null, ours, started);
           this.restoreWaitKeys.set(held.id, restoreKey);
           if (wait?.kind !== "restore") this.waitExcerpts.set(held.id, excerpt(ctx.input.text));
-          decision = { action: "wait", reason: WAIT_REASON_RESTORE, sendAt: started + RESTORE_TIMEOUT_MS };
+          decision = { action: "wait", reason: WAIT_REASON_RESTORE, recheckAt: started + RESTORE_TIMEOUT_MS };
           outcome = "wait:restore";
         }
       }
@@ -1757,14 +1757,14 @@ export class RewindService {
     let before: { anchorId: string; anchorSeq: number } | null = null;
     let complete = false;
     for (let page = 0; page < TIMELINE_PAGES; page += 1) {
-      const timeline = await this.sdk.threads.timeline({
+      const timeline: Extract<Awaited<ReturnType<PluginBbSdk["threads"]["timeline"]>>, { rows: readonly unknown[] }> = await this.sdk.threads.timeline({
         threadId,
         segmentLimit: "100", // bb's maximum
         ...(before === null ? {} : { beforeAnchorId: before.anchorId, beforeAnchorSeq: String(before.anchorSeq) }),
       });
       for (const row of conversationRows(timeline.rows)) if (row.role === "user") rows.set(row.sourceSeqEnd, row);
-      const next = (timeline as { timelinePage?: { hasOlderRows?: boolean; olderCursor?: { anchorId: string; anchorSeq: number } | null } }).timelinePage;
-      if (next?.hasOlderRows !== true || next.olderCursor === undefined || next.olderCursor === null) {
+      const next = timeline.timelinePage;
+      if (next.olderCursor === null) {
         complete = true;
         break;
       }
@@ -2064,13 +2064,13 @@ export class RewindService {
     let before: { anchorId: string; anchorSeq: number } | null = null;
     const cursors = new Set<string>();
     for (let page = 0; page < TIMELINE_PAGES; page++) {
-      const timeline = await this.sdk.threads.timeline({ threadId: checkpoint.threadId, segmentLimit: "100", ...(before === null ? {} : { beforeAnchorId: before.anchorId, beforeAnchorSeq: String(before.anchorSeq) }) });
+      const timeline: Extract<Awaited<ReturnType<PluginBbSdk["threads"]["timeline"]>>, { rows: readonly unknown[] }> = await this.sdk.threads.timeline({ threadId: checkpoint.threadId, segmentLimit: "100", ...(before === null ? {} : { beforeAnchorId: before.anchorId, beforeAnchorSeq: String(before.anchorSeq) }) });
       for (const row of conversationRows(timeline.rows)) rows.set(row.sourceSeqEnd, row);
       const sorted = [...rows.values()].sort((a, b) => a.sourceSeqEnd - b.sourceSeqEnd);
       const anchor = anchorForCheckpoint(checkpoint, sorted);
-      const next = (timeline as { timelinePage?: { hasOlderRows?: boolean; olderCursor?: { anchorId: string; anchorSeq: number } | null } }).timelinePage;
-      const complete = next?.hasOlderRows === false;
-      if (next?.hasOlderRows !== true && !complete && (sorted[0]?.sourceSeqEnd ?? Infinity) > checkpoint.eventMark) {
+      const next = timeline.timelinePage;
+      const complete = next.olderCursor === null;
+      if (!next.historySnapshot && !complete && (sorted[0]?.sourceSeqEnd ?? Infinity) > checkpoint.eventMark) {
         throw new RewindError("fork_boundary_unavailable", "Timeline has no authoritative pagination boundary; provide an explicit anchor.");
       }
       if (anchor !== undefined && (complete || (sorted[0]?.sourceSeqEnd ?? Infinity) <= checkpoint.eventMark)) return anchor;

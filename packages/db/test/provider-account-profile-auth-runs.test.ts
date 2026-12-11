@@ -10,7 +10,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
-import { PERSONAL_PROJECT_ID, type ProviderCurrentAccountIdentity } from "@bb/domain";
+import {
+  PERSONAL_PROJECT_ID,
+  type ProviderCurrentAccountIdentity,
+} from "@bb/domain";
 import {
   ProviderAccountProfileAuthRunStateError,
   acknowledgeProviderAccountProfileRevocationInTransaction,
@@ -50,7 +53,8 @@ const open: DbConnection[] = [];
 const directories: string[] = [];
 afterEach(() => {
   for (const db of open.splice(0)) db.$client.close();
-  for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true });
+  for (const path of directories.splice(0))
+    rmSync(path, { recursive: true, force: true });
 });
 const profileId = "profile_11111111-1111-4111-8111-111111111111";
 const epoch = "11111111-1111-4111-8111-111111111111";
@@ -120,7 +124,8 @@ function fixture() {
   };
   const tx = <T>(run: (connection: DbTransaction) => T) =>
     db.transaction(run, { behavior: "immediate" });
-  const prepare = () => tx((t) => prepareProviderAccountProfileAuthRunInTransaction(t, args)).run;
+  const prepare = () =>
+    tx((t) => prepareProviderAccountProfileAuthRunInTransaction(t, args)).run;
   const freeze = (run: ProviderAccountProfileAuthRun) => {
     const claimed = tx((t) =>
       claimProviderAccountProfileAuthContextDispatchInTransaction(t, {
@@ -161,7 +166,10 @@ function fixture() {
         now: now + 2,
       }),
     ).run;
-  const retirement = (run: ProviderAccountProfileAuthRun, retiredAt: number) => {
+  const retirement = (
+    run: ProviderAccountProfileAuthRun,
+    retiredAt: number,
+  ) => {
     const keeper = providerAccountProfileAuthKeeperMetadata(run);
     if (keeper.lease === null) throw new Error("Lease missing");
     return internalProviderAuthKeeperNativeRetirementEvidenceSchema.parse({
@@ -191,7 +199,10 @@ function fixture() {
       }),
     ).run;
   };
-  const claim = (run: ProviderAccountProfileAuthRun, leaseUntil = now + 30_000) =>
+  const claim = (
+    run: ProviderAccountProfileAuthRun,
+    leaseUntil = now + 30_000,
+  ) =>
     tx((t) =>
       claimProviderAccountProfileAuthCaptureInTransaction(t, {
         run: providerAccountProfileAuthRunRef(run, epoch),
@@ -243,7 +254,9 @@ describe("provider profile authentication metadata ledger", () => {
         }),
       ),
     ).toThrow(ProviderAccountProfileAuthRunStateError);
-    expect(f.db.select().from(providerAccountProfileAuthRuns).all()).toEqual([run]);
+    expect(f.db.select().from(providerAccountProfileAuthRuns).all()).toEqual([
+      run,
+    ]);
   });
 
   it("serializes profile locks across real connections and retains generation after reopen", () => {
@@ -289,8 +302,12 @@ describe("provider profile authentication metadata ledger", () => {
     expect(next.generation).toBe(2);
     const reopened = createConnection(file);
     open.push(reopened);
-    expect(getProviderAccountProfileAuthRun(reopened, run.runId)?.releasedAt).toBe(f.now + 1);
-    expect(getActiveProviderAccountProfileAuthRun(reopened, f.scope)?.runId).toBe(next.runId);
+    expect(
+      getProviderAccountProfileAuthRun(reopened, run.runId)?.releasedAt,
+    ).toBe(f.now + 1);
+    expect(
+      getActiveProviderAccountProfileAuthRun(reopened, f.scope)?.runId,
+    ).toBe(next.runId);
   });
 
   it("freezes exact context and grants start dispatch once", () => {
@@ -341,7 +358,9 @@ describe("provider profile authentication metadata ledger", () => {
       .set({ hostId: "other-host" })
       .where(eq(environments.id, f.args.environmentId))
       .run();
-    expect(() => f.freeze(run)).toThrow(ProviderAccountProfileAuthRunStateError);
+    expect(() => f.freeze(run)).toThrow(
+      ProviderAccountProfileAuthRunStateError,
+    );
     expect(getActiveProviderAccountProfileAuthRun(f.db, f.scope)).toEqual(run);
   });
 
@@ -448,9 +467,9 @@ describe("provider profile authentication metadata ledger", () => {
         authCaptureClaim: held.claim,
       }),
     );
-    expect(getProviderAccountProfileAuthRun(f.db, awaiting.runId)?.capturedBindingId).toBe(
-      captured.binding.id,
-    );
+    expect(
+      getProviderAccountProfileAuthRun(f.db, awaiting.runId)?.capturedBindingId,
+    ).toBe(captured.binding.id);
   });
 
   it("rejects late callbacks and retains actual awaiting-capture facts after cancel", () => {
@@ -495,7 +514,9 @@ describe("provider profile authentication metadata ledger", () => {
       releasedAt: null,
     });
     expect(actual.run.cancelRequestedAt).toBe(f.now + 4);
-    expect(() => f.claim(actual.run)).toThrow(ProviderAccountProfileAuthRunStateError);
+    expect(() => f.claim(actual.run)).toThrow(
+      ProviderAccountProfileAuthRunStateError,
+    );
   });
 
   it("requires observed terminal quiescence to release a dispatched run", () => {
@@ -563,7 +584,9 @@ describe("provider profile authentication metadata ledger", () => {
       }),
     );
     expect(captured.created).toBe(true);
-    expect(getProviderAccountProfileAuthRun(f.db, awaiting.runId)).toMatchObject({
+    expect(
+      getProviderAccountProfileAuthRun(f.db, awaiting.runId),
+    ).toMatchObject({
       phase: "captured",
       capturedBindingId: captured.binding.id,
     });
@@ -576,14 +599,35 @@ describe("provider profile authentication metadata ledger", () => {
         }),
       ).binding.id,
     ).toBe(captured.binding.id);
+    const reauthentication = f.tx((tx) =>
+      prepareProviderAccountProfileAuthRunInTransaction(tx, {
+        ...f.args,
+        clientRequestId: "explicit-reauthentication",
+      }),
+    );
+    expect(reauthentication.run).toMatchObject({
+      operation: "sign-in",
+      phase: "preparing",
+      generation: awaiting.generation + 1,
+    });
+    expect(
+      f.db
+        .select()
+        .from(providerAccountBindings)
+        .where(eq(providerAccountBindings.id, captured.binding.id))
+        .get()?.identity,
+    ).toEqual(identity);
     expect(() =>
       f.tx((tx) =>
-        prepareProviderAccountProfileAuthRunInTransaction(tx, {
-          ...f.args,
-          clientRequestId: "identity-replacement",
+        captureProviderAccountBindingInTransaction(tx, {
+          ...f.scope,
+          identity: {
+            ...identity,
+            account: { id: "different-owner", userId: "different-user" },
+          },
         }),
       ),
-    ).toThrow(ProviderAccountProfileAuthRunStateError);
+    ).toThrow();
   });
 
   it("atomically tombstones revoke and invalidates an in-flight capture claim", () => {
@@ -596,7 +640,9 @@ describe("provider profile authentication metadata ledger", () => {
       }),
     );
     expect(getProviderAccountProfileRevocation(f.db, f.scope)).not.toBeNull();
-    expect(getProviderAccountProfileAuthRun(f.db, held.run.runId)).toMatchObject({
+    expect(
+      getProviderAccountProfileAuthRun(f.db, held.run.runId),
+    ).toMatchObject({
       phase: "closing",
       captureClaimToken: null,
       releasedAt: null,
@@ -660,7 +706,9 @@ describe("provider profile authentication metadata ledger", () => {
       quiescentAt: proven.quiescentAt,
       releasedAt: now,
     });
-    expect(getProviderAccountProfileRevocation(f.db, f.scope)?.appliedAt).toBe(now);
+    expect(getProviderAccountProfileRevocation(f.db, f.scope)?.appliedAt).toBe(
+      now,
+    );
     expect(() =>
       f.tx((tx) =>
         captureProviderAccountBindingInTransaction(tx, {
@@ -721,11 +769,16 @@ describe("provider profile authentication metadata ledger", () => {
   it("requires the new server process epoch even before the bounded repair reaches a row", () => {
     const f = fixture();
     const oldReserved = f.freeze(f.prepare());
-    const readByNewServer = getProviderAccountProfileAuthRun(f.db, oldReserved.runId)!;
-    expect(() => providerAccountProfileAuthRunRef(readByNewServer, ownerAfterRestart)).toThrow(
-      ProviderAccountProfileAuthRunStateError,
+    const readByNewServer = getProviderAccountProfileAuthRun(
+      f.db,
+      oldReserved.runId,
+    )!;
+    expect(() =>
+      providerAccountProfileAuthRunRef(readByNewServer, ownerAfterRestart),
+    ).toThrow(ProviderAccountProfileAuthRunStateError);
+    expect(getProviderAccountProfileAuthRun(f.db, oldReserved.runId)).toEqual(
+      oldReserved,
     );
-    expect(getProviderAccountProfileAuthRun(f.db, oldReserved.runId)).toEqual(oldReserved);
     const repaired = f.tx((tx) =>
       quarantineProviderAccountProfileAuthRunsInTransaction(tx, {
         ownerServerEpoch: ownerAfterRestart,
@@ -749,11 +802,13 @@ describe("provider profile authentication metadata ledger", () => {
         }),
       ),
     ).toThrow(ProviderAccountProfileAuthRunStateError);
-    expect(getActiveProviderAccountProfileAuthRun(f.db, f.scope)).toMatchObject({
-      phase: "uncertain",
-      dispatchClaimedAt: null,
-      releasedAt: null,
-    });
+    expect(getActiveProviderAccountProfileAuthRun(f.db, f.scope)).toMatchObject(
+      {
+        phase: "uncertain",
+        dispatchClaimedAt: null,
+        releasedAt: null,
+      },
+    );
   });
 
   it("keeps current live waiting runs and uncertain runs locked without restarting auth", () => {
@@ -853,7 +908,9 @@ describe("provider profile authentication metadata ledger", () => {
       quiescentAt: null,
       releasedAt: null,
     });
-    expect(getActiveProviderAccountProfileAuthRun(f.db, f.scope)?.runId).toBe(run.runId);
+    expect(getActiveProviderAccountProfileAuthRun(f.db, f.scope)?.runId).toBe(
+      run.runId,
+    );
     expect(() =>
       f.tx((tx) =>
         captureProviderAccountBindingInTransaction(tx, {
@@ -885,14 +942,18 @@ describe("provider profile authentication metadata ledger", () => {
     ]) {
       expect(() =>
         f.tx((tx) =>
-          Reflect.apply(recordProviderAccountProfileAuthObservationInTransaction, undefined, [
-            tx,
-            {
-              run: providerAccountProfileAuthRunRef(run, epoch),
-              observation,
-              now: f.now + 3,
-            },
-          ]),
+          Reflect.apply(
+            recordProviderAccountProfileAuthObservationInTransaction,
+            undefined,
+            [
+              tx,
+              {
+                run: providerAccountProfileAuthRunRef(run, epoch),
+                observation,
+                now: f.now + 3,
+              },
+            ],
+          ),
         ),
       ).toThrow(ProviderAccountProfileAuthRunStateError);
     }
@@ -935,21 +996,25 @@ describe("provider profile authentication metadata ledger", () => {
     const canary = "PRIVATE_DEVICE_CODE_AND_URL_CANARY";
     expect(() =>
       f.tx((tx) =>
-        Reflect.apply(recordProviderAccountProfileAuthObservationInTransaction, undefined, [
-          tx,
-          {
-            run: providerAccountProfileAuthRunRef(run, epoch),
-            now: f.now + 3,
-            observation: {
-              state: "waiting",
-              quiescent: false,
-              prompt: {
-                userCode: canary,
-                verificationUrl: "https://example.test/" + canary,
+        Reflect.apply(
+          recordProviderAccountProfileAuthObservationInTransaction,
+          undefined,
+          [
+            tx,
+            {
+              run: providerAccountProfileAuthRunRef(run, epoch),
+              now: f.now + 3,
+              observation: {
+                state: "waiting",
+                quiescent: false,
+                prompt: {
+                  userCode: canary,
+                  verificationUrl: "https://example.test/" + canary,
+                },
               },
             },
-          },
-        ]),
+          ],
+        ),
       ),
     ).toThrowError("Invalid account profile authentication metadata");
     expect(f.db.$client.serialize().includes(Buffer.from(canary))).toBe(false);
@@ -966,7 +1031,10 @@ it("refuses historical rewind before changing a populated provider profile authe
         "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name",
       )
       .all();
-  const ledger = () => f.db.$client.prepare("SELECT * FROM __drizzle_migrations ORDER BY id").all();
+  const ledger = () =>
+    f.db.$client
+      .prepare("SELECT * FROM __drizzle_migrations ORDER BY id")
+      .all();
   const beforeSchema = schema();
   const beforeLedger = ledger();
   expect(() => dropAgentTeamChatLaunchSchema(f.db)).toThrow(
@@ -989,5 +1057,7 @@ it("looks up an idempotency key only within its exact frozen host, provider and 
     { profileId: "profile_44444444-4444-4444-8444-444444444444" },
     { clientRequestId: "missing-request" },
   ])
-    expect(getProviderAccountProfileAuthRunByClientKey(f.db, { ...key, ...patch })).toBeNull();
+    expect(
+      getProviderAccountProfileAuthRunByClientKey(f.db, { ...key, ...patch }),
+    ).toBeNull();
 });

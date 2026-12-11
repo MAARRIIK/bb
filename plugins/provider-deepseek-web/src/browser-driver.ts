@@ -29,7 +29,8 @@ const read = () => page.evaluate(() => {
   const login = /\/(sign_in|login)(\/|$)/.test(url.pathname) || [...document.querySelectorAll('input[type="password"], input[autocomplete="one-time-code"]')].some(visible);
   if (login) return { ...result, status: "login_required", hint: "Sign in manually in the dedicated DeepSeek tab, then inspect it again." };
   const alert = [...document.querySelectorAll('[role="alert"], .ds-toast, .ds-notification, [data-testid="error-message"]')].filter(visible).map(element => element.textContent || "").join(" ");
-  if (/rate limit|too many requests|server busy|try again later|请求频繁|服务器繁忙|稍后再试|лимит|слишком много запросов/i.test(alert)) return { ...result, hint: "DeepSeek reports a limit or busy service. Wait and inspect the existing conversation; do not resubmit automatically." };
+  if (/model (is )?(unavailable|not available)|model not supported|模型不可用|модель недоступна/i.test(alert)) return { ...result, status: "model_unavailable", hint: "The website reports that the selected model is unavailable. Choose a model manually on the same website; no model or account was changed." };
+  if (/rate limit|too many requests|server busy|try again later|请求频繁|服务器繁忙|稍后再试|лимит|слишком много запросов/i.test(alert)) return { ...result, status: "service_unavailable", hint: "DeepSeek reports a limit or busy service. Wait and inspect the existing conversation; do not resubmit automatically." };
   const composerSelectors = ['textarea#chat-input', 'textarea[placeholder*="DeepSeek"]', '[contenteditable="true"][role="textbox"]'];
   let composerSelector = null;
   let composer = null;
@@ -139,8 +140,8 @@ export function buildExchangeScript(
 const text = ${JSON.stringify(text)};
 const expectedConversationUrl = ${JSON.stringify(expectedConversationUrl)};
 const replyMode = ${JSON.stringify(replyMode)};
-const blocked = reason => JSON.stringify({ status: "blocked", reason });
 let submitted = false;
+const blocked = (reason, code = submitted ? "send_uncertain" : "layout_changed") => JSON.stringify({ status: "blocked", reason, diagnostic: { code, sendOutcome: submitted ? "unknown" : "not_sent", automaticRetry: false } });
 try {
   const deadline = Date.now() + 60000;
   const preparationDeadline = Math.min(deadline, Date.now() + 10000);
@@ -156,14 +157,14 @@ try {
       before = null;
     }
     if (before !== null) {
-      if (before.status === "login_required" || before.status === "verification_required") return blocked(before.hint);
+      if (before.status === "login_required" || before.status === "verification_required") return blocked(before.hint, before.status);
       if (expectedConversationUrl !== null && before.url !== expectedConversationUrl) return blocked("The dedicated tab no longer shows the conversation bound to this BB thread. Restore the original chat manually; no message was sent.");
       if (typeof before.draft === "string" && before.draft.trim()) return blocked("The dedicated DeepSeek tab contains an unsent draft. Resolve it manually; no message was sent.");
       if (before.status === "ready") {
         if (!before.editable || !before.composerSelector) return blocked("The DeepSeek composer is unavailable. No message was sent.");
         break;
       }
-      if (!before.preparing) return blocked(before.hint);
+      if (!before.preparing) return blocked(before.hint, ["service_unavailable", "model_unavailable"].includes(before.status) ? before.status : "layout_changed");
     }
     if (Date.now() >= preparationDeadline) return blocked("The dedicated DeepSeek page did not become ready within 10 seconds. Inspect the tab; no draft was inserted and no message was sent.");
     await new Promise(resolve => setTimeout(resolve, 250));
@@ -208,7 +209,7 @@ try {
     send.click();
     return true;
   }, before.composerSelector, prepared.sendSelector, text, conversationUrl);
-  if (!clicked) return blocked("The dedicated page or prepared draft changed before Send. No control was clicked; inspect the tab manually.");
+  if (!clicked) { submitted = false; return blocked("The dedicated page or prepared draft changed before Send. No control was clicked; inspect the tab manually."); }
   let started = false;
   let candidateUrl = null;
   let candidateDeadline = null;
@@ -216,7 +217,7 @@ try {
     const observedAt = Date.now();
     if (observedAt >= deadline) break;
     const current = await read();
-    if (current.status !== "ready" && current.status !== "generating") return blocked(current.hint + " Inspect the existing conversation before another attempt.");
+    if (current.status !== "ready" && current.status !== "generating") return blocked(current.hint + " Inspect the existing conversation before another attempt.", ["login_required", "verification_required", "service_unavailable", "model_unavailable"].includes(current.status) ? current.status : "layout_changed");
     if (candidateUrl !== null && current.url !== candidateUrl) return blocked("The dedicated tab changed conversations during the exchange. Replies from another conversation were not accepted; inspect the original conversation and do not resubmit automatically.");
     if (candidateDeadline !== null && observedAt >= candidateDeadline) return blocked("The dedicated tab changed conversations, but the submitted request could not be confirmed within five seconds. Inspect the existing conversation; do not resubmit automatically.");
     if (current.url !== conversationUrl) {
@@ -260,7 +261,7 @@ try {
   }
   return blocked("Timed out waiting for a new DeepSeek reply and the restored Send control. The message may have been submitted. Inspect the existing conversation; do not resend automatically.");
 } catch {
-  return blocked(submitted ? "Browser control failed after submission may have begun. Inspect the existing DeepSeek conversation; do not resend automatically." : "Browser control failed while preparing the draft. Inspect the dedicated DeepSeek tab before retrying.");
+  return blocked(submitted ? "Browser control failed after submission may have begun. Inspect the existing DeepSeek conversation; do not resend automatically." : "Browser control failed while preparing the draft. Inspect the dedicated DeepSeek tab before retrying.", "browser_unavailable");
 }
 })()`;
 }

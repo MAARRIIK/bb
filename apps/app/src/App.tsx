@@ -88,6 +88,10 @@ import { RouteLoadingSkeleton } from "./components/ui/route-loading-skeleton";
 import { ThreadTimelineLoadingSkeleton } from "./components/thread/timeline/ThreadTimelineLoadingSkeleton";
 import { trackCriticalLoad } from "./lib/split-prefetch";
 
+const WorkspaceView = lazy(() =>
+  import("./views/WorkspaceView").then((m) => ({ default: m.WorkspaceView })),
+);
+
 const SettingsView = lazy(() =>
   import("./views/SettingsView").then((m) => ({
     default: m.SettingsView,
@@ -301,6 +305,7 @@ export function AppRoutes() {
     <AppLayout>
       <Suspense fallback={null}>
         <Routes>
+          <Route path="/workspace/:page" element={<WorkspaceView />} />
           <Route
             path="/settings/usage"
             element={

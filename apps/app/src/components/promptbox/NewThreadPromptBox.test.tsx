@@ -9,7 +9,11 @@ import type {
   SystemEnvironmentProvider,
   SystemMachineProvider,
 } from "@bb/server-contract";
-import { EnvironmentSlot, ProjectlessMachineSlot } from "./NewThreadPromptBox";
+import {
+  EnvironmentSlot,
+  ProjectlessMachineSlot,
+  TaskContext,
+} from "./NewThreadPromptBox";
 
 const host = makeHost({
   id: "host_test",
@@ -430,5 +434,102 @@ describe("EnvironmentSlot", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("button", { name: "Environment" })).toBeNull();
     expect(screen.getByRole("button", { name: "Machine" })).toBeTruthy();
+  });
+});
+
+describe("Task context native controls", () => {
+  const provider: SystemEnvironmentProvider = {
+    id: "project-checkout",
+    pluginId: "environment-project-checkout",
+    displayName: "Project checkout",
+    description: "Use the current checkout",
+    icon: "Folder",
+    logoUrl: null,
+    machineProviderId: null,
+    acceptsEmptyInputs: true,
+    machineAvailability: {},
+    availability: null,
+    requires: {
+      projectCheckout: true,
+      gitCheckout: true,
+      gitRemote: false,
+      projectless: false,
+    },
+    inputs: { type: "object", properties: {}, additionalProperties: false },
+  };
+  function context(
+    owner = "environment-project-checkout",
+    onSelectHost = vi.fn(),
+  ) {
+    return (
+      <TaskContext
+        project={undefined}
+        destination={undefined}
+        ru={false}
+        modeConfig={{
+          environment: {
+            value: "provider:project-checkout",
+            sources: [],
+            host,
+            isLocal: true,
+            machines: {
+              hosts: [
+                host,
+                makeHost({ id: "other-host", name: "Other machine" }),
+              ],
+              localDaemonHostId: host.id,
+              primaryHostId: host.id,
+            },
+            providers: [{ ...provider, pluginId: owner }],
+            onSelectHost,
+          },
+          worktree: { options: [], value: null, onChange: vi.fn() },
+          permission: {
+            value: "accept-edits",
+            options: [],
+            onChange: vi.fn(),
+            supported: false,
+          },
+          environmentProviderInputsSlot: (
+            <button type="button">Native branch field</button>
+          ),
+        }}
+      />
+    );
+  }
+  it("places the built-in branch input once in Branch and keeps other plugins' controls in Workspace", () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const view = render(
+      <QueryClientProvider client={client}>{context()}</QueryClientProvider>,
+    );
+    const branch = screen
+      .getByText("Branch")
+      .closest("[data-task-context-cell]");
+    expect(
+      branch?.contains(
+        screen.getByRole("button", { name: "Native branch field" }),
+      ),
+    ).toBe(true);
+    expect(
+      screen.getAllByRole("button", { name: "Native branch field" }),
+    ).toHaveLength(1);
+    view.rerender(
+      <QueryClientProvider client={client}>
+        {context("other-plugin")}
+      </QueryClientProvider>,
+    );
+    const workspace = screen
+      .getByText("Workspace")
+      .closest("[data-task-context-cell]");
+    expect(
+      workspace?.contains(
+        screen.getByRole("button", { name: "Native branch field" }),
+      ),
+    ).toBe(true);
+    expect(
+      screen.getAllByRole("button", { name: "Native branch field" }),
+    ).toHaveLength(1);
   });
 });

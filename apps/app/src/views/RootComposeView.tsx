@@ -1,4 +1,6 @@
 import { AppPanelTabsPublisher } from "@/lib/app-panel-tabs";
+import { WorkspaceHeaderActions } from "./WorkspaceHelperButton";
+import { useInterfaceTranslation } from "@/lib/interface-language";
 import { appendQuoteAndAttachmentsToDraft } from "@bb/client-core";
 import type { ComposerAttachment } from "@get-bb/plugin-sdk";
 import { createCoreComposerActions } from "@/lib/plugin-composer-handle";
@@ -82,6 +84,7 @@ import {
 } from "@/hooks/queries/thread-terminal-queries";
 import { usePanelTabPresenter } from "@/components/secondary-panel/usePanelTabPresenter";
 import { usePanelBrowser } from "@/components/secondary-panel/usePanelBrowser";
+import { useRequestedPanelBrowser } from "@/hooks/useRequestedPanelBrowser";
 import { usePanelFiles } from "@/components/secondary-panel/usePanelFiles";
 import { usePanelTerminals } from "@/components/secondary-panel/usePanelTerminals";
 import { useEnvironment } from "@/hooks/queries/environment-queries";
@@ -471,6 +474,7 @@ function RootComposeSurface({
   rootComposeProjectId,
   setRootComposeProjectId,
 }: RootComposeSurfaceProps) {
+  const { t } = useInterfaceTranslation();
   const paneContext = useOptionalPaneContext();
   const isFocusedPane = paneContext?.isFocused ?? true;
   const location = useLocation();
@@ -870,6 +874,7 @@ function RootComposeSurface({
     reveal: secondaryPanelDrawerVisibility.openDrawer,
   });
   const openBrowser = panelBrowser.open;
+  useRequestedPanelBrowser(openBrowser, isFocusedPane);
   const openBrowserUrl = panelBrowser.openUrl;
   const pendingTerminalIds = usePendingTerminalIds();
   const syncedOrderedSecondaryFileTabs = useMemo(
@@ -1398,6 +1403,7 @@ function RootComposeSurface({
 
   const promptBox = renderPromptBox({
     id: "root-compose-prompt",
+    contextLayout: true,
     autoFocus: !isProviderCliBlocked,
     mentionMenuPlacement: isCompactViewport ? "top" : "bottom",
     banner: promptBanner,
@@ -1450,6 +1456,56 @@ function RootComposeSurface({
                 tabs={panelTabs}
               />
               <RootComposeSecondaryContent
+                header={
+                  <div
+                    data-workspace-compose-header=""
+                    className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-2"
+                  >
+                    <span className="text-sm font-medium">
+                      {t("New thread")}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      <WorkspaceHeaderActions>
+                        <span
+                          title={t(
+                            "Changes are available in a thread workspace",
+                          )}
+                        >
+                          <Button variant="ghost" size="sm" disabled>
+                            <Icon name="GitBranch" className="size-4" />
+                            {t("Changes")}
+                          </Button>
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={!terminals.canStart}
+                          onClick={() => terminals.start()}
+                        >
+                          <Icon name="Code" className="size-4" />
+                          {t("Terminal")}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={handleOpenNewTab}
+                        >
+                          <Icon name="Folder" className="size-4" />
+                          {t("Files")}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={openBrowser === null}
+                          onClick={() => openBrowser?.()}
+                        >
+                          <Icon name="Globe" className="size-4" />
+                          {t("Browser")}
+                        </Button>
+                      </WorkspaceHeaderActions>
+                    </div>
+                  </div>
+                }
                 contentClassName={
                   ROOT_COMPOSE_SIDEBAR_ACTION_ALIGNED_TOP_PADDING_CLASS
                 }

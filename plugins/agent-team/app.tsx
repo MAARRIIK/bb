@@ -7,6 +7,7 @@ import {
   useBbNavigate,
 } from "@get-bb/plugin-sdk/app";
 import { teamContract, type HistoryEntry } from "./contract.js";
+import { ManagedTeamActivity } from "./ManagedTeamActivity.js";
 
 const copy = {
   ru: {
@@ -457,13 +458,47 @@ function Agents() {
             {t.missing}
           </p>
         )}
-        {threadId && available && <Team key={threadId} threadId={threadId} />}
+        {threadId && available && (
+          <>
+            <ManagedTeamActivity
+              key={threadId + ":managed"}
+              threadId={threadId}
+            />
+            <details>
+              <summary className="cursor-pointer text-sm">{t.activity}</summary>
+              <Team key={threadId} threadId={threadId} />
+            </details>
+          </>
+        )}
       </div>
     </main>
   );
 }
 
 export default definePluginApp((app) => {
+  app.slots.experimental_tab({
+    context: { kind: "thread" },
+    availability: "action",
+    id: "team-execution",
+    title: "Team execution",
+    icon: "Workflow",
+    layout: "flush",
+    component: ({ threadId }) => (
+      <div className="h-full overflow-y-auto p-4">
+        <ManagedTeamActivity key={threadId} threadId={threadId} />
+      </div>
+    ),
+    run: ({ panel }) => {
+      panel.openTab({
+        tab: {
+          id: "team-execution",
+          context: { kind: "thread" },
+          availability: "action",
+        },
+        title: "Team execution",
+      });
+    },
+  });
   app.slots.navPanel({
     id: "agents",
     title: "Агенты",

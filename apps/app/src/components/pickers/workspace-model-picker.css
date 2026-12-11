@@ -1,0 +1,323 @@
+[data-workspace-model-picker] {
+  width: min(430px, calc(100vw - 24px));
+  min-width: 0;
+  max-width: 430px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--canvas) 77.7%, var(--ink));
+  border-radius: 11px;
+  background: var(--tailgrids-raised, var(--popover));
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  line-height: normal;
+  box-shadow: 0 12px 45px color-mix(in srgb, var(--canvas) 55%, transparent);
+}
+[data-workspace-picker-providers] {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+[data-workspace-picker-provider-group] button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+[data-workspace-picker-provider-group] > span {
+  display: block;
+  margin: 5px 12px 0;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+[data-workspace-picker-provider-group] > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 7px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+}
+[data-workspace-picker-provider-group] :is(button, a) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+}
+[data-workspace-picker-provider-group] :is(button, a) > :is(img, svg) {
+  width: 23px;
+  height: 23px;
+}
+[data-workspace-picker-provider-group]:not([data-web]) > div > a:last-child {
+  margin-left: auto;
+}
+[data-workspace-picker-provider-group] button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--canvas) 89.1%, var(--ink));
+  border-color: color-mix(in srgb, var(--canvas) 58.3%, var(--ink));
+}
+[data-workspace-picker-provider-group] button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: -3px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--foreground);
+}
+[data-workspace-picker-provider-group] :is(button, a):hover {
+  background: var(--state-hover);
+}
+[data-workspace-picker-provider-group] :is(button, a):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+[data-workspace-model-picker] [data-model-search] {
+  margin: 8px 12px;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--canvas) 64.5%, var(--ink));
+  border-radius: 8px;
+  background: var(--tailgrids-raised, var(--popover));
+}
+[data-workspace-model-picker] [data-model-search] > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+[data-workspace-model-picker] [data-model-search]:focus-within {
+  border-color: color-mix(in srgb, var(--canvas) 11.4%, var(--ink));
+}
+[data-workspace-model-picker] [data-model-search] svg {
+  position: static;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  transform: none;
+  translate: none;
+}
+[data-workspace-model-picker] [data-model-search] input {
+  height: 22px;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 14px;
+  line-height: normal;
+  box-shadow: none;
+}
+[data-workspace-model-picker] [data-model-menu] {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+[data-workspace-model-picker] [data-model-list] {
+  max-height: 270px;
+  padding: 3px 5px 7px;
+  scrollbar-width: thin;
+}
+[data-workspace-model-picker] [data-model-section-label] {
+  padding: 8px 10px 5px;
+  background: var(--tailgrids-raised, var(--popover));
+  font-size: 12px;
+  line-height: normal;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+[data-workspace-model-picker] [data-model-row] {
+  min-height: 34px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 14px;
+  line-height: normal;
+  font-weight: 400;
+}
+[data-workspace-model-picker]
+  [data-model-row]:is(:hover, :focus-visible, [aria-selected="true"]) {
+  background: var(--state-hover);
+}
+[data-workspace-model-picker] [data-model-row] svg {
+  width: 16px;
+  height: 16px;
+  color: var(--foreground);
+}
+[data-workspace-picker-account] {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+[data-workspace-picker-account]:not(:has(button)) {
+  display: none;
+}
+[data-workspace-picker-account] > span {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+[data-workspace-picker-account] > div {
+  min-width: 0;
+  flex: 0 1 220px;
+}
+[data-workspace-picker-account] button {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  height: 31px;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--canvas) 64.5%, var(--ink));
+  border-radius: 8px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: normal;
+  justify-content: space-between;
+}
+[data-workspace-picker-account] button span {
+  font-weight: 400;
+}
+[data-workspace-model-picker] [data-model-reasoning] {
+  flex-shrink: 0;
+  padding: 9px 12px;
+}
+[data-workspace-model-picker]
+  [data-model-reasoning]
+  [data-model-section-label] {
+  display: block;
+  padding: 0;
+  margin: 0 0 8px;
+}
+[data-workspace-model-picker]
+  [data-model-reasoning]
+  :is([role="group"], [role="radiogroup"]) {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--canvas) 74.4%, var(--ink));
+  border-radius: 16px;
+  background: var(--sidebar);
+}
+[data-workspace-model-picker]
+  [data-model-reasoning]
+  [data-slot="toggle-group-item"],
+[data-workspace-model-picker] [data-model-reasoning] button {
+  flex: 1 0 auto;
+  min-width: max-content;
+  height: auto;
+  min-height: 30px;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  font-size: 12px;
+  line-height: normal;
+  font-weight: 400;
+  white-space: nowrap;
+}
+[data-workspace-model-picker] [data-model-reasoning] button[data-state="on"] {
+  background: color-mix(in srgb, var(--canvas) 78.5%, var(--ink));
+  color: var(--foreground);
+}
+[data-workspace-model-picker] [data-model-service-tier] {
+  min-height: 42px;
+  padding: 0 12px;
+}
+[data-workspace-model-picker] [data-model-service-tier] > div {
+  min-height: 42px;
+  padding: 9px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+[data-workspace-model-picker] [data-model-service-tier] svg {
+  display: none;
+}
+[data-workspace-model-picker] [role="switch"] {
+  width: 36px;
+  height: 20px;
+  min-width: 36px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+}
+[data-workspace-model-picker] [role="switch"] > span {
+  width: 16px;
+  height: 16px;
+  transform: none;
+  translate: 1px 0;
+}
+[data-workspace-model-picker] [role="switch"][data-state="checked"] > span {
+  translate: 17px 0;
+}
+[data-workspace-model-picker] [data-model-handoff] {
+  min-height: 42px;
+  padding: 9px 12px;
+}
+[data-workspace-model-picker] [data-model-handoff] button {
+  width: auto;
+  min-height: 26px;
+  margin-left: auto;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 12px;
+}
+[data-workspace-model-picker] [data-model-handoff] button svg {
+  display: none;
+}
+[data-workspace-model-picker] [data-model-handoff] button::after {
+  content: "›";
+  margin-left: 8px;
+  font-size: 18px;
+  line-height: 12px;
+}
+.workspace-model-picker-sheet[data-persistent-drawer-content] {
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  width: min(430px, calc(100vw - 24px));
+  height: min(700px, 85dvh);
+  margin: 0 auto;
+  border-radius: 11px;
+  background: var(--tailgrids-raised, var(--popover));
+}
+.workspace-model-picker-sheet [data-persistent-drawer-handle] {
+  display: none;
+}
+.workspace-model-picker-sheet [data-workspace-model-picker] {
+  width: 100%;
+  max-height: 100%;
+  border: 0;
+  box-shadow: none;
+}
+.workspace-account-menu {
+  width: min(430px, calc(100vw - 24px));
+  max-width: 430px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid color-mix(in srgb, var(--canvas) 77.7%, var(--ink));
+  border-radius: 11px;
+  background: var(--tailgrids-raised, var(--popover));
+}
+.workspace-account-menu [role="menuitem"] {
+  padding: 9px 10px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: normal;
+}

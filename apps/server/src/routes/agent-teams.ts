@@ -1,3 +1,5 @@
+import { readAgentTeamActivity } from "../services/teams/agent-team-activity.js";
+import { agentTeamActivityQuerySchema } from "@bb/domain";
 import { readAgentTeamDestination } from "../services/teams/agent-team-destination.js";
 import type { Hono } from "hono";
 import {
@@ -12,6 +14,7 @@ import {
   readProjectAgentTeams,
   readProjectAgentTeam,
   saveProjectAgentTeam,
+  archiveProjectAgentTeam,
   configureProjectAgentTeam,
 } from "../services/teams/agent-team-configuration.js";
 
@@ -29,6 +32,12 @@ export function registerAgentTeamRoutes(app: Hono, deps: AppDeps): void {
         "Machine credentials cannot access team configuration",
       );
   };
+  get(routes.activity, (context) => {
+    requireOwner(context);
+    const parsed = agentTeamActivityQuerySchema.safeParse(context.req.query());
+    if (!parsed.success) throw new ApiError(400, "invalid_request", "Invalid team activity query");
+    return context.json(readAgentTeamActivity(deps.db, context.req.param("id"), parsed.data));
+  });
   get(routes.destination, (context) =>
     context.json(readAgentTeamDestination(deps.db, context.req.param("id"))),
   );
@@ -47,6 +56,13 @@ export function registerAgentTeamRoutes(app: Hono, deps: AppDeps): void {
         context.req.param("teamId"),
       ),
     );
+  });
+  post(routes.archive, (context, payload) => {
+    requireOwner(context);
+    const projectId = context.req.param("id");
+    const result = archiveProjectAgentTeam(deps.db, projectId, context.req.param("teamId"), payload);
+    deps.hub.notifyProject(projectId, ["project-updated"]);
+    return context.json(result);
   });
   post(routes.save, (context, payload) => {
     requireOwner(context);

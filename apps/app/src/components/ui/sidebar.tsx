@@ -847,47 +847,54 @@ Sidebar.displayName = "Sidebar";
 
 const SidebarCollapsibleBody = React.forwardRef<
   HTMLDivElement,
-  React.ComponentProps<"div"> & { contentInFlow?: boolean }
->(({ className, children, contentInFlow = false, ...props }, ref) => {
-  const { open } = useSidebar();
-  const width = React.useContext(SidebarWidthContext);
-  const collapsedRailWidth = React.useContext(SidebarCollapsedRailWidthContext);
-  const isFramed = useIsSidebarFramed();
-  return (
-    <div
-      ref={ref}
-      data-sidebar="collapsible-body"
-      inert={collapsedRailWidth !== null && !open ? true : undefined}
-      className={cn(
-        "relative min-w-0 flex-1 [transition:visibility_0s_linear_0s]",
-        "group-data-[collapsible=rail]:invisible group-data-[collapsible=rail]:[transition:visibility_0s_linear_200ms]",
-        isFramed
-          ? [
-              "rounded-tl-(--bb-frame-card-radius) rounded-bl-(--bb-frame-card-radius) bg-sidebar [clip-path:inset(0_-6px_0_0_round_var(--bb-frame-card-radius)_0_0_var(--bb-frame-card-radius))]",
-              SIDEBAR_FRAMED_CARD_EDGE_CLASS,
-            ]
-          : "[clip-path:inset(0_-6px_0_0)]",
-        className,
-      )}
-      {...props}
-    >
+  React.ComponentProps<"div"> & { contentInFlow?: boolean; fullWidth?: boolean }
+>(
+  (
+    { className, children, contentInFlow = false, fullWidth = false, ...props },
+    ref,
+  ) => {
+    const { open } = useSidebar();
+    const width = React.useContext(SidebarWidthContext);
+    const collapsedRailWidth = React.useContext(
+      SidebarCollapsedRailWidthContext,
+    );
+    const isFramed = useIsSidebarFramed();
+    return (
       <div
+        ref={ref}
+        data-sidebar="collapsible-body"
+        inert={collapsedRailWidth !== null && !open ? true : undefined}
         className={cn(
-          "flex",
-          contentInFlow ? "relative h-full" : "absolute inset-y-0 right-0",
+          "relative min-w-0 flex-1 [transition:visibility_0s_linear_0s]",
+          "group-data-[collapsible=rail]:invisible group-data-[collapsible=rail]:[transition:visibility_0s_linear_200ms]",
+          isFramed
+            ? [
+                "rounded-tl-(--bb-frame-card-radius) rounded-bl-(--bb-frame-card-radius) bg-sidebar [clip-path:inset(0_-6px_0_0_round_var(--bb-frame-card-radius)_0_0_var(--bb-frame-card-radius))]",
+                SIDEBAR_FRAMED_CARD_EDGE_CLASS,
+              ]
+            : "[clip-path:inset(0_-6px_0_0)]",
+          className,
         )}
-        style={{
-          width:
-            collapsedRailWidth === null
-              ? "100%"
-              : `calc(${width} - ${collapsedRailWidth})`,
-        }}
+        {...props}
       >
-        {children}
+        <div
+          className={cn(
+            "flex",
+            contentInFlow ? "relative h-full" : "absolute inset-y-0 right-0",
+          )}
+          style={{
+            width:
+              fullWidth || collapsedRailWidth === null
+                ? "100%"
+                : `calc(${width} - ${collapsedRailWidth})`,
+          }}
+        >
+          {children}
+        </div>
       </div>
-    </div>
-  );
-});
+    );
+  },
+);
 SidebarCollapsibleBody.displayName = "SidebarCollapsibleBody";
 
 interface SidebarMobilePanelProps extends React.ComponentProps<"div"> {

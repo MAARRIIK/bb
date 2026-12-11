@@ -24,6 +24,7 @@ import {
   assertProviderAccountBindingCurrent,
   bindThreadProviderAccountInTransaction,
   getProviderAccountBindingSnapshot,
+  getDefaultProviderAccountRef,
   getThreadProviderAccountBinding,
   ProviderAccountBindingStateError,
   getEnvironment,
@@ -1045,7 +1046,7 @@ async function createThreadFromRequestImpl(
     sourceThread,
     accountBindingId: requestInput.accountBindingId,
   });
-  const requestedAccountBindingId =
+  let requestedAccountBindingId =
     sourceAccountBinding?.bindingId ?? requestInput.accountBindingId ?? null;
   const forkSourceEnvironmentId =
     options.forkSourceEnvironmentId ??
@@ -1085,7 +1086,11 @@ async function createThreadFromRequestImpl(
   if (options.managedTask === undefined && originKind === null) {
     const snapshot =
       options.selectedTeamSnapshot === undefined
-        ? getAttachedProjectChatTeam(deps.db, requestInput.projectId)
+        ? getAttachedProjectChatTeam(
+            deps.db,
+            requestInput.projectId,
+            requestInput.expectedProjectTeam,
+          )
         : options.selectedTeamSnapshot;
     if (snapshot !== null) {
       if (
@@ -1230,6 +1235,17 @@ async function createThreadFromRequestImpl(
             request.environment.machine.hostId,
           )
         : undefined;
+  if (
+    requestInput.accountBindingId === undefined &&
+    sourceThread === null &&
+    parentThread === null &&
+    options.managedTask === undefined &&
+    childHostId !== null
+  )
+    requestedAccountBindingId = getDefaultProviderAccountRef(deps.db, {
+      hostId: childHostId,
+      providerId,
+    });
   const modelCatalogCwd =
     resolvedCatalogCwd ??
     (requestedAccountBindingId === null || childHostId === null
@@ -1474,7 +1490,11 @@ export async function createThreadFromRequest(
     const identity = publicIdentity;
     const team =
       rawRequestInput.originKind == null
-        ? getAttachedProjectChatTeam(deps.db, rawRequestInput.projectId)
+        ? getAttachedProjectChatTeam(
+            deps.db,
+            rawRequestInput.projectId,
+            rawRequestInput.expectedProjectTeam,
+          )
         : null;
     if (team === null) {
       const now = Date.now();
@@ -1482,7 +1502,11 @@ export async function createThreadFromRequest(
         (tx) => {
           if (
             rawRequestInput.originKind == null &&
-            getAttachedProjectChatTeam(tx, rawRequestInput.projectId) !== null
+            getAttachedProjectChatTeam(
+              tx,
+              rawRequestInput.projectId,
+              rawRequestInput.expectedProjectTeam,
+            ) !== null
           )
             throw new ApiError(
               409,

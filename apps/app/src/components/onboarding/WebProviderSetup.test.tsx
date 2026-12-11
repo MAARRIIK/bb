@@ -6,279 +6,348 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  webProfileSchema,
+  webProviderCatalog,
+  type WebProfile,
+} from "@bb/domain";
 import { WebProviderSetup } from "./WebProviderSetup";
 const mocks = vi.hoisted(() => ({
-  target: { hostId: "host", instanceId: "window", generation: "generation" },
-  list: vi.fn(),
-  getTarget: vi.fn(),
-  destroy: vi.fn(),
-  views: vi.fn(),
+  profiles: vi.fn(),
+  instances: vi.fn(),
+  create: vi.fn(),
+  action: vi.fn(),
+  catalog: vi.fn(),
 }));
 vi.mock("@/lib/sdk", () => ({
-  sdk: { experimental_desktopBrowsers: { listInstances: mocks.list } },
-}));
-vi.mock("@/lib/bb-desktop", () => ({
-  getDesktopBrowserApi: () => ({ getTarget: mocks.getTarget }),
-}));
-vi.mock("@/lib/interface-language", () => ({
-  useInterfaceTranslation: () => ({ t: (value: string) => value }),
-}));
-vi.mock(
-  "@/components/secondary-panel/browserViewVisibilityCoordinator",
-  () => ({ destroyPersistedBrowserView: mocks.destroy }),
-);
-vi.mock("@/components/secondary-panel/BrowserTabContent", () => ({
-  BrowserTabContent: (props: unknown) => {
-    mocks.views(props);
-    return <div>Manual website view</div>;
+  sdk: {
+    experimental_webConnections: {
+      list: mocks.profiles,
+      create: mocks.create,
+      action: mocks.action,
+      catalog: mocks.catalog,
+    },
+    experimental_desktopBrowsers: { listInstances: mocks.instances },
   },
 }));
+vi.mock("@/lib/interface-language", () => ({
+  useResolvedInterfaceLanguage: () => "en",
+}));
+const target = {
+  hostId: "host",
+  instanceId: "window",
+  generation: "generation",
+  label: "Laptop window",
+};
+function profile(changes: Partial<WebProfile> = {}): WebProfile {
+  return webProfileSchema.parse({
+    id: "11111111-1111-4111-8111-111111111111",
+    hostId: "host",
+    providerId: "deepseek-web",
+    label: "Account A",
+    revision: 3,
+    storageGeneration: "11111111-1111-4111-8111-111111111112",
+    sessionGeneration: 1,
+    sessionId: "11111111-1111-4111-8111-111111111113",
+    state: "signed-out",
+    target: null,
+    expiresAt: null,
+    pendingStorageGeneration: null,
+    createdAt: 1,
+    updatedAt: 2,
+    ...changes,
+  });
+}
+beforeEach(() => {
+  mocks.catalog.mockResolvedValue({ providers: [...webProviderCatalog] });
+  mocks.profiles.mockResolvedValue({ profiles: [profile()] });
+  mocks.instances.mockResolvedValue({ instances: [target] });
+});
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
-function mount() {
-  mocks.list.mockResolvedValue({
-    instances: [{ ...mocks.target, label: "Selected AI IDE window" }],
-  });
-  mocks.getTarget.mockResolvedValue(mocks.target);
-  return render(<WebProviderSetup hostId="host" hostConnected />);
-}
-async function select() {
-  await screen.findByRole("option", { name: "Selected AI IDE window" });
-  fireEvent.change(screen.getByLabelText("AI IDE window"), {
-    target: { value: "window" },
-  });
-}
-function open() {
-  fireEvent.click(
-    screen.getByRole("button", { name: "Qwen Web · Sign in on the website" }),
-  );
-}
-it.each([
-  ["Claude Web", "https://claude.ai/login"],
-  ["Kimi Web", "https://www.kimi.com/"],
-  ["Qwen Web", "https://chat.qwen.ai/auth"],
-  ["DeepSeek Web", "https://chat.deepseek.com/sign_in"],
-])(
-  "opens only the explicitly selected window for manual %s setup",
-  async (name, url) => {
-    mount();
-    await screen.findByRole("option", { name: "Selected AI IDE window" });
-    for (const provider of [
-      "Claude Web",
-      "Kimi Web",
-      "Qwen Web",
-      "DeepSeek Web",
-    ])
+const show = () => render(<WebProviderSetup hostId="host" hostConnected />);
+it.each(webProviderCatalog)(
+  "keeps $label sign-in isolated from other website profiles",
+  async ({ id }) => {
+    mocks.create.mockResolvedValue(
+      profile({
+        id: "33333333-3333-4333-8333-333333333333",
+        providerId: id,
+        label: "Work",
+      }),
+    );
+    mocks.profiles.mockResolvedValue({
+      profiles: [
+        profile(),
+        profile({
+          id: "22222222-2222-4222-8222-222222222222",
+          providerId: "claude-web",
+          label: "Claude account",
+        }),
+      ],
+    });
+    render(<WebProviderSetup hostId="host" hostConnected providerId={id} />);
+    await waitFor(() => expect(mocks.profiles).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: /^Select / })).toBeNull();
+    await waitFor(() =>
       expect(
         screen
-          .getByRole("button", { name: provider + " · Sign in on the website" })
+          .getByRole("textbox", { name: "Account profile name" })
           .hasAttribute("disabled"),
-      ).toBe(true);
-    expect(mocks.getTarget).not.toHaveBeenCalled();
-    await select();
-    fireEvent.click(
-      screen.getByRole("button", { name: name + " · Sign in on the website" }),
+      ).toBe(false),
     );
-    await screen.findByText("Manual website view");
-    expect(mocks.list).toHaveBeenCalledWith({ hostId: "host" });
-    const props = mocks.views.mock.calls.at(-1)?.[0];
-    expect(props).toMatchObject({
-      initialUrl: url,
-      desktopTarget: mocks.target,
-      environmentId: null,
-      persistHistory: false,
-      threadId: expect.stringMatching(/^web-setup:/),
-      tabId: expect.stringMatching(/^browser:web-setup:/),
-      onOpenInNewTab: null,
-    });
-    expect(props.tabId).toBe("browser:" + props.threadId);
-    fireEvent.click(screen.getByRole("button", { name: "Finish web sign-in" }));
     await waitFor(() =>
-      expect(mocks.destroy).toHaveBeenCalledWith(
-        expect.objectContaining({ tabId: props.tabId }),
+      expect(screen.queryByText("Account A") !== null).toBe(
+        id === "deepseek-web",
       ),
     );
-    expect(screen.queryByText("Manual website view")).toBeNull();
-    expect(screen.queryByText(/connected|verified successfully/i)).toBeNull();
-  },
-);
-it.each(["hostId", "instanceId", "generation"] as const)(
-  "refuses mismatched native %s without a fallback view",
-  async (field) => {
-    mount();
-    await select();
-    mocks.getTarget.mockResolvedValue({ ...mocks.target, [field]: "other" });
-    open();
-    await screen.findByRole("alert");
-    expect(mocks.views).not.toHaveBeenCalled();
-  },
-);
-it("handles an unavailable native window and a rejected target lookup without opening another window", async () => {
-  mount();
-  await select();
-  mocks.getTarget.mockResolvedValue(null);
-  open();
-  await screen.findByRole("alert");
-  expect(mocks.views).not.toHaveBeenCalled();
-  mocks.getTarget.mockRejectedValue(new Error("unavailable"));
-  open();
-  await screen.findByText("Could not open the selected window.");
-  expect(mocks.views).not.toHaveBeenCalled();
-});
-it.each(["button", "Escape"])(
-  "cancels a pending open via %s and ignores its late completion",
-  async (method) => {
-    mount();
-    await select();
-    const pending = deferred<typeof mocks.target>();
-    mocks.getTarget.mockReturnValue(pending.promise);
-    open();
-    const cancel = screen.getByRole("button", { name: "Cancel web sign-in" });
-    if (method === "button") fireEvent.click(cancel);
-    else fireEvent.keyDown(cancel, { key: "Escape" });
-    await act(async () => pending.resolve(mocks.target));
-    expect(mocks.views).not.toHaveBeenCalled();
-    expect(
-      screen.queryByRole("button", { name: "Cancel web sign-in" }),
-    ).toBeNull();
-  },
-);
-it("does not let a cancelled open overwrite a newer successful attempt", async () => {
-  mount();
-  await select();
-  const old = deferred<typeof mocks.target>();
-  mocks.getTarget.mockReturnValueOnce(old.promise);
-  open();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel web sign-in" }));
-  open();
-  await screen.findByText("Manual website view");
-  const current = mocks.views.mock.calls.at(-1)?.[0];
-  await act(async () => old.resolve(mocks.target));
-  expect(mocks.views.mock.calls.at(-1)?.[0].tabId).toBe(current.tabId);
-  expect(mocks.destroy).not.toHaveBeenCalled();
-});
-it("ignores a pending target when the setup unmounts", async () => {
-  const mounted = mount();
-  await select();
-  const pending = deferred<typeof mocks.target>();
-  mocks.getTarget.mockReturnValue(pending.promise);
-  open();
-  mounted.unmount();
-  await act(async () => pending.resolve(mocks.target));
-  expect(mocks.views).not.toHaveBeenCalled();
-  expect(mocks.destroy).not.toHaveBeenCalled();
-});
-it.each(["host", "disconnect"])(
-  "invalidates a pending target on %s change",
-  async (change) => {
-    const mounted = mount();
-    await select();
-    const pending = deferred<typeof mocks.target>();
-    mocks.getTarget.mockReturnValue(pending.promise);
-    open();
-    mocks.list.mockResolvedValue({ instances: [] });
-    mounted.rerender(
-      <WebProviderSetup
-        hostId={change === "host" ? "next-host" : "host"}
-        hostConnected={change !== "disconnect"}
-      />,
+    await waitFor(() =>
+      expect(screen.queryByText("Claude account") !== null).toBe(
+        id === "claude-web",
+      ),
     );
-    await act(async () => pending.resolve(mocks.target));
-    expect(mocks.views).not.toHaveBeenCalled();
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Account profile name" }),
+      { target: { value: "Work" } },
+    );
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.action).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create private profile" }),
+    );
+    await waitFor(() =>
+      expect(mocks.create).toHaveBeenCalledExactlyOnceWith({
+        hostId: "host",
+        providerId: id,
+        label: "Work",
+      }),
+    );
+    expect(mocks.action).not.toHaveBeenCalled();
+    await screen.findByText("Profile created. Sign in on the website.");
+    const active = within(
+      document.querySelector<HTMLElement>(".workspace-web-connect-active")!,
+    );
     expect(
-      screen.queryByRole("option", { name: "Selected AI IDE window" }),
-    ).toBeNull();
-  },
-);
-it.each(["host", "disconnect", "unmount"])(
-  "destroys only its exact active view on %s",
-  async (change) => {
-    const mounted = mount();
-    await select();
-    open();
-    await screen.findByText("Manual website view");
-    const tabId = mocks.views.mock.calls.at(-1)?.[0].tabId;
-    mocks.list.mockResolvedValue({ instances: [] });
-    if (change === "unmount") mounted.unmount();
-    else
-      mounted.rerender(
-        <WebProviderSetup
-          hostId={change === "host" ? "next-host" : "host"}
-          hostConnected={change !== "disconnect"}
-        />,
-      );
-    await waitFor(() => expect(mocks.destroy).toHaveBeenCalledOnce());
-    expect(mocks.destroy).toHaveBeenCalledWith(
-      expect.objectContaining({ tabId }),
+      active
+        .getByRole("button", { name: "Start manual sign-in" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    fireEvent.keyDown(screen.getByRole("button", { name: "AI IDE window" }), {
+      key: "Enter",
+    });
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Laptop window" }),
+    );
+    expect(mocks.action).not.toHaveBeenCalled();
+    fireEvent.click(
+      active.getByRole("button", { name: "Start manual sign-in" }),
+    );
+    await waitFor(() =>
+      expect(mocks.action).toHaveBeenCalledExactlyOnceWith({
+        profileId: "33333333-3333-4333-8333-333333333333",
+        expectedRevision: 3,
+        operation: "login",
+        target: {
+          hostId: "host",
+          instanceId: "window",
+          generation: "generation",
+        },
+      }),
     );
   },
 );
-it("ignores a stale window list after the host changes", async () => {
-  const old = deferred<{
-    instances: (typeof mocks.target & { label: string })[];
-  }>();
-  mocks.list
-    .mockReturnValueOnce(old.promise)
-    .mockResolvedValue({ instances: [] });
-  const mounted = render(<WebProviderSetup hostId="host" hostConnected />);
-  mounted.rerender(<WebProviderSetup hostId="next-host" hostConnected />);
-  await act(async () =>
-    old.resolve({ instances: [{ ...mocks.target, label: "Stale window" }] }),
-  );
-  await screen.findByText("No AI IDE windows are available on this computer.");
-  expect(screen.queryByRole("option", { name: "Stale window" })).toBeNull();
-});
-it("shows loading, failure, retry and an empty scoped window list without guessing a window", async () => {
-  const pending = deferred<{ instances: [] }>();
-  mocks.list.mockReturnValueOnce(pending.promise);
-  render(<WebProviderSetup hostId="host" hostConnected />);
-  expect(screen.getByText("Loading AI IDE windows…")).toBeTruthy();
-  await act(async () => pending.reject(new Error("offline")));
-  await screen.findByRole("alert");
-  mocks.list.mockResolvedValue({
-    instances: [{ ...mocks.target, hostId: "other", label: "Wrong host" }],
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  await screen.findByText("No AI IDE windows are available on this computer.");
-  expect(screen.queryByRole("option", { name: "Wrong host" })).toBeNull();
-  expect(mocks.getTarget).not.toHaveBeenCalled();
-});
-it.each([null, "host"])(
-  "does not query or open windows on a disconnected computer %s",
-  (hostId) => {
-    render(<WebProviderSetup hostId={hostId} hostConnected={false} />);
-    expect(mocks.list).not.toHaveBeenCalled();
-    expect(mocks.getTarget).not.toHaveBeenCalled();
-    expect(
-      screen.getByText("Connect the selected computer to set up WEB."),
-    ).toBeTruthy();
-  },
-);
-
-it("does not cancel a pending WEB open when Escape completes an input-method composition", async () => {
-  mount();
-  await select();
-  const pending = deferred<typeof mocks.target>();
-  mocks.getTarget.mockReturnValue(pending.promise);
-  open();
-  const cancel = screen.getByRole("button", { name: "Cancel web sign-in" });
-  fireEvent.keyDown(cancel, { key: "Escape", isComposing: true, keyCode: 229 });
+it("distinguishes all four website entries from actual adapter routing without starting auth or selecting an account", async () => {
+  show();
+  await screen.findByText("Account A · DeepSeek Web");
+  for (const name of ["Claude Web", "Kimi Web", "Qwen Web"])
+    expect(screen.getAllByText(name).length).toBeGreaterThan(0);
   expect(
-    screen.getByRole("button", { name: "Cancel web sign-in" }),
+    screen.getAllByText("Model execution is not available yet."),
+  ).toHaveLength(3);
+  expect(
+    screen.getByText(/Model execution requires a private DeepSeek profile/),
   ).toBeTruthy();
-  await act(async () => pending.resolve(mocks.target));
-  await screen.findByText("Manual website view");
+  expect(
+    screen.getByRole("button", { name: "AI IDE window" }).textContent,
+  ).toContain("Choose a window explicitly");
+  expect(mocks.action).not.toHaveBeenCalled();
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+it("selects a WEB provider from its card and uses that choice only on explicit profile creation", async () => {
+  show();
+  await screen.findByText("Account A · DeepSeek Web");
+  const card = screen.getByRole("button", { name: "Select Claude Web" });
+  fireEvent.click(card);
+  expect(card.getAttribute("aria-pressed")).toBe("true");
+  expect(
+    screen
+      .getByRole("button", { name: "Select DeepSeek Web" })
+      .getAttribute("aria-pressed"),
+  ).toBe("false");
+  expect(mocks.create).not.toHaveBeenCalled();
+  expect(mocks.action).not.toHaveBeenCalled();
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "Account profile name" }),
+    { target: { value: "Personal" } },
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Create private profile" }),
+  );
+  await waitFor(() =>
+    expect(mocks.create).toHaveBeenCalledExactlyOnceWith({
+      hostId: "host",
+      providerId: "claude-web",
+      label: "Personal",
+    }),
+  );
+  expect(mocks.action).not.toHaveBeenCalled();
+});
+it("creates a named profile once for same-frame submits and does not start login implicitly", async () => {
+  let finish!: (v: WebProfile) => void;
+  const pending = new Promise<WebProfile>((r) => (finish = r));
+  mocks.create.mockReturnValue(pending);
+  show();
+  await screen.findByText("Account A · DeepSeek Web");
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "Account profile name" }),
+    { target: { value: "Second account" } },
+  );
+  const create = screen.getByRole("button", { name: "Create private profile" });
+  act(() => {
+    fireEvent.click(create);
+    fireEvent.click(create);
+  });
+  expect(mocks.create).toHaveBeenCalledExactlyOnceWith({
+    hostId: "host",
+    providerId: "deepseek-web",
+    label: "Second account",
+  });
+  await act(async () => finish(profile({ label: "Second account" })));
+  expect(mocks.action).not.toHaveBeenCalled();
+});
+it("pins explicit login and cancellation to the selected host/window and observed revision", async () => {
+  let current = profile();
+  mocks.profiles.mockImplementation(async () => ({ profiles: [current] }));
+  mocks.action.mockImplementation(async (input) => {
+    current = {
+      ...current,
+      revision: current.revision + 1,
+      state: input.operation === "login" ? "manual-login" : "cancelled",
+      target,
+    };
+    return current;
+  });
+  show();
+  await screen.findByText("Account A · DeepSeek Web");
+  expect(
+    screen
+      .getByRole("button", { name: "Start manual sign-in" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.keyDown(screen.getByRole("button", { name: "AI IDE window" }), {
+    key: "Enter",
+  });
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Laptop window" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Start manual sign-in" }));
+  await screen.findByText("manual-login");
+  expect(mocks.action).toHaveBeenNthCalledWith(1, {
+    profileId: current.id,
+    expectedRevision: 3,
+    operation: "login",
+    target: { hostId: "host", instanceId: "window", generation: "generation" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel sign-in" }));
+  await screen.findByText("cancelled");
+  expect(mocks.action).toHaveBeenNthCalledWith(2, {
+    profileId: current.id,
+    expectedRevision: 4,
+    operation: "cancel",
+    target: { hostId: "host", instanceId: "window", generation: "generation" },
+  });
+  expect(
+    screen.queryByRole("button", { name: "Finish manual sign-in" }),
+  ).toBeNull();
+});
+it("keeps the logout confirmation revision when another client updates the profile", async () => {
+  let current = profile({
+    state: "unverified",
+    target: {
+      hostId: target.hostId,
+      instanceId: target.instanceId,
+      generation: target.generation,
+    },
+  });
+  mocks.profiles.mockImplementation(async () => ({ profiles: [current] }));
+  mocks.action.mockRejectedValue(new Error("WEB profile revision changed"));
+  show();
+  await screen.findByText("Account A · DeepSeek Web");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Log out local WEB session" }),
+  );
+  expect(mocks.action).not.toHaveBeenCalled();
+  current = { ...current, revision: 4, label: "Updated by another window" };
+  fireEvent.click(screen.getByRole("button", { name: "Refresh WEB" }));
+  await screen.findByText("Updated by another window · DeepSeek Web");
+  fireEvent.click(screen.getByRole("button", { name: "Confirm local logout" }));
+  await screen.findByRole("alert");
+  expect(mocks.action).toHaveBeenCalledExactlyOnceWith({
+    profileId: current.id,
+    expectedRevision: 3,
+    operation: "logout",
+    target: null,
+  });
+});
+it("ignores a late profile/window response after changing hosts", async () => {
+  let resolve!: (value: { profiles: WebProfile[] }) => void;
+  const old = new Promise<{ profiles: WebProfile[] }>((r) => (resolve = r));
+  mocks.profiles.mockImplementation(({ hostId }) =>
+    hostId === "host"
+      ? old
+      : Promise.resolve({
+          profiles: [profile({ hostId: "host-b", label: "Account B" })],
+        }),
+  );
+  mocks.instances.mockImplementation(async ({ hostId }) => ({
+    instances: [{ ...target, hostId, instanceId: hostId + "-window" }],
+  }));
+  const mounted = show();
+  mounted.rerender(<WebProviderSetup hostId="host-b" hostConnected />);
+  await screen.findByText("Account B · DeepSeek Web");
+  await act(async () => resolve({ profiles: [profile()] }));
+  expect(screen.queryByText("Account A · DeepSeek Web")).toBeNull();
+  fireEvent.keyDown(screen.getByRole("button", { name: "AI IDE window" }), {
+    key: "Enter",
+  });
+  expect(
+    await screen.findByRole("menuitem", { name: "Laptop window" }),
+  ).toBeTruthy();
+  expect(screen.getAllByRole("menuitem")).toHaveLength(2);
+});
+it("shows native status failure without retrying login or changing profiles", async () => {
+  mocks.action.mockRejectedValue(new Error("Native owner unavailable"));
+  show();
+  await screen.findByText("Account A · DeepSeek Web");
+  fireEvent.click(screen.getByRole("button", { name: "Session status" }));
+  await screen.findByRole("alert");
+  expect(mocks.action).toHaveBeenCalledExactlyOnceWith({
+    profileId: profile().id,
+    expectedRevision: 3,
+    operation: "status",
+    target: null,
+  });
+  expect(mocks.create).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("button", { name: "Session status" })
+        .hasAttribute("disabled"),
+    ).toBe(false),
+  );
 });

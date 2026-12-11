@@ -1,3 +1,4 @@
+import { readWorkspaceStatus, readFiles, readPatches, readPullRequest } from "./plugin-reads";
 // Reads the reply's own thread's state from BB for Changes, Commits,
 // PullRequest and Threads, through the SDK only (never git). Every call acts
 // for one thread id: Changes, Commits and PullRequest read that thread's
@@ -208,11 +209,11 @@ async function workspaceStatus(sdk: Sdk, environmentId: string) {
   const environment = await sdk.environments.get({ environmentId });
   if (!environment.isGitRepo) return failure("not-git", "This thread's environment isn't a git checkout");
   let base = environment.mergeBaseBranch ?? environment.defaultBranch;
-  let status = await sdk.environments.status({ environmentId, ...(base === null ? {} : { mergeBaseBranch: base }) });
+  let status = await readWorkspaceStatus(sdk, { environmentId, ...(base === null ? {} : { mergeBaseBranch: base }) });
   if (status.outcome !== "available") return outcomeFailure(status);
   if (base === null) {
     base = status.workspace.branch.defaultBranch;
-    status = await sdk.environments.status({ environmentId, mergeBaseBranch: base });
+    status = await readWorkspaceStatus(sdk, { environmentId, mergeBaseBranch: base });
     if (status.outcome !== "available") return outcomeFailure(status);
   }
   return { ok: true as const, base, workspace: status.workspace };
@@ -291,7 +292,7 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
     const found: FilePatch[] = [];
     let bytes = 0;
     for (let start = 0; start < wanted.length && bytes < SNAPSHOT_BYTES; start += PATCH_BATCH) {
-      const answer = await sdk.environments.diffPatch({
+      const answer = await readPatches(sdk, {
         environmentId,
         paths: wanted.slice(start, start + PATCH_BATCH),
         target: patchTarget(query),
@@ -309,7 +310,7 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
     const resolved = await resolveDiff(threadId, target);
     if (!resolved.ok) return resolved;
     const { environmentId, query, scope } = resolved;
-    const answer = await sdk.environments.diffFiles({ environmentId, ...query });
+    const answer = await readFiles(sdk, { environmentId, target: patchTarget(query) });
     if (answer.outcome !== "available") return outcomeFailure(answer);
     const inline = new Set(answer.initialPatches.map((patch) => patch.path));
     const all = answer.files.map((file) => changedFile(file, inline.has(file.path)));
@@ -512,7 +513,7 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
       try {
         const resolved = await resolveDiff(threadId, target);
         if (!resolved.ok) return resolved;
-        const answer = await sdk.environments.diffPatch({
+        const answer = await readPatches(sdk, {
           environmentId: resolved.environmentId,
           paths: [...paths],
           target: patchTarget(resolved.query),
@@ -547,7 +548,7 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
         const environment = await threadEnvironment(sdk, threadId);
         if (!environment.ok) return environment;
         const [answer, env] = await Promise.all([
-          sdk.environments.pullRequest({ environmentId: environment.environmentId }),
+          readPullRequest(sdk, environment.environmentId),
           sdk.environments.get({ environmentId: environment.environmentId }),
         ]);
         if (answer.outcome === "unavailable") return failure("unavailable", answer.message);

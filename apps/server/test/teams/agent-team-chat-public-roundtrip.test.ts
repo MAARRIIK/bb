@@ -226,6 +226,10 @@ describe("public one-role team chat roundtrip", () => {
         const future = Date.now() + 3_600_000;
         const creation = {
           projectId: project.id,
+          expectedProjectTeam: {
+            teamId: definition.id,
+            revision: definition.revision,
+          },
           clientMutationId: "roundtrip-create",
           clientMessageId: "roundtrip-source",
           title: "Public roundtrip",
@@ -239,6 +243,17 @@ describe("public one-role team chat roundtrip", () => {
           serviceTier: "fast" as const,
           sendAt: future,
         };
+        await expect(
+          api.threads.spawn({
+            ...creation,
+            clientMutationId: "wrong-assigned-team",
+            clientMessageId: "wrong-assigned-team-message",
+            expectedProjectTeam: {
+              teamId: definition.id,
+              revision: definition.revision + 1,
+            },
+          }),
+        ).rejects.toMatchObject({ status: 409, code: "project_team_changed" });
         const origin = await api.threads.spawn(creation);
         expect(origin).toMatchObject({
           executionKind: "team-origin",

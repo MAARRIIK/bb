@@ -13,7 +13,6 @@ import {
   getAgentTeamManagedInputByQueue,
   getAgentTeamResultByInput,
   getQueuedThreadMessage,
-  listAgentTeamInputsNeedingReconciliation,
   listSweepItemFailures,
   queuedTaskRuns,
   queuedThreadMessages,
@@ -352,7 +351,7 @@ describe("agent team result recovery fairness", () => {
     },
   );
 
-  it("backs off 128 archived yields and reaches the next healthy wait while late events remain harmless", async () => {
+  it("backs off 128 archived yields without starving the next healthy wait", async () => {
     await withTestHarness(async (harness) => {
       const data = fixture(harness);
       const createdAt = Date.now() - 1000;
@@ -375,11 +374,6 @@ describe("agent team result recovery fairness", () => {
         .run();
       const blockedIds = blocked.map((parent) => parent.input.id);
       expect(
-        listAgentTeamInputsNeedingReconciliation(harness.db, {
-          limit: 128,
-        }).map((entry) => entry.input.id),
-      ).toEqual(blockedIds);
-      expect(
         harness.db.transaction((tx) =>
           reconcileAgentTeamThreadInTransaction(
             tx,
@@ -394,7 +388,7 @@ describe("agent team result recovery fairness", () => {
       await sweep.run(harness.deps, now);
       const failures = listSweepItemFailures(harness.db, sweep.name);
       expect(new Set(failures.map((failure) => failure.itemKey))).toEqual(
-        new Set(blockedIds),
+        new Set(blockedIds.map((id) => `input:${id}`)),
       );
       expect(
         failures.every(
@@ -402,12 +396,6 @@ describe("agent team result recovery fairness", () => {
         ),
       ).toBe(true);
       expect(continuations(harness)).toEqual([]);
-      expect(
-        listAgentTeamInputsNeedingReconciliation(harness.db, {
-          limit: 128,
-          excludeInputIds: failures.map((failure) => failure.itemKey),
-        }).map((entry) => entry.input.id),
-      ).toEqual([healthy.input.id]);
       await sweep.run(harness.deps, now);
       const [continuation] = continuations(harness);
       expect(continuations(harness)).toHaveLength(1);
@@ -497,23 +485,26 @@ describe("agent team result recovery fairness", () => {
       const now = Date.now();
       const sweep = agentTeamResultRecoverySweep(harness.deps);
       await sweep.run(harness.deps, now);
-      expect(
-        getAgentTeamResultByInput(harness.db, child.input.id),
-      ).toMatchObject({
+      const raw = getAgentTeamResultByInput(harness.db, child.input.id);
+      expect(raw).toMatchObject({
         output: "Durable raw audit",
         verdict: "unverified",
         outputEventSequence: 3,
       });
       expect(continuations(harness)).toEqual([]);
       await sweep.run(harness.deps, now);
+      const failures = listSweepItemFailures(harness.db, sweep.name);
+      expect(failures).toEqual([expect.objectContaining({
+        itemKey: `input:${parent.input.id}`, attempts: 1,
+        lastError: "Parent execution is unavailable for continuation",
+      })]);
+      expect(failures[0]!.retryAt).toBeGreaterThan(now);
+      await sweep.run(harness.deps, now);
+      expect(listSweepItemFailures(harness.db, sweep.name)).toEqual(failures);
+      expect(continuations(harness)).toEqual([]);
       expect(
-        listSweepItemFailures(harness.db, sweep.name).map(
-          (failure) => failure.itemKey,
-        ),
-      ).toEqual([parent.input.id]);
-      expect(
-        getAgentTeamResultByInput(harness.db, child.input.id)?.verdict,
-      ).toBe("unverified");
+        getAgentTeamResultByInput(harness.db, child.input.id),
+      ).toEqual(raw);
     });
   });
 });

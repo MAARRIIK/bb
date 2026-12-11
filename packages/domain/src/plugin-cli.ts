@@ -5,12 +5,14 @@ export const RESERVED_BB_CLI_COMMANDS: readonly string[] = [
   "file",
   "guide",
   "help",
+  "ide",
   "machine",
   "marketplace",
   "plugin",
   "project",
   "prompt-history",
   "provider",
+  "quota",
   "server",
   "settings",
   "skill",
@@ -20,6 +22,7 @@ export const RESERVED_BB_CLI_COMMANDS: readonly string[] = [
   "thread",
   "updates",
   "voice",
+  "web",
 ];
 
 export function pluginCliCall(pluginId: string, name: string): string {

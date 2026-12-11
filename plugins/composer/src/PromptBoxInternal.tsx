@@ -8,6 +8,7 @@ import {
   experimental_useComposerContributions as useComposerContributions,
   experimental_useComposerMentionSearch as useComposerMentionSearch,
   experimental_useComposerRenderer as useComposerRenderer,
+  experimental_useInterfaceLanguage as useInterfaceLanguage,
   useComposer,
   experimental_readPromptMentionClipboard as readPromptMentionClipboard,
   experimental_VoiceInputButton as VoiceInputButton,
@@ -95,7 +96,10 @@ import {
   shiftMention,
   type MentionTarget,
 } from "./editor/composer-mentions";
-import { ComposerPlusMenuSlot } from "./PromptBoxActionsMenu";
+import {
+  ComposerPlusMenuSlot,
+  ComposerWorkModeMenu,
+} from "./PromptBoxActionsMenu";
 import { refreshPromptDecorations } from "./editor/prompt-decoration-extension";
 import { promptEditorExtensions } from "./editor/prompt-editor-extensions";
 import {
@@ -1045,8 +1049,21 @@ export function PromptBoxInternal({
   rendererRef.current = renderer;
   const composer = useComposer();
   const composerDraft = composer.draft;
+  const ru = useInterfaceLanguage() === "ru";
   const value = composerDraft.text;
   const mentionRanges = composerDraft.mentions;
+  const planAction = promptActions?.find(
+    (action) =>
+      action.kind === "plan" && action.command && action.text.length > 0,
+  );
+  const planning = mentionRanges.some(
+    (mention) =>
+      mention.kind === "command" &&
+      mention.from === 0 &&
+      mention.source === "command" &&
+      mention.trigger === planAction?.command?.trigger &&
+      mention.name === planAction?.command?.name,
+  );
   const onChange = useCallback(
     (text: string, mentions: readonly ComposerMention[]) => {
       composer.replace({ text, mentions });
@@ -2874,6 +2891,50 @@ export function PromptBoxInternal({
     [finishApply, focusAfterPromptAction, triggers],
   );
 
+  const changeWorkMode = useCallback(
+    (nextPlanning: boolean) => {
+      if (composerInputLocked || !planAction?.command) return;
+      if (nextPlanning) {
+        applyPromptAction(planAction);
+        return;
+      }
+      const { trigger, name, trailingText } = planAction.command;
+      const leading = mentionRangesRef.current.find(
+        (mention) =>
+          mention.kind === "command" &&
+          mention.from === 0 &&
+          mention.source === "command" &&
+          mention.trigger === trigger &&
+          mention.name === name,
+      );
+      if (
+        !leading ||
+        valueRef.current.slice(0, leading.to) !== `${trigger}${name}`
+      )
+        return;
+      const end =
+        leading.to +
+        (valueRef.current.slice(leading.to).startsWith(trailingText)
+          ? trailingText.length
+          : 0);
+      onChangeRef.current(
+        valueRef.current.slice(end),
+        mentionRangesRef.current
+          .filter((mention) => mention !== leading)
+          .map((mention) => shiftMention(mention, -end)),
+      );
+      const currentEditor = editorRef.current;
+      if (currentEditor && !currentEditor.isDestroyed)
+        focusAfterPromptAction(currentEditor, "end");
+    },
+    [
+      applyPromptAction,
+      composerInputLocked,
+      focusAfterPromptAction,
+      planAction,
+    ],
+  );
+
   const getTextBeforeCursor = useCallback((): string | undefined => {
     const currentValue = valueRef.current;
     const currentEditor = editorRef.current;
@@ -3697,6 +3758,42 @@ export function PromptBoxInternal({
                   >
                     /
                   </Button>
+                  {surface === "new-thread" || surface === "thread" ? (
+                    <>
+                      <ComposerWorkModeMenu
+                        planning={planning}
+                        disabled={!planAction || composerInputLocked}
+                        ru={ru}
+                        onChange={changeWorkMode}
+                      />
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        data-workspace-skills-control=""
+                        className="hidden"
+                        aria-label={
+                          ru ? "Навыки для задачи" : "Skills for task"
+                        }
+                        disabled={
+                          !commandTriggerChars.includes("/") ||
+                          composerInputLocked
+                        }
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                          const skills = promptActions?.find(
+                            (action) =>
+                              action.kind === "skills" &&
+                              action.text.length > 0,
+                          );
+                          if (skills) applyPromptAction(skills);
+                          else openToolbarCommands();
+                        }}
+                      >
+                        <Icon name="Layers" className="size-4" />
+                      </Button>
+                    </>
+                  ) : null}
                   {executionControls}
                 </div>
               ) : null}

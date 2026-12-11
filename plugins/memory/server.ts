@@ -1,13 +1,27 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   defineRpcContract,
   PluginCliError,
   cliCommand,
   defineCli,
   type BbPluginApi,
+  type PluginCliContext,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { isMemoryKind, MEMORY_KINDS, type MemoryKind } from "./memory-kinds.js";
+import {
+  memoryBrowseInputSchema,
+  memoryHistoryInputSchema,
+  memoryHistoryEntrySchema,
+} from "./browse.js";
+import {
+  teamMemoryTargetSchema,
+  teamMemorySaveSchema,
+  teamMemoryResponseSchema,
+  type TeamMemoryTarget,
+  type TeamMemorySave,
+  type TeamMemoryResponse,
+} from "./team-context.js";
 
 const CATALOG_MAX_CHARS = 3_900;
 const DEFAULT_RESULT_LIMIT = 20;
@@ -17,6 +31,12 @@ const TAG_PATTERN = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 
 type MemoryScope = "global" | "project";
 type ReadScope = MemoryScope | "all";
+function memoryReadScope(
+  scope: ReadScope | undefined,
+  ctx: PluginCliContext,
+): ReadScope {
+  return scope ?? ctx.experimental_teamContext?.memoryScope ?? "all";
+}
 type PluginDatabase = ReturnType<BbPluginApi["storage"]["database"]>;
 
 interface MemoryRecord {
@@ -72,6 +92,27 @@ const memoryUpdateInputSchema = z
   .strict();
 
 export const memoryRpcContract = defineRpcContract({
+  experimental_teamMemoryGet: {
+    input: teamMemoryTargetSchema,
+    output: teamMemoryResponseSchema,
+  },
+  experimental_teamMemorySave: {
+    input: teamMemorySaveSchema,
+    output: teamMemoryResponseSchema,
+  },
+  browseMemories: {
+    input: memoryBrowseInputSchema,
+    output: z
+      .object({
+        memories: z.array(memoryRecordSchema),
+        nextCursor: z.string().nullable(),
+      })
+      .strict(),
+  },
+  memoryHistory: {
+    input: memoryHistoryInputSchema,
+    output: z.object({ history: z.array(memoryHistoryEntrySchema) }).strict(),
+  },
   listMemories: {
     input: z.null(),
     output: z.object({ memories: z.array(memoryRecordSchema) }).strict(),
@@ -599,8 +640,30 @@ class MemoryStore {
     return rows.map(parseMemoryRow);
   }
 
-  history(id: string, projectId: string | undefined, limit: number): unknown[] {
-    const scoped = scopeSql("all", projectId);
+  browse(input: z.infer<typeof memoryBrowseInputSchema>): {
+    memories: MemoryRecord[];
+    nextCursor: string | null;
+  } {
+    const scoped = scopeSql(input.scope, input.projectId ?? undefined);
+    const query = "%" + input.query.replace(/[\\%_]/g, "\\$&") + "%";
+    const rows: unknown[] = this.db
+      .prepare(
+        `SELECT m.* FROM memories m WHERE m.deleted_at IS NULL AND ${scoped.sql} AND m.id > ? AND (m.name LIKE ? ESCAPE '\\' OR m.summary LIKE ? ESCAPE '\\') ORDER BY m.id LIMIT ?`,
+      )
+      .all(...scoped.params, input.after ?? "", query, query, input.limit + 1);
+    const memories = rows.slice(0, input.limit).map(parseMemoryRow);
+    return {
+      memories,
+      nextCursor: rows.length > input.limit ? memories.at(-1)!.id : null,
+    };
+  }
+  history(
+    id: string,
+    projectId: string | undefined,
+    limit: number,
+    scope: ReadScope = "all",
+  ): unknown[] {
+    const scoped = scopeSql(scope, projectId);
     return this.db
       .prepare(
         `SELECT h.version, h.action, h.snapshot_json, h.source_thread_id,
@@ -657,11 +720,17 @@ function displayMemory(memory: MemoryRecord, includeDetails: boolean): string {
   return lines.join("\n");
 }
 
-function renderCatalog(store: MemoryStore, projectId: string): string {
-  const { memories, total } = store.list("all", projectId, MAX_RESULT_LIMIT);
+function renderCatalog(
+  store: MemoryStore,
+  projectId: string,
+  scope: ReadScope = "all",
+): string {
+  const { memories, total } = store.list(scope, projectId, MAX_RESULT_LIMIT);
   const header = [
-    "Memory index",
-    "The entries below are summaries, not full records. Use `bb memory search <query> --scope all --json` and `bb memory get <id> --json` to progressively disclose details.",
+    scope === "project"
+      ? "Memory index: current project. Team memory links to this project store; global memory requires explicit --scope global/all selection and is not inherited automatically."
+      : "Memory index",
+    `The entries below are summaries, not full records. Use \`bb memory search <query> --scope ${scope} --json\` and \`bb memory get <id> --json\` to progressively disclose details.`,
     "You may proactively save durable learning with `bb memory add`. Use project scope for repository-specific facts and global scope only for broadly applicable user preferences or workflows. Never store secrets, transient status, guesses, or rules already guaranteed by AGENTS.md.",
     "",
   ].join("\n");
@@ -683,7 +752,7 @@ function renderCatalog(store: MemoryStore, projectId: string): string {
     const finalShown = finalLines.length;
     footer =
       finalShown < total
-        ? `\nShowing ${finalShown} of ${total}; run \`bb memory catalog --scope all --json\` for the rest.`
+        ? `\nShowing ${finalShown} of ${total}; run \`bb memory catalog --scope ${scope} --json\` for the rest.`
         : "";
     if (
       `${header}${finalLines.join("\n")}${footer}`.length <= CATALOG_MAX_CHARS
@@ -764,7 +833,119 @@ export default async function plugin(bb: BbPluginApi) {
   ]);
   const store = new MemoryStore(db);
 
+  const teamMemoryName = (teamId: string) =>
+    "agent-team-" +
+    createHash("sha256").update(teamId).digest("hex").slice(0, 32);
+  const requireTeam = async ({ projectId, teamId }: TeamMemoryTarget) => {
+    const team = await bb.sdk.experimental_agentTeams.get({
+      projectId,
+      teamId,
+    });
+    if (team.projectId !== projectId || team.id !== teamId)
+      throw new CliError("Team is unavailable in this project");
+    return team;
+  };
+  const teamMemoryResponse = (
+    target: TeamMemoryTarget,
+    memory: MemoryRecord | null,
+  ): TeamMemoryResponse => ({
+    ...target,
+    memory: memory
+      ? { id: memory.id, version: memory.version, details: memory.details }
+      : null,
+  });
+  const readTeamMemory = async (
+    target: TeamMemoryTarget,
+  ): Promise<TeamMemoryResponse> => {
+    await requireTeam(target);
+    return teamMemoryResponse(
+      target,
+      store.get(teamMemoryName(target.teamId), "project", target.projectId),
+    );
+  };
+  const saveTeamMemory = async (
+    input: TeamMemorySave,
+  ): Promise<TeamMemoryResponse> => {
+    const target = { projectId: input.projectId, teamId: input.teamId };
+    const team = await requireTeam(target);
+    const name = teamMemoryName(input.teamId);
+    const current = store.get(name, "project", input.projectId);
+    if (
+      (current?.id ?? null) !== input.expectedMemoryId ||
+      (current?.version ?? null) !== input.expectedVersion
+    )
+      throw new CliError(
+        "Team memory changed. Reload the saved version before writing.",
+      );
+    if (input.details.trim().length === 0) {
+      if (current)
+        store.forget(
+          current.id,
+          current.version,
+          input.reason,
+          null,
+          input.projectId,
+        );
+      return teamMemoryResponse(target, null);
+    }
+    const summary = "Verified team context: " + team.name;
+    const memory = current
+      ? store.update(
+          current.id,
+          {
+            expectedVersion: current.version,
+            summary,
+            details: input.details,
+            sourceThreadId: null,
+            writeReason: input.reason,
+          },
+          input.projectId,
+        )
+      : store.add({
+          scope: "project",
+          projectId: input.projectId,
+          name,
+          summary,
+          details: input.details,
+          kind: "fact",
+          tags: ["agent-team"],
+          importance: 60,
+          pinned: false,
+          sourceThreadId: null,
+          writeReason: input.reason,
+        });
+    return teamMemoryResponse(target, memory);
+  };
+  const teamCliTarget = (
+    teamId: string,
+    ctx: PluginCliContext,
+  ): TeamMemoryTarget => {
+    memoryReadScope("project", ctx);
+    if (!ctx.projectId)
+      throw new CliError("Team memory requires the current project");
+    return teamMemoryTargetSchema.parse({ projectId: ctx.projectId, teamId });
+  };
+
   bb.rpc.register(memoryRpcContract, {
+    experimental_teamMemoryGet: readTeamMemory,
+    experimental_teamMemorySave: saveTeamMemory,
+    browseMemories(input) {
+      return store.browse(input);
+    },
+    memoryHistory(input) {
+      return {
+        history: z
+          .array(memoryHistoryEntrySchema)
+          .parse(
+            store.history(
+              input.id,
+              input.projectId ?? undefined,
+              input.limit,
+              input.scope,
+            ),
+          ),
+      };
+    },
     listMemories() {
       return { memories: store.listAll() };
     },
@@ -804,422 +985,510 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  bb.agents.contributeInstructions(({ projectId }) =>
-    renderCatalog(store, projectId),
+  bb.agents.contributeInstructions(
+    ({ projectId, experimental_teamContext }) => {
+      if (
+        experimental_teamContext &&
+        experimental_teamContext.memoryProjectId !== projectId
+      )
+        return null;
+      return renderCatalog(
+        store,
+        projectId,
+        experimental_teamContext?.memoryScope ?? "all",
+      );
+    },
   );
 
-  bb.cli.register(
-    defineCli({
-      name: "memory",
-      summary: "Read and maintain durable global and project memories",
-      description:
-        "Memories are summaries first: search or list, then read one in full.\nProject scope holds repository facts; global scope holds durable user preferences.",
-      commands: {
-        catalog: cliCommand({
-          summary: "List compact memory summaries",
-          aliases: ["list"],
-          options: {
-            scope: {
-              type: "enum",
-              values: READ_SCOPES,
-              default: "all",
-              description: SCOPE_DESCRIPTION,
-            },
-            limit: {
-              type: "integer",
-              min: 1,
-              max: MAX_RESULT_LIMIT,
-              default: DEFAULT_RESULT_LIMIT,
-              description: "How many memories to list",
-            },
-            json: {
-              type: "boolean",
-              description: "Emit machine-readable JSON",
-            },
+  const cli = defineCli({
+    name: "memory",
+    summary: "Read and maintain durable global and project memories",
+    description:
+      "Memories are summaries first: search or list, then read one in full.\nProject scope holds repository facts; global scope holds durable user preferences.",
+    commands: {
+      "team-get": cliCommand({
+        summary: "Read a team's verified context from project memory",
+        options: {
+          team: {
+            type: "string",
+            required: true,
+            description: "Team id in the current project",
           },
-          run(input, ctx) {
-            const { scope, limit } = input.options;
-            const result = store.list(scope, ctx.projectId, limit);
-            return {
-              exitCode: 0,
-              stdout: input.options.json
-                ? jsonOutput({
-                    ok: true,
-                    scope,
-                    memories: result.memories.map(toMemorySummary),
-                    total: result.total,
-                  })
-                : result.memories
-                    .map((memory) => displayMemory(memory, false))
-                    .join("\n") || "No memories.",
-            };
+          json: { type: "boolean", description: "Emit JSON" },
+        },
+        async run(input, ctx) {
+          const result = await readTeamMemory(
+            teamCliTarget(input.options.team, ctx),
+          );
+          return {
+            exitCode: 0,
+            stdout: input.options.json
+              ? jsonOutput({ ok: true, ...result })
+              : (result.memory?.details ?? "No team memory."),
+          };
+        },
+      }),
+      "team-save": cliCommand({
+        summary: "Save verified team context with version checking",
+        options: {
+          "expected-id": {
+            type: "string",
+            description: "Saved memory id; omit only for the first write",
           },
-        }),
-        search: cliCommand({
-          summary: "Search memory summaries and details",
-          positionals: [
-            {
-              name: "query",
-              description: "Words to match; every word is searched",
-              required: true,
-              variadic: true,
-            },
-          ],
-          options: {
-            scope: {
-              type: "enum",
-              values: READ_SCOPES,
-              default: "all",
-              description: SCOPE_DESCRIPTION,
-            },
-            limit: {
-              type: "integer",
-              min: 1,
-              max: MAX_RESULT_LIMIT,
-              default: DEFAULT_RESULT_LIMIT,
-              description: "How many matches to return",
-            },
-            json: {
-              type: "boolean",
-              description: "Emit machine-readable JSON",
-            },
+          team: {
+            type: "string",
+            required: true,
+            description: "Team id in the current project",
           },
-          run(input, ctx) {
-            const query = input.positionals.query.join(" ").trim();
-            if (!query) throw new CliError("search requires a query");
-            const { scope, limit } = input.options;
-            const memories = store.search(query, scope, ctx.projectId, limit);
-            return {
-              exitCode: 0,
-              stdout: input.options.json
-                ? jsonOutput({
-                    ok: true,
-                    query,
-                    scope,
-                    memories: memories.map(toMemorySummary),
-                  })
-                : memories
-                    .map((memory) => displayMemory(memory, false))
-                    .join("\n") || "No matches.",
-            };
+          "expected-version": {
+            type: "integer",
+            min: 1,
+            max: MAX_EXPECTED_VERSION,
+            description: "Saved version; omit only for the first write",
           },
-        }),
-        get: cliCommand({
-          summary: "Read one complete memory",
-          positionals: [
-            {
-              name: "id-or-name",
-              description: "Memory id or its unique name",
-              required: true,
-            },
-          ],
-          options: {
-            scope: {
-              type: "enum",
-              values: READ_SCOPES,
-              default: "all",
-              description: SCOPE_DESCRIPTION,
-            },
-            json: {
-              type: "boolean",
-              description: "Emit machine-readable JSON",
-            },
+          details: {
+            type: "string",
+            required: true,
+            description: "Verified context; empty text clears the entry",
           },
-          run(input, ctx) {
-            const idOrName = input.positionals["id-or-name"];
-            const memory = store.get(
-              idOrName,
-              input.options.scope,
-              ctx.projectId,
+          reason: {
+            type: "string",
+            required: true,
+            description: "Why this memory changed",
+          },
+          json: { type: "boolean", description: "Emit JSON" },
+        },
+        async run(input, ctx) {
+          const result = await saveTeamMemory({
+            ...teamCliTarget(input.options.team, ctx),
+            expectedMemoryId: input.options["expected-id"] ?? null,
+            expectedVersion: input.options["expected-version"] ?? null,
+            details: input.options.details,
+            reason: input.options.reason,
+          });
+          return {
+            exitCode: 0,
+            stdout: input.options.json
+              ? jsonOutput({ ok: true, ...result })
+              : (result.memory?.id ?? "Team memory cleared."),
+          };
+        },
+      }),
+      catalog: cliCommand({
+        summary: "List compact memory summaries",
+        aliases: ["list"],
+        options: {
+          scope: {
+            type: "enum",
+            values: READ_SCOPES,
+            description: SCOPE_DESCRIPTION,
+          },
+          limit: {
+            type: "integer",
+            min: 1,
+            max: MAX_RESULT_LIMIT,
+            default: DEFAULT_RESULT_LIMIT,
+            description: "How many memories to list",
+          },
+          json: {
+            type: "boolean",
+            description: "Emit machine-readable JSON",
+          },
+        },
+        run(input, ctx) {
+          const { scope: requestedScope, limit } = input.options;
+          const scope = memoryReadScope(requestedScope, ctx);
+          const result = store.list(scope, ctx.projectId, limit);
+          return {
+            exitCode: 0,
+            stdout: input.options.json
+              ? jsonOutput({
+                  ok: true,
+                  scope,
+                  memories: result.memories.map(toMemorySummary),
+                  total: result.total,
+                })
+              : result.memories
+                  .map((memory) => displayMemory(memory, false))
+                  .join("\n") || "No memories.",
+          };
+        },
+      }),
+      search: cliCommand({
+        summary: "Search memory summaries and details",
+        positionals: [
+          {
+            name: "query",
+            description: "Words to match; every word is searched",
+            required: true,
+            variadic: true,
+          },
+        ],
+        options: {
+          scope: {
+            type: "enum",
+            values: READ_SCOPES,
+            description: SCOPE_DESCRIPTION,
+          },
+          limit: {
+            type: "integer",
+            min: 1,
+            max: MAX_RESULT_LIMIT,
+            default: DEFAULT_RESULT_LIMIT,
+            description: "How many matches to return",
+          },
+          json: {
+            type: "boolean",
+            description: "Emit machine-readable JSON",
+          },
+        },
+        run(input, ctx) {
+          const query = input.positionals.query.join(" ").trim();
+          if (!query) throw new CliError("search requires a query");
+          const { scope: requestedScope, limit } = input.options;
+          const scope = memoryReadScope(requestedScope, ctx);
+          const memories = store.search(query, scope, ctx.projectId, limit);
+          return {
+            exitCode: 0,
+            stdout: input.options.json
+              ? jsonOutput({
+                  ok: true,
+                  query,
+                  scope,
+                  memories: memories.map(toMemorySummary),
+                })
+              : memories
+                  .map((memory) => displayMemory(memory, false))
+                  .join("\n") || "No matches.",
+          };
+        },
+      }),
+      get: cliCommand({
+        summary: "Read one complete memory",
+        positionals: [
+          {
+            name: "id-or-name",
+            description: "Memory id or its unique name",
+            required: true,
+          },
+        ],
+        options: {
+          scope: {
+            type: "enum",
+            values: READ_SCOPES,
+            description: SCOPE_DESCRIPTION,
+          },
+          json: {
+            type: "boolean",
+            description: "Emit machine-readable JSON",
+          },
+        },
+        run(input, ctx) {
+          const idOrName = input.positionals["id-or-name"];
+          const memory = store.get(
+            idOrName,
+            memoryReadScope(input.options.scope, ctx),
+            ctx.projectId,
+          );
+          if (!memory) {
+            throw new CliError(
+              `memory "${idOrName}" was not found in the current scope`,
             );
-            if (!memory) {
-              throw new CliError(
-                `memory "${idOrName}" was not found in the current scope`,
-              );
-            }
-            return {
-              exitCode: 0,
-              stdout: input.options.json
-                ? jsonOutput({ ok: true, memory })
-                : displayMemory(memory, true),
-            };
+          }
+          return {
+            exitCode: 0,
+            stdout: input.options.json
+              ? jsonOutput({ ok: true, memory })
+              : displayMemory(memory, true),
+          };
+        },
+      }),
+      add: cliCommand({
+        summary: "Save a project or global memory",
+        unexpectedPositionalHint:
+          "memory text belongs in --details <TEXT>, not a bare argument",
+        options: {
+          scope: {
+            type: "enum",
+            values: ["project", "global"],
+            required: true,
+            description:
+              "project for repository facts, global for user preferences",
           },
-        }),
-        add: cliCommand({
-          summary: "Save a project or global memory",
-          unexpectedPositionalHint:
-            "memory text belongs in --details <TEXT>, not a bare argument",
-          options: {
-            scope: {
-              type: "enum",
-              values: ["project", "global"],
-              required: true,
-              description:
-                "project for repository facts, global for user preferences",
-            },
-            name: {
-              type: "string",
-              required: true,
-              placeholder: "NAME",
-              aliases: ["title"],
-              description:
-                "Unique 1-80 character lowercase name (letters, digits, dots, underscores, hyphens)",
-            },
-            summary: {
-              type: "string",
-              required: true,
-              placeholder: "TEXT",
-              description: "One line retrieval summary, at most 400 characters",
-            },
-            details: {
-              type: "string",
-              required: true,
-              placeholder: "TEXT",
-              aliases: ["body", "text", "content"],
-              description: "Full memory text, at most 16000 characters",
-            },
-            reason: {
-              type: "string",
-              required: true,
-              placeholder: "TEXT",
-              description:
-                "Why this is worth remembering, at most 500 characters",
-            },
-            kind: {
-              type: "enum",
-              values: MEMORY_KINDS,
-              default: "fact",
-              aliases: ["type"],
-              description: "What kind of memory this is",
-            },
-            tag: {
-              type: "string",
-              repeatable: true,
-              split: ",",
-              placeholder: "TAG",
-              aliases: ["tags"],
-              description:
-                "Lowercase tag; repeat or pass a comma-separated list, at most 20",
-            },
-            importance: {
-              type: "integer",
-              min: 0,
-              max: 100,
-              default: 50,
-              description: "Ranking weight for the injected catalog",
-            },
-            pinned: {
-              type: "boolean",
-              description: "Keep this memory at the top of the catalog",
-            },
-            json: {
-              type: "boolean",
-              description: "Emit machine-readable JSON",
-            },
+          name: {
+            type: "string",
+            required: true,
+            placeholder: "NAME",
+            aliases: ["title"],
+            description:
+              "Unique 1-80 character lowercase name (letters, digits, dots, underscores, hyphens)",
           },
-          run(input, ctx) {
-            const memory = store.add({
-              ...writeScope(input.options.scope, ctx.projectId),
-              name: input.options.name,
+          summary: {
+            type: "string",
+            required: true,
+            placeholder: "TEXT",
+            description: "One line retrieval summary, at most 400 characters",
+          },
+          details: {
+            type: "string",
+            required: true,
+            placeholder: "TEXT",
+            aliases: ["body", "text", "content"],
+            description: "Full memory text, at most 16000 characters",
+          },
+          reason: {
+            type: "string",
+            required: true,
+            placeholder: "TEXT",
+            description:
+              "Why this is worth remembering, at most 500 characters",
+          },
+          kind: {
+            type: "enum",
+            values: MEMORY_KINDS,
+            default: "fact",
+            aliases: ["type"],
+            description: "What kind of memory this is",
+          },
+          tag: {
+            type: "string",
+            repeatable: true,
+            split: ",",
+            placeholder: "TAG",
+            aliases: ["tags"],
+            description:
+              "Lowercase tag; repeat or pass a comma-separated list, at most 20",
+          },
+          importance: {
+            type: "integer",
+            min: 0,
+            max: 100,
+            default: 50,
+            description: "Ranking weight for the injected catalog",
+          },
+          pinned: {
+            type: "boolean",
+            description: "Keep this memory at the top of the catalog",
+          },
+          json: {
+            type: "boolean",
+            description: "Emit machine-readable JSON",
+          },
+        },
+        run(input, ctx) {
+          const memory = store.add({
+            ...writeScope(input.options.scope, ctx.projectId),
+            name: input.options.name,
+            summary: input.options.summary,
+            details: input.options.details,
+            kind: input.options.kind,
+            tags: input.options.tag,
+            importance: input.options.importance,
+            pinned: input.options.pinned,
+            sourceThreadId: ctx.threadId ?? null,
+            writeReason: input.options.reason,
+          });
+          return {
+            exitCode: 0,
+            stdout: input.options.json
+              ? jsonOutput({ ok: true, memory })
+              : `Saved ${memory.id} v${memory.version} (${memory.scope}/${memory.name}).`,
+          };
+        },
+      }),
+      update: cliCommand({
+        summary: "Update a memory with version checking",
+        positionals: [{ name: "id", description: "Memory id", required: true }],
+        constraints: [
+          {
+            kind: "at-least-one",
+            options: [
+              "summary",
+              "details",
+              "kind",
+              "tag",
+              "importance",
+              "pinned",
+            ],
+          },
+        ],
+        options: {
+          "expected-version": {
+            type: "integer",
+            min: 1,
+            max: MAX_EXPECTED_VERSION,
+            required: true,
+            description: "Version this update is based on",
+          },
+          reason: {
+            type: "string",
+            required: true,
+            placeholder: "TEXT",
+            description: "Why the memory changed, at most 500 characters",
+          },
+          summary: {
+            type: "string",
+            placeholder: "TEXT",
+            description: "Replacement summary, at most 400 characters",
+          },
+          details: {
+            type: "string",
+            placeholder: "TEXT",
+            aliases: ["body", "text", "content"],
+            description: "Replacement details, at most 16000 characters",
+          },
+          kind: {
+            type: "enum",
+            values: MEMORY_KINDS,
+            aliases: ["type"],
+            description: "Replacement kind",
+          },
+          tag: {
+            type: "string",
+            repeatable: true,
+            split: ",",
+            placeholder: "TAG",
+            aliases: ["tags"],
+            description:
+              "Replacement tags; repeat or pass a comma-separated list",
+          },
+          importance: {
+            type: "integer",
+            min: 0,
+            max: 100,
+            description: "Replacement ranking weight",
+          },
+          pinned: {
+            type: "enum",
+            values: ["true", "false"],
+            description: "Pin or unpin the memory",
+          },
+          json: {
+            type: "boolean",
+            description: "Emit machine-readable JSON",
+          },
+        },
+        run(input, ctx) {
+          const tags = input.options.tag;
+          const memory = store.update(
+            input.positionals.id,
+            {
+              expectedVersion: input.options["expected-version"],
               summary: input.options.summary,
               details: input.options.details,
               kind: input.options.kind,
-              tags: input.options.tag,
+              tags: tags.length > 0 ? tags : undefined,
               importance: input.options.importance,
-              pinned: input.options.pinned,
+              pinned:
+                input.options.pinned === undefined
+                  ? undefined
+                  : input.options.pinned === "true",
               sourceThreadId: ctx.threadId ?? null,
               writeReason: input.options.reason,
-            });
-            return {
-              exitCode: 0,
-              stdout: input.options.json
-                ? jsonOutput({ ok: true, memory })
-                : `Saved ${memory.id} v${memory.version} (${memory.scope}/${memory.name}).`,
-            };
+            },
+            ctx.projectId,
+          );
+          return {
+            exitCode: 0,
+            stdout: input.options.json
+              ? jsonOutput({ ok: true, memory })
+              : `Updated ${memory.id} to v${memory.version}.`,
+          };
+        },
+      }),
+      forget: cliCommand({
+        summary: "Soft-delete a memory with version checking",
+        positionals: [{ name: "id", description: "Memory id", required: true }],
+        options: {
+          "expected-version": {
+            type: "integer",
+            min: 1,
+            max: MAX_EXPECTED_VERSION,
+            required: true,
+            description: "Version this deletion is based on",
           },
-        }),
-        update: cliCommand({
-          summary: "Update a memory with version checking",
-          positionals: [
-            { name: "id", description: "Memory id", required: true },
-          ],
-          constraints: [
-            {
-              kind: "at-least-one",
-              options: [
-                "summary",
-                "details",
-                "kind",
-                "tag",
-                "importance",
-                "pinned",
-              ],
-            },
-          ],
-          options: {
-            "expected-version": {
-              type: "integer",
-              min: 1,
-              max: MAX_EXPECTED_VERSION,
-              required: true,
-              description: "Version this update is based on",
-            },
-            reason: {
-              type: "string",
-              required: true,
-              placeholder: "TEXT",
-              description: "Why the memory changed, at most 500 characters",
-            },
-            summary: {
-              type: "string",
-              placeholder: "TEXT",
-              description: "Replacement summary, at most 400 characters",
-            },
-            details: {
-              type: "string",
-              placeholder: "TEXT",
-              aliases: ["body", "text", "content"],
-              description: "Replacement details, at most 16000 characters",
-            },
-            kind: {
-              type: "enum",
-              values: MEMORY_KINDS,
-              aliases: ["type"],
-              description: "Replacement kind",
-            },
-            tag: {
-              type: "string",
-              repeatable: true,
-              split: ",",
-              placeholder: "TAG",
-              aliases: ["tags"],
-              description:
-                "Replacement tags; repeat or pass a comma-separated list",
-            },
-            importance: {
-              type: "integer",
-              min: 0,
-              max: 100,
-              description: "Replacement ranking weight",
-            },
-            pinned: {
-              type: "enum",
-              values: ["true", "false"],
-              description: "Pin or unpin the memory",
-            },
-            json: {
-              type: "boolean",
-              description: "Emit machine-readable JSON",
-            },
+          reason: {
+            type: "string",
+            required: true,
+            placeholder: "TEXT",
+            description: "Why the memory is gone, at most 500 characters",
           },
-          run(input, ctx) {
-            const tags = input.options.tag;
-            const memory = store.update(
-              input.positionals.id,
-              {
-                expectedVersion: input.options["expected-version"],
-                summary: input.options.summary,
-                details: input.options.details,
-                kind: input.options.kind,
-                tags: tags.length > 0 ? tags : undefined,
-                importance: input.options.importance,
-                pinned:
-                  input.options.pinned === undefined
-                    ? undefined
-                    : input.options.pinned === "true",
-                sourceThreadId: ctx.threadId ?? null,
-                writeReason: input.options.reason,
-              },
-              ctx.projectId,
-            );
-            return {
-              exitCode: 0,
-              stdout: input.options.json
-                ? jsonOutput({ ok: true, memory })
-                : `Updated ${memory.id} to v${memory.version}.`,
-            };
+          json: {
+            type: "boolean",
+            description: "Emit machine-readable JSON",
           },
-        }),
-        forget: cliCommand({
-          summary: "Soft-delete a memory with version checking",
-          positionals: [
-            { name: "id", description: "Memory id", required: true },
-          ],
-          options: {
-            "expected-version": {
-              type: "integer",
-              min: 1,
-              max: MAX_EXPECTED_VERSION,
-              required: true,
-              description: "Version this deletion is based on",
-            },
-            reason: {
-              type: "string",
-              required: true,
-              placeholder: "TEXT",
-              description: "Why the memory is gone, at most 500 characters",
-            },
-            json: {
-              type: "boolean",
-              description: "Emit machine-readable JSON",
-            },
+        },
+        run(input, ctx) {
+          const memory = store.forget(
+            input.positionals.id,
+            input.options["expected-version"],
+            input.options.reason,
+            ctx.threadId ?? null,
+            ctx.projectId,
+          );
+          return {
+            exitCode: 0,
+            stdout: input.options.json
+              ? jsonOutput({
+                  ok: true,
+                  forgotten: { id: memory.id, version: memory.version },
+                })
+              : `Forgot ${memory.id} at v${memory.version}.`,
+          };
+        },
+      }),
+      history: cliCommand({
+        summary: "Show a memory's version history",
+        positionals: [{ name: "id", description: "Memory id", required: true }],
+        options: {
+          scope: {
+            type: "enum",
+            values: READ_SCOPES,
+            description: SCOPE_DESCRIPTION,
           },
-          run(input, ctx) {
-            const memory = store.forget(
-              input.positionals.id,
-              input.options["expected-version"],
-              input.options.reason,
-              ctx.threadId ?? null,
-              ctx.projectId,
-            );
-            return {
-              exitCode: 0,
-              stdout: input.options.json
-                ? jsonOutput({
-                    ok: true,
-                    forgotten: { id: memory.id, version: memory.version },
-                  })
-                : `Forgot ${memory.id} at v${memory.version}.`,
-            };
+          limit: {
+            type: "integer",
+            min: 1,
+            max: MAX_RESULT_LIMIT,
+            default: DEFAULT_RESULT_LIMIT,
+            description: "How many versions to show, newest first",
           },
-        }),
-        history: cliCommand({
-          summary: "Show a memory's version history",
-          positionals: [
-            { name: "id", description: "Memory id", required: true },
-          ],
-          options: {
-            limit: {
-              type: "integer",
-              min: 1,
-              max: MAX_RESULT_LIMIT,
-              default: DEFAULT_RESULT_LIMIT,
-              description: "How many versions to show, newest first",
-            },
-            json: {
-              type: "boolean",
-              description: "Emit machine-readable JSON",
-            },
+          json: {
+            type: "boolean",
+            description: "Emit machine-readable JSON",
           },
-          run(input, ctx) {
-            const id = input.positionals.id;
-            const history = store.history(
-              id,
-              ctx.projectId,
-              input.options.limit,
-            );
-            if (history.length === 0) {
-              throw new CliError(`memory history for "${id}" was not found`);
-            }
-            return {
-              exitCode: 0,
-              stdout: input.options.json
-                ? jsonOutput({ ok: true, id, history })
-                : jsonOutput(history),
-            };
-          },
-        }),
-      },
-    }),
-  );
+        },
+        run(input, ctx) {
+          const id = input.positionals.id;
+          const history = store.history(
+            id,
+            ctx.projectId,
+            input.options.limit,
+            memoryReadScope(input.options.scope, ctx),
+          );
+          if (history.length === 0) {
+            throw new CliError(`memory history for "${id}" was not found`);
+          }
+          return {
+            exitCode: 0,
+            stdout: input.options.json
+              ? jsonOutput({ ok: true, id, history })
+              : jsonOutput(history),
+          };
+        },
+      }),
+    },
+  });
+  bb.cli.register({
+    ...cli,
+    run(argv, ctx) {
+      const team = ctx.experimental_teamContext;
+      if (team && ctx.projectId !== team.memoryProjectId)
+        return {
+          exitCode: 1,
+          stderr: "Team memory requires its accepted project context",
+        };
+      return cli.run(argv, ctx);
+    },
+  });
 }

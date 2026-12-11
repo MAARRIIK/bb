@@ -28,8 +28,8 @@
     "gitea"
   ],
   "engines": {
-    "bb": ">=0.40.0",
-    "bbPluginSdk": ">=0.4.21"
+    "bb": ">=0.51.6",
+    "bbPluginSdk": ">=0.6.182"
   },
   "bb": {
     "name": "Taskboard",

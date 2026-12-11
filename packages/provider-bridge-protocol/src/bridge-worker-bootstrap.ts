@@ -365,6 +365,7 @@ async function preparePrivateKeeperWorker(
         admission.hostSessionId !== pin.originalHostSessionId ||
         admission.providerId !== pin.providerId ||
         admission.profileId !== pin.profileId ||
+        admission.operation !== pin.operation ||
         admission.runId !== pin.runId ||
         admission.generation !== pin.generation ||
         admission.deadlineAt !== pin.deadlineAt
@@ -375,7 +376,8 @@ async function preparePrivateKeeperWorker(
       const params = providerProfileSignInContextParamsSchema.parse(value);
       if (
         params.profileId !== config.attemptPin.profileId ||
-        params.providerId !== config.attemptPin.providerId
+        params.providerId !== config.attemptPin.providerId ||
+        params.operation !== config.attemptPin.operation
       )
         throw new Error("Private auth worker context unavailable");
       assertContextTime();

@@ -8,7 +8,7 @@ import type {
   ExperimentalProviderModelPickerValue
 } from '@get-bb/plugin-sdk/app';
 import type { TaskboardRpcContract } from '../contract.js';
-import type { FactoryExecution, FactoryExecutionOptions } from './contract.js';
+import { factoryExecutionSchema, type FactoryExecution, type FactoryExecutionOptions } from './contract.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 
@@ -87,13 +87,16 @@ export function ExecutionPicker({
     : { providerId: '', model: '', reasoningLevel: 'medium' };
   function update(next: ExperimentalProviderModelPickerValue) {
     const providerChanged = next.providerId !== effective?.providerId;
-    onChange({
+    const execution = factoryExecutionSchema.safeParse({
       providerId: next.providerId,
       model: next.model,
       reasoningLevel: next.reasoningLevel,
       serviceTier: next.serviceTier ?? 'default',
       permissionMode: providerChanged ? 'auto' : effective?.permissionMode ?? 'auto'
     });
+    if (!execution.success) { setError('This reasoning level or service tier is not supported by Taskboard.'); return; }
+    setError(null);
+    onChange(execution.data);
   }
   return <div className="min-w-0 space-y-2">
     {showSummary ? <div className="flex flex-wrap items-center justify-between gap-2">

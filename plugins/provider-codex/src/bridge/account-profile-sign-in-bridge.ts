@@ -27,6 +27,7 @@ export function isCodexProfileSignInMethod(
   );
 }
 const profileContext = z.strictObject({
+  operation: z.literal("logout").optional(),
   providerId: z.literal("codex"),
   profileId: profileIdSchema,
 });
@@ -116,7 +117,10 @@ export class CodexProfileSignInBridge {
         if (!parsed.success) throw new CodexProfileSignInBridgeError();
         const manager = await this.getManager();
         if (this.closed) throw new CodexProfileSignInBridgeError();
-        return await manager.context(parsed.data.profileId);
+        return await manager.context(
+          parsed.data.profileId,
+          parsed.data.operation,
+        );
       }
       const parsed = admissionSchema.safeParse(params);
       if (!parsed.success) throw new CodexProfileSignInBridgeError();

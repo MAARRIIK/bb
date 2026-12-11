@@ -15,6 +15,10 @@ interface SortableProjectRowProps extends ProjectRowProps {
   sortableId: string;
 }
 
+export function WorkspaceProjectRow(props: SortableProjectRowProps) {
+  return <ProjectRow {...props} />;
+}
+
 export const SortableProjectRow = memo(function SortableProjectRow({
   project,
   reorderDisabled,

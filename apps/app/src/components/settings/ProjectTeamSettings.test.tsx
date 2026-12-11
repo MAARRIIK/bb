@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -14,7 +15,9 @@ import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 import { ProjectTeamSettings } from "./ProjectTeamSettings";
 
 vi.mock("@/lib/sdk", () => ({
-  sdk: { experimental_agentTeams: { list: vi.fn(), bind: vi.fn() } },
+  sdk: {
+    experimental_agentTeams: { list: vi.fn(), bind: vi.fn(), archive: vi.fn() },
+  },
 }));
 vi.mock("./ProjectTeamCreator", () => ({
   ProjectTeamCreator: ({
@@ -169,4 +172,55 @@ describe("project team settings", () => {
       }),
     );
   });
+});
+
+it("archives an unbound team only after confirmation with its current revision", async () => {
+  vi.mocked(sdk.experimental_agentTeams.list).mockResolvedValue({
+    teams: [team],
+    binding: null,
+  });
+  vi.mocked(sdk.experimental_agentTeams.archive).mockResolvedValue({
+    teamId: team.id,
+    revision: team.revision,
+    archived: true,
+  });
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+  expect(sdk.experimental_agentTeams.archive).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm archive" }));
+  await waitFor(() =>
+    expect(sdk.experimental_agentTeams.archive).toHaveBeenCalledWith({
+      projectId: "project",
+      teamId: team.id,
+      expectedRevision: team.revision,
+    }),
+  );
+});
+it("keeps the confirmation revision when another client updates the team", async () => {
+  vi.mocked(sdk.experimental_agentTeams.list).mockResolvedValue({
+    teams: [team],
+    binding: null,
+  });
+  vi.mocked(sdk.experimental_agentTeams.archive).mockRejectedValue(
+    new Error("Team revision changed"),
+  );
+  const { wrapper, queryClient } = createQueryClientTestHarness();
+  render(<ProjectTeamSettings projectId="project" />, { wrapper });
+  fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+  await act(async () => {
+    queryClient.setQueryData(["projectAgentTeams", "project"], {
+      teams: [{ ...team, revision: 4, name: "Updated by another client" }],
+      binding: null,
+    });
+  });
+  await screen.findByText("Updated by another client");
+  fireEvent.click(screen.getByRole("button", { name: "Confirm archive" }));
+  await waitFor(() =>
+    expect(sdk.experimental_agentTeams.archive).toHaveBeenCalledWith({
+      projectId: "project",
+      teamId: team.id,
+      expectedRevision: 3,
+    }),
+  );
+  expect(await screen.findByRole("alert")).toBeTruthy();
 });

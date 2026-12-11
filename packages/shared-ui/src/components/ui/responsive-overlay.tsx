@@ -11,6 +11,7 @@ import {
 } from "./overlay-trigger.js";
 import { useIsCompactViewport } from "./hooks/use-compact-viewport.js";
 import { usePointerCoarse } from "./hooks/use-pointer-coarse.js";
+import { usePrefersReducedMotion } from "./hooks/use-media-query.js";
 import { usePortalScopeProps } from "../../lib/portal-scope.js";
 import { cn } from "../../lib/utils.js";
 import { isNonImeKey } from "../../lib/ime-keyboard";
@@ -419,7 +420,7 @@ const PERSISTENT_DRAWER_FOCUSABLE_SELECTOR = [
 
 type PersistentDrawerStackEntry = {
   panel: () => HTMLElement | null;
-  dismissOnEscape: (event: KeyboardEvent) => void;
+  dismissOnEscape?: (event: KeyboardEvent) => void;
 };
 
 type PersistentDrawerStack = {
@@ -455,9 +456,32 @@ function readPersistentDrawerStack(
 function getDrawerFocusableElements(panel: HTMLElement): HTMLElement[] {
   return Array.from(
     panel.querySelectorAll<HTMLElement>(PERSISTENT_DRAWER_FOCUSABLE_SELECTOR),
-  ).filter(
-    (element) => element.closest('[aria-hidden="true"], [inert]') === null,
-  );
+  )
+    .filter((element) => {
+      if (
+        element.tabIndex < 0 ||
+        element.matches(":disabled, input[type=hidden]") ||
+        element.closest('[hidden], [aria-hidden="true"], [inert]') !== null
+      )
+        return false;
+      const view = element.ownerDocument.defaultView;
+      const visibility = view?.getComputedStyle(element).visibility;
+      if (visibility === "hidden" || visibility === "collapse") return false;
+      for (
+        let ancestor: HTMLElement | null = element;
+        ancestor !== null;
+        ancestor = ancestor.parentElement
+      ) {
+        if (view?.getComputedStyle(ancestor).display === "none") return false;
+        if (ancestor === panel) break;
+      }
+      return true;
+    })
+    .sort(
+      (left, right) =>
+        (left.tabIndex > 0 ? left.tabIndex : Number.MAX_SAFE_INTEGER) -
+        (right.tabIndex > 0 ? right.tabIndex : Number.MAX_SAFE_INTEGER),
+    );
 }
 
 function activeElementIsInAnotherOverlay(
@@ -532,7 +556,7 @@ function registerOpenDrawer(
       if (topEntry === undefined || panel === null) {
         return;
       }
-      if (isNonImeKey(event, "Escape")) {
+      if (isNonImeKey(event, "Escape") && topEntry.dismissOnEscape) {
         topEntry.dismissOnEscape(event);
         event.preventDefault();
       } else if (event.key === "Tab") {
@@ -562,6 +586,9 @@ function registerOpenDrawer(
 }
 
 interface UsePersistentOverlayFocusArgs {
+  handleEscape?: boolean;
+  focusOnOpen?: boolean;
+  restoreFocus?: boolean;
   onAfterCloseAutoFocus?: () => void;
   onBeforeCloseAutoFocus?: () => void;
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
@@ -571,6 +598,9 @@ interface UsePersistentOverlayFocusArgs {
 }
 
 export function usePersistentOverlayFocus({
+  handleEscape = true,
+  focusOnOpen = true,
+  restoreFocus = true,
   onAfterCloseAutoFocus,
   onBeforeCloseAutoFocus,
   onEscapeKeyDown,
@@ -597,19 +627,21 @@ export function usePersistentOverlayFocus({
         : null;
     const unregister = registerOpenDrawer(ownerDocument, {
       panel: () => panelRef.current,
-      dismissOnEscape: (event) => {
-        onEscapeKeyDownRef.current?.(event);
-        if (!event.defaultPrevented) requestClose();
-      },
+      dismissOnEscape: !handleEscape
+        ? undefined
+        : (event) => {
+            onEscapeKeyDownRef.current?.(event);
+            if (!event.defaultPrevented) requestClose();
+          },
     });
-    panel.focus({ preventScroll: true });
+    if (focusOnOpen) panel.focus({ preventScroll: true });
     return unregister;
-  }, [open, panelRef, requestClose]);
+  }, [open, panelRef, requestClose, handleEscape, focusOnOpen]);
 
   const previousOpenRef = React.useRef(open);
   React.useLayoutEffect(() => {
     let cancelDeferredFocus: (() => void) | undefined;
-    if (previousOpenRef.current && !open) {
+    if (previousOpenRef.current && !open && restoreFocus) {
       onBeforeCloseAutoFocus?.();
       const returnFocus = returnFocusRef.current;
       if (
@@ -640,7 +672,7 @@ export function usePersistentOverlayFocus({
     }
     previousOpenRef.current = open;
     return cancelDeferredFocus;
-  }, [onAfterCloseAutoFocus, onBeforeCloseAutoFocus, open]);
+  }, [onAfterCloseAutoFocus, onBeforeCloseAutoFocus, open, restoreFocus]);
 }
 
 type PersistentDrawerDrag = {
@@ -670,6 +702,7 @@ export function PersistentResponsiveDrawerShell({
   children,
 }: PersistentResponsiveDrawerShellProps) {
   const compactViewport = useIsCompactViewport();
+  const durationMs = usePrefersReducedMotion() ? 0 : motionDurationMs;
   const centered = desktopCentered && !compactViewport;
   const panelRef = React.useRef<HTMLDivElement>(null);
   const backdropRef = React.useRef<HTMLDivElement>(null);
@@ -678,8 +711,8 @@ export function PersistentResponsiveDrawerShell({
   const settledStateRef = React.useRef<boolean | null>(null);
   const labelId = React.useId();
   const portalScopeProps = usePortalScopeProps();
-  const transition = `transform ${motionDurationMs}ms ${PERSISTENT_DRAWER_EASING}`;
-  const backdropTransition = `opacity ${motionDurationMs}ms ${PERSISTENT_DRAWER_EASING}`;
+  const transition = `transform ${durationMs}ms ${PERSISTENT_DRAWER_EASING}`;
+  const backdropTransition = `opacity ${durationMs}ms ${PERSISTENT_DRAWER_EASING}`;
   const onOpenChangeRef = React.useRef(onOpenChange);
   React.useLayoutEffect(() => {
     onOpenChangeRef.current = onOpenChange;
@@ -736,10 +769,10 @@ export function PersistentResponsiveDrawerShell({
     settledStateRef.current = null;
     const timeout = window.setTimeout(
       () => reportSettled(open),
-      motionDurationMs + 50,
+      durationMs + 50,
     );
     return () => window.clearTimeout(timeout);
-  }, [motionDurationMs, open, reportSettled]);
+  }, [durationMs, open, reportSettled]);
 
   const setDragPosition = React.useCallback(
     (offsetY: number, height: number, animate: boolean) => {

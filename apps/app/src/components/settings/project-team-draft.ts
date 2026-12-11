@@ -1,11 +1,14 @@
 import {
   agentTeamDefinitionSchema,
-  getAgentTeamExecutionMode,
+  agentTeamGraphExecutionSchema,
+  agentTeamControllerGraphExecutionSchema,
+  isAgentTeamGraphDefinition,
   permissionModeRank,
   type AgentTeamDefinition,
   type AgentTeamRole,
 } from "@bb/domain";
 import type { TeamRoleRoutingChange } from "./ProjectTeamRoleRouting";
+import type { TeamGraphExecution } from "./project-team-graph-draft";
 export type RolePolicyDraft = {
   enabled: boolean;
   allowedRoleIds: string[];
@@ -29,6 +32,7 @@ export type TeamLimitsDraft = {
   maxConcurrentExecutions: string;
 };
 export type ProjectTeamDraft = {
+  execution: TeamGraphExecution | null;
   name: string;
   rules: string;
   roleOrder: string[];
@@ -63,12 +67,11 @@ const policyDraft = (role: AgentTeamRole): RolePolicyDraft => ({
   maxChildren: String(role.delegation.maxChildren),
   maxConcurrentChildren: String(role.delegation.maxConcurrentChildren),
 });
-export const isProjectTeamPolicyEditable = (team: AgentTeamDefinition) =>
-  getAgentTeamExecutionMode(team) === "manual-v0" && team.edges.length === 0;
 export function createProjectTeamDraft(
   team: AgentTeamDefinition,
 ): ProjectTeamDraft {
   return {
+    execution: isAgentTeamGraphDefinition(team) ? team.execution : null,
     name: team.name,
     rules: team.instructions.rules,
     roleOrder: team.roles.map((role) => role.id),
@@ -107,7 +110,7 @@ export function addProjectTeamWorker(
   id: string,
 ): ProjectTeamDraft {
   if (
-    !isProjectTeamPolicyEditable(team) ||
+    "workspacePolicy" in team ||
     draft.roleOrder.length >= 64 ||
     draft.roles[id] ||
     !id.trim() ||
@@ -147,7 +150,6 @@ export function getProjectTeamRemovalBlockers(
   const role = draft.roles[id];
   if (!role) return ["missing"];
   if (role.kind !== "worker" || id === team.entryRoleId) return ["chief"];
-  if (!isProjectTeamPolicyEditable(team)) return ["graph"];
   const references = draft.roleOrder
     .filter(
       (otherId) =>
@@ -155,6 +157,15 @@ export function getProjectTeamRemovalBlockers(
         draft.roles[otherId]?.delegation.allowedRoleIds.includes(id),
     )
     .map((otherId) => draft.roles[otherId]!.name || otherId);
+  for (const edge of team.edges) {
+    if (edge.fromRoleId !== id && edge.toRoleId !== id) continue;
+    const from = draft.roles[edge.fromRoleId]?.name || edge.fromRoleId;
+    const to = draft.roles[edge.toRoleId]?.name || edge.toRoleId;
+    references.push(from + " → " + to);
+  }
+  if (draft.execution?.graph.nodes.some((node) => node.roleId === id))
+    references.push("graph nodes");
+  if ("workspacePolicy" in team) references.push("workspace policy");
   if (
     role.delegation.enabled ||
     role.delegation.allowedRoleIds.length ||
@@ -226,21 +237,51 @@ export function getProjectTeamDraftIssues(
   if (tasks !== null && concurrency !== null && concurrency > tasks)
     issues.push({ code: "concurrency" });
   if (
-    !isProjectTeamPolicyEditable(team) &&
-    (JSON.stringify(draft.roleOrder) !==
-      JSON.stringify(team.roles.map((role) => role.id)) ||
-      JSON.stringify(draft.limits) !==
-        JSON.stringify(createProjectTeamDraft(team).limits) ||
-      roles.some(
-        (role) =>
-          !role.baseline ||
-          role.name !== role.baseline.name ||
-          role.kind !== role.baseline.kind ||
-          JSON.stringify(role.delegation) !==
-            JSON.stringify(policyDraft(role.baseline)),
-      ))
+    team.edges.some(
+      (edge) =>
+        !draft.roleOrder.includes(edge.fromRoleId) ||
+        !draft.roleOrder.includes(edge.toRoleId),
+    )
   )
     issues.push({ code: "graph" });
+  if (draft.execution !== null) {
+    if (
+      draft.execution.graph.version === 2 &&
+      draft.execution.graph.nodes.some((node) =>
+        node.kind === "controller"
+          ? node.roleId !== team.entryRoleId
+          : draft.roles[node.roleId]?.kind !== "worker",
+      )
+    )
+      issues.push({ code: "chief" });
+    const parsed = (
+      draft.execution.graph.version === 1
+        ? agentTeamGraphExecutionSchema
+        : agentTeamControllerGraphExecutionSchema
+    ).safeParse(draft.execution);
+    if (!parsed.success)
+      for (const issue of parsed.error.issues)
+        issues.push({
+          code: "schema",
+          detail: issue.path.join(".") + ": " + issue.message,
+        });
+    if (draft.execution.graph.nodes.some((node) => !draft.roles[node.roleId]))
+      issues.push({
+        code: "schema",
+        detail: "Graph nodes must reference existing roles.",
+      });
+    if (
+      (tasks !== null && tasks < 2) ||
+      (depth !== null && depth < 1) ||
+      (concurrency !== null &&
+        draft.execution.graph.limits.maxConcurrentStages > concurrency)
+    )
+      issues.push({
+        code: "schema",
+        detail:
+          "Graph needs at least 2 tasks, depth 1 and stage concurrency within the team limit.",
+      });
+  }
   for (const role of roles) {
     const roleName = role.name
       ? `${role.name}${roles.filter((other) => other.name === role.name).length > 1 ? ` · ${role.id}` : ""}`
@@ -382,10 +423,10 @@ export function projectTeamDraftIssueMessage(
       ? "Инструкции роли превышают общий лимит 32768 символов UTF-16."
       : "Role instructions exceed the combined 32768 UTF-16 limit.",
     graph: ru
-      ? "Состав, имена ролей и политики графового черновика здесь не меняются."
-      : "Role structure, names and policies of graph drafts cannot be changed here.",
+      ? "Сначала удалите стрелки, связанные с этой ролью."
+      : "Remove the arrows connected to this role first.",
     schema: ru
-      ? "Определение команды не прошло проверку. Проверьте настройки."
+      ? `Определение команды не прошло проверку: ${issue.detail ?? "Проверьте настройки."}`
       : `The team definition is invalid: ${issue.detail ?? "Review the settings."}`,
   };
   return prefix + messages[issue.code];
@@ -435,8 +476,13 @@ export function buildProjectTeamDefinition(
       },
     };
   });
-  const result = agentTeamDefinitionSchema.safeParse({
+  const { execution: _previousExecution, ...baseline } = {
     ...team,
+    execution: draft.execution,
+  };
+  const result = agentTeamDefinitionSchema.safeParse({
+    ...baseline,
+    ...(draft.execution === null ? {} : { execution: draft.execution }),
     name: draft.name.trim(),
     revision: team.revision + 1,
     instructions: {

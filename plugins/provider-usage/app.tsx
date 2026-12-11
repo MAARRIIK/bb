@@ -1,3 +1,5 @@
+import { UsageLocale } from "./usage-locale.js";
+import { experimental_useInterfaceLanguage } from "@get-bb/plugin-sdk/app";
 import {
   useCallback,
   useEffect,
@@ -493,7 +495,11 @@ function AccountUsage({
         <UsageMeasurementDetails account={account} unavailable={unavailable} />
       </div>
       {account.quotaObservation ? (
-        <UsageObservationWindows account={account} compact />
+        <UsageObservationWindows
+          unavailable={unavailable}
+          account={account}
+          compact
+        />
       ) : message !== null ? (
         <p className="col-span-full text-2xs text-subtle-foreground">
           {message}
@@ -1044,6 +1050,7 @@ export function ProviderUsageStatusContent({
 }
 
 function ProviderUsageStatus(props: ExperimentalSidebarFooterDisclosureProps) {
+  const language = experimental_useInterfaceLanguage();
   const pluginId = experimental_usePluginId();
   const snapshot = useSyncExternalStore(
     subscribeStore,
@@ -1059,13 +1066,15 @@ function ProviderUsageStatus(props: ExperimentalSidebarFooterDisclosureProps) {
     [sidebarThreads.threads, threadId],
   );
   return (
-    <ProviderUsageStatusContent
-      {...props}
-      pluginId={pluginId}
-      snapshot={snapshot}
-      threadMachineId={threadMachineId}
-      machineSelectionStorageKey={`bb.${pluginId}.selected-machine.v1`}
-    />
+    <UsageLocale language={language}>
+      <ProviderUsageStatusContent
+        {...props}
+        pluginId={pluginId}
+        snapshot={snapshot}
+        threadMachineId={threadMachineId}
+        machineSelectionStorageKey={`bb.${pluginId}.selected-machine.v1`}
+      />
+    </UsageLocale>
   );
 }
 

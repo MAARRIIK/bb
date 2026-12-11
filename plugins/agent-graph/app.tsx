@@ -14,7 +14,7 @@ import {
   useBbNavigate,
   useRealtime,
   useRpc,
-  type ExperimentalPluginFixedTabReference,
+  type ExperimentalTabTargetReference,
 } from "@get-bb/plugin-sdk/app";
 import type { Graph, rpcContract } from "./server";
 import { AgentGraphView } from "./graph";
@@ -25,7 +25,6 @@ import {
   type GraphChangedPayload,
 } from "./shared";
 import { Button } from "@/components/ui/button";
-import { Icon } from "@/components/ui/icon";
 
 const PANEL_ACTION_ID = "thread-graph";
 const SCOPE_KEY = "agent-graph:panel-scope";
@@ -33,8 +32,8 @@ const BESIDE_KEY = "agent-graph:beside-thread";
 
 type BesideTarget = { threadId: string };
 /** The graph page's right-panel tab that hosts a thread's chat. */
-const THREAD_TAB: ExperimentalPluginFixedTabReference<BesideTarget> = {
-  panelId: "graph",
+const THREAD_TAB: ExperimentalTabTargetReference<BesideTarget> = {
+  context: { kind: "nav-panel", panelId: "graph" }, availability: "fixed",
   id: "thread",
   experimental_target: {
     validate: (value): value is BesideTarget =>
@@ -139,8 +138,7 @@ function OverviewPage() {
         onOpenThread={(threadId) => navigate.toThread(threadId)}
         onOpenBeside={(threadId) => {
           writeStorage(BESIDE_KEY, threadId);
-          panel.openFixedTab({
-            surface: { kind: "current" },
+          panel.openTab({
             tab: THREAD_TAB,
             target: { threadId },
           });
@@ -224,7 +222,7 @@ function BesideThreadTab() {
       <ThreadPicker
         onPick={(id) => {
           writeStorage(BESIDE_KEY, id);
-          panel.openFixedTab({ surface: { kind: "current" }, tab: THREAD_TAB, target: { threadId: id } });
+          panel.openTab({ tab: THREAD_TAB, target: { threadId: id } });
         }}
       />
     );
@@ -290,23 +288,6 @@ function ThreadGraphPanel({ threadId, params }: { threadId: string; params: unkn
   );
 }
 
-function ThreadHeaderButton() {
-  const navigate = useBbNavigate();
-  return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className="size-7"
-      aria-label="Open agent graph"
-      onClick={() => {
-        navigate.openThreadPanel({ actionId: PANEL_ACTION_ID, title: "Agent graph" });
-      }}
-    >
-      <Icon name="Workflow" className="size-4" />
-    </Button>
-  );
-}
-
 export default definePluginApp((app) => {
   app.slots.navPanel({
     id: "graph",
@@ -314,29 +295,21 @@ export default definePluginApp((app) => {
     icon: "Workflow",
     path: "graph",
     component: OverviewPage,
-    fixedTabs: [
-      {
-        ...THREAD_TAB,
-        title: "Thread",
-        icon: "MessageSquare",
-        layout: "flush",
-        component: BesideThreadTab,
-      },
-    ],
   });
-  app.slots.threadPanelAction({
+  app.slots.experimental_tab({
+    context: { kind: "thread" }, availability: "action",
     id: PANEL_ACTION_ID,
     title: "Agent graph",
     icon: "Workflow",
     layout: "flush",
     component: ThreadGraphPanel,
-    run: ({ openPanel }) => {
-      openPanel({ title: "Agent graph" });
-    },
+    run: ({ panel }) => { panel.openTab({ tab: { id: PANEL_ACTION_ID, context: { kind: "thread" }, availability: "action" }, title: "Agent graph" }); },
   });
-  app.slots.experimental_threadHeaderAction({
-    id: "graph-button",
-    title: "Agent graph",
-    component: ThreadHeaderButton,
+  app.slots.experimental_tab({
+    ...THREAD_TAB, title: "Thread", icon: "MessageSquare", layout: "flush", component: BesideThreadTab,
+  });
+  app.slots.experimental_threadAction({
+    id: "graph-button", title: "Agent graph", icon: "Workflow", placement: "header", group: "view",
+    item: ({ panel }) => ({ label: "Agent graph", icon: "Workflow", run: () => { panel.openTab({ tab: { id: PANEL_ACTION_ID, context: { kind: "thread" }, availability: "action" }, title: "Agent graph" }); } }),
   });
 });

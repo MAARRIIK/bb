@@ -303,7 +303,7 @@
   }
 
   @container promptbox (max-width: 30rem) {
-    [data-composer-box] [data-promptbox-full-label],
+    [data-composer-box] [data-promptbox-full-label]:not([data-task-context] *),
     [data-composer-box] [data-promptbox-hide-compact] {
       display: none !important;
     }
@@ -323,7 +323,8 @@
   }
 
   @container promptbox-shell (max-width: 34rem) {
-    [data-promptbox-shell] [data-promptbox-full-label],
+    [data-promptbox-shell]
+      [data-promptbox-full-label]:not([data-task-context] *),
     [data-promptbox-shell] [data-promptbox-hide-compact] {
       display: none !important;
     }

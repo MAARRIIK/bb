@@ -465,6 +465,24 @@ export function buildProjectThreadGroups(
   );
 }
 
+export function buildWorkspaceThreadItems(
+  threads: readonly SidebarThread[],
+  compareThreads: ThreadComparator,
+  limit: number,
+  selectedThreadId?: string,
+): ProjectThreadItem[] {
+  const available = buildProjectThreadGroups(threads, compareThreads, false);
+  const recent = available.slice(0, Math.max(0, limit));
+  const selected = available.find((item) =>
+    getProjectThreadItemDescendants([item]).some(
+      (thread) => thread.id === selectedThreadId,
+    ),
+  );
+  if (selected && limit > 0 && !recent.includes(selected))
+    recent.splice(recent.length - 1, 1, selected);
+  return recent;
+}
+
 function buildThreadTreeItems(
   allThreads: readonly SidebarThread[],
   compareThreads: ThreadComparator,

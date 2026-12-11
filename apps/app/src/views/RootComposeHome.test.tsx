@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useContext, useLayoutEffect, useRef } from "react";
 import { RootComposeHome } from "./RootComposeHome";
 import { ComposerMaxHeightContext } from "@/components/promptbox/composer-max-height";
+import { TaskContextTarget } from "@/components/promptbox/task-context-target";
+import { createPortal } from "react-dom";
 import { registerPaneComposerFocus } from "@/lib/pane-composer-focus";
 
 afterEach(() => {
@@ -28,6 +30,17 @@ function ComposerRootProbe() {
   );
 }
 
+function ContextComposerProbe() {
+  const target = useContext(TaskContextTarget);
+  const context = <button type="button">Choose project</button>;
+  return (
+    <>
+      <input aria-label="Draft" defaultValue="" />
+      {target ? createPortal(context, target) : context}
+    </>
+  );
+}
+
 function renderCompactHome() {
   return render(
     <RootComposeHome
@@ -40,6 +53,39 @@ function renderCompactHome() {
 }
 
 describe("RootComposeHome", () => {
+  it("moves tall task context into the compact scroller while preserving the mounted draft", () => {
+    const home = (isCompact: boolean) => (
+      <RootComposeHome
+        isCompact={isCompact}
+        composer={<ContextComposerProbe />}
+        compactScrollContent={<div />}
+        homepageSections={null}
+      />
+    );
+    const view = render(home(false));
+    const draft = screen.getByRole("textbox", { name: "Draft" });
+    fireEvent.change(draft, { target: { value: "Unsaved task" } });
+    view.rerender(home(true));
+    expect(screen.getByRole("textbox", { name: "Draft" })).toBe(draft);
+    expect((draft as HTMLInputElement).value).toBe("Unsaved task");
+    expect(
+      screen
+        .getByTestId("root-compose-compact-scroll-viewport")
+        .contains(screen.getByRole("button", { name: "Choose project" })),
+    ).toBe(true);
+    expect(
+      screen
+        .getByTestId("root-compose-compact-composer")
+        .contains(screen.getByRole("button", { name: "Choose project" })),
+    ).toBe(false);
+    view.rerender(home(false));
+    expect(screen.getByRole("textbox", { name: "Draft" })).toBe(draft);
+    expect(
+      screen
+        .getByTestId("root-compose-compact-composer")
+        .contains(screen.getByRole("button", { name: "Choose project" })),
+    ).toBe(true);
+  });
   it("keeps the composer above a scroll viewport that runs behind it", () => {
     renderCompactHome();
 

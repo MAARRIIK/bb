@@ -2,6 +2,7 @@ import { assertThreadIsNotAgentTeamGraphControl } from "./agent-team-thread-owne
 import { eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { requireAgentTeamWorkspace } from "@bb/db";
 import {
   AgentTeamStateError,
   afterCommit,
@@ -12,6 +13,8 @@ import {
   getAgentTeamGraphScope,
   getAgentTeamControllerReworkSourceResult,
   getAgentTeamControllerStageSourceContext,
+  getAgentTeamControllerFinalSourceContext,
+  listAgentTeamControllerFinalSourceResults,
   listAgentTeamControllerStageSourceResults,
   getAgentTeamExecutionByTask,
   getThread,
@@ -196,7 +199,7 @@ async function delegateOperation(
         task,
         role,
         existing,
-        environmentId: parent.environmentId,
+        environmentId: requireAgentTeamWorkspace(tx, caller.context.request, role.id).environmentId,
       };
     },
     { behavior: "immediate" },
@@ -236,8 +239,7 @@ async function delegateOperation(
             const current = requireSameCaller(tx, callerArgs, prepared.caller);
             if (
               current.input.yieldRequestedAt !== null ||
-              getThread(tx, current.context.execution.threadId)
-                ?.environmentId !== environmentId
+              requireAgentTeamWorkspace(tx, current.context.request, prepared.role.id).environmentId !== environmentId
             )
               throw new AgentTeamStateError(
                 "stopped",
@@ -334,25 +336,26 @@ function verifyOperation(
       "conflict",
       "Managed verification compiler scope is unavailable",
     );
-  const cyclesReview =
+  const businessOutcomeReview =
     disposition?.kind === "controller-review" &&
-    scope?.compilerVersion === "controller-sequential-cycles-v1";
+    (scope?.compilerVersion === "controller-sequential-cycles-v1" ||
+      scope?.compilerVersion === "controller-fanout-v1" || scope?.compilerVersion === "controller-regions-v1");
   const suppliedOutcome =
     typeof rawInput === "object" &&
     rawInput !== null &&
     Object.hasOwn(rawInput, "outcome");
-  if (!cyclesReview && suppliedOutcome)
+  if (!businessOutcomeReview && suppliedOutcome)
     throw new AgentTeamStateError(
       "invalid",
-      "outcome is forbidden outside an accepted cycles controller review",
+      "outcome is forbidden outside an accepted business-outcome controller review",
     );
-  const input = cyclesReview
+  const input = businessOutcomeReview
     ? agentTeamCyclesVerifyInputSchema.parse(rawInput)
     : agentTeamVerifyInputSchema.parse(rawInput);
-  if (cyclesReview && input.verdict === "accepted" && !suppliedOutcome)
+  if (businessOutcomeReview && input.verdict === "accepted" && !suppliedOutcome)
     throw new AgentTeamStateError(
       "invalid",
-      "Accepted cycles verification requires its own explicit outcome field",
+      "Accepted business-outcome verification requires its own explicit outcome field",
     );
   if (
     disposition?.kind === "controller-bootstrap" ||
@@ -382,6 +385,9 @@ function verifyOperation(
         requestAgentTeamGraphMaterialization(deps);
       dispatchAgentTeamContinuations(deps, verified.wakeThreadIds);
     });
+    const fanoutDisposition =
+      "fanoutDisposition" in verified ? verified.fanoutDisposition : null;
+    const regionDisposition = "regionDisposition" in verified ? verified.regionDisposition : null;
     const acceptedOutcomeDisposition = verified.acceptedOutcomeDisposition;
     const reworkDisposition = verified.reworkDisposition;
     const diagnostic =
@@ -410,12 +416,20 @@ function verifyOperation(
               };
     return {
       reworkDisposition,
-      ...(cyclesReview
+      ...(businessOutcomeReview
         ? {
-            businessOutcome: acceptedOutcomeDisposition?.trigger ?? null,
+            businessOutcome:
+              fanoutDisposition?.verdict === "accepted"
+                ? fanoutDisposition.trigger
+                : regionDisposition?.outcome !== undefined && regionDisposition.outcome !== "rework"
+                  ? regionDisposition.outcome : acceptedOutcomeDisposition?.trigger ?? null,
             acceptedOutcomeDisposition,
           }
         : {}),
+      ...(scope?.compilerVersion === "controller-fanout-v1"
+        ? { fanoutDisposition }
+        : {}),
+      ...(scope?.compilerVersion === "controller-regions-v1" ? { regionDisposition } : {}),
       diagnostic,
       operation: "verify" as const,
       taskId: verified.result.taskId,
@@ -467,14 +481,19 @@ function resultsOperation(
     tx,
     caller.input.id,
   );
+  const finalSourceContext = getAgentTeamControllerFinalSourceContext(
+    tx,
+    caller.input.id,
+  );
   if (
     caller.input.kind !== "child-results" &&
     reworkSource === null &&
-    stageSourceContext === null
+    stageSourceContext === null &&
+    finalSourceContext === null
   )
     throw new AgentTeamStateError(
       "invalid",
-      "Reports require the current child-results continuation or its exact admitted rework predecessor",
+      "Reports require the current child-results continuation or its exact admitted stage, rework or final source",
     );
   if (
     (input.afterResultId !== undefined &&
@@ -482,7 +501,8 @@ function resultsOperation(
       reworkSource?.result.id !== input.afterResultId &&
       !stageSourceContext?.ancestry.some(
         (entry) => entry.resultId === input.afterResultId,
-      )) ||
+      ) &&
+      !finalSourceContext?.sourceResultIds.includes(input.afterResultId)) ||
     (input.afterCancellationId !== undefined &&
       !caller.input.cancellationIds.includes(input.afterCancellationId))
   )
@@ -494,6 +514,16 @@ function resultsOperation(
     stageSourceContext === null
       ? []
       : listAgentTeamControllerStageSourceResults(tx, {
+          inputId: caller.input.id,
+          limit: input.limit + 1,
+          ...(input.afterResultId === undefined
+            ? {}
+            : { afterResultId: input.afterResultId }),
+        });
+  const finalSourceResults =
+    finalSourceContext === null
+      ? []
+      : listAgentTeamControllerFinalSourceResults(tx, {
           inputId: caller.input.id,
           limit: input.limit + 1,
           ...(input.afterResultId === undefined
@@ -512,6 +542,7 @@ function resultsOperation(
       [
         ...ownedResults,
         ...stageSourceResults,
+        ...finalSourceResults,
         ...(reworkSource !== null &&
         (input.afterResultId === undefined ||
           reworkSource.result.id > input.afterResultId)
@@ -532,6 +563,7 @@ function resultsOperation(
     inputId: caller.input.id,
     results: results.slice(0, input.limit),
     ...(stageSourceContext === null ? {} : { stageSourceContext }),
+    ...(finalSourceContext === null ? {} : { finalSourceContext }),
     reworkContext:
       reworkSource === null
         ? null
@@ -544,6 +576,7 @@ function resultsOperation(
       ...caller.input.resultIds,
       ...(reworkSource === null ? [] : [reworkSource.result.id]),
       ...(stageSourceContext?.ancestry.map((entry) => entry.resultId) ?? []),
+      ...(finalSourceContext?.sourceResultIds ?? []),
     ]).size,
     totalCancellations: caller.input.cancellationIds.length,
     nextResultId:

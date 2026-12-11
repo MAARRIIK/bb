@@ -12,6 +12,7 @@ import { listEvents } from "@bb/db/testing";
 import { threadEventSchema, threadScope, type ThreadEvent } from "@bb/domain";
 import {
   groupHostDaemonEvents,
+  HOST_DAEMON_PROTOCOL_VERSION,
   hostDaemonEventBatchRequestSchema,
   hostDaemonEventBatchResponseSchema,
   type HostDaemonEventEnvelope,
@@ -219,10 +220,10 @@ describe("agent team daemon event ingress", () => {
       },
     );
   }
-  it("keeps protocol 289 native event batches and provider identities compatible", async () => {
+  it("keeps current protocol native event batches and provider identities compatible", async () => {
     await withTestHarness(async (harness) => {
       const context = fixture(harness);
-      expect(context.session.protocolVersion).toBe(289);
+      expect(context.session.protocolVersion).toBe(HOST_DAEMON_PROTOCOL_VERSION);
       const threadId = context.nativeThread.id;
       const entries = [
         createTestDaemonEventEnvelope({

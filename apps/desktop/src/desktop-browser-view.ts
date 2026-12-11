@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import type { WebProfileRef } from "@bb/domain";
+import { disableWebProfilePasswordAutofill } from "./web-connection-profiles.js";
 import { buildDesktopContextMenuTemplate } from "./desktop-context-menu.js";
 import { captureDesktopBrowserPage } from "./desktop-browser-capture.js";
 import { setDesktopBrowserServerActive } from "./desktop-browser-throttling.js";
@@ -174,6 +176,7 @@ const POINTER_PRESS_INPUT_TYPES: ReadonlySet<InputEvent["type"]> = new Set([
 type PointerFocusListener = (event: ElectronEvent, input: InputEvent) => void;
 
 export interface DesktopBrowserNativeTab extends BbDesktopBrowserState {
+  webProfile?: WebProfileRef;
   threadId: string;
   generation: string;
   presentation: "hidden" | "reveal";
@@ -191,6 +194,7 @@ interface NativeTabRef extends NativeTabScope {
 }
 
 interface BrowserViewEntry {
+  webProfile: WebProfileRef | null;
   registry: Map<string, BrowserViewEntry>;
   webContents: WebContents;
   view: WebContentsView;
@@ -218,6 +222,7 @@ interface BrowserViewEntry {
 }
 
 interface ColdBrowserTab {
+  webProfile: WebProfileRef | null;
   hostWindow: DesktopBrowserHostWindow;
   threadId: string;
   generation: string;
@@ -272,6 +277,7 @@ interface DispatchDesktopBrowserAppCommandArgs {
 }
 
 export interface CreateDesktopBrowserViewManagerArgs {
+  resolveWebProfilePartition?: (ref:WebProfileRef)=>string;
   dispatchAppCommand: (args: DispatchDesktopBrowserAppCommandArgs) => void;
   focusHostWebContents: (hostWebContentsId: number) => void;
   pagePreloadPath: string | null;
@@ -293,6 +299,7 @@ interface HostScopedTabArgs {
 }
 
 interface CreateEntryArgs {
+  webProfile?: WebProfileRef;
   desiredBounds: BbDesktopBrowserViewBounds;
   hostWindow: DesktopBrowserHostWindow;
   tabId: string;
@@ -311,8 +318,10 @@ interface SetEntryDesiredBoundsArgs {
 }
 
 export interface DesktopBrowserViewManager {
+  closeWebProfileTabs(ref:Pick<WebProfileRef,"profileId"|"storageGeneration">):Promise<void>;
   setServerOrigin(serverOrigin: string): void;
   createTab(args: {
+    webProfile?: WebProfileRef | null;
     hostWindow: DesktopBrowserHostWindow;
     tabId: string;
     threadId: string;
@@ -501,6 +510,10 @@ export function createDesktopBrowserViewManager(
 ): DesktopBrowserViewManager {
   const partition = args.partition ?? BB_BROWSER_PARTITION;
   const pagePreloadPath = args.pagePreloadPath;
+  const resolvePrivatePartition = (ref:WebProfileRef) => {
+    if(!args.resolveWebProfilePartition)throw new Error("Private WEB profiles are unavailable in this desktop");
+    return args.resolveWebProfilePartition(ref);
+  };
   let entries = new Map<string, BrowserViewEntry>();
   const serverEntries = new Map<string, Map<string, BrowserViewEntry>>();
   const faviconCaches = new WeakMap<
@@ -512,7 +525,7 @@ export function createDesktopBrowserViewManager(
   const automationTabListeners = new Set<() => void>();
   const popupWindows = new Set<BrowserWindow>();
   const resizingHostIds = new Set<number>();
-  let hardenedSession: Session | null = null;
+  const hardenedSessions = new Map<string,Session>();
   const automationControlled = new WeakSet<WebContents>();
   const leasedPages = new WeakSet<WebContents>();
   const downloadingPages = new WeakMap<WebContents, number>();
@@ -589,6 +602,7 @@ export function createDesktopBrowserViewManager(
   function evictEntry(key: string, entry: BrowserViewEntry): void {
     const tabId = key.slice(key.indexOf(":") + 1);
     coldTabsFor(entry.registry).set(key, {
+      webProfile: entry.webProfile,
       hostWindow: entry.hostWindow,
       threadId: entry.threadId,
       generation: entry.generation,
@@ -635,6 +649,7 @@ export function createDesktopBrowserViewManager(
       tabId: cold.state.tabId,
       threadId: cold.threadId,
       backgroundThrottling: !cold.agentOwned,
+      ...(cold.webProfile ? {webProfile:cold.webProfile} : {}),
     });
     entry.agentOwned = cold.agentOwned;
     entry.generation = cold.generation;
@@ -811,11 +826,10 @@ export function createDesktopBrowserViewManager(
       });
   }
 
-  function ensureHardenedSession(): Session {
-    if (hardenedSession !== null) {
-      return hardenedSession;
-    }
-    const browserSession = session.fromPartition(partition);
+  function ensureHardenedSession(partitionName=partition): Session {
+    const hardenedSession = hardenedSessions.get(partitionName);
+    if (hardenedSession !== undefined) return hardenedSession;
+    const browserSession = session.fromPartition(partitionName);
     browserSession.on("will-download", (_event, item, contents) => {
       downloadingPages.set(contents, (downloadingPages.get(contents) ?? 0) + 1);
       item.once("done", () => {
@@ -885,7 +899,7 @@ export function createDesktopBrowserViewManager(
             microphoneOrigin(requestingOrigin) &&
           microphoneGrants.get(wc) === microphoneOrigin(requestingOrigin)),
     );
-    hardenedSession = browserSession;
+    hardenedSessions.set(partitionName,browserSession);
     return browserSession;
   }
 
@@ -904,9 +918,9 @@ export function createDesktopBrowserViewManager(
     );
   }
 
-  function hardenedWebPreferences(): WebPreferences {
+  function hardenedWebPreferences(partitionName=partition): WebPreferences {
     return {
-      partition,
+      partition:partitionName,
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -932,7 +946,7 @@ export function createDesktopBrowserViewManager(
       show: true,
       transparent: false,
       webContents: options.webContents,
-      webPreferences: hardenedWebPreferences(),
+      webPreferences: hardenedWebPreferences(entry.webProfile ? resolvePrivatePartition(entry.webProfile) : partition),
       width: clampPopupDimension(
         options.width,
         POPUP_DEFAULT_WIDTH,
@@ -948,6 +962,7 @@ export function createDesktopBrowserViewManager(
       entry.popupWindows.delete(popupWindow);
     });
     const popupContents = popupWindow.webContents;
+    if(entry.webProfile)disableWebProfilePasswordAutofill(popupContents);
     const updatePopupTitle = (currentUrl: string | null): void => {
       if (!popupWindow.isDestroyed()) {
         popupWindow.setTitle(popupWindowTitle(currentUrl));
@@ -1281,15 +1296,19 @@ export function createDesktopBrowserViewManager(
   }
 
   function createEntry(args: CreateEntryArgs): BrowserViewEntry {
-    ensureHardenedSession();
+    const profilePartition=args.webProfile ? resolvePrivatePartition(args.webProfile) : partition;
+    const hardened=ensureHardenedSession(profilePartition);
+    if(args.webProfile){hardened.setPermissionRequestHandler((_,__,callback)=>callback(false));hardened.setPermissionCheckHandler(()=>false);}
     const view = new WebContentsView({
       webPreferences: {
-        ...hardenedWebPreferences(),
+        ...hardenedWebPreferences(profilePartition),
         backgroundThrottling: args.backgroundThrottling,
         ...(pagePreloadPath === null ? {} : { preload: pagePreloadPath }),
       },
     });
+    if(args.webProfile)disableWebProfilePasswordAutofill(view.webContents);
     const entry: BrowserViewEntry = {
+      webProfile:args.webProfile??null,
       registry: entries,
       view,
       webContents: view.webContents,
@@ -1404,6 +1423,7 @@ export function createDesktopBrowserViewManager(
   ): DesktopBrowserNativeTab {
     return {
       ...buildBrowserState(tabId, entry),
+      ...(entry.webProfile ? {webProfile:entry.webProfile} : {}),
       threadId: entry.threadId,
       generation: entry.generation,
       presentation: entry.visible ? "reveal" : "hidden",
@@ -1521,6 +1541,19 @@ export function createDesktopBrowserViewManager(
   }
 
   return {
+    async closeWebProfileTabs(ref) {
+      const waits:Promise<void>[]=[];
+      for(const [key,entry]of [...entries]){
+        if(entry.webProfile?.profileId!==ref.profileId||entry.webProfile.storageGeneration!==ref.storageGeneration)continue;
+        for(const contents of [entry.webContents,...[...entry.popupWindows].filter(window=>!window.isDestroyed()).map(window=>window.webContents)])if(!contents.isDestroyed())waits.push(new Promise<void>((resolve,reject)=>{
+          const timer=setTimeout(()=>reject(new Error("Private WEB tab cleanup not confirmed")),5000);
+          contents.once("destroyed",()=>{clearTimeout(timer);resolve();});
+        }));
+        disposeEntry(key,entry);
+      }
+      for(const [key,cold]of [...coldTabsFor(entries)])if(cold.webProfile?.profileId===ref.profileId&&cold.webProfile.storageGeneration===ref.storageGeneration)coldTabsFor(entries).delete(key);
+      notifyAutomationTabs();await Promise.all(waits);
+    },
     setServerOrigin(value) {
       if (serverOrigin === value) return;
       if (serverOrigin === null) {
@@ -1569,6 +1602,7 @@ export function createDesktopBrowserViewManager(
       notifyAutomationTabs();
     },
     createTab(request) {
+      if(request.webProfile&&!request.tabId.startsWith("web-private:"))throw new Error("Private WEB tab ID is required");
       if (!isAllowedBrowserUrl(request.url))
         throw new Error("Unsupported browser URL");
       if (
@@ -1582,6 +1616,7 @@ export function createDesktopBrowserViewManager(
         throw new Error("Native browser tab already exists");
       const entry = createEntry({
         ...request,
+        webProfile:request.webProfile??undefined,
         desiredBounds: { x: 0, y: 0, ...request.viewport },
         backgroundThrottling: false,
       });
@@ -1612,6 +1647,7 @@ export function createDesktopBrowserViewManager(
         ) {
           tabs.push({
             ...cold.state,
+            ...(cold.webProfile ? {webProfile:cold.webProfile} : {}),
             threadId: cold.threadId,
             generation: cold.generation,
             presentation: "hidden",
@@ -1713,6 +1749,9 @@ export function createDesktopBrowserViewManager(
         return;
       }
       const existing = warmEntry(key) ?? null;
+      if(existing===null&&request.tabId.startsWith("web-private:")){
+        send(hostWindow,BB_DESKTOP_BROWSER_STATE_CHANNEL,{tabId:request.tabId,url:"about:blank",title:null,faviconUrl:null,faviconUrls:[],isLoading:false,canGoBack:false,canGoForward:false,errorText:"Private WEB session is unavailable. Reconnect its exact profile explicitly."});return;
+      }
       if (existing === null && request.existingOnly === true) return;
       if (existing !== null && existing.threadId !== request.threadId) {
         return;

@@ -1,3 +1,4 @@
+import type { ExperimentalTeamContext } from "@bb/domain";
 import { experimental_PluginRpcCallError } from "../rpc-contract.js";
 import {
   rpcInvalidationTags,
@@ -292,7 +293,7 @@ export interface FakePluginRegistrations {
     | null;
   /** Provider from contributeInstructions, or null when none registered. */
   instructionProvider:
-    | ((ctx: { threadId: string; projectId: string }) => string | null)
+    | ((ctx: { threadId: string; projectId: string; readonly experimental_teamContext?: ExperimentalTeamContext | null }) => string | null)
     | null;
   threadEventHandlers: Record<PluginThreadEventName, number>;
   /** The handler registered per hook by `bb.experimental_hooks.on`. */
@@ -1023,7 +1024,7 @@ function createFakePluginHostInternal(
     | ((context: PluginAgentConfigurationContext) => PluginAgentConfiguration)
     | null = null;
   let instructionProvider:
-    | ((ctx: { threadId: string; projectId: string }) => string | null)
+    | ((ctx: { threadId: string; projectId: string; readonly experimental_teamContext?: ExperimentalTeamContext | null }) => string | null)
     | null = null;
   function registerProviderDeclaration(
     declaration: PluginProviderDeclaration,

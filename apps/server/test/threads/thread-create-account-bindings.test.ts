@@ -10,12 +10,14 @@ import {
   threadProviderAccountBindings,
   threads,
   upsertProjectExecutionDefaults,
+  updateProviderAccountRegistryInTransaction,
 } from "@bb/db";
 import type {
   AvailableModel,
   ProviderCurrentAccountIdentity,
 } from "@bb/domain";
 import { createThreadFromRequest } from "../../src/services/threads/thread-create.js";
+import { requestBoundProviderModels } from "../../src/services/providers/provider-account-bindings.js";
 import type { ThreadCreateServiceRequestInput } from "../../src/services/threads/thread-create-request.js";
 import { availableModelFixture } from "../helpers/available-models.js";
 import { installFakeEnvironmentProvider } from "../helpers/environment-provider.js";
@@ -146,6 +148,282 @@ function queued(harness: TestAppHarness, threadId: string) {
 }
 
 describe("thread creation with an account binding", () => {
+  it("queues A/B/C snapshots independently on two hosts and refuses cross-host reuse of the same profile ID", async () => {
+    await withTestHarness(async (harness) => {
+      const first = fixture(harness);
+      const second = seedThreadFixture(harness, {
+        thread: { providerId: PROVIDER_ID },
+      });
+      requireBindingBeforeQueue(harness);
+      const contexts = [first, second];
+      const responders = contexts.map((context) =>
+        registerHostRpcResponder(harness, {
+          hostId: context.host.id,
+          sessionId: context.session.id,
+          handle: ({ command }): HostRpcHandlerResult => {
+            if (
+              command.type !== "provider.list_models" ||
+              command.accountBinding == null
+            )
+              throw new Error("Expected exact bound catalog");
+            expect(command.accountBinding.hostId).toBe(context.host.id);
+            expect(command.cwd).toBe(context.environment.path);
+            return {
+              ok: true,
+              result: {
+                accountIdentity: command.accountBinding.identity,
+                models: modelList(
+                  "model-" + command.accountBinding.identity.account.userId,
+                ),
+                selectedOnlyModels: [],
+              },
+            };
+          },
+        }),
+      );
+      const snapshots = contexts.map((context) =>
+        [1, 2, 3].map((n) => {
+          const binding = harness.db.transaction((tx) =>
+            captureProviderAccountBindingInTransaction(tx, {
+              hostId: context.host.id,
+              providerId: PROVIDER_ID,
+              identity: {
+                ...identity,
+                profile: {
+                  kind: "registered",
+                  profileId: `profile_00000000-0000-4000-8000-00000000000${n}`,
+                  fingerprint: String(n).repeat(64),
+                },
+                account: { id: "workspace-" + n, userId: "user-" + n },
+              },
+            }),
+          ).binding;
+          return getProviderAccountBindingSnapshot(harness.db, binding.id, {
+            hostId: context.host.id,
+            providerId: PROVIDER_ID,
+          });
+        }),
+      );
+      expect(
+        new Set(snapshots.flat().map((value) => value.bindingId)).size,
+      ).toBe(6);
+      for (const [index, context] of contexts.entries())
+        for (const snapshot of snapshots[index]!) {
+          const created = await createThreadFromRequest(harness.deps, {
+            ...first.request,
+            projectId: context.project.id,
+            environment: {
+              type: "reuse",
+              environmentId: context.environment.id,
+            },
+            accountBindingId: snapshot.bindingId,
+          });
+          expect(
+            getThreadProviderAccountBinding(harness.db, created.id),
+          ).toEqual(snapshot);
+          expect(queued(harness, created.id)).toMatchObject([
+            {
+              model: "model-" + snapshot.identity.account.userId,
+              providerId: PROVIDER_ID,
+            },
+          ]);
+        }
+      const before = responders.map((rpc) => rpc.requests.length);
+      await expect(
+        createThreadFromRequest(harness.deps, {
+          ...first.request,
+          projectId: second.project.id,
+          environment: { type: "reuse", environmentId: second.environment.id },
+          accountBindingId: snapshots[0]![0]!.bindingId,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        body: { code: "account_binding_unavailable" },
+      });
+      expect(responders.map((rpc) => rpc.requests.length)).toEqual(before);
+      expect(before).toEqual([3, 3]);
+    });
+  });
+  it("uses the root-thread default once and preserves its snapshot when the default changes during catalog admission", async () => {
+    await withTestHarness(async (harness) => {
+      const context = fixture(harness);
+      const b = harness.db.transaction((tx) =>
+        captureProviderAccountBindingInTransaction(tx, {
+          hostId: context.host.id,
+          providerId: PROVIDER_ID,
+          identity: {
+            ...identity,
+            account: { ...identity.account, userId: "second-user" },
+          },
+        }),
+      ).binding;
+      const scope = { hostId: context.host.id, providerId: PROVIDER_ID };
+      harness.db.transaction((tx) =>
+        updateProviderAccountRegistryInTransaction(tx, {
+          ...scope,
+          operation: "default",
+          accountRef: context.snapshot.bindingId,
+        }),
+      );
+      const rpc = registerHostRpcResponder(harness, {
+        hostId: context.host.id,
+        sessionId: context.session.id,
+        handle: ({ command }): HostRpcHandlerResult => {
+          if (
+            command.type !== "provider.list_models" ||
+            command.accountBinding == null
+          )
+            throw new Error("Default must use the exact bound catalog");
+          harness.db.transaction((tx) =>
+            updateProviderAccountRegistryInTransaction(tx, {
+              ...scope,
+              operation: "default",
+              accountRef: b.id,
+            }),
+          );
+          return {
+            ok: true,
+            result: {
+              accountIdentity: command.accountBinding.identity,
+              models: modelList("bound-default"),
+              selectedOnlyModels: [],
+            },
+          };
+        },
+      });
+      const first = await createThreadFromRequest(harness.deps, {
+        ...context.request,
+        accountBindingId: undefined,
+      });
+      expect(getThreadProviderAccountBinding(harness.db, first.id)).toEqual(
+        context.snapshot,
+      );
+      const second = await createThreadFromRequest(harness.deps, {
+        ...context.request,
+        accountBindingId: undefined,
+      });
+      expect(
+        getThreadProviderAccountBinding(harness.db, second.id)?.bindingId,
+      ).toBe(b.id);
+      expect(getThreadProviderAccountBinding(harness.db, first.id)).toEqual(
+        context.snapshot,
+      );
+      expect(rpc.requests).toHaveLength(2);
+      expect(rpc.requests.map((request) => request.command)).toMatchObject([
+        { accountBinding: { bindingId: context.snapshot.bindingId } },
+        { accountBinding: { bindingId: b.id } },
+      ]);
+      harness.db.transaction((tx) =>
+        updateProviderAccountRegistryInTransaction(tx, {
+          ...scope,
+          operation: "remove",
+          accountRef: context.snapshot.bindingId,
+          now: Date.now(),
+        }),
+      );
+      const currentModels = await requestBoundProviderModels(harness.deps, {
+        environmentId: context.environment.id,
+        providerId: PROVIDER_ID,
+        threadId: first.id,
+        bindingId: context.snapshot.bindingId,
+      });
+      expect(currentModels.accountIdentity).toEqual(context.snapshot.identity);
+      expect(getThreadProviderAccountBinding(harness.db, first.id)).toEqual(
+        context.snapshot,
+      );
+      expect(rpc.requests.at(-1)?.command).toMatchObject({
+        accountBinding: context.snapshot,
+      });
+    });
+  });
+
+  it.each(["removed", "unsupported"] as const)(
+    "fails a %s default before catalog fallback and leaves the existing binding intact",
+    async (state) => {
+      await withTestHarness(async (harness) => {
+        const context = fixture(harness, state !== "unsupported");
+        bindSource(harness, context);
+        harness.db.transaction((tx) =>
+          updateProviderAccountRegistryInTransaction(tx, {
+            hostId: context.host.id,
+            providerId: PROVIDER_ID,
+            operation: "default",
+            accountRef: context.snapshot.bindingId,
+          }),
+        );
+        if (state === "removed")
+          harness.db.transaction((tx) =>
+            updateProviderAccountRegistryInTransaction(tx, {
+              hostId: context.host.id,
+              providerId: PROVIDER_ID,
+              operation: "remove",
+              accountRef: context.snapshot.bindingId,
+              now: Date.now(),
+            }),
+          );
+        const rpc = catalogResponder(harness, context);
+        await expect(
+          createThreadFromRequest(harness.deps, {
+            ...context.request,
+            accountBindingId: undefined,
+          }),
+        ).rejects.toMatchObject({
+          status: 409,
+          body: {
+            code:
+              state === "removed"
+                ? "account_binding_unavailable"
+                : "account_binding_unsupported",
+          },
+        });
+        expect(rpc.requests).toEqual([]);
+        expect(
+          getThreadProviderAccountBinding(harness.db, context.thread.id),
+        ).toEqual(context.snapshot);
+      });
+    },
+  );
+
+  it("allows explicit current-account creation to bypass a removed default without changing it", async () => {
+    await withTestHarness(async (harness) => {
+      const context = fixture(harness);
+      const scope = { hostId: context.host.id, providerId: PROVIDER_ID };
+      harness.db.transaction((tx) => {
+        updateProviderAccountRegistryInTransaction(tx, {
+          ...scope,
+          operation: "default",
+          accountRef: context.snapshot.bindingId,
+        });
+        updateProviderAccountRegistryInTransaction(tx, {
+          ...scope,
+          operation: "remove",
+          accountRef: context.snapshot.bindingId,
+          now: Date.now(),
+        });
+      });
+      const store = installCatalogStore(harness, {
+        clock: { now: Date.now() },
+      });
+      await store.remember(harness.deps, {
+        hostId: context.host.id,
+        provider: context.registration.info,
+        cwd: context.environment.path,
+        models: modelList("explicit-current"),
+        selectedOnlyModels: [],
+      });
+      const rpc = catalogResponder(harness, context);
+      const thread = await createThreadFromRequest(harness.deps, {
+        ...context.request,
+        accountBindingId: null,
+      });
+      expect(getThreadProviderAccountBinding(harness.db, thread.id)).toBeNull();
+      expect(queued(harness, thread.id)).toMatchObject([
+        { model: "explicit-current" },
+      ]);
+      expect(rpc.requests).toEqual([]);
+    });
+  });
+
   it("persists the exact snapshot before its first queue and resolves the default from the bound catalog", async () => {
     await withTestHarness(async (harness) => {
       const context = fixture(harness);

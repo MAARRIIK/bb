@@ -257,6 +257,7 @@ import {
   type DesktopBrowserBroker,
 } from "./desktop-browser-broker.js";
 import { createDesktopBrowserBrokerClient } from "./desktop-browser-broker-client.js";
+import { createWebConnectionProfiles,type WebConnectionProfiles } from "./web-connection-profiles.js";
 import {
   bbDesktopBrowserTabRefSchema,
   bbDesktopZoomCommandSchema,
@@ -417,6 +418,7 @@ const logViewerCopyRequestSchema = z
 
 let desktopWindowFactory: DesktopWindowFactory | null = null;
 let desktopBrowserViewManager: DesktopBrowserViewManager | null = null;
+let desktopWebConnectionProfiles:WebConnectionProfiles|null=null;
 let desktopFindViewManager: DesktopFindViewManager | null = null;
 let desktopBrowserBroker: DesktopBrowserBroker | null = null;
 let desktopBrowserBrokerClient: ReturnType<
@@ -3314,6 +3316,7 @@ async function runDesktopApp(): Promise<void> {
   });
   void removeLegacyAutomationPartitions(userDataPath).catch(() => {});
   desktopBrowserViewManager = createDesktopBrowserViewManager({
+    resolveWebProfilePartition(ref){if(!desktopWebConnectionProfiles)throw new Error("Private WEB profiles unavailable");return desktopWebConnectionProfiles.partitionFor(ref);},
     pagePreloadPath: browserPagePreloadPath,
     dispatchAppCommand({ command, hostWebContentsId }) {
       const browserWindow = BrowserWindow.getAllWindows().find(
@@ -3367,7 +3370,9 @@ async function runDesktopApp(): Promise<void> {
       );
     },
   });
+  desktopWebConnectionProfiles=createWebConnectionProfiles({dataDir:userDataPath,closeTabs:async(ref)=>{if(!desktopBrowserViewManager)throw new Error("Native browser unavailable");await desktopBrowserViewManager.closeWebProfileTabs(ref);}});
   desktopBrowserBroker = createDesktopBrowserBroker({
+    webProfiles:desktopWebConnectionProfiles,
     manager: desktopBrowserViewManager,
     product: `Chrome/${process.versions.chrome}`,
     browserImport: browserImportService,

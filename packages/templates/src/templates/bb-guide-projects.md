@@ -31,6 +31,8 @@ local CLI machine fallback (normally the server machine).
 bb project team destination <threadId> Read the effective chat destination
 bb project team list <projectId> Read definitions and current binding
 bb project team show <projectId> <teamId> Read one definition
+bb project team archive <projectId> <teamId> --team-revision <revision>
+                                  Archive an unused team; detach it first
 bb project team save <projectId> --client-file <path>
 JSON request: { definition, expectedRevision }; null creates revision 1.
 Updates require the current expectedRevision and definition.revision + 1.
@@ -47,6 +49,16 @@ AgentTeamDefinition contract, including explicit provider/model/reasoning,
 permissions, accountBindingId, instructions and delegation for each role.
 Save reads only the named file on this CLI machine. Team configuration requires
 owner access; machine credentials cannot read or change it.
+
+Controller graph drafts may include workspacePolicy with version: 1,
+ownership: "exclusive-workspace", and assignments for every role. Each
+assignment names roleId and environment: { type: "origin" } or
+{ type: "reuse", environmentId }; the chief uses origin. Provision a new
+workspace/worktree through the existing environment service before assigning
+its ready ID. The private regions runtime freezes host/cwd/worktree identity
+at acceptance and queues overlapping writers, including ordinary threads.
+It does not create role workspaces during inference or merge worktrees.
+Saving this policy does not enable public graph execution.
 
 bb project show <id> Show project details
 Accepts proj_personal to inspect Personal.
@@ -133,3 +145,15 @@ bb project source delete <projectId> <sourceId>
 
 A live project must retain at least one source; a project pending deletion
 may remove its last source.
+
+bb project team activity <threadId> Read accepted team activity
+--request <id> Select a request belonging to this origin (managed threads stay bound to their own request)
+--limit <count> Page size, 1-100 (default50)
+--cursor <cursor> Continue the opaque cursor returned by the previous page
+The read uses sdk.experimental_agentTeams.activity and reports configured roles separately from task/execution/attempt and actual providerRunId (native turn ID), provider source and dispatchExecutionId. Each item is one managed input; generationCurrent is a generation comparison, not permission to dispatch. Missing native IDs remain null. Native success and an accepted result verdict are separate facts. Diagnostic codes omit prompt/output/failure text and credentials. This read does not enable public graph execution.
+
+Archiving uses the exact current definition revision. It hides the team from future configuration without deleting accepted request snapshots, history or running work. A bound team must be detached explicitly; a stale revision is rejected.
+
+Project settings provide a keyboard form for graph v1/v2 nodes, links, joins and limits, alongside role instructions and execution settings. Saving validates the graph and creates a new revision. For controller graphs, the single controller uses the chief role and stages use worker roles. Public graph execution remains unavailable; graph drafts cannot be attached as a chat destination. Accepted requests keep their original definition.
+
+The Agents page and the thread's Team execution tab use the same activity read. Each row keeps the exact task/execution/input identity; transitions include the edge ID and actual source input/execution when known. The graph comes from the accepted snapshot, with source arrows only for matching visible attempts. Refresh failures retain explicitly stale data, and new generations restart paging. Runtime IDs and verdicts are available under Diagnostics; Open execution opens the corresponding managed thread. The UI shows the latest accepted request and at most 2000 rows; use the CLI for an explicit request or cursor.

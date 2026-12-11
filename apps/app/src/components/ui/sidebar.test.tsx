@@ -338,6 +338,30 @@ describe("desktop collapsed rail", () => {
     expect(body.hasAttribute("inert")).toBe(false);
   });
 
+  it("keeps workspace navigation at the full expanded width while parking its body when collapsed", () => {
+    render(
+      <CompactViewportOverrideProvider isCompactViewport={false}>
+        <SidebarProvider collapsedRailWidth="66px" width="320px" defaultOpen>
+          <Sidebar>
+            <SidebarCollapsibleBody fullWidth data-testid="workspace-body">
+              <button type="button">Workspace row</button>
+            </SidebarCollapsibleBody>
+          </Sidebar>
+          <SidebarTrigger />
+        </SidebarProvider>
+      </CompactViewportOverrideProvider>,
+    );
+    const body = screen.getByTestId("workspace-body");
+    expect(
+      screen.getByRole("button", { name: "Workspace row" }).parentElement?.style
+        .width,
+    ).toBe("100%");
+    fireEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
+    expect(body.hasAttribute("inert")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
+    expect(body.hasAttribute("inert")).toBe(false);
+  });
+
   it("slides fully off canvas when no rail width is configured", () => {
     render(
       <CompactViewportOverrideProvider isCompactViewport={false}>

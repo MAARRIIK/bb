@@ -1,5 +1,7 @@
-import type { AgentTeamDefinition } from "@bb/domain";
+import type { AgentTeamActivity, AgentTeamDefinition } from "@bb/domain";
 import type {
+  ArchiveAgentTeamRequest,
+  ArchiveAgentTeamResponse,
   AgentTeamDestination,
   ProjectAgentTeamsResponse,
   ProjectAgentTeamBinding,
@@ -10,6 +12,16 @@ import { signalRequestArgs, type CreateSdkAreaArgs } from "./common.js";
 
 type ProjectTarget = { projectId: string; signal?: AbortSignal };
 export interface ExperimentalAgentTeamsArea {
+  archive(
+    args: ProjectTarget & { teamId: string } & ArchiveAgentTeamRequest,
+  ): Promise<ArchiveAgentTeamResponse>;
+  activity(args: {
+    threadId: string;
+    requestId?: string;
+    cursor?: string;
+    limit?: number;
+    signal?: AbortSignal;
+  }): Promise<AgentTeamActivity | null>;
   destination(args: {
     threadId: string;
     signal?: AbortSignal;
@@ -28,6 +40,27 @@ export function createAgentTeamsArea({
   transport,
 }: CreateSdkAreaArgs): ExperimentalAgentTeamsArea {
   return {
+    archive({ projectId, teamId, signal, ...json }) {
+      return transport.readJson(
+        transport.api.v1.projects[":id"]["agent-teams"][
+          ":teamId"
+        ].archive.$post(
+          { param: { id: projectId, teamId }, json },
+          ...signalRequestArgs(signal),
+        ),
+      );
+    },
+    activity({ threadId, requestId, cursor, limit, signal }) {
+      return transport.readJson(
+        transport.api.v1.threads[":id"]["team-activity"].$get(
+          {
+            param: { id: threadId },
+            query: { requestId, cursor, limit: limit?.toString() },
+          },
+          ...signalRequestArgs(signal),
+        ),
+      );
+    },
     destination({ threadId, signal }) {
       return transport.readJson(
         transport.api.v1.threads[":id"]["team-destination"].$get(

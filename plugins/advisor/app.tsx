@@ -295,8 +295,8 @@ function useThreadAdvisor<
   initial: PluginRpcResult<Contract[Method]> | null = null,
 ) {
   const rpc = useRpc<Contract>();
-  const [data, setData] = useState(initial);
-  const [error, setError] = useState<string | null>(null);
+  const [data, setData] = useState({threadId,value:initial});
+  const [error, setError] = useState<{threadId:string|null;message:string} | null>(null);
   // On a slow link responses can land out of order. Only the newest request,
   // or an authoritative result handed to `replace` after it, may set state.
   const latest = useRef(0);
@@ -307,21 +307,22 @@ function useThreadAdvisor<
     try {
       setError(null);
       const result = await rpc.call(method, { threadId });
-      if (request === latest.current) setData(result);
+      if (request === latest.current) setData({threadId,value:result});
     } catch (caught) {
       if (request !== latest.current) return;
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError({threadId,message:caught instanceof Error ? caught.message : String(caught)});
     }
   }, [rpc, method, threadId]);
 
   const replace = useCallback((result: PluginRpcResult<Contract[Method]>) => {
     latest.current += 1;
     setError(null);
-    setData(result);
-  }, []);
+    setData({threadId,value:result});
+  }, [threadId]);
 
   useEffect(() => {
     void load();
+    return ()=>{latest.current++;};
   }, [load]);
 
   useRealtime(
@@ -336,7 +337,7 @@ function useThreadAdvisor<
 
   useReloadOnReconnect(load);
 
-  return { data, error, reload: load, replace };
+  return { data:data.threadId===threadId?data.value:null, error:error?.threadId===threadId?error.message:null, reload: load, replace };
 }
 
 function useReloadOnReconnect(load: () => Promise<void>): void {
@@ -672,7 +673,7 @@ function ThreadAdvisorSwitch({ threadId }: { threadId: string }) {
   // Nothing to show until the state is known, from a fetch or this page's last
   // answer: a switch that renders "off" while it loads would misreport a
   // thread the advisor is actually running in.
-  if (state === null) return null;
+  if (state === null) return <span role="status" className="text-xs text-muted-foreground">Advisor status loading…</span>;
 
   const enabled = pending ?? state.enabled;
   const hint = enabled ? "Advisor on" : "Advisor off";
@@ -1488,6 +1489,7 @@ function AdvisorModelSettings() {
         <p role="alert" className="text-sm text-destructive">{error}</p>
       ) : null}
       {refresh}
+      <p className="text-sm text-muted-foreground">Advisor is off by default. Enable it explicitly in the thread composer; managed team threads require their own opt-in. Reviews use the configured model budget. Unavailable, skipped, pending and cancelled reviews are not approvals. Findings and recorded usage remain in the Advisor panel.</p>
       <p className="text-sm text-muted-foreground">
         Each review runs on the primary thread&apos;s machine. Choose an advisor
         model and reasoning level independently for each machine; machines
@@ -1667,8 +1669,8 @@ export default definePluginApp((app) => {
     group: "advisor",
     placement: "header",
     useData: ({ threadIds }) => useThreadBadges(threadIds),
-    item: ({ thread, data, experimental_panel }) =>
-      verdictAction(data[thread.id], experimental_panel),
+    item: ({ thread, data, panel }) =>
+      verdictAction(data[thread.id], panel),
   });
 
   app.composer.customize({

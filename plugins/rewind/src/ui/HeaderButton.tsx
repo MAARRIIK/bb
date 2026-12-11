@@ -1,5 +1,5 @@
 // Thread header control: the checkpoint count; opens the Checkpoints panel.
-import { useBbNavigate, type PluginThreadHeaderActionProps } from "@get-bb/plugin-sdk/app";
+import { experimental_useAppPanel, type ExperimentalThreadHeaderRowProps } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
@@ -7,9 +7,9 @@ import { PANEL_ACTION_ID } from "../constants";
 import { useLoadable, useRewindRpc } from "./data";
 import { plural } from "./labels";
 
-export function HeaderButton({ threadId, isCompactViewport }: PluginThreadHeaderActionProps) {
+export function HeaderButton({ threadId }: ExperimentalThreadHeaderRowProps) {
   const rpc = useRewindRpc();
-  const navigate = useBbNavigate();
+  const panel = experimental_useAppPanel();
   const summary = useLoadable(threadId, () => rpc.call("summary", { threadId }), "summary");
   const count = summary.data?.count ?? null;
   const pending = (summary.data?.pending ?? 0) > 0;
@@ -26,11 +26,11 @@ export function HeaderButton({ threadId, isCompactViewport }: PluginThreadHeader
         className={cn("h-7 gap-1.5 px-2 text-xs", !enabled && "opacity-60")}
         aria-label={label}
         onClick={() => {
-          navigate.openThreadPanel({ actionId: PANEL_ACTION_ID, title: "Checkpoints" });
+          panel.openTab({ tab: { id: PANEL_ACTION_ID, context: { kind: "thread" }, availability: "action" }, title: "Checkpoints" });
         }}
       >
         <Icon name={pending ? "Loading" : "RotateCcw"} className={cn("size-4", pending && "animate-spin")} aria-hidden />
-        {!isCompactViewport && count !== null ? <span className="tabular-nums">{count}</span> : null}
+        {count !== null ? <span className="hidden tabular-nums sm:inline">{count}</span> : null}
       </Button>
     </span>
   );

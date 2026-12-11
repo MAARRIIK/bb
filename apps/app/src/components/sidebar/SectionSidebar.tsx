@@ -101,6 +101,7 @@ export function SectionSidebarLabel({ children }: { children: ReactNode }) {
 }
 
 export function SectionSidebar({
+  embedded = false,
   backTo,
   children,
   headerSlot,
@@ -109,6 +110,7 @@ export function SectionSidebar({
   testIdPrefix,
   title,
 }: {
+  embedded?: boolean;
   backTo: string | null;
   children: ReactNode;
   headerSlot?: ReactNode;
@@ -120,6 +122,18 @@ export function SectionSidebar({
   const { t } = useInterfaceTranslation();
   const isFramed = useIsSidebarFramed();
   const closeOnMobile = useCloseMobileSidebar();
+  if (embedded)
+    return (
+      <div
+        data-testid={`${testIdPrefix}-embedded-navigation`}
+        className="flex min-h-0 flex-1 flex-col gap-3"
+      >
+        <div className="flex shrink-0 items-center">{headerSlot}</div>
+        <nav aria-label={title} className="min-h-0 overflow-y-auto">
+          {children}
+        </nav>
+      </div>
+    );
   return (
     <div
       data-testid={`${testIdPrefix}-sidebar-body`}

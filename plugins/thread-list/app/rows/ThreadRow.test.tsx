@@ -66,6 +66,7 @@ const {
   resetSidebarTitleDoubleClickForTest,
   SidebarProvidersContext,
   ThreadRow,
+  WorkspaceSidebarPresentationContext,
 } = await import("./ThreadRow.js");
 
 const DEFAULT_OPTIONS: ThreadRowOptions = {
@@ -93,6 +94,7 @@ function activity(
 }
 
 interface HarnessProps {
+  workspace?: boolean;
   thread: PluginSidebarThread;
   projects?: PluginSidebarProject[];
   providers?: PluginProvidersState["providers"];
@@ -116,16 +118,19 @@ function ThreadRowHarness({
   isActive = false,
   options = DEFAULT_OPTIONS,
   onRowEvent,
+  workspace = false,
   onCustomizeRowActions,
   onFinishCustomizingRowActions,
 }: HarnessProps) {
   const row = (
-    <ThreadRow
-      thread={thread}
-      crossProjectId={crossProjectId}
-      isActive={isActive}
-      options={options}
-    />
+    <WorkspaceSidebarPresentationContext.Provider value={workspace}>
+      <ThreadRow
+        thread={thread}
+        crossProjectId={crossProjectId}
+        isActive={isActive}
+        options={options}
+      />
+    </WorkspaceSidebarPresentationContext.Provider>
   );
   const content = (
     <SidebarProjectNamesContext.Provider
@@ -404,6 +409,47 @@ afterEach(() => {
 });
 
 describe("ThreadRow", () => {
+  it("keeps the workspace project layout and status while showing the real provider icon even when classic icons are hidden", () => {
+    act(() => getDefaultStore().set(sidebarShowProviderIconsAtom, false));
+    const provider: PluginProvidersState["providers"][number] = {
+      id: "provider-test",
+      pluginId: "provider-test",
+      displayName: "Test Provider",
+      logoUrl: "/provider-test.svg",
+      available: true,
+      maintenance: { health: false, usage: false, installation: false },
+      capabilities: {
+        supportsThreadArchive: true,
+        supportsThreadRename: true,
+        supportsServiceTier: false,
+        supportsNativeUserQuestion: false,
+        supportsFork: true,
+        supportsSessionRewind: false,
+        modelCatalogScope: "workspace",
+        permissionModes: ["full"],
+      },
+      composerActions: [],
+      completedTurnDisplay: "collapse",
+    };
+    const slot = renderThreadRow({
+      workspace: true,
+      providers: [provider],
+      thread: createThread({ status: "idle" }),
+    });
+    expect(screen.getByRole("img", { name: "Test Provider" })).toBeTruthy();
+    expect(
+      slot.container.querySelector("[data-workspace-thread-dot]"),
+    ).toBeNull();
+    expect(
+      slot.container.querySelector("[data-workspace-thread-state]")
+        ?.textContent,
+    ).toMatch(/idle|готово/);
+    slot.rerenderThreadRow(createThread({ providerId: "missing" }));
+    expect(
+      slot.container.querySelector("[data-workspace-thread-dot]"),
+    ).not.toBeNull();
+  });
+
   it("shows the registered provider icon by default and keeps it visible during inline rename", async () => {
     const provider: PluginProvidersState["providers"][number] = {
       id: "provider-test",

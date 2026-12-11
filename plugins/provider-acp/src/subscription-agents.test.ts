@@ -567,3 +567,83 @@ describe("ACP subscription setup", () => {
     expect(host.harness.sdk.callsTo("terminals.create")).toEqual([]);
   });
 });
+
+it("keeps isolated Antigravity login and ACP on matching, distinct volumes", async () => {
+  const host = await loadPlugin();
+  for (const name of ["work", "home", "work"]) {
+    expect(
+      (await host.harness.runCli(["subscriptions", "isolate", name])).exitCode,
+    ).toBe(0);
+    await host.harness.callRpc("signInIsolatedAntigravity", {
+      name,
+      hostId: "host-login",
+    });
+  }
+  const created = host.harness.sdk.callsTo("terminals.create");
+  expect(created).toHaveLength(3);
+  const reloaded = await host.harness.reload(acpProvidersPlugin);
+  loadedHosts.splice(loadedHosts.indexOf(host), 1, reloaded);
+  for (const [index, name] of ["work", "home"].entries()) {
+    const mounts =
+      "type=volume,source=bb-agy-home-" + name + ",target=/home/node";
+    const args = [
+      "--context",
+      "desktop-linux",
+      "run",
+      "--rm",
+      "--pull=never",
+      "-i",
+      "--cap-drop=ALL",
+      "--security-opt=no-new-privileges",
+      "--mount",
+      mounts,
+      "bb-agy-isolated:1.5.29-arm64",
+      "acp",
+    ];
+    expect(created[index]).toEqual([
+      expect.objectContaining({
+        start: {
+          mode: "command",
+          command:
+            "docker " + args.join(" ").replace(" -i ", " -it ") + " --login",
+        },
+      }),
+    ]);
+    const profiles =
+      reloaded.harness.registrations.providerRegistrations.filter(
+        (p) => p.id === "acp-agy-isolated-" + name,
+      );
+    expect(profiles).toHaveLength(1);
+    expect(profiles[0]).toMatchObject({
+      experimental_bridgeOptions: {
+        acpLaunchSpec: { command: "docker", args },
+      },
+    });
+  }
+});
+it("rejects unsafe names and modified isolated launchers", async () => {
+  const host = await loadPlugin(
+    JSON.stringify([
+      {
+        id: "agy-isolated-work",
+        displayName: "Override",
+        command: "agy",
+        args: ["acp"],
+      },
+    ]),
+  );
+  for (const name of ["../work", "work", "bad name"]) {
+    expect(
+      (
+        await host.harness.runCli([
+          "subscriptions",
+          "isolate",
+          name,
+          "--machine",
+          "host-login",
+        ])
+      ).exitCode,
+    ).not.toBe(0);
+  }
+  expect(host.harness.sdk.callsTo("terminals.create")).toHaveLength(0);
+});

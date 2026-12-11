@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   check,
   integer,
+  index,
   primaryKey,
   sqliteTable,
   text,
@@ -27,13 +28,27 @@ export const providerAccountBindings = sqliteTable(
       .notNull(),
     identityHash: text("identity_hash").notNull(),
     revokedAt: integer("revoked_at"),
+    displayName: text("display_name"),
+    removedAt: integer("removed_at"),
+    isDefault: integer("is_default", { mode: "boolean" })
+      .notNull()
+      .default(false),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [
+    index("provider_account_bindings_registry_idx").on(
+      t.hostId,
+      t.providerId,
+      t.createdAt,
+      t.id,
+    ),
     uniqueIndex("provider_account_bindings_active_identity_idx")
       .on(t.hostId, t.providerId, t.identityHash)
       .where(sql`${t.revokedAt} IS NULL`),
     check("provider_account_bindings_revision_check", sql`${t.revision} > 0`),
+    uniqueIndex("provider_account_bindings_default_idx")
+      .on(t.hostId, t.providerId)
+      .where(sql`${t.isDefault} = 1`),
   ],
 );
 

@@ -67,6 +67,11 @@ const ALL_KEYS = [
   "__bb__/search-threads",
   "__bb__/extensions",
   "__bb__/skills",
+  "__bb__/teams",
+  "__bb__/models",
+  "__bb__/usage",
+  "__bb__/diagnostics",
+  "__bb__/browser",
   "garden/docs",
 ];
 
@@ -208,25 +213,43 @@ describe("SidebarNavigationList", () => {
       "New thread",
       "Search threads",
       "Skills",
+      "Teams",
+      "Models and accounts",
+      "Usage and limits",
+      "Diagnostics",
+      "Browser",
       "Customize navigation",
     ]);
   });
 
-  it("scrolls the destinations, New thread among them, keeping More in view", () => {
+  it("shows Search by default and scrolls the destinations without a hidden-item menu", () => {
     renderList(THREAD_PATH);
 
     const destinations = screen.getByTestId("sidebar-navigation-destinations");
     expect(destinations.className).toContain("overflow-y-auto");
     expect(
       rowButtons(destinations).map((button) => button.textContent),
-    ).toEqual(["New thread", "Plugins", "Skills", "Docs"]);
-    const more = within(list()).getByRole("button", { name: "More" });
-    expect(destinations.contains(more)).toBe(false);
+    ).toEqual([
+      "New thread",
+      "Search threads",
+      "Plugins",
+      "Skills",
+      "Teams",
+      "Models and accounts",
+      "Usage and limits",
+      "Diagnostics",
+      "Browser",
+      "Docs",
+    ]);
+    expect(within(list()).queryByRole("button", { name: "More" })).toBeNull();
   });
 
   it("hides New thread from Customize like any other row", async () => {
     const store = createStore();
-    renderList(THREAD_PATH, { store });
+    renderList(THREAD_PATH, {
+      store,
+      visibleKeys: ALL_KEYS.filter((key) => key !== "__bb__/search-threads"),
+    });
 
     fireEvent.keyDown(within(list()).getByRole("button", { name: "More" }), {
       key: "Enter",
@@ -239,7 +262,17 @@ describe("SidebarNavigationList", () => {
       within(editor).getByRole("checkbox", { name: /New thread/u }),
     );
 
-    expect(rowLabels()).toEqual(["Plugins", "Skills", "Docs", "More"]);
+    expect(rowLabels()).toEqual([
+      "Plugins",
+      "Skills",
+      "Teams",
+      "Models and accounts",
+      "Usage and limits",
+      "Diagnostics",
+      "Browser",
+      "Docs",
+      "More",
+    ]);
     expect(store.get(pluginNavVisiblePanelKeysAtom)).not.toContain(
       "__bb__/new-thread",
     );
@@ -290,7 +323,9 @@ describe("SidebarNavigationList", () => {
   });
 
   it("customizes the list from More and returns focus to More", async () => {
-    renderList(THREAD_PATH);
+    renderList(THREAD_PATH, {
+      visibleKeys: ALL_KEYS.filter((key) => key !== "__bb__/search-threads"),
+    });
     const more = within(list()).getByRole("button", { name: "More" });
 
     fireEvent.keyDown(more, { key: "Enter" });

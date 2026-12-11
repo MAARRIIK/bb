@@ -24,10 +24,18 @@
  *   the replaced span itself, so the output is at most twice the input.
  * - **Any throw** shows the body as the same fenced block.
  */
-import type { Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
+
+type Root = ReturnType<typeof fromMarkdown>;
+interface Nodes {
+  type: string;
+  position?: Root["position"];
+  children?: Nodes[];
+  alt?: string | null;
+  value?: string;
+}
 
 /**
  * Real skills are tens of kilobytes (9 of 1,398 measured are larger); within
@@ -105,9 +113,9 @@ function defuse(markdown: string, parse: (markdown: string) => Nodes): string {
     const end = node.position?.end.offset;
     if (start !== undefined && end !== undefined) {
       if (node.type === "image" || node.type === "imageReference") edits.push({ start, end, text: imageText(node.alt) });
-      else if (node.type === "html") edits.push({ start, end, text: asText(node.value) });
+      else if (node.type === "html") edits.push({ start, end, text: asText(node.value ?? "") });
     }
-    if ("children" in node) for (const child of node.children) walk(child);
+    for (const child of node.children ?? []) walk(child);
   }
   walk(parse(markdown));
 

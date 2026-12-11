@@ -87,7 +87,7 @@
     },
     {
       "key": "sidebar.threadListProvider",
-      "value": "__automatic__"
+      "value": "thread-list/workspace"
     },
     {
       "key": "sidebar.updates.providerCli",

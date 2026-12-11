@@ -175,6 +175,13 @@ export const createThreadRequestSchema = z
     projectId: z.string().min(1),
     providerId: z.string().min(1).optional(),
     accountBindingId: z.string().min(1).max(256).nullable().optional(),
+    expectedProjectTeam: z
+      .object({
+        teamId: z.string().min(1),
+        revision: z.number().int().positive(),
+      })
+      .strict()
+      .optional(),
     origin: threadCreateOriginSchema,
     originPluginId: z.string().min(1).optional(),
     pluginMetadata: pluginMetadataSchema.optional(),
@@ -217,6 +224,16 @@ export const createThreadRequestSchema = z
   })
   .superRefine((value, ctx) => {
     requirePairedThreadMessageIdentity(value, ctx);
+    if (
+      value.expectedProjectTeam !== undefined &&
+      (value.originKind !== null || value.parentThreadId !== undefined)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Assigned team requires a new root conversation",
+        path: ["expectedProjectTeam"],
+      });
+    }
     if (value.origin === "plugin" && value.originPluginId === undefined) {
       ctx.addIssue({
         code: "custom",

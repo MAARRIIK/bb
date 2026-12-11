@@ -27,6 +27,35 @@ describe("bb thread spawn command output", () => {
     return vi.spyOn(process.stderr, "write").mockImplementation(() => true);
   }
 
+  it("passes explicit current-account selection as null and refuses conflicting account selectors", async () => {
+    const post = vi.fn(async () =>
+      fixtures.makeThread({
+        id: "current-account-thread",
+        projectId: "proj-1",
+        providerId: "codex",
+      }),
+    );
+    stubServerApi({ "v1.threads.$post": post });
+    const args = [
+      "thread",
+      "spawn",
+      "--project",
+      "proj-1",
+      "--prompt",
+      "hello",
+      "--current-account",
+    ];
+    await runCommand(args, register);
+    expect(post).toHaveBeenCalledWith({
+      json: expect.objectContaining({ accountBindingId: null }),
+    });
+    post.mockClear();
+    await expect(
+      runCommand([...args, "--account-binding", "ref"], register),
+    ).rejects.toThrow();
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it("rejects explicitly empty lifecycle ownership instead of creating an independent thread", async () => {
     const post = vi.fn(async ({ json }: { json: unknown }) => {
       createThreadRequestSchema.parse(json);

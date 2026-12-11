@@ -20,6 +20,7 @@ export const INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS = Object.freeze({
 });
 export const internalProviderAuthKeeperAttemptPinSchema = z.strictObject({
   version: z.literal(1),
+  operation: z.literal("logout").optional(),
   hostId: token,
   providerId: z.literal("codex"),
   profileId: providerAccountProfileIdSchema,
@@ -48,6 +49,7 @@ export const internalProviderAuthKeeperRunBindingSchema = z.strictObject({
   deadlineAt: time,
 });
 export const internalProviderAuthKeeperNativeAdmissionSchema = z.strictObject({
+  operation: z.literal("logout").optional(),
   hostId: z.string().min(1).max(256),
   hostSessionId: z.string().min(1).max(256),
   providerId: z.literal("codex"),

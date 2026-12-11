@@ -6,14 +6,18 @@
   "description": "A project-focused IDE workspace inspired by TailGrids AI Chat.",
   "license": "MIT",
   "engines": {
-    "bb": ">=0.50.2",
-    "bbPluginSdk": ">=0.6.79"
+    "bb": ">=0.51.6",
+    "bbPluginSdk": ">=0.6.182"
   },
   "bb": {
     "name": "TailGrids IDE",
     "description": "Projects and conversations in one sidebar, a centered new-thread composer and editable coding suggestions. Uses BB's existing navigation, drafts and agent controls.",
     "branding": {
-      "icon": "./brain.svg"
+      "icon": "./brain.svg",
+      "experimental_icons": {
+        "team": "./icons/team.svg",
+        "diagnostics": "./icons/diagnostics.svg"
+      }
     },
     "server": "./server.ts",
     "app": "./app.tsx",

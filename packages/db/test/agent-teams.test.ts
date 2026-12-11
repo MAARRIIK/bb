@@ -1214,6 +1214,7 @@ describe("atomic team stop intents", () => {
     expect(getAgentTeamTask(reopened, root.task.id)?.status).toBe("cancelled");
     expect(getQueuedThreadMessage(reopened, bound.queue.id)).toBeNull();
     expect(readThreadRunState(reopened, bound.thread.id).stop).toEqual({
+      owner: null,
       reason: "manual-stop",
       requestedAt: 456,
       sentAt: null,

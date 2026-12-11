@@ -81,6 +81,11 @@ readline.createInterface({input:process.stdin}).on('line',(line)=>{
     model_providers:{openai:{base_url:'https://chatgpt.com/backend-api/codex',wire_api:'responses',requires_openai_auth:true,env_key:null,http_headers:null,env_http_headers:{}}}
   }}));}
   if(method==='configRequirements/read') return result(id,{requirements:cfg().policy??null});
+  if(method==='account/logout') {
+    if(!cfg().keepAuth) fs.rmSync(path.join(home,'auth.json'),{force:true});
+    return release('holdLogout',()=>result(id,{}));
+  }
+  if(method==='account/read') return result(id,{account:cfg().stillAuthenticated?{type:'chatgpt'}:null,userId:null});
   if(method==='account/login/start') {
     requested=true;
     if(cfg().noise) noise();
@@ -174,9 +179,11 @@ function makeManager(
 async function admission(
   profileId: string,
   generation = 1,
+  operation?: "logout",
 ): Promise<CodexProfileSignInAdmission> {
-  const context = await manager.context(profileId);
+  const context = await manager.context(profileId, operation);
   return {
+    ...(operation ? { operation } : {}),
     hostId: "host-a",
     hostSessionId: "enrollment-a",
     providerId: "codex",
@@ -295,14 +302,12 @@ it("rejects a lost bridge epoch, host/enrollment mismatch and extra caller path/
   expect(await logs()).toEqual([]);
 });
 
-it.each(["owner", "auth", "symlink"])(
+it.each(["auth", "symlink"])(
   "refuses an already %s profile before any native process",
   async (kind) => {
     const entry = await profile();
     const home = await registry.resolve(entry.profileId);
-    if (kind === "owner")
-      await home.bindProvedOwner({ accountId: "account", userId: "owner" });
-    else if (kind === "auth")
+    if (kind === "auth")
       await writeFile(join(home.canonicalHome, "auth.json"), "existing");
     else
       await symlink(
@@ -521,4 +526,81 @@ it("consumes rejected metadata sink promises without an unhandled secret error o
   const a = await admission(entry.profileId);
   expect((await manager.start(a)).state).toBe("waiting");
   expect((await manager.cancel(a)).state).toBe("cancelled");
+});
+
+it("logs out only the selected registered home, retains its immutable owner and permits same-profile reauthentication", async () => {
+  const a = await profile();
+  const b = await profile();
+  const selected = await registry.resolve(a.profileId);
+  const other = await registry.resolve(b.profileId);
+  const owner = { accountId: "account-a", userId: "user-a" };
+  await selected.bindProvedOwner(owner);
+  await writeFile(join(selected.canonicalHome, "auth.json"), "AUTH-A");
+  await writeFile(join(other.canonicalHome, "auth.json"), "AUTH-B");
+  const request = await admission(a.profileId, 1, "logout");
+  const result = await manager.start(request);
+  expect(result.state, JSON.stringify({ result, requests: await logs() })).toBe(
+    "logged_out",
+  );
+  expect(result).toMatchObject({
+    operation: "logout",
+    state: "logged_out",
+    quiescent: true,
+  });
+  expect(result.prompt).toBeUndefined();
+  await selected.assertAuthAbsent();
+  await selected.assertProvedOwner(owner);
+  expect(await readFile(join(other.canonicalHome, "auth.json"), "utf8")).toBe(
+    "AUTH-B",
+  );
+  expect(await readFile(join(currentHome, "auth.json"), "utf8")).toBe(
+    "CURRENT-UNTOUCHED",
+  );
+  const count = (await logs()).length;
+  expect(await manager.start(request)).toEqual(result);
+  expect(await manager.status(request)).toEqual(result);
+  expect((await logs()).length).toBe(count);
+  expect(
+    (await logs()).filter((entry) => entry.method === "account/logout"),
+  ).toHaveLength(1);
+  expect(children.every((child) => child.exited)).toBe(true);
+  await settings({ early: true });
+  const login = await admission(a.profileId, 2);
+  expect((await manager.start(login)).state).toBe("awaiting_capture");
+  await selected.assertProvedOwner(owner);
+  await expect(
+    selected.bindProvedOwner({ accountId: "account-b", userId: "user-b" }),
+  ).rejects.toThrow("profile_owner_changed");
+});
+
+it.each([{ keepAuth: true }, { stillAuthenticated: true }])(
+  "does not report logout success when native auth is still present: %j",
+  async (settingsValue) => {
+    const selected = await profile();
+    const home = await registry.resolve(selected.profileId);
+    await writeFile(join(home.canonicalHome, "auth.json"), "AUTH-A");
+    await settings(settingsValue);
+    const request = await admission(selected.profileId, 1, "logout");
+    expect(await manager.start(request)).toMatchObject({
+      operation: "logout",
+      state: "failed",
+      quiescent: true,
+    });
+    expect(children.every((child) => child.exited)).toBe(true);
+  },
+);
+it("rejects a logout auth symlink before native launch and preserves the other home", async () => {
+  const selected = await profile();
+  const home = await registry.resolve(selected.profileId);
+  await symlink(
+    join(currentHome, "auth.json"),
+    join(home.canonicalHome, "auth.json"),
+  );
+  await expect(manager.context(selected.profileId, "logout")).rejects.toThrow(
+    "profile_unavailable",
+  );
+  expect(await logs()).toEqual([]);
+  expect(await readFile(join(currentHome, "auth.json"), "utf8")).toBe(
+    "CURRENT-UNTOUCHED",
+  );
 });

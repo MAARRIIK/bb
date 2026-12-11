@@ -1,5 +1,5 @@
 import { ThreadCreationPlacementScope } from "./ThreadCreationPlacement.js";
-import { memo, type ReactNode } from "react";
+import { memo, useContext, type ReactNode } from "react";
 import type { ConsumeDragClickSuppression } from "@/components/ui/use-drag-click-suppression";
 import {
   TopLevelSidebarSection,
@@ -13,6 +13,7 @@ import type {
 } from "../model/sidebar-section-id.js";
 import { PINNED_THREAD_PARENT_KEY } from "../dnd/useSectionThreadDnd.js";
 import type { SidebarThread } from "../model/sidebar-thread.js";
+import { WorkspaceSidebarPresentationContext } from "../rows/ThreadRow.js";
 
 interface SortableSidebarSectionProps extends TopLevelSidebarSectionProps {
   disabled: boolean;
@@ -63,6 +64,7 @@ export const SortableSidebarSection = memo(function SortableSidebarSection({
   disabled,
   ...props
 }: SortableSidebarSectionProps) {
+  const workspace = useContext(WorkspaceSidebarPresentationContext);
   const { dragBindings, setNodeRef, style } = useSidebarSortable({
     id,
     disabled,
@@ -71,7 +73,7 @@ export const SortableSidebarSection = memo(function SortableSidebarSection({
   return (
     <TopLevelSidebarSection
       {...props}
-      dragBindings={props.labelEditor ? undefined : dragBindings}
+      dragBindings={props.labelEditor || workspace ? undefined : dragBindings}
       sectionRef={setNodeRef}
       sectionStyle={style}
     />

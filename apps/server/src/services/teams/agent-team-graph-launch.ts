@@ -4,6 +4,8 @@ import {
   getAgentTeamGraphScopeByRequest,
   getThread,
   registerAgentTeamControllerGraphScopeInTransaction,
+  registerAgentTeamControllerFanoutGraphScopeInTransaction,
+  registerAgentTeamControllerRegionsGraphScopeInTransaction,
   registerAgentTeamControllerCyclesGraphScopeInTransaction,
   registerAgentTeamControllerReworkGraphScopeInTransaction,
   requireAgentTeamControllerGraphChatLaunchForStartInTransaction,
@@ -15,6 +17,8 @@ import {
 } from "@bb/db";
 import {
   compileAgentTeamControllerVertical,
+  compileAgentTeamControllerFanoutVertical,
+  compileAgentTeamControllerRegions,
   compileAgentTeamControllerCyclesVertical,
   compileAgentTeamControllerReworkVertical,
 } from "@bb/domain";
@@ -77,11 +81,15 @@ function contextForBootstrap(
       );
   }
   const compile =
-    admission.compilerVersion === "controller-sequential-cycles-v1"
-      ? compileAgentTeamControllerCyclesVertical
-      : admission.compilerVersion === "controller-sequential-rework-v1"
-        ? compileAgentTeamControllerReworkVertical
-        : compileAgentTeamControllerVertical;
+    admission.compilerVersion === "controller-regions-v1"
+      ? compileAgentTeamControllerRegions
+      : admission.compilerVersion === "controller-fanout-v1"
+      ? compileAgentTeamControllerFanoutVertical
+      : admission.compilerVersion === "controller-sequential-cycles-v1"
+        ? compileAgentTeamControllerCyclesVertical
+        : admission.compilerVersion === "controller-sequential-rework-v1"
+          ? compileAgentTeamControllerReworkVertical
+          : compileAgentTeamControllerVertical;
   const compiled = compile({
     definition: context.request.snapshot,
     requestPermissionCeiling: context.request.permissionCeiling,
@@ -138,7 +146,11 @@ function bindBootstrap(
     previous ??
     (controlThreadId === undefined
       ? null
-      : (admission.compilerVersion === "controller-sequential-cycles-v1"
+      : (admission.compilerVersion === "controller-regions-v1"
+          ? registerAgentTeamControllerRegionsGraphScopeInTransaction
+          : admission.compilerVersion === "controller-fanout-v1"
+          ? registerAgentTeamControllerFanoutGraphScopeInTransaction
+          : admission.compilerVersion === "controller-sequential-cycles-v1"
           ? registerAgentTeamControllerCyclesGraphScopeInTransaction
           : admission.compilerVersion === "controller-sequential-rework-v1"
             ? registerAgentTeamControllerReworkGraphScopeInTransaction

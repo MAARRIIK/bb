@@ -1,3 +1,4 @@
+import type { QuotaNativeRequest, QuotaNativeAnswer } from "@bb/domain";
 import type {
   PermissionMode,
   ProviderAccountBindingSnapshot,
@@ -459,6 +460,10 @@ export interface AgentRuntime {
   providerHealth(args: ProviderMaintenanceArgs): Promise<ProviderHealthResult>;
 
   providerUsage(args: ProviderUsageArgs): Promise<ProviderUsageResult>;
+  providerQuotaReset?(args: {
+    providerId: string;
+    request: QuotaNativeRequest;
+  }): Promise<QuotaNativeAnswer>;
 
   providerInstallationStatus(
     args: ProviderInstallationStatusArgs,

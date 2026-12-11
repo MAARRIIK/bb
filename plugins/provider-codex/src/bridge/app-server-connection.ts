@@ -39,6 +39,8 @@ const AUTH_METHODS = new Set([
   "account/login/start",
   "account/login/cancel",
   "account/login/completed",
+  "account/logout",
+  "account/read",
 ]);
 
 export interface CodexAuthProcessMetadata {
@@ -479,6 +481,13 @@ export function createCodexAppServerConnection(
         (!AUTH_METHODS.has(method) ||
           method === "initialized" ||
           method === "account/login/completed" ||
+          (method === "account/logout" && params !== null) ||
+          (method === "account/read" &&
+            (typeof params !== "object" ||
+              params === null ||
+              !("refreshToken" in params) ||
+              params.refreshToken !== false ||
+              Object.keys(params).length !== 1)) ||
           (method === "account/login/start" &&
             (typeof params !== "object" ||
               params === null ||

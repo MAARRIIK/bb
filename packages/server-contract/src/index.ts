@@ -1,4 +1,5 @@
 export * from "./api-client.js";
+export * from "./api/web-connections.js";
 export * from "./api-types.js";
 export * from "./api/thread-tabs.js";
 export * from "./common.js";
@@ -25,3 +26,7 @@ export type {
 export * from "./api/machine-environment.js";
 
 export * from "./api/owner-auth.js";
+export * from "./api/ide-tools.js";
+export * from "./api/portable-preferences.js";
+
+export * from "./api/quota.js";

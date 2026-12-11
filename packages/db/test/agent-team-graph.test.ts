@@ -1,4 +1,4 @@
-import { dropAgentTeamChatLaunchSchema } from "./helpers/rewind.js";
+import { dropAgentTeamChatLaunchSchema, providerAccountBindingHistoricalRow } from "./helpers/rewind.js";
 import {
   copyFileSync,
   mkdtempSync,
@@ -975,7 +975,8 @@ it.each([189, 190, 191])(
         "review_accepted_outcome_disposition",
       ];
     for (const [table, columns] of Object.entries({
-      agent_team_graph_scopes: ["fanout_state"],
+      agent_team_requests: ["workspace_snapshot"],
+      agent_team_graph_scopes: ["fanout_state", "region_state"],
       agent_team_graph_decisions: [
         "review_fanout_disposition",
         "branch_root_decision_id",
@@ -1044,16 +1045,17 @@ it.each([189, 190, 191])(
       old.$client.pragma("foreign_keys = ON");
       for (const table of tables)
         for (const row of before[table]!) {
-          const columns = Object.keys(row)
+          const historicalRow = providerAccountBindingHistoricalRow(table, row);
+          const columns = Object.keys(historicalRow)
             .map((column) => '"' + column + '"')
             .join(",");
           old.$client
             .prepare(
-              `INSERT INTO "${table}" (${columns}) VALUES (${Object.keys(row)
+              `INSERT INTO "${table}" (${columns}) VALUES (${Object.keys(historicalRow)
                 .map(() => "?")
                 .join(",")})`,
             )
-            .run(...Object.values(row));
+            .run(...Object.values(historicalRow));
         }
       expect(old.$client.pragma("foreign_key_check")).toEqual([]);
       const ceilingColumn = old.$client

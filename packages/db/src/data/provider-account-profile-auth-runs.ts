@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { and, asc, desc, eq, isNull, isNotNull, gt, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, isNotNull, gt, lt, lte, ne, or, sql, max } from "drizzle-orm";
 import { z } from "zod";
 import { providerAccountProfileIdSchema, type ProviderCurrentAccountIdentity } from "@bb/domain";
 import {
@@ -158,6 +158,7 @@ function requireKeeperAttempt(run: ProviderAccountProfileAuthRun) {
     attempt.generation !== run.generation ||
     attempt.originalHostSessionId !== run.hostSessionId ||
     attempt.deadlineAt !== run.deadlineAt
+    || (attempt.operation ?? "sign-in") !== run.operation
   )
     conflict();
   if (metadata.lease !== null && metadata.lease.attemptPinHash !== keeperAttemptHash(attempt))
@@ -385,6 +386,23 @@ export function getActiveProviderAccountProfileAuthRun(
       .get() ?? null
   );
 }
+export function isProviderAccountProfileSignedOut(db: DbQueryConnection, scope: z.infer<typeof scopeSchema>): boolean {
+  const selected = parse(scopeSchema, scope);
+  return db.select({ phase: providerAccountProfileAuthRuns.phase }).from(providerAccountProfileAuthRuns)
+    .where(and(eq(providerAccountProfileAuthRuns.hostId, selected.hostId), eq(providerAccountProfileAuthRuns.providerId, selected.providerId),
+      eq(providerAccountProfileAuthRuns.profileId, selected.profileId),
+      or(eq(providerAccountProfileAuthRuns.phase, "logged_out"), eq(providerAccountProfileAuthRuns.phase, "captured"))))
+    .orderBy(desc(providerAccountProfileAuthRuns.generation)).limit(1).get()?.phase === "logged_out";
+}
+export function listProviderAccountSignedOutProfileIds(db: DbQueryConnection, scope: { hostId: string; providerId: string }): string[] {
+  const t = providerAccountProfileAuthRuns;
+  return db.select({ profileId: t.profileId,
+    lastLogout: max(sql<number>`CASE WHEN ${t.phase} = 'logged_out' THEN ${t.generation} ELSE 0 END`).as("last_logout"),
+    lastCapture: max(sql<number>`CASE WHEN ${t.phase} = 'captured' THEN ${t.generation} ELSE 0 END`).as("last_capture"),
+  }).from(t)
+    .where(and(eq(t.hostId, scope.hostId), eq(t.providerId, scope.providerId), or(eq(t.phase, "logged_out"), eq(t.phase, "captured"))))
+    .groupBy(t.profileId).all().filter(row => (row.lastLogout ?? 0) > (row.lastCapture ?? 0)).map(row => row.profileId);
+}
 function requireRun(
   db: DbQueryConnection,
   ref: ProviderAccountProfileAuthRunRef,
@@ -466,10 +484,10 @@ function requireAdmissionContext(
   )
     conflict();
 }
-function requireFreshProfile(db: DbQueryConnection, scope: z.infer<typeof scopeSchema>): void {
+function requireAvailableProfile(db: DbQueryConnection, scope: z.infer<typeof scopeSchema>): void {
   if (
     getProviderAccountProfileRevocation(db, scope) !== null ||
-    getProviderAccountProfileBindingHistory(db, scope) !== null
+    getProviderAccountProfileBindingHistory(db, scope)?.revokedAt != null
   )
     conflict();
 }
@@ -535,6 +553,7 @@ export function prepareProviderAccountProfileAuthRunInTransaction(
     ownerServerEpoch: string;
     deadlineAt: number;
     launchDigest: string;
+    operation?: "logout";
     now: number;
   },
 ): { run: ProviderAccountProfileAuthRun; created: boolean } {
@@ -548,6 +567,7 @@ export function prepareProviderAccountProfileAuthRunInTransaction(
       ownerServerEpoch: z.string().uuid(),
       deadlineAt: time,
       launchDigest: fingerprint,
+      operation: z.literal("logout").optional(),
       now: time,
     }),
     args,
@@ -560,6 +580,7 @@ export function prepareProviderAccountProfileAuthRunInTransaction(
         admission.profileId,
         admission.projectId,
         admission.environmentId,
+        ...(admission.operation === "logout" ? ["logout"] : []),
       ]),
     )
     .digest("hex");
@@ -581,7 +602,7 @@ export function prepareProviderAccountProfileAuthRunInTransaction(
   }
   if (admission.deadlineAt <= args.now || admission.deadlineAt > args.now + 15 * 60_000) invalid();
   requireAdmissionContext(tx, admission, args.now);
-  requireFreshProfile(tx, admission);
+  requireAvailableProfile(tx, admission);
   if (
     getActiveProviderAccountProfileAuthRun(tx, {
       hostId: admission.hostId,
@@ -614,6 +635,7 @@ export function prepareProviderAccountProfileAuthRunInTransaction(
   const runId = "profile_auth_" + randomUUID();
   const keeperAttempt = parse(internalProviderAuthKeeperAttemptPinSchema, {
     version: 1,
+    ...(admission.operation === "logout" ? { operation: "logout" } : {}),
     hostId: admission.hostId,
     providerId: admission.providerId,
     profileId: admission.profileId,
@@ -631,6 +653,7 @@ export function prepareProviderAccountProfileAuthRunInTransaction(
     .values({
       runId,
       keeperAttemptPin: internalProviderAuthKeeperCanonicalJson(keeperAttempt),
+      operation: admission.operation ?? "sign-in",
       hostId: admission.hostId,
       providerId: admission.providerId,
       profileId: admission.profileId,
@@ -665,7 +688,7 @@ export function freezeProviderAccountProfileAuthContextInTransaction(
   if (run.phase !== "preparing" || run.cancelRequestedAt !== null || run.deadlineAt <= args.now)
     conflict();
   requireAdmissionContext(tx, run, args.now);
-  requireFreshProfile(tx, run);
+  requireAvailableProfile(tx, run);
   const metadata = requireKeeperAttempt(run);
   const lease = parse(internalProviderAuthKeeperLeasePinSchema, args.leasePin);
   if (
@@ -703,7 +726,7 @@ export function claimProviderAccountProfileAuthDispatchInTransaction(
   )
     conflict();
   requireAdmissionContext(tx, run, args.now);
-  requireFreshProfile(tx, run);
+  requireAvailableProfile(tx, run);
   return {
     run: update(tx, run, {
       phase: "dispatching",
@@ -746,6 +769,7 @@ const nativeRank = {
   waiting: 2,
   closing: 3,
   awaiting_capture: 4,
+  logged_out: 4,
   cancelled: 4,
   expired: 4,
   failed: 4,
@@ -765,6 +789,8 @@ export function recordProviderAccountProfileAuthObservationInTransaction(
 } {
   const run = requireRun(tx, args.run, args.now);
   const observed = parse(observationSchema, args.observation);
+  if ((observed.state === "logged_out" && run.operation !== "logout") ||
+      (observed.state === "awaiting_capture" && run.operation === "logout")) conflict();
   if (observed.quiescent && ["starting", "waiting", "closing"].includes(observed.state)) invalid();
   requireNativeContext(run);
   if (run.dispatchClaimedAt === null) conflict();
@@ -801,7 +827,7 @@ export function recordProviderAccountProfileAuthObservationInTransaction(
     return { run, applied: false, canReturnPrompt: false };
   if (run.quiescentAt !== null && !observed.quiescent)
     return { run, applied: false, canReturnPrompt: false };
-  const terminal = ["cancelled", "expired", "failed"].includes(observed.state);
+  const terminal = ["logged_out", "cancelled", "expired", "failed"].includes(observed.state);
   const settled = terminal && observed.quiescent;
   const state =
     observed.state === "interrupted" ||
@@ -1005,6 +1031,36 @@ export function quarantineProviderAccountProfileAuthRunsInTransaction(
     }),
   );
 }
+export function settleProviderAccountProfileAuthQuiescentOrphanInTransaction(
+  tx: DbTransaction,
+  args: { run: ProviderAccountProfileAuthRunRef; now: number },
+): ProviderAccountProfileAuthRun {
+  const run = requireRun(tx, args.run, args.now);
+  if (run.releasedAt !== null) return run;
+  const keeper = requireKeeperLease(run);
+  if (
+    keeper.retirementProof === null ||
+    run.quiescentAt === null ||
+    !["uncertain", "closing"].includes(run.phase) ||
+    run.captureClaimToken !== null ||
+    run.captureLeaseUntil !== null ||
+    getActiveProviderAccountProfileAuthRun(tx, {
+      hostId: run.hostId, providerId: run.providerId, profileId: run.profileId,
+    })?.runId !== run.runId
+  )
+    conflict();
+  const revoked = getProviderAccountProfileRevocation(tx, run) !== null;
+  const phase = revoked || run.cancelRequestedAt !== null
+    ? "cancelled" : args.now >= run.deadlineAt ? "expired" : "failed";
+  return update(tx, run, {
+    phase,
+    reason: revoked ? "revoked" : run.reason,
+    finishedAt: run.finishedAt ?? args.now,
+    releasedAt: args.now,
+    updatedAt: args.now,
+  });
+}
+
 export function markProviderAccountProfileAuthUncertainInTransaction(
   tx: DbTransaction,
   args: {
@@ -1054,7 +1110,7 @@ export function claimProviderAccountProfileAuthCaptureInTransaction(
   )
     conflict();
   requireAdmissionContext(tx, run, args.now);
-  requireFreshProfile(tx, run);
+  requireAvailableProfile(tx, run);
   const captureClaimToken = randomUUID();
   const changed = update(tx, run, {
     phase: "capturing",
@@ -1150,7 +1206,7 @@ export function assertProviderAccountProfileAuthCaptureInTransaction(
     args.identity.profile.fingerprint !== run.profileFingerprint
   )
     conflict();
-  requireFreshProfile(tx, scope);
+  requireAvailableProfile(tx, scope);
   return run;
 }
 export function completeProviderAccountProfileAuthCaptureInTransaction(
@@ -1158,6 +1214,7 @@ export function completeProviderAccountProfileAuthCaptureInTransaction(
   args: {
     claim: ProviderAccountProfileAuthCaptureClaim;
     bindingId: string;
+    identity: ProviderCurrentAccountIdentity;
     now: number;
   },
 ): ProviderAccountProfileAuthRun {
@@ -1171,7 +1228,7 @@ export function completeProviderAccountProfileAuthCaptureInTransaction(
     binding.identity.profile.kind !== "registered" ||
     binding.identity.profile.profileId !== run.profileId ||
     binding.identity.profile.fingerprint !== run.profileFingerprint ||
-    binding.createdAt < run.updatedAt
+    !isDeepStrictEqual(binding.identity, args.identity)
   )
     conflict();
   return update(tx, run, {
@@ -1196,7 +1253,7 @@ export function claimProviderAccountProfileAuthContextDispatchInTransaction(
   if (run.phase !== "preparing" || run.cancelRequestedAt !== null || run.deadlineAt <= args.now)
     conflict();
   requireAdmissionContext(tx, run, args.now);
-  requireFreshProfile(tx, run);
+  requireAvailableProfile(tx, run);
   return {
     run: update(tx, run, { contextDispatchClaimedAt: args.now, updatedAt: args.now }),
     claimed: true,
@@ -1262,6 +1319,7 @@ export function recordProviderAccountProfileAuthKeeperBindingAckInTransaction(
           internalProviderAuthKeeperBindingHashInput(
             metadata.bindingIntent,
             parse(internalProviderAuthKeeperNativeAdmissionSchema, {
+              ...(run.operation === "logout" ? { operation: "logout" } : {}),
               hostId: run.hostId,
               hostSessionId: run.hostSessionId,
               providerId: run.providerId,
@@ -1406,7 +1464,7 @@ export function recordProviderAccountProfileAuthKeeperRetirementInTransaction(
     run: ProviderAccountProfileAuthRunRef;
     evidence: InternalProviderAuthKeeperRetirementEvidence;
     cleanupClaim: ProviderAccountProfileAuthKeeperCleanupClaim | null;
-    state: "awaiting_capture" | "cancelled" | "expired" | "failed";
+    state: "awaiting_capture" | "logged_out" | "cancelled" | "expired" | "failed";
     now: number;
   },
 ): {
@@ -1418,7 +1476,9 @@ export function recordProviderAccountProfileAuthKeeperRetirementInTransaction(
   const metadata = requireKeeperLease(run);
   const evidence = parse(internalProviderAuthKeeperRetirementEvidenceSchema, args.evidence);
   const claim = parse(keeperCleanupClaimSchema.nullable(), args.cleanupClaim);
-  const state = parse(z.enum(["awaiting_capture", "cancelled", "expired", "failed"]), args.state);
+  const state = parse(z.enum(["awaiting_capture", "logged_out", "cancelled", "expired", "failed"]), args.state);
+  if ((state === "logged_out" && run.operation !== "logout") ||
+      (state === "awaiting_capture" && run.operation === "logout")) conflict();
   if (run.captureClaimToken !== null || run.captureLeaseUntil !== null) conflict();
   let proofRef: InternalProviderAuthKeeperServerRetirementCas["proofRef"];
   const fromOwner = evidence.kind === "native-retired" && evidence.source === "owner-ipc";
@@ -1553,7 +1613,7 @@ export function recordProviderAccountProfileAuthKeeperRetirementInTransaction(
   )
     conflict();
   const revoked = getProviderAccountProfileRevocation(tx, run) !== null;
-  if (state === "awaiting_capture" && !fromOwner) conflict();
+  if ((state === "awaiting_capture" || state === "logged_out") && !fromOwner) conflict();
   const phase =
     state === "awaiting_capture" && (revoked || run.cancelRequestedAt !== null) ? "closing" : state;
   const proof = parse(keeperRetirementProofSchema, {
@@ -1626,7 +1686,7 @@ export function claimProviderAccountProfileAuthKeeperRenewalInTransaction(
   )
     conflict();
   requireAdmissionContext(tx, next, args.now);
-  requireFreshProfile(tx, next);
+  requireAvailableProfile(tx, next);
   if (
     getActiveProviderAccountProfileAuthRun(tx, {
       hostId: next.hostId,
@@ -1736,7 +1796,13 @@ export function listProviderAccountProfileAuthRecoveryPage(
           and(
             isNotNull(providerAccountProfileAuthRuns.keeperRetirementProof),
             isNotNull(providerAccountProfileAuthRuns.keeperLeasePin),
-            isNull(providerAccountProfileAuthRuns.keeperResourceAckAt),
+            or(
+              isNull(providerAccountProfileAuthRuns.keeperResourceAckAt),
+              and(isNull(providerAccountProfileAuthRuns.releasedAt), or(
+                eq(providerAccountProfileAuthRuns.phase, "uncertain"),
+                eq(providerAccountProfileAuthRuns.phase, "closing"),
+              )),
+            ),
           ),
           and(
             isNull(providerAccountProfileAuthRuns.releasedAt),

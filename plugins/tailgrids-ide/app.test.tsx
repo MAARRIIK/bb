@@ -50,21 +50,8 @@ const NAV_PROPS: ExperimentalSidebarNavigationProps = {
 
 afterEach(cleanup);
 
-describe("coding suggestions", () => {
-  it("appends an editable prompt while preserving text, mentions and attachments without sending", () => {
-    const mention = {
-      kind: "thread" as const,
-      from: 0,
-      to: 10,
-      threadId: "t1",
-      label: "Existing thread",
-    };
-    const attachment = {
-      type: "localFile" as const,
-      path: "uploads/example.txt",
-      name: "example.txt",
-      sourceProjectId: "p1",
-    };
+describe("workspace welcome", () => {
+  it("uses the selected project and interface language without changing an existing draft", () => {
     const view = renderSlot(
       welcome!,
       { projectId: "p1" },
@@ -73,75 +60,51 @@ describe("coding suggestions", () => {
         sidebarThreads: { projects: [PROJECT] },
         composer: {
           scope: { kind: "new-thread", projectId: "p1" },
-          text: "@thread:t1 Существующий текст",
-          mentions: [mention],
-          attachments: [attachment],
+          text: "Keep the active draft",
         },
-      },
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Сделать ревью" }));
-
-    expect(view.inspection.composer.text).toMatch(
-      /^@thread:t1 Существующий текст/,
-    );
-    expect(view.inspection.composer.text).toContain(
-      "Проведи ревью текущих изменений",
-    );
-    expect(view.inspection.composer.draft.mentions).toEqual([mention]);
-    expect(view.inspection.composer.draft.attachments).toEqual([attachment]);
-    expect(view.inspection.composer.submits).toEqual([]);
-    expect(view.inspection.composer.focusCount).toBe(1);
-  });
-
-  it("follows the interface language and selected project", () => {
-    renderSlot(
-      welcome!,
-      { projectId: "p1" },
-      {
-        interfaceLanguage: "en",
-        sidebarThreads: { projects: [PROJECT] },
-        composer: { scope: { kind: "new-thread", projectId: "p1" } },
       },
     );
     expect(
-      screen.getByRole("heading", { name: "What should we build?" }),
+      screen.getByRole("heading", { name: "Что будем создавать?" }),
     ).toBeDefined();
-    expect(screen.getByText("Project: App")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Write tests" })).toBeDefined();
+    expect(screen.getByText("App / рабочее пространство")).toBeDefined();
+    expect(view.inspection.composer.text).toBe("Keep the active draft");
+    expect(view.inspection.composer.submits).toEqual([]);
   });
-
-  it("does not modify a submitting draft or expose new-thread suggestions in a thread", () => {
-    const view = renderSlot(
-      welcome!,
-      { projectId: "p1" },
-      {
-        composer: {
-          scope: { kind: "new-thread", projectId: "p1" },
-          isSubmitting: true,
-          text: "Keep this",
-        },
-      },
-    );
-    const button = screen.getByRole("button", { name: "Explore code" });
-    expect(button.hasAttribute("disabled")).toBe(true);
-    fireEvent.click(button);
-    expect(view.inspection.composer.text).toBe("Keep this");
-    view.lifecycle.unmount();
+  it("does not render a new-thread welcome inside an active conversation", () => {
     renderSlot(
       welcome!,
       { projectId: "p1" },
-      {
-        composer: {
-          scope: { kind: "thread", threadId: "t1" },
-        },
-      },
+      { composer: { scope: { kind: "thread", threadId: "t1" } } },
     );
-    expect(screen.queryByRole("group", { name: "Start a task" })).toBeNull();
+    expect(screen.queryByRole("heading")).toBeNull();
   });
 });
 
 describe("workspace navigation", () => {
+  it("keeps Browser on the shared host navigation path", () => {
+    const view = renderSlot(navigation!, NAV_PROPS, {
+      interfaceLanguage: "ru",
+      sidebarNavigation: {
+        items: [
+          item("__bb__/browser", {
+            kind: "experimental_open-workspace",
+            page: "browser",
+          }),
+        ],
+      },
+    });
+    const workspace =
+      view.container.querySelector<HTMLDetailsElement>(".tg-workspace");
+    if (!workspace) throw new Error("Workspace disclosure is missing");
+    expect(workspace.open).toBe(false);
+    workspace.open = true;
+    fireEvent.click(screen.getByRole("button", { name: "Браузер" }));
+    expect(view.inspection.sidebarNavigationCalls).toEqual([
+      { method: "activate", itemId: "__bb__/browser", target: "current" },
+    ]);
+  });
+
   it("keeps hidden destinations and their warning badges reachable through Tools", () => {
     const view = renderSlot(navigation!, NAV_PROPS, {
       sidebarNavigation: {

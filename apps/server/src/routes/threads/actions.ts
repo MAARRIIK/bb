@@ -1,4 +1,4 @@
-import { stopAgentTeamControllerThread } from "../../services/teams/agent-team-stop.js";
+import { stopAgentTeamControllerThread, stopAgentTeamExecutionThread } from "../../services/teams/agent-team-stop.js";
 import {
   assertAgentTeamControlHasExecution,
   assertThreadIsNotAgentTeamGraphControl,
@@ -564,6 +564,21 @@ export function registerThreadActionRoutes(
         currentOwner?.kind === "graph-control" &&
         currentOwner.scope.phase === "closed" &&
         stopped.executions.every((execution) => execution.status === "settled");
+      return context.json({
+        ...(settled ? operationComplete() : operationInProgress()),
+        status: current.status,
+      });
+    }
+    if (owner?.kind === "execution") {
+      const stopped = await stopAgentTeamExecutionThread(deps, {
+        threadId: thread.id,
+      });
+      const current = getThread(deps.db, thread.id);
+      if (current === null)
+        throw new ApiError(404, "thread_not_found", "Thread not found");
+      const settled = stopped.executions.every(
+        (execution) => execution.status === "settled",
+      );
       return context.json({
         ...(settled ? operationComplete() : operationInProgress()),
         status: current.status,

@@ -311,6 +311,10 @@ export type ExperimentalSidebarNavigationAction =
   | { kind: "open-extensions" }
   | { kind: "open-skills" }
   | {
+      kind: "experimental_open-workspace";
+      page: "teams" | "models" | "usage" | "diagnostics" | "browser";
+    }
+  | {
       kind: "open-plugin-panel";
       pluginId: string;
       panelId: string;
@@ -542,6 +546,8 @@ export interface ExperimentalSidebarHeaderProps {
  * scrolling thread area, replaced wholesale by one plugin.
  */
 export interface PluginThreadListProps {
+  /** Open the host's existing project creation dialog. Experimental. */
+  experimental_onCreateProject?: () => void;
   /** The thread the route currently shows; null on non-thread routes. */
   activeThreadId: string | null;
   /** The project the route currently shows; null when none is selected. */
@@ -902,6 +908,8 @@ export interface ExperimentalCodeFenceRendererProps {
 // ---------------------------------------------------------------------------
 
 export interface PluginHomepageSectionRegistration {
+  /** Place this section before the new-thread composer; defaults to after it. */
+  experimental_placement?: "before-composer" | "after-composer";
   /** Unique within the plugin; letters, digits, `-`, `_`. */
   id: string;
   title: string;

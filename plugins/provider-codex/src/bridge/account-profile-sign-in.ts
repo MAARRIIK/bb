@@ -20,6 +20,7 @@ const MAX_DURATION_MS = 15 * 60_000;
 const REQUEST_TIMEOUT_MS = 5_000;
 const CLOSE_TIMEOUT_MS = 7_000;
 const admissionSchema = z.strictObject({
+  operation: z.literal("logout").optional(),
   hostId: z.string().min(1).max(256),
   hostSessionId: z.string().min(1).max(256),
   providerId: z.literal("codex"),
@@ -211,11 +212,13 @@ type State =
   | "waiting"
   | "closing"
   | "awaiting_capture"
+  | "logged_out"
   | "cancelled"
   | "expired"
   | "failed"
   | "interrupted";
 export interface CodexProfileSignInView {
+  operation?: "logout";
   runId: string;
   generation: number;
   bridgeEpoch: string;
@@ -235,6 +238,7 @@ function deferred() {
 }
 interface Run {
   admission: CodexProfileSignInAdmission;
+  ownerClaimed: boolean;
   state: State;
   reason?: Reason;
   profile: ResolvedCodexAccountProfile | null;
@@ -254,6 +258,10 @@ export class CodexProfileSignInManager {
   readonly bridgeEpoch = randomUUID();
   private readonly runs = new Map<string, Run>();
   private readonly highwater = new Map<string, number>();
+  private readonly contexts = new Map<
+    string,
+    { operation?: "logout"; ownerClaimed: boolean }
+  >();
   private closed = false;
   private readonly scope: {
     hostId: string;
@@ -277,16 +285,29 @@ export class CodexProfileSignInManager {
       providerId: "codex",
     });
   }
-  async context(profileId: string) {
+  async context(profileId: string, operation?: "logout") {
     if (this.closed || !profileIdSchema.safeParse(profileId).success)
       throw new CodexProfileSignInError("invalid");
     this.assertProfileQuiescent(profileId);
     try {
       const profile = await this.trusted.registry.resolve(profileId);
-      await profile.assertUnclaimed();
-      await profile.assertAuthAbsent();
+      await profile.assertCurrent();
+      let ownerClaimed = false;
+      try {
+        await profile.assertUnclaimed();
+      } catch (error) {
+        if (
+          !(error instanceof CodexAccountProfileError) ||
+          error.code !== "profile_claimed"
+        )
+          throw error;
+        ownerClaimed = true;
+      }
+      if (operation !== "logout") await profile.assertAuthAbsent();
+      else await this.assertLogoutAuthPath(profile);
       if (this.closed) throw new CodexProfileSignInError("interrupted");
       this.assertProfileQuiescent(profileId);
+      this.contexts.set(profileId, { operation, ownerClaimed });
       return {
         bridgeEpoch: this.bridgeEpoch,
         profileFingerprint: profile.profile.fingerprint,
@@ -338,8 +359,12 @@ export class CodexProfileSignInManager {
     )
       throw new CodexProfileSignInError("conflict");
     this.assertProfileQuiescent(a.profileId);
+    const context = this.contexts.get(a.profileId);
+    if (context === undefined || context.operation !== a.operation)
+      throw new CodexProfileSignInError("conflict");
     const run: Run = {
       admission: a,
+      ownerClaimed: context.ownerClaimed,
       state: "starting",
       profile: null,
       child: null,
@@ -379,13 +404,35 @@ export class CodexProfileSignInManager {
     this.current(run);
     if (run.profile === null)
       throw new CodexProfileSignInError("profile_unavailable");
-    await run.profile.assertUnclaimed();
+    if (run.ownerClaimed || run.admission.operation === "logout")
+      await run.profile.assertCurrent();
+    else await run.profile.assertUnclaimed();
+    if (run.admission.operation === "logout")
+      await this.assertLogoutAuthPath(run.profile);
     this.current(run);
     if (run.profile.profile.fingerprint !== run.admission.profileFingerprint)
       throw new CodexProfileSignInError("profile_unavailable");
-    if (!run.authStarted) {
+    if (!run.authStarted && run.admission.operation !== "logout") {
       await run.profile.assertAuthAbsent();
       this.current(run);
+    }
+  }
+  private async assertLogoutAuthPath(
+    profile: ResolvedCodexAccountProfile,
+  ): Promise<void> {
+    try {
+      const file = await lstat(join(profile.canonicalHome, "auth.json"));
+      if (!file.isFile() || file.isSymbolicLink())
+        throw new CodexProfileSignInError("profile_unavailable");
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "ENOENT"
+      )
+        return;
+      throw new CodexProfileSignInError("profile_unavailable");
     }
   }
   private async request<T>(
@@ -486,6 +533,17 @@ export class CodexProfileSignInManager {
         throw new CodexProfileSignInError("unsupported");
       await this.guard(run);
       run.authStarted = true;
+      if (run.admission.operation === "logout") {
+        await this.request(run, "account/logout", null, z.strictObject({}));
+        await this.request(
+          run,
+          "account/read",
+          { refreshToken: false },
+          z.object({ account: z.null(), userId: z.null().optional() }),
+        );
+        await this.finish(run, "logged_out", undefined, false);
+        return;
+      }
       const parsedResponse = startResponse.safeParse(
         await run.child.request({
           method: "account/login/start",
@@ -629,13 +687,21 @@ export class CodexProfileSignInManager {
         if (state === "awaiting_capture") {
           if (run.profile === null)
             throw new CodexProfileSignInError("profile_unavailable");
-          await run.profile.assertUnclaimed();
+          if (run.ownerClaimed) await run.profile.assertCurrent();
+          else await run.profile.assertUnclaimed();
           const auth = await lstat(
             join(run.profile.canonicalHome, "auth.json"),
           );
           if (!auth.isFile() || auth.isSymbolicLink())
             throw new CodexProfileSignInError("native_failed");
-          await run.profile.assertUnclaimed();
+          if (run.ownerClaimed) await run.profile.assertCurrent();
+          else await run.profile.assertUnclaimed();
+        }
+        if (state === "logged_out") {
+          if (run.profile === null || run.admission.operation !== "logout")
+            throw new CodexProfileSignInError("profile_unavailable");
+          await run.profile.assertCurrent();
+          await run.profile.assertAuthAbsent();
         }
         run.state = state;
         run.reason = reason;
@@ -678,6 +744,9 @@ export class CodexProfileSignInManager {
       bridgeEpoch: run.admission.bridgeEpoch,
       profileId: run.admission.profileId,
       deadlineAt: run.admission.deadlineAt,
+      ...(run.admission.operation
+        ? { operation: run.admission.operation }
+        : {}),
       state: run.state,
       quiescent: run.quiescent,
       ...(run.reason === undefined ? {} : { reason: run.reason }),

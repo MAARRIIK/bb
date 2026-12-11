@@ -7,6 +7,12 @@ import type { CarriesFailureState } from "../src/api/operation.js";
 import { publicApiRoutes } from "../src/public-api.js";
 
 const FAILURE_SHAPED_ROUTES = {
+  "post /web-connections/create": "returns a signed-out WEB profile; creation does not assert authentication or model routing",
+  "post /web-connections/action": "returns the exact profile lifecycle; cancelled, expired and cleanup-required never mean authenticated or successful cleanup",
+  "post /system/providers/:id/account-profiles/logout":
+    "returns an exact durable auth run; failed, expired and uncertain require explicit recovery and never mean successful logout",
+  "post /system/providers/codex/account-profiles/sign-in/continue":
+    "observes the exact original owner run through the same status service; failed, expired and uncertain remain explicit outcomes without restarting login",
   "post /system/providers/codex/account-profiles/sign-in/start":
     "returns an owner sign-in run snapshot; failed, expired and uncertain are persistent outcomes requiring an explicit owner action",
   "post /system/providers/codex/account-profiles/sign-in/status":

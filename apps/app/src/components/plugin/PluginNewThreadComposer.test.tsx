@@ -220,6 +220,23 @@ vi.mock("@/hooks/queries/plugin-settings-queries", () => ({
 
 vi.mock("@/lib/sdk", () => ({
   sdk: {
+    providers: {
+      catalog: vi.fn(async () => {
+        const { makeProviderInfo } =
+          await import("@bb/test-helpers/domain-fixtures");
+        return ["codex", "claude-code"].map((id) => ({
+          id,
+          displayName: id,
+          pluginId: id,
+          pluginName: id,
+          pluginEnabled: true,
+          enabled: true,
+          available: true,
+          logoUrl: null,
+          info: makeProviderInfo({ id }),
+        }));
+      }),
+    },
     projects: { attachments: { copy: mocks.copyAttachments } },
     system: {
       experimental_recordTelemetryEvent: vi
@@ -743,15 +760,15 @@ const STORED_REQUEST: NewThreadRequest = {
 
 const ignoreReportedSubmitError = () => {};
 
-function pressSubmit(): void {
-  void Promise.resolve(latestPromptBoxProps().onSubmit()).catch(
+function pressSubmit(): Promise<void> {
+  return Promise.resolve(latestPromptBoxProps().onSubmit()).catch(
     ignoreReportedSubmitError,
   );
 }
 
 async function submit(): Promise<void> {
   await act(async () => {
-    pressSubmit();
+    await pressSubmit();
   });
 }
 
@@ -1124,7 +1141,11 @@ describe("PluginNewThreadComposer seeding", () => {
     await submit();
 
     expect(submitted).toHaveLength(1);
-    expect(submitted[0]).toEqual(STORED_REQUEST);
+    expect(submitted[0]).toEqual({
+      ...STORED_REQUEST,
+      clientMutationId: expect.any(String),
+      clientMessageId: expect.any(String),
+    });
     await waitFor(() => {
       expect(promptBoxText()).toBe("");
     });
@@ -1333,6 +1354,8 @@ describe("PluginNewThreadComposer seeding", () => {
       {
         ...STORED_REQUEST,
         input: [{ type: "text", text: "Background transcript", mentions: [] }],
+        clientMutationId: expect.any(String),
+        clientMessageId: expect.any(String),
       },
     ]);
   });
@@ -1567,6 +1590,8 @@ describe("PluginNewThreadComposer seeding", () => {
     expect(submitted).toHaveLength(1);
     expect(submitted[0]).toEqual({
       ...otherRecord,
+      clientMutationId: expect.any(String),
+      clientMessageId: expect.any(String),
       environment: {
         type: "provider",
         environmentProviderId: "project-checkout",
@@ -1601,7 +1626,11 @@ describe("PluginNewThreadComposer seeding", () => {
     await submit();
 
     expect(submitted).toHaveLength(1);
-    expect(submitted[0]).toEqual(otherProjectRecord);
+    expect(submitted[0]).toEqual({
+      ...otherProjectRecord,
+      clientMutationId: expect.any(String),
+      clientMessageId: expect.any(String),
+    });
   });
 
   it("does not resurrect the seeded inputs after the user leaves and returns to the environment", async () => {
@@ -2318,10 +2347,10 @@ describe("PluginNewThreadComposer seeding", () => {
     });
 
     act(() => {
-      pressSubmit();
-      pressSubmit();
+      void pressSubmit();
+      void pressSubmit();
     });
-    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(promptBoxText()).toBe("");
 
     await act(async () => {
@@ -2343,7 +2372,7 @@ describe("PluginNewThreadComposer seeding", () => {
     });
 
     act(() => {
-      pressSubmit();
+      void pressSubmit();
     });
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(promptBoxText()).toBe("");
@@ -2370,7 +2399,7 @@ describe("PluginNewThreadComposer seeding", () => {
     });
 
     act(() => {
-      pressSubmit();
+      void pressSubmit();
     });
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(promptBoxText()).toBe("");
@@ -2684,7 +2713,7 @@ describe("NewThreadComposer environment providers", () => {
         "host_2",
       );
     });
-    expect(latestPromptBoxProps().disabled).toBe(false);
+    await waitFor(() => expect(latestPromptBoxProps().disabled).toBe(false));
     mocks.extraProjects = [{ ...project, sources: [PROJECT.sources[0]] }];
     rendered.rerender(
       <MemoryRouter>

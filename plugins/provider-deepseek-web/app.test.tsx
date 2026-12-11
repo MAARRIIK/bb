@@ -5,13 +5,20 @@ import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 
 const app = await loadPluginApp(() => import("./app"));
 afterEach(cleanup);
+const profileId = "33333333-3333-4333-8333-333333333330";
 const manualTarget = {
   hostId: "host_1",
   instanceId: "desktop_1",
   generation: "generation_1",
 };
 const binding = {
-  version: 2,
+  version: 3,
+  profile: {
+    profileId,
+    storageGeneration: "33333333-3333-4333-8333-333333333331",
+    sessionGeneration: 1,
+    sessionId: "33333333-3333-4333-8333-333333333332",
+  },
   providerId: "deepseek-web",
   routeBindingId: "33333333-3333-4333-8333-333333333333",
   conversationUrl: null,
@@ -23,6 +30,34 @@ const binding = {
 };
 
 describe("DeepSeek browser setup", () => {
+  it("refreshes private profile readiness after manual sign-in and never connects automatically", async () => {
+    let ready = false;
+    const profiles = vi.fn(() => [
+      { id: profileId, label: "Private A", ready },
+    ]);
+    const connect = vi.fn(() => binding);
+    const slot = renderSlot(
+      app.threadPanelActions[0]!,
+      { threadId: "thr_refresh", environment: null, params: null },
+      {
+        interfaceLanguage: "ru",
+        rpc: {
+          profiles,
+          desktops: () => [{ target: manualTarget, label: "Laptop window" }],
+          status: () => ({ binding: null, inspection: null, recovery: null }),
+          connect,
+          disconnect: () => null,
+        },
+      },
+    );
+    const profile = await slot.findByRole("option", { name: "Private A" });
+    expect(profile.hasAttribute("disabled")).toBe(true);
+    ready = true;
+    fireEvent.click(slot.getByRole("button", { name: "Обновить статус" }));
+    await waitFor(() => expect(profile.hasAttribute("disabled")).toBe(false));
+    expect(profiles).toHaveBeenCalledTimes(2);
+    expect(connect).not.toHaveBeenCalled();
+  });
   it("keeps reconnect available after inspection fails without disconnecting the existing conversation", async () => {
     let inspectionFails = false;
     const connect = vi.fn(() => binding);
@@ -33,6 +68,7 @@ describe("DeepSeek browser setup", () => {
       {
         interfaceLanguage: "ru",
         rpc: {
+          profiles: () => [{ id: profileId, label: "Private A", ready: true }],
           desktops: () => [{ target: manualTarget, label: "Laptop window" }],
           status: () => {
             if (inspectionFails) throw new Error("Browser control expired.");
@@ -60,6 +96,7 @@ describe("DeepSeek browser setup", () => {
       expect(connect).toHaveBeenCalledExactlyOnceWith({
         threadId: "thr_test",
         target: manualTarget,
+        profileId,
       }),
     );
     await waitFor(() => expect(slot.queryByRole("alert")).toBeNull());
@@ -82,6 +119,7 @@ describe("DeepSeek browser setup", () => {
       {
         interfaceLanguage: "ru",
         rpc: {
+          profiles: () => [{ id: profileId, label: "Private A", ready: true }],
           desktops: () => [{ target: manualTarget, label: "Laptop window" }],
           status: () => ({
             binding: connected ? binding : null,
@@ -108,11 +146,15 @@ describe("DeepSeek browser setup", () => {
     fireEvent.change(slot.getByLabelText("Окно AI IDE"), {
       target: { value: JSON.stringify(manualTarget) },
     });
+    fireEvent.change(slot.getByLabelText("Приватный WEB-профиль"), {
+      target: { value: profileId },
+    });
     fireEvent.click(open);
     await slot.findByText("Website detected");
     expect(connect).toHaveBeenCalledExactlyOnceWith({
       threadId: "thr_test",
       target: manualTarget,
+      profileId,
     });
     expect(slot.getByRole("status").textContent).toContain(
       "Это ещё не подтверждает авторизацию.",
@@ -131,9 +173,7 @@ describe("DeepSeek browser setup", () => {
       slot.getByRole("button", { name: "Освободить подключение браузера" }),
     );
     await waitFor(() =>
-      expect(slot.getByRole("status").textContent).toContain(
-        "Выберите окно AI IDE",
-      ),
+      expect(slot.getByRole("status").textContent).toContain("WEB-профили"),
     );
     expect(disconnect).toHaveBeenCalledExactlyOnceWith({
       threadId: "thr_test",
@@ -233,6 +273,7 @@ describe("explicit frozen manual route recovery", () => {
       {
         interfaceLanguage: "ru",
         rpc: {
+          profiles: () => [{ id: profileId, label: "Private A", ready: true }],
           desktops: () => [
             {
               target: { ...manualTarget, generation },
@@ -253,6 +294,9 @@ describe("explicit frozen manual route recovery", () => {
     fireEvent.change(slot.getByLabelText("Окно AI IDE"), {
       target: { value: JSON.stringify(manualTarget) },
     });
+    fireEvent.change(slot.getByLabelText("Приватный WEB-профиль"), {
+      target: { value: profileId },
+    });
     const open = slot.getByRole("button", {
       name: "Открыть браузер и подключить",
     });
@@ -266,57 +310,58 @@ describe("explicit frozen manual route recovery", () => {
     fireEvent.change(slot.getByLabelText("Окно AI IDE"), {
       target: { value: JSON.stringify(nextTarget) },
     });
+    fireEvent.change(slot.getByLabelText("Приватный WEB-профиль"), {
+      target: { value: profileId },
+    });
     fireEvent.click(open);
     await waitFor(() =>
       expect(connect).toHaveBeenCalledExactlyOnceWith({
         threadId: "thr_test",
         target: nextTarget,
+        profileId,
       }),
     );
   });
-  it("shows legacy recovery and reconnects only its original target after an explicit click", async () => {
-    let migrated = false;
-    const connect = vi.fn(() => {
-      migrated = true;
-      return binding;
-    });
-    const disconnect = vi.fn(() => null);
+  it("preserves shared-session recovery and requires explicit disconnection before a private route", async () => {
+    const connect = vi.fn(),
+      disconnect = vi.fn(() => null);
     const slot = renderSlot(
       app.threadPanelActions[0]!,
       { threadId: "thr_test", environment: null, params: null },
       {
         interfaceLanguage: "ru",
         rpc: {
+          profiles: () => [{ id: profileId, label: "Private A", ready: true }],
           desktops: () => [{ target: manualTarget, label: "Original window" }],
-          status: () =>
-            migrated
-              ? { binding, inspection: null, recovery: null }
-              : {
-                  binding: null,
-                  inspection: null,
-                  recovery: {
-                    target: manualTarget,
-                    reason: "legacy_manual_reconnect",
-                  },
-                },
+          status: () => ({
+            binding: null,
+            inspection: null,
+            recovery: {
+              target: manualTarget,
+              reason: "legacy_manual_reconnect",
+            },
+          }),
           connect,
           disconnect,
         },
       },
     );
-    await slot.findByText(/исходному окну AI IDE/);
+    await slot.findByText(/Прежнее подключение с общей сессией сохранено/);
+    expect(
+      slot
+        .getByRole("button", { name: "Подключить снова" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
     expect(connect).not.toHaveBeenCalled();
-    expect(slot.getByLabelText("Окно AI IDE").hasAttribute("disabled")).toBe(
-      true,
+    expect(disconnect).not.toHaveBeenCalled();
+    fireEvent.click(
+      slot.getByRole("button", { name: "Освободить подключение браузера" }),
     );
-    fireEvent.click(slot.getByRole("button", { name: "Подключить снова" }));
     await waitFor(() =>
-      expect(connect).toHaveBeenCalledExactlyOnceWith({
+      expect(disconnect).toHaveBeenCalledExactlyOnceWith({
         threadId: "thr_test",
-        target: manualTarget,
       }),
     );
-    expect(disconnect).not.toHaveBeenCalled();
   });
   it("does not choose or delete a target for an unsupported saved binding", async () => {
     const connect = vi.fn();
@@ -327,6 +372,7 @@ describe("explicit frozen manual route recovery", () => {
       {
         interfaceLanguage: "ru",
         rpc: {
+          profiles: () => [{ id: profileId, label: "Private A", ready: true }],
           desktops: () => [{ target: manualTarget, label: "Available window" }],
           status: () => ({
             binding: null,

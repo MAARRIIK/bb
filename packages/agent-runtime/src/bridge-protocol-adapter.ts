@@ -390,6 +390,12 @@ export function createBridgeProtocolAdapter(
               envVars: command.envVars,
             },
           };
+        case "provider/quota/reset":
+          return {
+            kind: "request",
+            method: "provider/quota/reset",
+            params: command.request,
+          };
         case "provider/usage":
           return {
             kind: "request",

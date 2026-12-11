@@ -70,7 +70,9 @@ export const runtimeAuthKeeperStartupSchema = z.strictObject({
   workerArtifactDigest: z.string().regex(/^[a-f0-9]{64}$/u),
   env: z.record(z.string().min(1).max(256), z.string().max(4096)),
 });
-export type RuntimeAuthKeeperStartup = z.infer<typeof runtimeAuthKeeperStartupSchema>;
+export type RuntimeAuthKeeperStartup = z.infer<
+  typeof runtimeAuthKeeperStartupSchema
+>;
 const bootstrapSchema = z.strictObject({
   version: z.literal(1),
   inventoryRoot: z.string(),
@@ -91,7 +93,8 @@ async function fsyncDir(path: string): Promise<void> {
   }
 }
 async function durableBootstrap(input: string): Promise<string> {
-  if (!isAbsolute(input) || process.platform === "win32") throw new RuntimeAuthKeeperSessionError();
+  if (!isAbsolute(input) || process.platform === "win32")
+    throw new RuntimeAuthKeeperSessionError();
   const parent = await realpath(dirname(input));
   const parentStat = await lstat(parent);
   if (
@@ -104,13 +107,18 @@ async function durableBootstrap(input: string): Promise<string> {
   const root = join(parent, basename(input));
   const marker = join(
     parent,
-    ".bb-auth-keeper-bootstrap-" + createHash("sha256").update(root).digest("hex") + ".json",
+    ".bb-auth-keeper-bootstrap-" +
+      createHash("sha256").update(root).digest("hex") +
+      ".json",
   );
   let created = false;
   try {
     const handle = await open(
       marker,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      constants.O_WRONLY |
+        constants.O_CREAT |
+        constants.O_EXCL |
+        constants.O_NOFOLLOW,
       0o600,
     );
     created = true;
@@ -132,7 +140,10 @@ async function durableBootstrap(input: string): Promise<string> {
       throw new RuntimeAuthKeeperSessionError();
   }
   if (!created) {
-    const handle = await open(marker, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const handle = await open(
+      marker,
+      constants.O_RDONLY | constants.O_NOFOLLOW,
+    );
     try {
       const stat = await handle.stat();
       if (
@@ -146,7 +157,9 @@ async function durableBootstrap(input: string): Promise<string> {
       const buffer = Buffer.alloc(4097);
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
       if (bytesRead > 4096) throw new RuntimeAuthKeeperSessionError();
-      const raw: unknown = JSON.parse(buffer.subarray(0, bytesRead).toString("utf8"));
+      const raw: unknown = JSON.parse(
+        buffer.subarray(0, bytesRead).toString("utf8"),
+      );
       const markerValue = bootstrapSchema.parse(raw);
       if (markerValue.state !== "ready" || markerValue.inventoryRoot !== root)
         throw new RuntimeAuthKeeperSessionError();
@@ -163,11 +176,16 @@ async function durableBootstrap(input: string): Promise<string> {
   const temporary = marker + ".pending-" + randomUUID();
   const handle = await open(
     temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    constants.O_WRONLY |
+      constants.O_CREAT |
+      constants.O_EXCL |
+      constants.O_NOFOLLOW,
     0o600,
   );
   try {
-    await handle.writeFile(JSON.stringify({ version: 1, inventoryRoot: root, state: "ready" }));
+    await handle.writeFile(
+      JSON.stringify({ version: 1, inventoryRoot: root, state: "ready" }),
+    );
     await handle.sync();
   } finally {
     await handle.close();
@@ -179,9 +197,14 @@ async function durableBootstrap(input: string): Promise<string> {
 function sha(input: string): string {
   return createHash("sha256").update(input, "utf8").digest("hex");
 }
-type NativeEvidence = z.infer<typeof internalProviderAuthKeeperNativeRetirementEvidenceSchema>;
+type NativeEvidence = z.infer<
+  typeof internalProviderAuthKeeperNativeRetirementEvidenceSchema
+>;
 type Retirement =
-  | { kind: "confirmed"; evidence: InternalProviderAuthKeeperRetirementEvidence }
+  | {
+      kind: "confirmed";
+      evidence: InternalProviderAuthKeeperRetirementEvidence;
+    }
   | { kind: "uncertain" };
 export class RuntimeAuthKeeperSession {
   #lease: RuntimeAuthKeeperLease;
@@ -194,7 +217,8 @@ export class RuntimeAuthKeeperSession {
   #releaseAuthorized = false;
   #group: RuntimeAuthKeeperGroup | null = null;
   #control: { close(): Promise<void> } | null = null;
-  #context: z.infer<typeof providerProfileSignInContextResultSchema> | null = null;
+  #context: z.infer<typeof providerProfileSignInContextResultSchema> | null =
+    null;
   #terminal: z.infer<typeof providerProfileSignInViewSchema> | null = null;
   #evidence: NativeEvidence | null = null;
   #retiring: Promise<Retirement> | null = null;
@@ -219,10 +243,14 @@ export class RuntimeAuthKeeperSession {
   ) {
     this.#lease = lease;
     this.#clockFloor = lease.createdAt;
-    this.#auth = new RuntimeAuthKeeperLiveAuthentication(lease, () => this.clock());
+    this.#auth = new RuntimeAuthKeeperLiveAuthentication(lease, () =>
+      this.clock(),
+    );
   }
   private ownerOkay(): boolean {
-    return this.#ownerConnected && !this.#retirementRequested && this.ownerIsLive();
+    return (
+      this.#ownerConnected && !this.#retirementRequested && this.ownerIsLive()
+    );
   }
   private clock(): number {
     const now = Date.now();
@@ -250,7 +278,8 @@ export class RuntimeAuthKeeperSession {
     onReleased: () => void = () => {},
   ): Promise<RuntimeAuthKeeperSession> {
     const options = runtimeAuthKeeperStartupSchema.parse(input);
-    const startupTransportStopAt = performance.now() + options.timing.contextMs + 10_000;
+    const startupTransportStopAt =
+      performance.now() + options.timing.contextMs + 10_000;
     const active = () => {
       if (
         !ownerIsLive() ||
@@ -314,7 +343,8 @@ export class RuntimeAuthKeeperSession {
     let session: RuntimeAuthKeeperSession | null = null;
     const writer = await RuntimeAuthKeeperLeaseWriter.reserve(root, lease, {
       renewalAuthority: options.renewalAuthority,
-      isCurrent: () => ownerIsLive() && (session === null || session.ownerOkay()),
+      isCurrent: () =>
+        ownerIsLive() && (session === null || session.ownerOkay()),
     });
     session = new RuntimeAuthKeeperSession(
       lease,
@@ -351,6 +381,18 @@ export class RuntimeAuthKeeperSession {
         },
       });
       const ready = await current.#group.ready();
+      const contextStopAt =
+        performance.now() + Math.max(0, ready.contextDeadlineAt - Date.now());
+      const contextRemaining = () => {
+        const remaining = Math.min(
+          current.startupTransportRemaining(),
+          contextStopAt - performance.now(),
+          ready.contextDeadlineAt - Date.now(),
+        );
+        if (!Number.isFinite(remaining) || remaining <= 0)
+          throw new RuntimeAuthKeeperSessionError();
+        return remaining;
+      };
       current.startupTransportRemaining();
       if (!current.ownerOkay() || current.#control === null)
         throw new RuntimeAuthKeeperSessionError();
@@ -366,12 +408,15 @@ export class RuntimeAuthKeeperSession {
         workerReadyAdmissionNonceDigest: sha(ready.workerReady.nonce),
       });
       current.#readySpawnFence = spawnFence;
-      const fixed = await internal_DO_NOT_USE_runtimeAuthKeeperInstallEffectRecord({
-        directory: writer.effectDirectory(),
-        record: spawnFence,
-        capability: lease.capability,
-        stopAt: performance.now() + Math.min(5000, current.startupTransportRemaining()),
-      });
+      const fixed =
+        await internal_DO_NOT_USE_runtimeAuthKeeperInstallEffectRecord({
+          directory: writer.effectDirectory(),
+          record: spawnFence,
+          capability: lease.capability,
+          stopAt:
+            performance.now() +
+            Math.min(5000, current.startupTransportRemaining()),
+        });
       if (
         !fixed.installed ||
         "payload" in fixed.record ||
@@ -405,22 +450,34 @@ export class RuntimeAuthKeeperSession {
             protocolVersion: PROVIDER_BRIDGE_PROTOCOL_VERSION,
             client: { name: "bb-auth-keeper", version: "2" },
           },
-          current.startupTransportRemaining(),
+          contextRemaining(),
         ),
       );
-      if (!current.ownerOkay() || initialized.protocolVersion !== PROVIDER_BRIDGE_PROTOCOL_VERSION)
+      if (
+        !current.ownerOkay() ||
+        initialized.protocolVersion !== PROVIDER_BRIDGE_PROTOCOL_VERSION
+      )
         throw new RuntimeAuthKeeperSessionError();
       const context = providerProfileSignInContextResultSchema.parse(
         await current.request(
           "provider/account/profiles/sign-in/context",
-          { providerId: "codex", profileId: options.identity.profileId },
-          current.startupTransportRemaining(),
+          {
+            providerId: "codex",
+            profileId: options.identity.profileId,
+            ...(options.attemptPin.operation
+              ? { operation: options.attemptPin.operation }
+              : {}),
+          },
+          contextRemaining(),
         ),
       );
       if (!current.ownerOkay()) throw new RuntimeAuthKeeperSessionError();
       const next = runtimeAuthKeeperLeaseSchema.parse({
         ...current.#lease,
-        identity: { ...current.#lease.identity, profileFingerprint: context.profileFingerprint },
+        identity: {
+          ...current.#lease.identity,
+          profileFingerprint: context.profileFingerprint,
+        },
         updatedAt: Math.max(current.clock(), current.#lease.updatedAt),
       });
       current.reserveLogical(next);
@@ -436,13 +493,18 @@ export class RuntimeAuthKeeperSession {
     return this.writer.snapshot();
   }
   context(): z.infer<typeof providerProfileSignInContextResultSchema> {
-    if (!this.ownerOkay() || this.#context === null || this.#lease.phase !== "prepared")
+    if (
+      !this.ownerOkay() ||
+      this.#context === null ||
+      this.#lease.phase !== "prepared"
+    )
       throw new RuntimeAuthKeeperSessionError();
     return { ...this.#context };
   }
-  async bind(
-    input: RuntimeAuthKeeperRunBinding,
-  ): Promise<{ bound: true; bindingAck: InternalProviderAuthKeeperBindingAck }> {
+  async bind(input: RuntimeAuthKeeperRunBinding): Promise<{
+    bound: true;
+    bindingAck: InternalProviderAuthKeeperBindingAck;
+  }> {
     const binding = runtimeAuthKeeperRunBindingSchema.parse(input);
     const context = this.#context;
     const group = this.#group;
@@ -463,7 +525,8 @@ export class RuntimeAuthKeeperSession {
       if (!isDeepStrictEqual(binding, this.#lease.binding))
         throw new RuntimeAuthKeeperSessionError();
     } else {
-      if (this.#lease.phase !== "prepared") throw new RuntimeAuthKeeperSessionError();
+      if (this.#lease.phase !== "prepared")
+        throw new RuntimeAuthKeeperSessionError();
       const next = runtimeAuthKeeperLeaseSchema.parse({
         ...this.#lease,
         binding,
@@ -488,8 +551,12 @@ export class RuntimeAuthKeeperSession {
   private admission() {
     const binding = this.#lease.binding;
     const fp = this.#lease.identity.profileFingerprint;
-    if (binding === null || fp === null) throw new RuntimeAuthKeeperSessionError();
+    if (binding === null || fp === null)
+      throw new RuntimeAuthKeeperSessionError();
     return {
+      ...(this.#lease.attemptPin.operation
+        ? { operation: this.#lease.attemptPin.operation }
+        : {}),
       hostId: this.#lease.identity.hostId,
       hostSessionId: this.#lease.identity.originalHostSessionId,
       providerId: "codex" as const,
@@ -505,10 +572,15 @@ export class RuntimeAuthKeeperSession {
     view: z.infer<typeof providerProfileSignInViewSchema>;
     retirementEvidence: NativeEvidence | null;
   }> {
-    if (!this.#ownerConnected || !this.ownerIsLive()) throw new RuntimeAuthKeeperSessionError();
+    if (!this.#ownerConnected || !this.ownerIsLive())
+      throw new RuntimeAuthKeeperSessionError();
     if (this.#terminal !== null && this.#evidence !== null)
-      return { view: { ...this.#terminal }, retirementEvidence: { ...this.#evidence } };
-    if (!this.ownerOkay() || this.#bindingAck === null) throw new RuntimeAuthKeeperSessionError();
+      return {
+        view: { ...this.#terminal },
+        retirementEvidence: { ...this.#evidence },
+      };
+    if (!this.ownerOkay() || this.#bindingAck === null)
+      throw new RuntimeAuthKeeperSessionError();
     const view = providerProfileSignInViewSchema.parse(
       await this.request(
         "provider/account/profiles/sign-in/" + operation,
@@ -516,7 +588,8 @@ export class RuntimeAuthKeeperSession {
         operation === "cancel" ? 10000 : 5000,
       ),
     );
-    if (!this.#ownerConnected || !this.ownerIsLive()) throw new RuntimeAuthKeeperSessionError();
+    if (!this.#ownerConnected || !this.ownerIsLive())
+      throw new RuntimeAuthKeeperSessionError();
     return { view, retirementEvidence: this.#evidence };
   }
   ownerDisconnected(): void {
@@ -535,7 +608,11 @@ export class RuntimeAuthKeeperSession {
       throw new RuntimeAuthKeeperSessionError();
     return remaining;
   }
-  private request(method: string, params: object, timeoutMs = 5000): Promise<unknown> {
+  private request(
+    method: string,
+    params: object,
+    timeoutMs = 5000,
+  ): Promise<unknown> {
     if (
       !this.ownerOkay() ||
       this.#group === null ||
@@ -554,7 +631,9 @@ export class RuntimeAuthKeeperSession {
       const timer = setTimeout(fail, timeoutMs);
       this.#pending.set(id, { method, resolve, reject: fail, timer });
       try {
-        this.#group?.writeLine(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+        this.#group?.writeLine(
+          JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+        );
       } catch {
         fail();
       }
@@ -567,11 +646,18 @@ export class RuntimeAuthKeeperSession {
     if (pending === undefined) return;
     this.#pending.delete(frame.id);
     clearTimeout(pending.timer);
-    if (!this.ownerOkay() || !Object.hasOwn(frame, "result") || Object.hasOwn(frame, "error")) {
+    if (
+      !this.ownerOkay() ||
+      !Object.hasOwn(frame, "result") ||
+      Object.hasOwn(frame, "error")
+    ) {
       pending.reject();
       return;
     }
-    if (pending.method === "initialize" || pending.method.endsWith("/context")) {
+    if (
+      pending.method === "initialize" ||
+      pending.method.endsWith("/context")
+    ) {
       pending.resolve(frame.result);
       return;
     }
@@ -584,15 +670,20 @@ export class RuntimeAuthKeeperSession {
         result.generation !== binding.generation ||
         result.bridgeEpoch !== binding.bridgeEpoch ||
         result.deadlineAt !== binding.deadlineAt ||
-        result.profileId !== this.#lease.identity.profileId
+        result.profileId !== this.#lease.identity.profileId ||
+        result.operation !== this.#lease.attemptPin.operation ||
+        (result.state === "logged_out" &&
+          this.#lease.attemptPin.operation !== "logout")
       )
         throw new RuntimeAuthKeeperSessionError();
       if (result.quiescent) {
         const proof = await this.retirePhysical();
-        if (proof.kind !== "confirmed") throw new RuntimeAuthKeeperSessionError();
+        if (proof.kind !== "confirmed")
+          throw new RuntimeAuthKeeperSessionError();
         this.#terminal = result;
       }
-      if (!this.#ownerConnected || !this.ownerIsLive()) throw new RuntimeAuthKeeperSessionError();
+      if (!this.#ownerConnected || !this.ownerIsLive())
+        throw new RuntimeAuthKeeperSessionError();
       pending.resolve(result);
     } catch {
       pending.reject();
@@ -605,12 +696,14 @@ export class RuntimeAuthKeeperSession {
     const pending = this.doRetire();
     this.#retiring = pending;
     void pending.then((result) => {
-      if (result.kind === "uncertain" && this.#retiring === pending) this.#retiring = null;
+      if (result.kind === "uncertain" && this.#retiring === pending)
+        this.#retiring = null;
     });
     return pending;
   }
   private async doRetire(): Promise<Retirement> {
-    if (this.#evidence !== null) return { kind: "confirmed", evidence: this.#evidence };
+    if (this.#evidence !== null)
+      return { kind: "confirmed", evidence: this.#evidence };
     const group = this.#group;
     if (group === null) return { kind: "uncertain" };
     const physical = group.retire();
@@ -646,20 +739,21 @@ export class RuntimeAuthKeeperSession {
         capability: this.#lease.capability,
         stopAt: performance.now() + 5000,
       });
-      const evidence = internalProviderAuthKeeperNativeRetirementEvidenceSchema.parse({
-        kind: "native-retired",
-        leaseId: this.#lease.leaseId,
-        keeperIncarnation: this.#lease.keeperIncarnation,
-        anchorIncarnation: this.#lease.anchorIncarnation,
-        workerIncarnation: this.#lease.workerIncarnation,
-        attemptPinHash: this.#lease.attemptPinHash,
-        binding: this.#lease.binding,
-        terminalProofId: proof.proofId,
-        retiredAt: this.clock(),
-        source: "owner-ipc",
-        cleanupGrantId: null,
-        cleanupAuthorityDigest: null,
-      });
+      const evidence =
+        internalProviderAuthKeeperNativeRetirementEvidenceSchema.parse({
+          kind: "native-retired",
+          leaseId: this.#lease.leaseId,
+          keeperIncarnation: this.#lease.keeperIncarnation,
+          anchorIncarnation: this.#lease.anchorIncarnation,
+          workerIncarnation: this.#lease.workerIncarnation,
+          attemptPinHash: this.#lease.attemptPinHash,
+          binding: this.#lease.binding,
+          terminalProofId: proof.proofId,
+          retiredAt: this.clock(),
+          source: "owner-ipc",
+          cleanupGrantId: null,
+          cleanupAuthorityDigest: null,
+        });
       await this.writer.persistNativeRetirementEvidence(evidence);
       const retired = runtimeAuthKeeperLeaseSchema.parse({
         ...this.#lease,
@@ -682,24 +776,29 @@ export class RuntimeAuthKeeperSession {
     if (request.op === "ack-retirement-cas") {
       const cas = this.#auth.authenticateResourceAcknowledgement(request);
       await this.acknowledgeRetirement(cas);
-      return { protocolVersion: 2, op: "ack-retirement-cas", acknowledged: true };
+      return {
+        protocolVersion: 2,
+        op: "ack-retirement-cas",
+        acknowledged: true,
+      };
     }
     const grant = this.#auth.authenticateRetirementRequest(request);
     this.ownerDisconnected();
     const proof = await this.retirePhysical();
     if (proof.kind !== "confirmed" || proof.evidence.kind !== "native-retired")
       return { protocolVersion: 2, op: "retire", outcome: "uncertain" };
-    const evidence = internalProviderAuthKeeperNativeRetirementEvidenceSchema.parse({
-      ...proof.evidence,
-      source: "cleanup-uds",
-      cleanupGrantId: grant.grantId,
-      cleanupAuthorityDigest: sha(
-        internalProviderAuthKeeperHashInput(
-          INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.cleanupAuthority,
-          grant,
+    const evidence =
+      internalProviderAuthKeeperNativeRetirementEvidenceSchema.parse({
+        ...proof.evidence,
+        source: "cleanup-uds",
+        cleanupGrantId: grant.grantId,
+        cleanupAuthorityDigest: sha(
+          internalProviderAuthKeeperHashInput(
+            INTERNAL_PROVIDER_AUTH_KEEPER_HASH_DOMAINS.cleanupAuthority,
+            grant,
+          ),
         ),
-      ),
-    });
+      });
     const payload = {
       protocolVersion: 2 as const,
       evidence,
@@ -727,7 +826,8 @@ export class RuntimeAuthKeeperSession {
   async acknowledgeRetirement(
     input: InternalProviderAuthKeeperServerRetirementCas,
   ): Promise<{ acknowledged: true }> {
-    const cas = internalProviderAuthKeeperServerRetirementCasSchema.parse(input);
+    const cas =
+      internalProviderAuthKeeperServerRetirementCasSchema.parse(input);
     if (
       cas.attemptPinHash !== this.#lease.attemptPinHash ||
       cas.leasePinHash !== this.#lease.leasePinHash
@@ -737,17 +837,19 @@ export class RuntimeAuthKeeperSession {
       if (
         this.#evidence === null ||
         cas.proofRef.id !== this.#evidence.terminalProofId ||
-        cas.evidenceDigest !== sha(internalProviderAuthKeeperProofFactHashInput(this.#evidence))
+        cas.evidenceDigest !==
+          sha(internalProviderAuthKeeperProofFactHashInput(this.#evidence))
       )
         throw new RuntimeAuthKeeperSessionError();
     } else {
-      const decision = await internal_DO_NOT_USE_runtimeAuthKeeperReadNoCreateDecision({
-        directory: this.writer.effectDirectory(),
-        capability: this.#lease.capability,
-        attemptPinHash: this.#lease.attemptPinHash,
-        leasePinHash: this.#lease.leasePinHash,
-        stopAt: performance.now() + 5000,
-      });
+      const decision =
+        await internal_DO_NOT_USE_runtimeAuthKeeperReadNoCreateDecision({
+          directory: this.writer.effectDirectory(),
+          capability: this.#lease.capability,
+          attemptPinHash: this.#lease.attemptPinHash,
+          leasePinHash: this.#lease.leasePinHash,
+          stopAt: performance.now() + 5000,
+        });
       if (
         cas.proofRef.id !== decision.fenceDecisionId ||
         cas.evidenceDigest !==

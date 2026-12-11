@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { webProfileNativeRequestSchema,webProfileNativeResultSchema,webProfileRefSchema } from "@bb/domain";
 import {
   desktopBrowserImportOutcomeSchema,
   desktopBrowserImportSelectionSchema,
@@ -59,6 +60,7 @@ export const desktopBrowserNavigationUrlSchema = z
     }
   }, "Expected an HTTP(S) URL or about:blank");
 export const desktopBrowserCommandSchemas = {
+  "desktop.browser.web_profile": webProfileNativeRequestSchema.extend({type:z.literal("desktop.browser.web_profile"),...instanceTarget}).strict(),
   "desktop.browser.list_instances": z
     .object({ type: z.literal("desktop.browser.list_instances") })
     .strict(),
@@ -68,6 +70,7 @@ export const desktopBrowserCommandSchemas = {
   "desktop.browser.create_tab": z
     .object({
       type: z.literal("desktop.browser.create_tab"),
+      webProfile: webProfileRefSchema.nullable().optional(),
       ...tabTarget,
       url: desktopBrowserNavigationUrlSchema,
       presentation: z.enum(["hidden", "reveal"]),
@@ -119,6 +122,7 @@ export const desktopBrowserCommandSchemas = {
     .strict(),
 };
 export const desktopBrowserCommandSchema = z.discriminatedUnion("type", [
+  desktopBrowserCommandSchemas["desktop.browser.web_profile"],
   desktopBrowserCommandSchemas["desktop.browser.list_instances"],
   desktopBrowserCommandSchemas["desktop.browser.list_tabs"],
   desktopBrowserCommandSchemas["desktop.browser.create_tab"],
@@ -133,6 +137,7 @@ export const desktopBrowserCommandSchema = z.discriminatedUnion("type", [
 ]);
 const ok = z.object({ ok: z.literal(true) });
 export const desktopBrowserResultSchemas = {
+  "desktop.browser.web_profile": webProfileNativeResultSchema,
   "desktop.browser.list_instances": z.object({
     instances: z.array(desktopBrowserInstanceSchema).max(100),
   }),

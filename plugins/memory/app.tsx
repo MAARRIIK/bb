@@ -1,7 +1,9 @@
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   definePluginApp,
   useRpc,
+  useBbContext,
+  useSdk,
   type PluginRpcResult,
 } from "@get-bb/plugin-sdk/app";
 import type { memoryRpcContract } from "./server.js";
@@ -155,168 +157,333 @@ function MemoryEditor({
 }
 
 function MemorySettings() {
-  const rpc = useRpc<typeof memoryRpcContract>();
-  const [memories, setMemories] = useState<MemoryRecord[]>([]);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setMemories((await rpc.call("listMemories")).memories);
-    } catch (loadError) {
-      setError(errorMessage(loadError));
-    } finally {
-      setLoading(false);
-    }
-  }, [rpc]);
-
+  const context = useBbContext(),
+    sdk = useSdk();
+  const [scope, setScope] = useState<"project" | "global">("project"),
+    [projectId, setProject] = useState(context.projectId ?? ""),
+    [projects, setProjects] = useState<{ id: string; name: string }[]>([]),
+    [loadError, setLoadError] = useState("");
   useEffect(() => {
-    void load();
-  }, [load]);
-
-  if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading memories…</p>;
-  }
-
+    let alive = true;
+    void sdk.projects
+      .list()
+      .then((rows) => {
+        if (alive) setProjects(rows);
+      })
+      .catch((e) => {
+        if (alive) setLoadError(errorMessage(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [sdk]);
   return (
     <div className="space-y-4">
-      <div className="rounded-md border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-        This plugin shares memory across providers. We recommend disabling
-        provider-native memory under Settings → Plugins → Claude Code provider
-        and Codex provider to avoid duplicate or conflicting stores.
-      </div>
-      {error ? (
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {memories.length === 0 ? (
-        <div className="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          No memories stored yet.
-        </div>
+      <p className="text-sm text-muted-foreground">
+        Team memory links to its project store. It is not copied into team
+        rules. Global memory is shown only after explicit selection.
+        Provider-native memory is configured separately.
+      </p>
+      <label className="block text-sm">
+        Memory scope
+        <select
+          aria-label="Memory scope"
+          className="ml-2 rounded border bg-background p-2"
+          value={scope}
+          onChange={(e) =>
+            setScope(e.target.value === "global" ? "global" : "project")
+          }
+        >
+          <option value="project">Project</option>
+          <option value="global">Global · explicit</option>
+        </select>
+      </label>
+      {scope === "project" && (
+        <label className="block text-sm">
+          Project
+          <select
+            aria-label="Memory project"
+            className="ml-2 rounded border bg-background p-2"
+            value={projectId}
+            onChange={(e) => setProject(e.target.value)}
+          >
+            <option value="">Choose project</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} · {p.id}
+              </option>
+            ))}
+            {projectId && !projects.some((p) => p.id === projectId) && (
+              <option value={projectId}>{projectId}</option>
+            )}
+          </select>
+        </label>
+      )}
+      {loadError && <p role="alert">{loadError}</p>}
+      {scope === "global" || projectId ? (
+        <ScopedMemorySettings
+          key={scope + ":" + projectId}
+          scope={scope}
+          projectId={scope === "global" ? null : projectId}
+        />
       ) : (
-        <div className="overflow-hidden rounded-md border border-border">
-          <table className="w-full table-fixed text-sm">
-            <thead className="border-b border-border bg-muted/40 text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="w-auto px-3 py-2 font-medium">Memory</th>
-                <th className="w-24 px-3 py-2 font-medium">Scope</th>
-                <th className="w-28 px-3 py-2 text-right font-medium">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {memories.map((memory) => (
-                <Fragment key={memory.id}>
-                  <tr className="align-top">
-                    <td className="min-w-0 px-3 py-3">
-                      <div className="truncate font-medium text-foreground">
-                        {memory.pinned ? "📌 " : ""}
-                        {memory.name}
-                      </div>
-                      <div className="mt-1 line-clamp-2 break-words text-muted-foreground">
-                        {memory.summary}
-                      </div>
-                      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                        <span>{memory.kind}</span>
-                        <span>importance {memory.importance}</span>
-                        <span>
-                          updated{" "}
-                          {new Date(memory.updatedAt).toLocaleDateString()}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-3 py-3 text-muted-foreground">
-                      <div>{memory.scope}</div>
-                      {memory.projectId ? (
-                        <div
-                          className="mt-1 max-w-36 truncate text-xs"
-                          title={memory.projectId}
-                        >
-                          {memory.projectId}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className="px-3 py-2">
-                      <div className="flex flex-col items-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            setEditingId((current) =>
-                              current === memory.id ? null : memory.id,
-                            )
-                          }
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={deletingId === memory.id}
-                          className="text-destructive hover:text-destructive"
-                          onClick={() => {
-                            if (
-                              !window.confirm(`Delete memory “${memory.name}”?`)
-                            ) {
-                              return;
-                            }
-                            setDeletingId(memory.id);
-                            setError(null);
-                            void rpc
-                              .call("deleteMemory", {
-                                id: memory.id,
-                                expectedVersion: memory.version,
-                              })
-                              .then(() => {
-                                setMemories((current) =>
-                                  current.filter(
-                                    (entry) => entry.id !== memory.id,
-                                  ),
-                                );
-                                setEditingId((current) =>
-                                  current === memory.id ? null : current,
-                                );
-                              })
-                              .catch((deleteError: unknown) =>
-                                setError(errorMessage(deleteError)),
-                              )
-                              .finally(() => setDeletingId(null));
-                          }}
-                        >
-                          {deletingId === memory.id ? "Deleting…" : "Delete"}
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                  {editingId === memory.id ? (
-                    <tr>
-                      <td colSpan={3} className="bg-muted/10 p-3">
-                        <MemoryEditor
-                          memory={memory}
-                          onCancel={() => setEditingId(null)}
-                          onSaved={(updated) => {
-                            setMemories((current) =>
-                              current.map((entry) =>
-                                entry.id === updated.id ? updated : entry,
-                              ),
-                            );
-                            setEditingId(null);
-                          }}
-                        />
-                      </td>
-                    </tr>
-                  ) : null}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <p>
+          Choose a project to load memory. Global memory is not loaded
+          implicitly.
+        </p>
+      )}
+    </div>
+  );
+}
+function ScopedMemorySettings({
+  scope,
+  projectId,
+}: {
+  scope: "project" | "global";
+  projectId: string | null;
+}) {
+  const rpc = useRpc<typeof memoryRpcContract>();
+  const [memories, setMemories] = useState<MemoryRecord[]>([]),
+    [editingId, setEditingId] = useState<string | null>(null),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState<string | null>(null),
+    [query, setQuery] = useState(""),
+    [after, setAfter] = useState<string | null>(null),
+    [next, setNext] = useState<string | null>(null),
+    [confirm, setConfirm] = useState<string | null>(null),
+    [history, setHistory] = useState<{
+      id: string;
+      rows: PluginRpcResult<
+        (typeof memoryRpcContract)["memoryHistory"]
+      >["history"];
+    } | null>(null);
+  const [refresh, setRefresh] = useState(0),
+    [deletingId, setDeletingId] = useState<string | null>(null);
+  const epoch = useRef(0),
+    deleting = useRef(false),
+    historyLatest = useRef(0),
+    lifetime = useRef(new AbortController());
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
+  const reset = () => {
+    epoch.current++;
+    historyLatest.current++;
+    setLoading(true);
+    setError(null);
+    setMemories([]);
+    setNext(null);
+    setHistory(null);
+    setEditingId(null);
+    setConfirm(null);
+  };
+  useEffect(() => {
+    const controller = new AbortController();
+    const ticket = ++epoch.current;
+    void rpc
+      .call("browseMemories", { scope, projectId, query, after, limit: 20 })
+      .then((result) => {
+        if (!controller.signal.aborted && epoch.current === ticket) {
+          setMemories(result.memories);
+          setNext(result.nextCursor);
+          setLoading(false);
+        }
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted && epoch.current === ticket) {
+          setError(errorMessage(e));
+          setLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [rpc, scope, projectId, query, after, refresh]);
+  const showHistory = async (id: string) => {
+    const ticket = epoch.current;
+    const request = ++historyLatest.current;
+    setError(null);
+    setHistory(null);
+    try {
+      const result = await rpc.call("memoryHistory", {
+        scope,
+        projectId,
+        id,
+        limit: 20,
+      });
+      if (
+        !lifetime.current.signal.aborted &&
+        ticket === epoch.current &&
+        request === historyLatest.current
+      )
+        setHistory({ id, rows: result.history });
+    } catch (e) {
+      if (
+        !lifetime.current.signal.aborted &&
+        ticket === epoch.current &&
+        request === historyLatest.current
+      )
+        setError(errorMessage(e));
+    }
+  };
+  const remove = async (memory: MemoryRecord) => {
+    if (deleting.current) return;
+    deleting.current = true;
+    const ticket = epoch.current;
+    setDeletingId(memory.id);
+    setError(null);
+    try {
+      await rpc.call("deleteMemory", {
+        id: memory.id,
+        expectedVersion: memory.version,
+      });
+      if (!lifetime.current.signal.aborted && ticket === epoch.current) {
+        setConfirm(null);
+        reset();
+        setDeletingId(null);
+        setRefresh((n) => n + 1);
+      }
+    } catch (e) {
+      if (!lifetime.current.signal.aborted && ticket === epoch.current)
+        setError(errorMessage(e));
+    }
+    deleting.current = false;
+    if (!lifetime.current.signal.aborted && ticket === epoch.current)
+      setDeletingId(null);
+  };
+  return (
+    <div className="space-y-3">
+      <Input
+        aria-label="Filter memories"
+        placeholder="Filter names and summaries"
+        value={query}
+        onChange={(e) => {
+          reset();
+          setAfter(null);
+          setQuery(e.target.value);
+        }}
+      />
+      <Button
+        variant="outline"
+        onClick={() => {
+          reset();
+          setRefresh((n) => n + 1);
+        }}
+      >
+        Refresh memories
+      </Button>
+      {loading && <p role="status">Loading memories…</p>}
+      {error && <p role="alert">{error}</p>}
+      {!loading && !memories.length && <p>No memories stored yet.</p>}
+      {memories.map((memory) => (
+        <article
+          key={memory.id}
+          className="space-y-2 rounded border border-border p-3"
+        >
+          <h3 className="text-sm font-medium">{memory.name}</h3>
+          <p className="text-sm">{memory.summary}</p>
+          <p className="text-xs text-muted-foreground">
+            {memory.scope} · {memory.projectId ?? "global"} · v{memory.version}{" "}
+            · {memory.kind}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                setEditingId(editingId === memory.id ? null : memory.id)
+              }
+            >
+              Edit
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void showHistory(memory.id)}
+            >
+              Version history
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setConfirm(memory.id)}
+            >
+              Delete
+            </Button>
+          </div>
+          {confirm === memory.id && (
+            <div role="group" aria-label="Confirm memory deletion">
+              <p>
+                Delete memory “{memory.name}”? It will no longer be injected.
+              </p>
+              <Button
+                disabled={deletingId === memory.id}
+                onClick={() => void remove(memory)}
+              >
+                Confirm delete
+              </Button>
+              <Button variant="outline" onClick={() => setConfirm(null)}>
+                Cancel delete
+              </Button>
+            </div>
+          )}
+          {editingId === memory.id && (
+            <MemoryEditor
+              memory={memory}
+              onCancel={() => setEditingId(null)}
+              onSaved={(updated) => {
+                setMemories((rows) =>
+                  rows.map((m) => (m.id === updated.id ? updated : m)),
+                );
+                setEditingId(null);
+                historyLatest.current++;
+                setHistory(null);
+              }}
+            />
+          )}
+          {history?.id === memory.id && (
+            <div className="space-y-2">
+              {history.rows.length === 0 ? (
+                <p>No history available in this scope.</p>
+              ) : (
+                history.rows.map((h) => (
+                  <details key={h.version}>
+                    <summary>
+                      v{h.version} · {h.action} ·{" "}
+                      {new Date(h.created_at).toLocaleString()}
+                    </summary>
+                    <p>{h.write_reason}</p>
+                    <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm">
+                      {h.snapshot_json}
+                    </pre>
+                  </details>
+                ))
+              )}
+            </div>
+          )}
+        </article>
+      ))}
+      {next && (
+        <Button
+          disabled={loading}
+          onClick={() => {
+            reset();
+            setAfter(next);
+          }}
+        >
+          Next page
+        </Button>
+      )}
+      {after && (
+        <Button
+          variant="outline"
+          onClick={() => {
+            reset();
+            setAfter(null);
+          }}
+        >
+          First page
+        </Button>
       )}
     </div>
   );

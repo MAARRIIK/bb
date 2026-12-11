@@ -1,0 +1,1 @@
+ALTER TABLE `agent_team_requests` ADD `workspace_snapshot` text;

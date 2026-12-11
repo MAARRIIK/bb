@@ -147,17 +147,69 @@ export function dropAgentTeamGraphSchemaInTransaction(tx: DbTransaction): void {
     )
       throw new Error("Cannot rewind populated graph ownership or decisions");
   }
+  dropQuotaAndWebSchemaInTransaction(tx);
   tx.run(sql`DROP TABLE IF EXISTS agent_team_graph_decisions`);
   tx.run(sql`DROP TABLE IF EXISTS agent_team_graph_scopes`);
   tx.run(sql`DROP INDEX IF EXISTS thread_message_mutations_thread_idx`);
 }
 
-export function dropHostCredentialEnrollmentInTransaction(tx: DbTransaction): void {
-  const columns = tx.all<{ name: string }>(sql`PRAGMA table_info(host_daemon_sessions)`);
-  if (!columns.some((column) => column.name === "credential_enrollment_id")) return;
-  if (tx.get(sql`SELECT 1 FROM host_daemon_sessions WHERE credential_enrollment_id IS NOT NULL LIMIT 1`) !== undefined)
+export function providerAccountBindingHistoricalRow<T>(
+  table: string,
+  row: Record<string, T>,
+): Record<string, T> {
+  if (table !== "provider_account_bindings") return row;
+  if (
+    row.display_name != null ||
+    row.removed_at != null ||
+    (row.is_default !== undefined && row.is_default !== 0)
+  )
+    throw new Error(
+      "Cannot project populated account registry metadata into a historical binding",
+    );
+  return Object.fromEntries(
+    Object.entries(row).filter(
+      ([key]) => !["display_name", "removed_at", "is_default"].includes(key),
+    ),
+  );
+}
+
+export function dropProviderAccountRegistrySchemaInTransaction(
+  tx: DbTransaction,
+): void {
+  const columns = tx.all<{ name: string }>(
+    sql`PRAGMA table_info(provider_account_bindings)`,
+  );
+  if (!columns.some((column) => column.name === "display_name")) return;
+  if (
+    tx.get(
+      sql`SELECT 1 FROM provider_account_bindings WHERE display_name IS NOT NULL OR removed_at IS NOT NULL OR is_default <> 0 LIMIT 1`,
+    ) !== undefined
+  )
+    throw new Error("Cannot rewind populated account registry metadata");
+  tx.run(sql`DROP INDEX IF EXISTS provider_account_bindings_default_idx`);
+  tx.run(sql`DROP INDEX IF EXISTS provider_account_bindings_registry_idx`);
+  tx.run(sql`ALTER TABLE provider_account_bindings DROP COLUMN display_name`);
+  tx.run(sql`ALTER TABLE provider_account_bindings DROP COLUMN removed_at`);
+  tx.run(sql`ALTER TABLE provider_account_bindings DROP COLUMN is_default`);
+}
+
+export function dropHostCredentialEnrollmentInTransaction(
+  tx: DbTransaction,
+): void {
+  const columns = tx.all<{ name: string }>(
+    sql`PRAGMA table_info(host_daemon_sessions)`,
+  );
+  if (!columns.some((column) => column.name === "credential_enrollment_id"))
+    return;
+  if (
+    tx.get(
+      sql`SELECT 1 FROM host_daemon_sessions WHERE credential_enrollment_id IS NOT NULL LIMIT 1`,
+    ) !== undefined
+  )
     throw new Error("Cannot rewind enrolled host daemon sessions");
-  tx.run(sql`ALTER TABLE host_daemon_sessions DROP COLUMN credential_enrollment_id`);
+  tx.run(
+    sql`ALTER TABLE host_daemon_sessions DROP COLUMN credential_enrollment_id`,
+  );
 }
 
 export function dropAgentTeamChatLaunchSchema(db: DbConnection): void {
@@ -212,6 +264,7 @@ export function dropAgentTeamChatLaunchSchema(db: DbConnection): void {
   try {
     db.transaction(
       (tx) => {
+        dropProviderAccountRegistrySchemaInTransaction(tx);
         dropHostCredentialEnrollmentInTransaction(tx);
         dropAgentTeamGraphSchemaInTransaction(tx);
         db.$client.exec(
@@ -630,4 +683,79 @@ export function dropQueuedTaskDependencies(db: DbConnection): void {
     db.$client.exec(
       "ALTER TABLE queued_thread_messages DROP COLUMN depends_on_queued_message_ids",
     );
+}
+
+const historicalOrdinaryTables = new Map<number, Set<string>>();
+export function ordinaryTablesAtMigration(db: DbConnection, lastIndex: number) {
+  let names = historicalOrdinaryTables.get(lastIndex);
+  if (!names) {
+    const historical = createConnection(":memory:");
+    try {
+      historical.$client.pragma("foreign_keys = OFF");
+      historical.$client.exec(
+        "CREATE TEMP TABLE bb_migration_local_host (id TEXT PRIMARY KEY); CREATE TEMP TABLE bb_migration_existing_installation (existing INTEGER NOT NULL); INSERT INTO bb_migration_existing_installation VALUES (0); CREATE TEMP TABLE bb_migration_queued_message_groups (id TEXT PRIMARY KEY, group_with_next INTEGER NOT NULL)",
+      );
+      const migrations = readMigrationFiles({
+        migrationsFolder: fileURLToPath(
+          new URL("../../drizzle", import.meta.url),
+        ),
+      });
+      historical.transaction(() => {
+        for (const migration of migrations.slice(0, lastIndex + 1))
+          for (const statement of migration.sql)
+            historical.$client.exec(statement);
+      });
+      names = new Set(
+        historical.$client
+          .prepare<[], { name: string }>(
+            "SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT LIKE 'sqlite_%' AND name<>'__drizzle_migrations'",
+          )
+          .all()
+          .map((row) => row.name),
+      );
+      historicalOrdinaryTables.set(lastIndex, names);
+    } finally {
+      historical.$client.close();
+    }
+  }
+  const current = db.$client
+    .prepare<[], { name: string }>(
+      "SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT LIKE 'sqlite_%' AND name<>'__drizzle_migrations' ORDER BY name",
+    )
+    .all()
+    .map((row) => row.name);
+  for (const name of current)
+    if (
+      !names.has(name) &&
+      db.$client
+        .prepare('SELECT 1 FROM "' + name.replaceAll('"', '""') + '" LIMIT 1')
+        .get() !== undefined
+    )
+      throw new Error(
+        "Cannot omit populated later table from historical fixture: " + name,
+      );
+  return current.filter((name) => names.has(name));
+}
+export function dropQuotaAndWebSchemaInTransaction(tx: DbTransaction) {
+  const tables = [
+    "quota_reset_client_requests",
+    "quota_reset_dispatches",
+    "quota_auto_policies",
+    "quota_reset_audit",
+    "quota_reset_operations",
+    "quota_reset_epochs",
+    "web_connection_profiles",
+  ];
+  for (const table of tables) {
+    const exists = tx.get(
+      sql`SELECT 1 FROM sqlite_master WHERE type='table' AND name=${table}`,
+    );
+    if (
+      exists !== undefined &&
+      tx.get(sql`SELECT 1 FROM ${sql.identifier(table)} LIMIT 1`) !== undefined
+    )
+      throw new Error("Cannot rewind populated later schema");
+  }
+  for (const table of tables)
+    tx.run(sql`DROP TABLE IF EXISTS ${sql.identifier(table)}`);
 }

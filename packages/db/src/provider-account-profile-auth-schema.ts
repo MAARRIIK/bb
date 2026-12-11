@@ -1,5 +1,12 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+  check,
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 import { hosts, providerAccountBindings } from "./schema.js";
 
 export const providerAccountProfileAuthPhaseValues = [
@@ -12,6 +19,7 @@ export const providerAccountProfileAuthPhaseValues = [
   "awaiting_capture",
   "capturing",
   "captured",
+  "logged_out",
   "cancelled",
   "expired",
   "failed",
@@ -22,6 +30,7 @@ export const providerAccountProfileAuthNativeStateValues = [
   "waiting",
   "closing",
   "awaiting_capture",
+  "logged_out",
   "cancelled",
   "expired",
   "failed",
@@ -51,6 +60,9 @@ export const providerAccountProfileAuthRuns = sqliteTable(
   "provider_account_profile_auth_runs",
   {
     runId: text("run_id").primaryKey(),
+    operation: text("operation", { enum: ["sign-in", "logout"] })
+      .notNull()
+      .default("sign-in"),
     hostId: text("host_id")
       .notNull()
       .references(() => hosts.id, { onDelete: "restrict" }),
@@ -91,12 +103,19 @@ export const providerAccountProfileAuthRuns = sqliteTable(
     cancelRequestedAt: integer("cancel_requested_at"),
     captureClaimToken: text("capture_claim_token"),
     captureLeaseUntil: integer("capture_lease_until"),
-    capturedBindingId: text("captured_binding_id").references(() => providerAccountBindings.id, {
-      onDelete: "restrict",
-    }),
+    capturedBindingId: text("captured_binding_id").references(
+      () => providerAccountBindings.id,
+      {
+        onDelete: "restrict",
+      },
+    ),
     releasedAt: integer("released_at"),
   },
   (t) => [
+    check(
+      "provider_profile_auth_operation_check",
+      sql`${t.operation} IN ('sign-in','logout') AND (${t.phase} <> 'logged_out' OR ${t.operation} = 'logout') AND (${t.nativeState} IS NULL OR ${t.nativeState} <> 'logged_out' OR ${t.operation} = 'logout') AND (${t.operation} <> 'logout' OR ${t.phase} NOT IN ('awaiting_capture','capturing','captured'))`,
+    ),
     uniqueIndex("provider_profile_auth_client_idx").on(
       t.hostId,
       t.providerId,
@@ -120,14 +139,16 @@ export const providerAccountProfileAuthRuns = sqliteTable(
     ),
     index("provider_profile_auth_capture_lease_idx")
       .on(t.captureLeaseUntil)
-      .where(sql`${t.releasedAt} IS NULL AND ${t.captureClaimToken} IS NOT NULL`),
+      .where(
+        sql`${t.releasedAt} IS NULL AND ${t.captureClaimToken} IS NOT NULL`,
+      ),
     check(
       "provider_profile_auth_phase_check",
-      sql`${t.phase} IN ('preparing','reserved','dispatching','starting','waiting','closing','awaiting_capture','capturing','captured','cancelled','expired','failed','uncertain')`,
+      sql`${t.phase} IN ('preparing','reserved','dispatching','starting','waiting','closing','awaiting_capture','capturing','captured','logged_out','cancelled','expired','failed','uncertain')`,
     ),
     check(
       "provider_profile_auth_native_state_check",
-      sql`${t.nativeState} IS NULL OR ${t.nativeState} IN ('starting','waiting','closing','awaiting_capture','cancelled','expired','failed','interrupted')`,
+      sql`${t.nativeState} IS NULL OR ${t.nativeState} IN ('starting','waiting','closing','awaiting_capture','logged_out','cancelled','expired','failed','interrupted')`,
     ),
     check(
       "provider_profile_auth_reason_check",
@@ -185,7 +206,7 @@ export const providerAccountProfileAuthRuns = sqliteTable(
     ),
     check(
       "provider_profile_auth_release_check",
-      sql`${t.releasedAt} IS NULL OR (${t.phase} IN ('captured','cancelled','expired','failed') AND ${t.quiescentAt} IS NOT NULL AND ${t.finishedAt} IS NOT NULL)`,
+      sql`${t.releasedAt} IS NULL OR (${t.phase} IN ('captured','logged_out','cancelled','expired','failed') AND ${t.quiescentAt} IS NOT NULL AND ${t.finishedAt} IS NOT NULL)`,
     ),
     check(
       "provider_profile_auth_captured_check",

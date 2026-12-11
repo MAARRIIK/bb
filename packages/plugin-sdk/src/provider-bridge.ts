@@ -484,3 +484,8 @@ export {
   providerProfileSignInAdmissionSchema as internal_DO_NOT_USE_providerProfileSignInAdmissionSchema,
   providerProfileSignInViewSchema as internal_DO_NOT_USE_providerProfileSignInViewSchema,
 } from "@bb/provider-bridge-protocol";
+
+export {
+  quotaNativeRequestSchema as internal_DO_NOT_USE_quotaNativeRequestSchema,
+  quotaNativeAnswerSchema as internal_DO_NOT_USE_quotaNativeAnswerSchema,
+} from "@bb/domain";

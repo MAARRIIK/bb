@@ -1729,9 +1729,18 @@ export default async function plugin(bb: BbPluginApi) {
       try {
         const thread = await bb.sdk.threads.get({ threadId });
         if (thread.environmentId !== null) {
-          const result = await bb.sdk.environments.pullRequest({
-            environmentId: thread.environmentId,
+          const results = await bb.sdk.plugins.callRpc({
+            pluginId: "bb--github-pr-status",
+            method: "pullRequests",
+            input: { keys: [thread.environmentId] },
+            outputSchema: z.record(z.string(), z.discriminatedUnion("outcome", [
+              z.object({ outcome: z.literal("available"), pullRequest: z.object({ url: z.string().url() }) }),
+              z.object({ outcome: z.literal("absent") }),
+              z.object({ outcome: z.literal("unavailable"), message: z.string() }),
+            ])),
           });
+          const result = results[thread.environmentId];
+          if (!result) throw new Error("Missing pull request result");
           const match =
             result.outcome === "available"
               ? result.pullRequest.url.match(

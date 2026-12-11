@@ -51,7 +51,7 @@ describe("writeThreadLifecycleStateInTransaction", () => {
           syncTitle: false,
         },
       ],
-      stop: { ackedAt: null, reason: "manual-stop", requestedAt: 5, sentAt: null },
+      stop: { owner: null, ackedAt: null, reason: "manual-stop", requestedAt: 5, sentAt: null },
     };
     db.transaction((tx: DbTransaction) =>
       writeThreadLifecycleStateInTransaction(tx, {

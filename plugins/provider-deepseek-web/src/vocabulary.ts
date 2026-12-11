@@ -57,10 +57,34 @@ export const exchangeInputSchema = z
     replyMode: exchangeReplyModeSchema.optional(),
   })
   .strict();
+export const exchangeDiagnosticSchema = z
+  .object({
+    code: z.enum([
+      "manual_recovery",
+      "login_required",
+      "verification_required",
+      "layout_changed",
+      "service_unavailable",
+      "model_unavailable",
+      "browser_unavailable",
+      "profile_changed",
+      "cancelled",
+      "send_uncertain",
+      "invalid_reply",
+      "oversize_reply",
+    ]),
+    sendOutcome: z.enum(["not_sent", "unknown"]),
+    automaticRetry: z.literal(false),
+  })
+  .strict();
 export const exchangeOutputSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("reply"), reply: webReplySchema }).strict(),
   z
-    .object({ status: z.literal("blocked"), reason: z.string().max(4_000) })
+    .object({
+      status: z.literal("blocked"),
+      reason: z.string().max(4_000),
+      diagnostic: exchangeDiagnosticSchema.optional(),
+    })
     .strict(),
 ]);
 export const executeInputSchema = z

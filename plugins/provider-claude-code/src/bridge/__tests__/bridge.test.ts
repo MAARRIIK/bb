@@ -1322,6 +1322,83 @@ describe("bridge", () => {
     }
   });
 
+  it("keeps local Claude profiles apart across simultaneous bridge attachments", async () => {
+    const home = mkdtempSync(join(tmpdir(), "bb-claude-profiles-"));
+    tempDirs.push(home);
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("CLAUDE_CONFIG_DIR", undefined);
+    const bridge = createBridgeJsonRpcTestHarness(handleLine);
+    const queries: ControlledClaudeQuery[] = [];
+    queryMock.mockImplementation(() => {
+      const q = createControlledClaudeQuery();
+      queries.push(q);
+      return q;
+    });
+    try {
+      for (const [index, name] of ["personal", "work"].entries()) {
+        const folder = join(home, ".claude-ide-profiles", name);
+        mkdirSync(folder, { recursive: true });
+        bridge.sendRequest(index + 1, "thread/start", {
+          threadId: name,
+          cwd: "/tmp/worktree",
+          instructionMode: "append",
+          options: {
+            ...canonicalOptions(),
+            sessionOptions: { claudeLocalProfile: name },
+          },
+        });
+        expect((await bridge.waitForResponse(index + 1)).error).toBeUndefined();
+        expect(getLatestQueryOptions().env?.CLAUDE_CONFIG_DIR).toBe(folder);
+      }
+      const params = canonicalTurnParams({
+        threadId: "personal",
+        input: [{ type: "text", text: "test" }],
+      });
+      bridge.sendRequest(3, "turn/start", {
+        ...params,
+        options: {
+          ...canonicalOptions(),
+          sessionOptions: { claudeLocalProfile: "work" },
+        },
+      });
+      expect((await bridge.waitForResponse(3)).error).toBeDefined();
+      expect(queries).toHaveLength(2);
+      bridge.sendRequest(4, "thread/resume", {
+        threadId: "returned",
+        providerThreadId: "prior-chat",
+        cwd: "/tmp/worktree",
+        instructionMode: "append",
+        options: {
+          ...canonicalOptions(),
+          sessionOptions: { claudeLocalProfile: "work" },
+        },
+      });
+      expect((await bridge.waitForResponse(4)).error).toBeUndefined();
+      expect(getLatestQueryOptions().env?.CLAUDE_CONFIG_DIR).toBe(
+        join(home, ".claude-ide-profiles", "work"),
+      );
+      expect(getLatestQueryOptions().resume).toBe("prior-chat");
+    } finally {
+      vi.unstubAllEnvs();
+      for (const [index, threadId] of [
+        "personal",
+        "work",
+        "returned",
+      ].entries()) {
+        bridge.sendRequest(10 + index, "thread/stop", {
+          threadId,
+          providerThreadId: index === 2 ? "prior-chat" : threadId,
+          intent: "interrupt",
+          activeTurnId: null,
+        });
+        await bridge.flushWork();
+        queries[index]?.finish();
+        await bridge.waitForResponse(10 + index);
+      }
+      bridge.restore();
+    }
+  });
+
   it("forks a Claude session from the session config directory through the requested checkpoint", async () => {
     const root = mkdtempSync(join(tmpdir(), "bb-claude-fork-"));
     tempDirs.push(root);

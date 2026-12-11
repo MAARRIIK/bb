@@ -4,8 +4,10 @@ import {
   useRef,
   type ReactNode,
   type RefObject,
+  type Ref,
 } from "react";
 import type { SystemExecutionOptionsModelLoadError } from "@bb/server-contract";
+import { workspaceReasoningLabel } from "@/lib/reasoning-labels";
 import {
   DEFAULT_SERVICE_TIER,
   type ProviderOptionDescriptor,
@@ -47,6 +49,7 @@ import {
 } from "./model-load-error-message";
 import type { ModelNavRow, MoreModelsOpenedBy } from "./ModelReasoningPicker";
 import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
+import { useInterfaceTranslation } from "@/lib/interface-language";
 
 const MENU_ROW_FOCUS_VISIBLE_CLASS =
   "focus-visible:bg-state-hover focus-visible:text-foreground";
@@ -54,6 +57,9 @@ const MENU_ROW_FOCUS_VISIBLE_CLASS =
 const REASONING_PLACEHOLDER_KEYS = ["low", "medium", "high"] as const;
 
 export interface ModelReasoningMenuProps {
+  workspace?: boolean;
+  showWorkspaceAccount?: boolean;
+  workspaceAccountTarget?: Ref<HTMLDivElement>;
   listRef: RefObject<HTMLDivElement | null>;
   providerId: string;
   provider: ProviderPickerOption | undefined;
@@ -91,6 +97,9 @@ export interface ModelReasoningMenuProps {
 }
 
 export function ModelReasoningMenu({
+  workspace = false,
+  showWorkspaceAccount = false,
+  workspaceAccountTarget,
   listRef,
   providerId,
   provider,
@@ -126,6 +135,11 @@ export function ModelReasoningMenu({
   onAgentOptionChange,
   onStartHandoff,
 }: ModelReasoningMenuProps) {
+  const { language } = useInterfaceTranslation();
+  const ru = workspace && language === "ru";
+  const copy = (en: string, russian: string) => (ru ? russian : en);
+  const reasoningLabel = (option: PickerOption<ReasoningLevel>) =>
+    workspaceReasoningLabel(option.value, option.label, ru);
   const isCompactViewport = useIsCompactViewport();
   const brandPrefix = provider?.brandPrefix;
   const singleServiceTier =
@@ -141,8 +155,12 @@ export function ModelReasoningMenu({
 
   return (
     <MenuHoverProvider>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div
+        data-model-menu=""
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+      >
         <div
+          data-model-list=""
           ref={listRef}
           key={providerId || "no-provider"}
           role={listboxId ? "listbox" : undefined}
@@ -154,7 +172,7 @@ export function ModelReasoningMenu({
           )}
         >
           {isShowingModelError ? null : (
-            <MenuSectionLabel>Model</MenuSectionLabel>
+            <MenuSectionLabel>{copy("Model", "Модель")}</MenuSectionLabel>
           )}
           {modelIsLoading ? (
             <PickerLoadingRows
@@ -252,12 +270,33 @@ export function ModelReasoningMenu({
           )}
         </div>
 
+        {showWorkspaceAccount ? (
+          <div data-workspace-picker-account="">
+            <span>{copy("Account", "Аккаунт")}</span>
+            {workspaceAccountTarget ? (
+              <div ref={workspaceAccountTarget} />
+            ) : (
+              <div>
+                <button
+                  type="button"
+                  disabled
+                  aria-label={copy(
+                    "Account information unavailable",
+                    "Сведения об аккаунте недоступны",
+                  )}
+                >
+                  —
+                </button>
+              </div>
+            )}
+          </div>
+        ) : null}
         {showReasoningSection ? (
           <>
             <div className="shrink-0 border-t border-border" />
-            <div className="shrink-0 px-2 py-2.5">
+            <div data-model-reasoning="" className="shrink-0 px-2 py-2.5">
               <MenuSectionLabel className="mb-2 px-1 py-0">
-                Reasoning
+                {copy("Reasoning", "Глубина выбранной модели")}
               </MenuSectionLabel>
               <ToggleGroup
                 type="single"
@@ -276,15 +315,17 @@ export function ModelReasoningMenu({
                   <ToggleGroupItem
                     key={option.value}
                     value={option.value}
-                    aria-label={option.label}
+                    aria-label={reasoningLabel(option)}
                     className={cn(
                       "h-6 min-w-0 flex-auto shrink-0 whitespace-nowrap rounded-sm px-1 text-xs font-normal shadow-none hover:bg-state-hover hover:text-foreground data-[state=on]:bg-state-active data-[state=on]:text-foreground data-[state=on]:hover:bg-state-active",
                       "max-md:pointer-coarse:h-9 max-md:pointer-coarse:text-sm",
                       LIST_HOVER_TRANSITION,
                     )}
                   >
-                    {option.label === "Medium" ||
-                    option.label === "Extra High" ? (
+                    {workspace ? (
+                      reasoningLabel(option)
+                    ) : option.label === "Medium" ||
+                      option.label === "Extra High" ? (
                       <>
                         <span className="max-[360px]:hidden">
                           {option.label}
@@ -328,7 +369,7 @@ export function ModelReasoningMenu({
         {singleServiceTier ? (
           <>
             <div className="shrink-0 border-t border-border" />
-            <div className="shrink-0 p-1">
+            <div data-model-service-tier="" className="shrink-0 p-1">
               <div
                 className="flex items-center justify-between gap-3 rounded-sm px-2 py-[0.3125rem] text-xs"
                 title={singleServiceTier.description}
@@ -474,9 +515,12 @@ export function ModelReasoningMenu({
         {onStartHandoff ? (
           <>
             <div className="shrink-0 border-t border-border" />
-            <div className="shrink-0 p-1">
+            <div data-model-handoff="" className="shrink-0 p-1">
               <MenuActionButton
-                label="Hand off to new thread"
+                label={copy(
+                  "Hand off to new thread",
+                  "Продолжить в новом диалоге",
+                )}
                 iconName="MessageSquarePlus"
                 onClick={onStartHandoff}
               />
@@ -497,6 +541,7 @@ function MenuSectionLabel({
 }) {
   return (
     <div
+      data-model-section-label=""
       className={cn(
         "sticky top-0 z-10 bg-background px-2 text-xs font-medium text-muted-foreground",
         "pb-[0.3125rem] pt-2 max-md:pointer-coarse:pb-1.5",
@@ -740,6 +785,7 @@ function MenuRowButton({
       type="button"
       id={id}
       role={role}
+      data-model-row=""
       disabled={disabled}
       aria-selected={role === "option" ? Boolean(isActive) : undefined}
       onClick={onClick}
@@ -794,6 +840,7 @@ function MenuActionButton({
   const { hoverProps } = useMenuItemHover();
   return (
     <button
+      data-model-action=""
       type="button"
       onClick={onClick}
       className={cn(

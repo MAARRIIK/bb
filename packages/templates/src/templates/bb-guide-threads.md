@@ -35,7 +35,8 @@ Spawning:
     --parent-self                  Parent to the current thread (BB_THREAD_ID)
     --lifecycle-owner-thread <id>  Archive/delete with this owner
     --provider <id>                Provider override
-    --account-binding <id>         Explicit captured account binding; ordinary new threads default to unbound
+    --account-binding <id>         Explicit captured account ref; root threads otherwise use the machine/provider account default
+    --current-account             Explicitly bypass the account registry default; conflicts with --account-binding
     --model <model>                Model override
     --reasoning-level <level>      Reasoning level id the model lists: low, medium, high, xhigh, max, or a provider-specific id
     --environment <id-or-path>     Attach to an existing environment (ID or workspace path)

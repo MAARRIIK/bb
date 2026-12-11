@@ -11,6 +11,7 @@ import {
   type Brief,
   type TaskRef
 } from './contract.js';
+import { factoryExecutionSchema } from '../factory/contract.js';
 import { preparationStore } from './store.js';
 const now = () => new Date().toISOString();
 const uid = () => randomUUID();
@@ -418,13 +419,13 @@ export function registerPreparation(
         current.threadId = t.id;
         current.environmentId = environment.id;
         current.hostId = environment.hostId;
-        current.execution = {
+        current.execution = factoryExecutionSchema.parse({
           providerId: t.providerId,
           model: execution.model,
           permissionMode: execution.permissionMode,
           reasoningLevel: execution.reasoningLevel,
           serviceTier: execution.serviceTier
-        };
+        });
         if (!current.jobs.length)
           queue(
             current,

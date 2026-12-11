@@ -8,6 +8,8 @@ import {
   closeAutomationRun,
   disableAutomationsForTargetThread,
   getAutomation,
+  getAutomationTeamDispatch,
+  saveAutomationTeamDispatch,
   listRunningAutomationRuns,
   listRunningAutomationRunsByThread,
   setAutomationEnabled,
@@ -22,7 +24,10 @@ import {
   mapScriptResultToRun,
   type ScriptRunScope,
 } from "./script-runner.js";
-import type { AutomationExecution } from "./rpc-types.js";
+import {
+  automationExecutionSchema,
+  type AutomationExecution,
+} from "./rpc-types.js";
 import type {
   ProjectsSdk,
   ScriptWorkingDirectoryResolver,
@@ -41,10 +46,28 @@ type AgentThreadsSdk = {
   ): Promise<unknown>;
 };
 export type AgentRunApi = Pick<BbPluginApi, "realtime" | "log"> & {
-  sdk: { threads: AgentThreadsSdk };
+  sdk: {
+    threads: AgentThreadsSdk;
+    experimental_agentTeams?: {
+      list(args: {
+        projectId: string;
+      }): Promise<{
+        teams: readonly { id: string; revision: number }[];
+        binding: { teamId: string | null } | null;
+      }>;
+    };
+  };
 };
 export type ReconcileApi = Pick<BbPluginApi, "realtime" | "log"> & {
   sdk: {
+    experimental_agentTeams?: {
+      list(args: {
+        projectId: string;
+      }): Promise<{
+        teams: readonly { id: string; revision: number }[];
+        binding: { teamId: string | null } | null;
+      }>;
+    };
     threads: AgentThreadsSdk & {
       queue: {
         list(
@@ -127,6 +150,10 @@ export async function executeAgentRun(
   args: AgentRunArgs,
 ): Promise<void> {
   try {
+    if (args.execution.team) {
+      await executeTeamRun(bb, db, args);
+      return;
+    }
     if (args.automation.targetThreadId !== null) {
       await reuseTargetThreadForRun(bb, db, {
         ...args,
@@ -418,7 +445,7 @@ export async function reconcileRunningAutomationRuns(
   const unchecked = new Set<string>();
   for (const run of listRunningAutomationRuns(db)) {
     if (!runIds.has(run.id)) continue;
-    const outcome = await reconcileOutcome(bb, run);
+    const outcome = await reconcileOutcome(bb, db, run);
     if (outcome === "unchecked") {
       unchecked.add(run.id);
       continue;
@@ -453,6 +480,7 @@ export async function reconcileRunningAutomationRuns(
 
 async function reconcileOutcome(
   bb: ReconcileApi,
+  db: Db,
   run: AutomationRunRow,
 ): Promise<ReconcileOutcome | "unchecked" | null> {
   if (run.runMode === "script") {
@@ -461,6 +489,30 @@ async function reconcileOutcome(
       skipReason:
         "interrupted: the server restarted while the script was running",
     };
+  }
+  if (run.threadId === null && getAutomationTeamDispatch(db, run.id) !== null) {
+    const automation = getAutomation(db, run.automationId);
+    if (!automation)
+      return { status: "skipped", skipReason: "Automation deleted" };
+    const saved = teamDispatchSchema.parse(
+      JSON.parse(getAutomationTeamDispatch(db, run.id)!),
+    );
+    await executeTeamRun(bb, db, {
+      automation,
+      run,
+      execution: automationExecutionSchema.parse(saved.execution) as Extract<
+        AutomationExecution,
+        { mode: "agent" }
+      >,
+      onFailure: (error) =>
+        closeAutomationRun(db, {
+          runId: run.id,
+          status: "failed",
+          error: errorMessage(error),
+          now: Date.now(),
+        }),
+    });
+    return null;
   }
   if (run.threadId === null) {
     return {
@@ -544,5 +596,105 @@ export function disableAutomationsForDeletedThreadEvent(
   });
   for (const automation of disabled) {
     publishAutomationChange(bb, automation.projectId, "automations-changed");
+  }
+}
+
+const teamDispatchSchema = z.object({
+  projectId: z.string(),
+  title: z.string(),
+  execution: z
+    .object({
+      mode: z.literal("agent"),
+      team: z.object({
+        teamId: z.string(),
+        revision: z.number().int().positive(),
+      }),
+      prompt: z.string(),
+      providerId: z.string(),
+      model: z.string(),
+      reasoningLevel: z.string(),
+      permissionMode: z.enum(["accept-edits", "auto", "full"]),
+      environment: z.unknown(),
+      serviceTier: z.string().optional(),
+    })
+    .passthrough(),
+});
+async function executeTeamRun(bb: AgentRunApi, db: Db, args: AgentRunArgs) {
+  const existing = getAutomationTeamDispatch(db, args.run.id);
+  const saved =
+    existing === null ? null : teamDispatchSchema.parse(JSON.parse(existing));
+  const execution =
+    saved === null
+      ? args.execution
+      : automationExecutionSchema.parse(saved.execution);
+  if (execution.mode !== "agent" || !execution.team)
+    throw new Error("Assigned team missing");
+  if (args.automation.targetThreadId !== null)
+    throw new Error(
+      "Assigned teams require a dedicated occurrence conversation",
+    );
+  if (!saved) {
+    const teams = bb.sdk.experimental_agentTeams;
+    if (!teams) throw new Error("Team SDK unavailable");
+    const inventory = await teams.list({
+      projectId: args.automation.projectId,
+    });
+    const team = inventory.teams.find((t) => t.id === execution.team!.teamId);
+    if (
+      !team ||
+      inventory.binding?.teamId !== team.id ||
+      team.revision !== execution.team.revision
+    )
+      throw new Error("Assigned team was removed, detached or changed");
+    if (
+      args.run.trigger === "schedule" &&
+      !getAutomation(db, args.automation.id)?.enabled
+    )
+      throw new Error("Automation disabled before dispatch");
+    saveAutomationTeamDispatch(
+      db,
+      args.run.id,
+      JSON.stringify({
+        projectId: args.automation.projectId,
+        title: args.automation.name,
+        execution,
+      }),
+    );
+  }
+  const payload = teamDispatchSchema.parse(
+    JSON.parse(getAutomationTeamDispatch(db, args.run.id)!),
+  );
+  try {
+    const thread = sdkThreadSchema.parse(
+      await bb.sdk.threads.spawn({
+        projectId: payload.projectId,
+        title: payload.title,
+        environment: execution.environment,
+        prompt: renderAutomationDueMessage({
+          automationId: args.automation.id,
+          prompt: execution.prompt,
+        }),
+        providerId: execution.providerId,
+        model: execution.model,
+        reasoningLevel: execution.reasoningLevel,
+        serviceTier: execution.serviceTier,
+        permissionMode: execution.permissionMode,
+        expectedProjectTeam: execution.team,
+        clientMutationId: "automation-team-" + args.run.id,
+        clientMessageId: "automation-team-message-" + args.run.id,
+      }),
+    );
+    setAutomationRunThread(db, { runId: args.run.id, threadId: thread.id });
+  } catch (error) {
+    if (
+      error instanceof experimental_BbHttpError &&
+      [400, 403, 404, 409, 422].includes(error.status)
+    ) {
+      args.onFailure(error);
+      return;
+    }
+    bb.log.warn(
+      "Assigned team dispatch outcome unknown; the stored occurrence will replay its original message identity",
+    );
   }
 }

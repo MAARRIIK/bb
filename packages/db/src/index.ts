@@ -22,6 +22,7 @@ export type {
 } from "./wal-checkpointer.js";
 
 export * from "./schema.js";
+export * from "./data/web-connections.js";
 export {
   createQueuedThreadMessageId,
   createEventId,
@@ -49,3 +50,7 @@ export {
 export type { DbNotifier } from "./notifier.js";
 
 export * from "./data/index.js";
+
+export * from "./data/quota-reset.js";
+
+export * from "./data/quota-reset-controls.js";

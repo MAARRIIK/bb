@@ -1,8 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { reasoningLadderLabels, reasoningLevelLabel } from "./reasoning-labels";
+import {
+  reasoningLadderLabels,
+  reasoningLevelLabel,
+  workspaceReasoningLabel,
+} from "./reasoning-labels";
 import { getProviderIconTintStyle } from "./provider-icon";
 
 describe("declared provider labels", () => {
+  it("distinguishes high from xhigh on first render and preserves unknown labels", () => {
+    expect(workspaceReasoningLabel("high", "high", true)).toBe("Высокая");
+    expect(workspaceReasoningLabel("xhigh", "xhigh", true)).toBe(
+      "Очень высокая",
+    );
+    expect(workspaceReasoningLabel("adaptive", "Auto", true)).toBe("Auto");
+    expect(workspaceReasoningLabel("high", "Deep", false)).toBe("Deep");
+  });
   const declared = {
     reasoningLevels: [
       { id: "low", label: "Quick" },

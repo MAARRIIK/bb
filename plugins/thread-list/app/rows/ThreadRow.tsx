@@ -37,6 +37,7 @@ import {
   experimental_useThreadActions,
   experimental_useSidebarThreadSplit,
   experimental_ProviderIcon as ProviderIcon,
+  experimental_useInterfaceLanguage,
   ThreadTitle,
   useSidebarThreadDraft,
   useSidebarThreadRowStatus,
@@ -309,6 +310,8 @@ function renderThreadActionsTrigger(props: PluginThreadActionsTriggerProps) {
   );
 }
 
+export const WorkspaceSidebarPresentationContext = createContext(false);
+
 function ThreadRowComponent({
   thread,
   crossProjectId,
@@ -319,6 +322,8 @@ function ThreadRowComponent({
   const [isDropdownActionsOpen, setIsDropdownActionsOpen] = useState(false);
   const [isContextActionsOpen, setIsContextActionsOpen] = useState(false);
   const sdk = useSdk();
+  const workspace = useContext(WorkspaceSidebarPresentationContext);
+  const language = experimental_useInterfaceLanguage();
   const openThreadInSplit = useOpenThreadInSplit();
   const selectionStore = useThreadSelectionStore();
   const isSelected = useIsThreadSelected(thread.id);
@@ -328,9 +333,10 @@ function ThreadRowComponent({
   const showProviderIcons = useAtomValue(sidebarShowProviderIconsAtom);
   const showRowMetadata = useAtomValue(sidebarShowRowMetadataAtom);
   const providers = useContext(SidebarProvidersContext);
-  const provider = showProviderIcons
-    ? providers.find((candidate) => candidate.id === thread.providerId)
-    : undefined;
+  const provider =
+    workspace || showProviderIcons
+      ? providers.find((candidate) => candidate.id === thread.providerId)
+      : undefined;
   const shortcut = useSidebarThreadShortcut(thread.id);
   const pluginThreadRowStatus = useSidebarThreadRowStatus(thread.id);
   const { hasUnsubmittedDraft: hasComposerDraft } = useSidebarThreadDraft(
@@ -469,8 +475,12 @@ function ThreadRowComponent({
     isCustomizingActions && "bg-sidebar-accent",
   );
   const rowStyle = getThreadRowStyle(options.depth);
+  if (workspace)
+    rowStyle.paddingLeft = getSidebarThreadRowPaddingLeft(options.depth) + 22;
   const parentGuideLeft =
-    options.depth > 0 ? getSidebarThreadGroupLineLeft(options.depth - 1) : null;
+    options.depth > 0
+      ? getSidebarThreadGroupLineLeft(options.depth - 1) + (workspace ? 22 : 0)
+      : null;
   const handleRowClickCapture = useCallback<ThreadRowClickCaptureHandler>(
     (event) => {
       if (!options.consumeClickSuppression?.()) {
@@ -626,6 +636,12 @@ function ThreadRowComponent({
                   {provider.displayName}
                 </TooltipContent>
               </Tooltip>
+            ) : workspace ? (
+              <span
+                data-workspace-thread-dot=""
+                data-state={thread.status}
+                aria-hidden
+              />
             ) : null}
             {isEditing ? (
               <span className="pointer-events-auto relative z-10 min-w-0 flex-1 overflow-visible">
@@ -703,6 +719,19 @@ function ThreadRowComponent({
           (isEditing || isCustomizingActions) && "hidden",
         )}
       >
+        {workspace ? (
+          <span data-workspace-thread-state="">
+            {language === "ru"
+              ? thread.status === "idle"
+                ? "готово"
+                : thread.status === "error"
+                  ? "ошибка"
+                  : thread.status === "pending"
+                    ? "пусто"
+                    : "работает"
+              : thread.status}
+          </span>
+        ) : null}
         {thread.archivedAt !== null ? (
           <span className="relative flex items-center [@media(hover:none)]:hidden">
             <div

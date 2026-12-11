@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -8,6 +9,10 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { useResolvedInterfaceLanguage } from "@/lib/interface-language";
+import { createPortal } from "react-dom";
+import { TaskContextTarget } from "./task-context-target";
+import { WorkspaceModelControl } from "@/components/pickers/WorkspaceModelControl";
 import type { Host, ProjectSource } from "@bb/domain";
 import type {
   SystemEnvironmentProvider,
@@ -70,6 +75,7 @@ import {
 import { useSystemConfig } from "@/hooks/queries/system-queries";
 import { useSystemMachineProviders } from "@/hooks/queries/machine-provider-queries";
 import { useHostDaemon } from "@/hooks/useHostDaemon";
+import { TaskContextCell, TaskDestination } from "./TaskContext";
 
 const NEW_THREAD_PROMPT_BOX_MIN_HEIGHT = 80;
 
@@ -115,12 +121,14 @@ export interface NewThreadModeConfig {
   worktree: NewThreadWorktreeConfig;
   permission: ExecutionPermissionConfig;
   sessionOptionsControl?: ReactNode;
+  accountControl?: ReactNode;
   environmentProviderInputsSlot?: ReactNode;
   machineProviderInputsSlot?: ReactNode;
   banner?: ReactNode;
 }
 
 interface NewThreadPromptBoxUIProps {
+  contextLayout?: boolean;
   id?: string;
 
   draft: ComposerDraftStore;
@@ -154,6 +162,7 @@ function getNewThreadPromptPlaceholder(isProjectless: boolean): string {
 
 export const NewThreadPromptBoxUI = memo(function NewThreadPromptBoxUI({
   id,
+  contextLayout,
   draft,
   onSubmit,
   focusRequest,
@@ -210,6 +219,7 @@ export const NewThreadPromptBoxUI = memo(function NewThreadPromptBoxUI({
       defaultRenderer={
         <DefaultNewThreadComposer
           id={id}
+          contextLayout={contextLayout}
           draft={draft}
           onSubmit={onSubmit}
           promptBoxRef={promptBoxRef}
@@ -248,6 +258,7 @@ interface DefaultNewThreadComposerProps extends Omit<
 
 const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
   id,
+  contextLayout,
   draft,
   onSubmit,
   promptBoxRef,
@@ -269,9 +280,14 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
   onComposerLayoutChange,
   onFocusCommand,
 }: DefaultNewThreadComposerProps) {
+  const contextTarget = useContext(TaskContextTarget);
+  const ru = useResolvedInterfaceLanguage() === "ru";
   const isProjectlessPrompt = project?.value === null;
   const placeholder =
-    placeholderOverride ?? getNewThreadPromptPlaceholder(isProjectlessPrompt);
+    placeholderOverride ??
+    (contextLayout && ru
+      ? "Опишите задачу · @ — файлы · / — команды и навыки"
+      : getNewThreadPromptPlaceholder(isProjectlessPrompt));
   const { permissionDisplayOverride, permissionPickerDisabledByPlanMode } =
     usePromptModePermissionDisplay({
       execution,
@@ -283,12 +299,21 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
     : execution.teamDestination === undefined && execution.model.isLoading
       ? "Loading models..."
       : "Submit (Enter)";
+  const taskContext = contextLayout ? (
+    <TaskContext
+      project={project}
+      modeConfig={modeConfig}
+      destination={execution.teamDestination}
+      ru={ru}
+    />
+  ) : null;
 
   return (
     <div
       data-app-composer=""
       data-app-composer-role="primary"
       data-promptbox-shell=""
+      data-task-context-layout={contextLayout || undefined}
       className="w-full"
     >
       <div
@@ -298,6 +323,7 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
           {modeConfig.banner}
         </ComposerBannersSlot>
       </div>
+      {contextTarget ? createPortal(taskContext, contextTarget) : taskContext}
       <ComposerBox
         id={id}
         promptBoxRef={promptBoxRef}
@@ -322,14 +348,47 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
         surface="new-thread"
         minHeight={NEW_THREAD_PROMPT_BOX_MIN_HEIGHT}
         placeholder={placeholder}
-        executionControls={<ExecutionControls {...execution} />}
+        executionControls={
+          <>
+            {contextLayout && execution.teamDestination === undefined ? (
+              <span data-workspace-permission-control="">
+                <PermissionModePicker
+                  iconOnly
+                  value={modeConfig.permission.value}
+                  options={modeConfig.permission.options}
+                  onChange={modeConfig.permission.onChange}
+                  supported={modeConfig.permission.supported}
+                  disabled={permissionPickerDisabledByPlanMode}
+                  showChevronWhenDisabled={permissionPickerDisabledByPlanMode}
+                  displayOverride={permissionDisplayOverride}
+                />
+              </span>
+            ) : null}
+            {contextLayout ? (
+              <WorkspaceModelControl accountControl={modeConfig.accountControl}>
+                <ExecutionControls {...execution} />
+                {modeConfig.sessionOptionsControl}
+              </WorkspaceModelControl>
+            ) : (
+              <ExecutionControls {...execution} />
+            )}
+          </>
+        }
       />
       <div
         data-new-thread-footer=""
         className="mt-1 flex select-none items-center justify-between gap-2 px-3.5 max-md:mt-0 max-md:gap-1 max-md:px-1"
       >
         <div className="flex min-w-0 flex-1 items-center gap-1">
-          {project ? (
+          {contextLayout ? (
+            <span
+              data-workspace-submit-hint=""
+              className="text-xs text-muted-foreground"
+            >
+              {ru ? "↵ Отправить · ⇧↵ Новая строка" : "↵ Send · ⇧↵ New line"}
+            </span>
+          ) : null}
+          {!contextLayout && project ? (
             <ProjectSelector
               projects={project.projects}
               value={project.value}
@@ -342,19 +401,26 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
               className="shrink-0"
             />
           ) : null}
-          <EnvironmentSlot
-            projectless={project?.value === null}
-            environment={modeConfig.environment}
-            worktree={modeConfig.worktree}
-            environmentProviderInputsSlot={
-              modeConfig.environmentProviderInputsSlot
-            }
-            machineProviderInputsSlot={modeConfig.machineProviderInputsSlot}
-          />
+          {!contextLayout ? (
+            <EnvironmentSlot
+              projectless={project?.value === null}
+              environment={modeConfig.environment}
+              worktree={modeConfig.worktree}
+              environmentProviderInputsSlot={
+                modeConfig.environmentProviderInputsSlot
+              }
+              machineProviderInputsSlot={modeConfig.machineProviderInputsSlot}
+            />
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {modeConfig.sessionOptionsControl}
-          {execution.teamDestination === undefined ? (
+          {contextLayout ? null : (
+            <>
+              {modeConfig.accountControl}
+              {modeConfig.sessionOptionsControl}
+            </>
+          )}
+          {!contextLayout && execution.teamDestination === undefined ? (
             <PermissionModePicker
               value={modeConfig.permission.value}
               options={modeConfig.permission.options}
@@ -370,6 +436,149 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
     </div>
   );
 });
+
+export function TaskContext({
+  project,
+  modeConfig,
+  destination,
+  ru,
+}: {
+  project: NewThreadProjectConfig | undefined;
+  modeConfig: NewThreadModeConfig;
+  destination: string | undefined;
+  ru: boolean;
+}) {
+  const environment = modeConfig.environment;
+  const parsed = parseEnvironmentValue(environment.value);
+  const provider =
+    parsed?.type === "provider"
+      ? environment.providers?.find(
+          (candidate) => candidate.id === parsed.environmentProviderId,
+        )
+      : undefined;
+  const branchInputs =
+    modeConfig.environmentProviderInputsSlot &&
+    ((provider?.pluginId === "environment-project-checkout" &&
+      provider.id === "project-checkout") ||
+      (provider?.pluginId === "environment-git-worktree" &&
+        provider.id === "git-worktree"));
+  const branch = modeConfig.worktree.options.find(
+    (option) => option.environmentId === modeConfig.worktree.value,
+  )?.branchName;
+  return (
+    <section
+      data-task-context=""
+      aria-label={ru ? "Контекст задачи" : "Task context"}
+      className="mb-3 rounded-xl border border-border bg-card p-4"
+    >
+      <h2 className="mb-4 text-2xs uppercase tracking-wide text-muted-foreground">
+        {ru ? "Контекст задачи" : "Task context"}
+      </h2>
+      <div className="grid grid-cols-2 gap-4 min-[900px]:grid-cols-5">
+        <TaskContextCell
+          icon="Folder"
+          label={ru ? "Проект" : "Project"}
+          note={ru ? "папка проекта" : "project folder"}
+        >
+          {project ? (
+            <ProjectSelector
+              {...project}
+              allowNoProject={project.allowNoProject ?? false}
+            />
+          ) : (
+            <span>—</span>
+          )}
+        </TaskContextCell>
+        <TaskContextCell
+          icon="ChildThread"
+          label={ru ? "Кому" : "Recipient"}
+          note={ru ? "команду выбираете вы" : "you choose the team"}
+        >
+          <TaskDestination
+            name={destination}
+            disabled={!project?.value || project.disabled === true}
+            projectId={project?.value ?? null}
+            ru={ru}
+          />
+        </TaskContextCell>
+        <TaskContextCell
+          icon="Laptop"
+          label={ru ? "Где" : "Machine"}
+          note={ru ? "место выполнения" : "execution host"}
+        >
+          {environment.machines && environment.onSelectHost ? (
+            <MachinePickerUI
+              hosts={environment.machines.hosts}
+              localDaemonHostId={environment.machines.localDaemonHostId}
+              primaryHostId={environment.machines.primaryHostId}
+              selectedHostId={environment.host?.id ?? null}
+              onChange={environment.onSelectHost}
+              disabled={environment.disabled || environment.isLoading}
+              machineProviders={environment.machineProviders}
+              muted
+            />
+          ) : (
+            <span
+              className="block truncate py-1.5"
+              title={environment.host?.name}
+            >
+              {environment.isLoading
+                ? ru
+                  ? "Загрузка…"
+                  : "Loading…"
+                : (environment.host?.name ??
+                  (ru ? "Не выбрана" : "Not selected"))}
+            </span>
+          )}
+        </TaskContextCell>
+        <TaskContextCell
+          icon="Copy"
+          label={ru ? "Рабочая папка" : "Workspace"}
+          note={ru ? "окружение и изоляция" : "environment and isolation"}
+        >
+          {project?.value === null &&
+          (environment.providers?.length ?? 0) === 0 ? (
+            <span className="block py-1.5">
+              {ru ? "Выберите проект" : "Select a project"}
+            </span>
+          ) : (
+            <EnvironmentSlot
+              projectless={project?.value === null}
+              environment={environment}
+              worktree={modeConfig.worktree}
+              environmentProviderInputsSlot={
+                branchInputs ? null : modeConfig.environmentProviderInputsSlot
+              }
+              machineProviderInputsSlot={modeConfig.machineProviderInputsSlot}
+            />
+          )}
+        </TaskContextCell>
+        <TaskContextCell
+          icon="GitBranch"
+          label={ru ? "Ветка" : "Branch"}
+          note={ru ? "настройки окружения" : "environment settings"}
+        >
+          {branchInputs ? (
+            modeConfig.environmentProviderInputsSlot
+          ) : (
+            <span
+              className="block truncate py-1.5"
+              title={
+                branch === undefined
+                  ? ru
+                    ? "После выбора папки"
+                    : "Select a workspace"
+                  : undefined
+              }
+            >
+              {branch ?? "—"}
+            </span>
+          )}
+        </TaskContextCell>
+      </div>
+    </section>
+  );
+}
 
 interface EnvironmentSlotProps {
   projectless: boolean;

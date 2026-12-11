@@ -26,9 +26,17 @@ export const legacyBindingSchema = z.object(legacyBindingFields).strict();
 export const bindingSchema = z
   .object({
     ...legacyBindingFields,
-    version: z.literal(2),
+    version: z.literal(3),
     providerId: z.literal("deepseek-web"),
     routeBindingId: z.uuid(),
+    profile: z
+      .object({
+        profileId: z.uuid(),
+        storageGeneration: z.uuid(),
+        sessionGeneration: z.number().int().nonnegative(),
+        sessionId: z.uuid(),
+      })
+      .strict(),
   })
   .strict();
 export const recoverySchema = z
@@ -46,6 +54,8 @@ export const inspectionSchema = z
       "verification_required",
       "layout_changed",
       "generating",
+      "service_unavailable",
+      "model_unavailable",
     ]),
     hint: z.string(),
     url: z.string(),
@@ -76,6 +86,14 @@ export const executionStatusSchema = z.discriminatedUnion("state", [
   z.object({ requestId: z.uuid(), state: z.literal("cancelled") }).strict(),
 ]);
 export const rpcContract = defineRpcContract({
+  profiles: {
+    input: threadInput,
+    output: z.array(
+      z
+        .object({ id: z.uuid(), label: z.string(), ready: z.boolean() })
+        .strict(),
+    ),
+  },
   desktops: {
     input: threadInput,
     output: z.array(
@@ -83,7 +101,9 @@ export const rpcContract = defineRpcContract({
     ),
   },
   connect: {
-    input: threadInput.extend({ target: browserTargetSchema }).strict(),
+    input: threadInput
+      .extend({ target: browserTargetSchema, profileId: z.uuid() })
+      .strict(),
     output: bindingSchema,
   },
   status: {

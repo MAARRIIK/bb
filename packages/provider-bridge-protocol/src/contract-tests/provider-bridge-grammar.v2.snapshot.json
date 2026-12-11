@@ -330,6 +330,7 @@
     "provider/health",
     "provider/installation/run",
     "provider/installation/status",
+    "provider/quota/reset",
     "provider/usage",
     "skills/configure",
     "thread/archive",

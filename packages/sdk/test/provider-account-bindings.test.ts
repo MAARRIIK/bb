@@ -3,6 +3,36 @@ import { createBbSdk } from "../src/core.js";
 import { createHttpTransport } from "../src/transport-http.js";
 
 describe("provider account binding SDK", () => {
+  it("refuses account selectors on machine usage before HTTP instead of dropping the requested account", async () => {
+    let calls = 0;
+    const sdk = createBbSdk({
+      transport: createHttpTransport({
+        baseUrl: "http://bb.test",
+        runtime: "node",
+        fetch: async () => {
+          calls++;
+          return Response.json({});
+        },
+      }),
+    });
+    for (const key of [
+      "accountBindingId",
+      "accountBinding",
+      "accountRef",
+      "accountProfile",
+      "environmentId",
+    ]) {
+      const scope = {
+        hostId: "host",
+        providerId: "codex",
+        [key]: "selected-account",
+      };
+      await expect(sdk.system.usageLimits(scope)).rejects.toThrow(
+        "Machine usage does not accept account selectors",
+      );
+    }
+    expect(calls).toBe(0);
+  });
   it("routes explicit capture and read independently using the exact environment and provider", async () => {
     const requests: {
       url: string;
@@ -121,6 +151,14 @@ it("sends pure profile requests and freezes the exact registered selector and ho
   const scope = { environmentId: "environment-exact", providerId: "codex" };
   await sdk.providers.experimental_accountProfiles.list(scope);
   await sdk.providers.experimental_accountProfiles.create(scope);
+  await sdk.providers.experimental_accountProfiles.list({
+    ...scope,
+    expectedHostId: "host-original",
+  });
+  await sdk.providers.experimental_accountProfiles.create({
+    ...scope,
+    expectedHostId: "host-original",
+  });
   await sdk.providers.experimental_accountProfiles.revoke({
     ...scope,
     profileId,
@@ -143,6 +181,19 @@ it("sends pure profile requests and freezes the exact registered selector and ho
       url: "http://bb.test/api/v1/system/providers/codex/account-profiles",
       method: "POST",
       body: { environmentId: scope.environmentId },
+    },
+    {
+      url: "http://bb.test/api/v1/system/providers/codex/account-profiles?environmentId=environment-exact&expectedHostId=host-original",
+      method: "GET",
+      body: null,
+    },
+    {
+      url: "http://bb.test/api/v1/system/providers/codex/account-profiles",
+      method: "POST",
+      body: {
+        environmentId: scope.environmentId,
+        expectedHostId: "host-original",
+      },
     },
     {
       url: "http://bb.test/api/v1/system/providers/codex/account-profiles/revoke",
@@ -220,10 +271,11 @@ it("routes Codex owner sign-in only through explicit no-retry POST actions with 
     clientRequestId: "same-action",
   });
   await area.status({ runId: "same-run" });
+  await area.continue({ runId: "same-run" });
   await area.cancel({ runId: "same-run" });
   await area.capture({ runId: "same-run" });
   expect(requests.map((request) => new URL(request.url).pathname)).toEqual(
-    ["start", "status", "cancel", "capture"].map(
+    ["start", "status", "continue", "cancel", "capture"].map(
       (operation) =>
         "/api/v1/system/providers/codex/account-profiles/sign-in/" + operation,
     ),
@@ -236,6 +288,7 @@ it("routes Codex owner sign-in only through explicit no-retry POST actions with 
     clientRequestId: "same-action",
   });
   expect(requests.slice(1).map((request) => request.body)).toEqual([
+    { runId: "same-run" },
     { runId: "same-run" },
     { runId: "same-run" },
     { runId: "same-run" },

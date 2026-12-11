@@ -142,6 +142,7 @@ async function fixture() {
     });
   return {
     read,
+    readRequest:(input:Record<string,unknown>)=>host.harness.behavior.callRpc("getUsage",{force:false,machineIds:["source:pool"],providerIds:["codex"],maxAgeMs:0,...input}),
     calls,
     set: (next: typeof value) => {
       value = next;
@@ -1017,3 +1018,13 @@ it.each(["provider-flip", "scope-flip", "unchanged"])(
     }
   },
 );
+
+it("lists without collecting and rejects a changed pinned account before quota refresh",async()=>{
+ const f=await fixture();
+ const inventory=await f.readRequest({inventoryOnly:true});
+ expect(inventory).toMatchObject({machines:[{providers:[{resourceIdentity:{resourceId:"account-A",accountKey:"openai:chatgpt:issuer-A",scope:"shared"},usage:null}]}]});
+ expect(f.calls.every(c=>c.method===usageListMethod)).toBe(true);
+ const target={machineId:"source:pool",pluginId:"pool",resourceId:"account-A",providerId:"codex",accountKey:"openai:chatgpt:wrong-account"};
+ await expect(f.readRequest({force:true,resourceRefs:[{pluginId:"pool",resourceId:"account-A"}],expectedTargets:[target]})).rejects.toThrow("changed before refresh");
+ expect(f.calls.every(c=>c.method===usageListMethod)).toBe(true);
+});

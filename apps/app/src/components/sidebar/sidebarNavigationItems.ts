@@ -62,7 +62,24 @@ function hostRow(
   };
 }
 
+const WORKSPACE_PAGES = [
+  ["teams", "Teams", "ChildThread"],
+  ["models", "Models and accounts", "Layers"],
+  ["usage", "Usage and limits", "ChartColumn"],
+  ["diagnostics", "Diagnostics", "SecurityCheck"],
+  ["browser", "Browser", "Globe"],
+] as const;
+
 const HOST_ROWS: readonly SidebarNavigationRow[] = [
+  ...WORKSPACE_PAGES.map(([page, label, icon]): SidebarNavigationRow => ({
+    pluginId: "__bb__",
+    id: page,
+    label,
+    icon: { kind: "plugin", pluginId: "tailgrids-ide", icon },
+    action: { kind: "experimental_open-workspace", page },
+    ownerPluginId: null,
+    panelEntry: null,
+  })),
   hostRow(NEW_THREAD_NAVIGATION_ITEM_ID, "New thread", "new-thread", {
     kind: "new-thread",
   }),
@@ -169,6 +186,11 @@ function sameAction(
   right: ExperimentalSidebarNavigationAction,
 ): boolean {
   if (left.kind !== right.kind) return false;
+  if (
+    left.kind === "experimental_open-workspace" &&
+    right.kind === "experimental_open-workspace"
+  )
+    return left.page === right.page;
   if (left.kind !== "open-plugin-panel" || right.kind !== "open-plugin-panel") {
     return true;
   }
@@ -205,6 +227,10 @@ export function resolveActiveSidebarNavigationItemId({
   pathname: string;
 }): string | null {
   if (pathname === "/") return NEW_THREAD_NAVIGATION_ITEM_ID;
+  const workspacePage = pathname.match(
+    /^\/workspace\/(teams|models|usage|diagnostics|browser)(?:\/|$)/u,
+  )?.[1];
+  if (workspacePage) return "__bb__/" + workspacePage;
   if (isToolsRoutePath(pathname)) {
     return pathname === getSkillsRoutePath() ||
       pathname.startsWith(`${getSkillsRoutePath()}/`)
@@ -230,5 +256,10 @@ export function getResourceNavigationRoutePath(
 ): string | null {
   if (action.kind === "open-extensions") return getPluginsRoutePath();
   if (action.kind === "open-skills") return getSkillsRoutePath();
+  if (
+    action.kind === "experimental_open-workspace" &&
+    WORKSPACE_PAGES.some(([page]) => page === action.page)
+  )
+    return "/workspace/" + action.page;
   return null;
 }

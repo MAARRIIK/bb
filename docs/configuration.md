@@ -1946,6 +1946,19 @@ blocked.
 
 ## Native agent team
 
+Controller graph drafts support an optional `workspacePolicy` with `version: 1`,
+`ownership: "exclusive-workspace"` and one `assignments` entry per role. Each
+entry contains `roleId` and `environment: { type: "origin" }` or
+`environment: { type: "reuse", environmentId }`; the chief must use origin.
+Create new workspaces/worktrees through the normal environment service before
+assigning their ready IDs. The private regions runtime accepts only the pinned
+host, stores cwd/worktree/provider identity in the request, and serializes
+overlapping workspace writers with the existing queue. Independent worktrees
+can run concurrently. SDK `experimental_agentTeams.save` and
+`bb project team save --client-file` use the same definition contract.
+Public graph execution remains disabled; omitted policy retains the legacy
+internal contract rather than granting isolated workspace ownership.
+
 The optional `agent-team` plugin adds **Агенты** to navigation. Choose a
 conversation to inspect its latest root turn's unique native subagents, running
 count and recorded history. `bb agent-team show <thread-id> --json` and
@@ -2025,3 +2038,43 @@ external MCP definitions use `<data-dir>/mcp.json` with new servers disabled.
 `BB_DATA_DIR` selects the application data directory. See
 [AI desktop packages](./ai-desktop.md#included-personal-profile) for the bundled
 CLI apply/status commands and platform prerequisites.
+
+### Team activity, Advisor and memory
+
+`bb project team activity <threadId>` and `SDK.experimental_agentTeams.activity` read the same owner-only projection. Use its opaque cursor to page input/attempt facts; configured role IDs are separate from actual native turn/provider/dispatch IDs. Null native identity means no observed native identity, not a successful run. Diagnostic codes exclude prompt/output and raw failure text.
+
+Advisor defaults to off when no setting was saved. Managed threads require explicit per-thread activation, even when the ordinary-thread default is enabled. Existing saved settings are preserved. Advisor unavailable/skip/cancellation is never approval and advice does not verify a managed result. Team memory uses current project records on the existing Memory store; global records require explicit selection and are not injected automatically.
+
+### Account-specific automatic banked resets
+
+The owner-only quota reset policy is stored in the core SQLite ledger, keyed by
+trusted quota owner and pinned conversation/binding identity with a CAS revision.
+Default is OFF. Only an explicit UI/SDK/CLI `resetPolicy` change enables it. Existing
+profile settings never opt an account in. Disabling blocks new atomic admissions;
+uncertain begun operations retain their original idempotency key. Stop, logout,
+rebind and provider disable prevent new spend. Native session/CLI version and host
+protocol296 are separate requirements. No user credits or policy may be modified
+by agent validation: use synthetic native adapters and temporary databases.
+
+
+M6 panels share the exact selected native thread/account and reset state between Models and accounts and Usage and limits. Refresh only reads; manual consume requires a fresh native window, eligible unexpired credit and explicit confirmation. Cached values remain visible with stale/reset-due reasons and never replenish from a timer. Auto opt-in stays OFF by default and is specific to the selected binding; a disconnected saved policy can still be disabled. Unknown outcomes keep the original intent and reconciliation key across navigation/restart.
+
+The core SQLite admission now commits the operation, native dispatch target and manual client UUID atomically. A crash before native dispatch remains discoverable on restart. Cancellation, Stop, logout/rebinding and server shutdown during the authoritative read prevent admission; an already admitted unknown outcome keeps its fence. All automated fault tests use synthetic credits only.
+### Experimental team canvas layout
+
+`experimental_teamCanvasLayouts` is a server-synced UI preference, default `[]`. Each entry contains `projectId`, `teamId`, and `roles: [{ roleId, x, y }]`. It retains at most 200 team layouts and 64 roles per layout; coordinates must be finite numbers from 0 to 10000. Drag a role heading or focus it and use arrow keys (Shift moves 20 units). Arrange clears that team's saved coordinates. This preference changes presentation only; team definitions, accepted requests and execution permissions are unaffected.
+
+Use the shared `sdk.system.uiPreferences` methods or `bb settings ui get/set/reset experimental_teamCanvasLayouts`. SDK writes use the observed preference revision. No separate layout storage or execution endpoint is involved.
+Each layout may include up to 256 `links` keyed by immutable edge `id`.
+Optional `start` and `end` use `{side, offset}` (left, top, right or bottom,
+fraction 0–1). Optional `via` uses canvas coordinates `{x,y}` from 0 to 10000.
+Team definitions store transition conditions separately. Teams with outcome
+edges cannot currently execute in chat.
+
+### Model menu presentation
+
+`experimental_modelMenu` is a server-synced UI preference, default `[]`. Each entry contains `providerId`, the canonical `modelId`, `visible`, and `favorite`; at most 10000 entries are retained. The Models workspace uses the selected default account catalog. Hiding a model affects the chat menu; the currently selected model remains visible. Favorites are shown first without altering provider capabilities, account bindings or execution settings.
+
+Use `sdk.system.uiPreferences` or `bb settings ui get/set/reset experimental_modelMenu`. Writes use the observed preference revision. Each provider/model pair must be unique; duplicate overrides are rejected without changing the saved value or revision. Returning a model to visible and non-favorite removes its override.
+
+Search is visible in the sidebar by default. Existing explicit `sidebar.visiblePluginPanels` selections are preserved; changing the default does not unhide a row the user has hidden.

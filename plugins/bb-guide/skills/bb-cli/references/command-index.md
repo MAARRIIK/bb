@@ -47,6 +47,7 @@ This index lists every command path that the core CLI registers, including alias
 - `bb project team list`
 - `bb project team show`
 - `bb project team save`
+- `bb project team archive`
 - `bb project team attach`
 - `bb project team detach`
 - `bb project source`
@@ -85,17 +86,25 @@ This index lists every command path that the core CLI registers, including alias
 - `bb provider account`
 - `bb provider account list`
 - `bb provider account capture`
+- `bb provider account registry`
+- `bb provider account registry list`
+- `bb provider account registry rename`
+- `bb provider account registry remove`
+- `bb provider account registry restore`
+- `bb provider account registry default`
 - `bb provider account profile`
 - `bb provider account profile list`
 - `bb provider account profile create`
 - `bb provider account profile revoke`
+- `bb provider account profile logout`
 - `bb provider account profile sign-in`
 - `bb provider account profile sign-in start`
 - `bb provider account profile sign-in status`
+- `bb provider account profile sign-in continue`
 - `bb provider account profile sign-in cancel`
 - `bb provider account profile sign-in capture`
 
-Use `--selected-model <model-id>` to discover its reasoning choices and include selected-only entries. `provider models --account-binding <id>` requires an explicit provider and environment.
+Use `--selected-model <model-id>` to discover its reasoning choices and include selected-only entries. `provider models --account-binding <id>` requires an explicit provider and either an environment or a machine plus project. Profile logout requires `--client-request <id>` for exact replay; inspect its state before retrying.
 
 ## machine
 
@@ -376,3 +385,39 @@ Use `--selected-model <model-id>` to discover its reasoning choices and include 
 - `bb browser watch`
 - `bb browser import-sources`
 - `bb browser import-cookies`
+
+- `bb project team activity <threadId> [--request <id>] [--cursor <cursor>] [--limit <count>]` — accepted task/attempt/native activity (see projects guide).
+- `bb web catalog`
+- `bb web list`
+- `bb web create`
+- `bb web login`
+- `bb web finish`
+- `bb web cancel`
+- `bb web status`
+- `bb web logout`
+
+Private WEB profile commands and flags are documented in the providers guide. Manual sign-in availability is distinct from model adapter routing.
+- `bb ide helper`
+- `bb ide search`
+- `bb ide diagnostics`
+- `bb ide preferences export`
+- `bb ide preferences import`
+- `bb ide preferences reset`
+
+- `bb quota sources|read|ledger`: exact source-resource usage and durable reset state.
+- `bb quota reset targets|status|consume|reconcile|auto`: explicit selected native account; consume requires stable `--request` plus `--confirm`; auto uses account policy revision and defaults OFF. See `bb guide providers`.
+
+- `bb ide`
+- `bb ide preferences`
+- `bb project team activity`
+- `bb web`
+- `bb quota`
+- `bb quota sources`
+- `bb quota read`
+- `bb quota ledger`
+- `bb quota reset`
+- `bb quota reset targets`
+- `bb quota reset status`
+- `bb quota reset consume`
+- `bb quota reset reconcile`
+- `bb quota reset auto`

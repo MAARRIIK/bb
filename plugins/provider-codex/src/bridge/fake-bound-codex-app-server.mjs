@@ -47,6 +47,8 @@ const config = {
     : {}),
 };
 let auth = null;
+const bankedKeys = new Set();
+let bankedCount = 2;
 let providerThreadId = "provider-bound";
 let turn = 0;
 let pendingTurn = null;
@@ -72,7 +74,10 @@ log({
   home: process.env.CODEX_HOME,
   cwd: process.cwd(),
   pool: Boolean(
-    process.env.CODEX_OPENAI_BASE_URL || process.env.CODEX_POOL_AUTH_TOKEN,
+    process.env.CODEX_OPENAI_BASE_URL ||
+    process.env.CODEX_POOL_AUTH_TOKEN ||
+    process.env.BB_ACCOUNT_POOL_PARENT_URL ||
+    process.env.BB_ACCOUNT_POOL_PARENT_TOKEN,
   ),
   proxy: Boolean(
     process.env.HTTP_PROXY || process.env.HTTPS_PROXY || process.env.ALL_PROXY,
@@ -106,7 +111,7 @@ function acceptTurn(id) {
     },
   });
 }
-createInterface({ input: process.stdin }).on("line", (line) => {
+createInterface({ input: process.stdin }).on("line", async (line) => {
   const message = JSON.parse(line);
   if (message.method === undefined) {
     if (pendingTurn === null) return;
@@ -192,7 +197,57 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         requiresOpenaiAuth: true,
       });
       break;
+    case "account/rateLimitResetCredit/consume":
+      if (!script.bankedReset) {
+        error(id, "Banked reset fixture disabled");
+        break;
+      }
+      if (!bankedKeys.has(params.idempotencyKey)) {
+        bankedKeys.add(params.idempotencyKey);
+        bankedCount--;
+        result(id, { outcome: "reset" });
+      } else result(id, { outcome: "alreadyRedeemed" });
+      break;
     case "account/rateLimits/read":
+      if (script.bankedReset) {
+        result(id, {
+          accountId: auth?.id,
+          ordinaryUsageAllowed: bankedCount < 2,
+          rateLimits: {
+            primary: {
+              usedPercent: bankedCount === 2 ? 100 : 0,
+              windowDurationMins: 300,
+              resetsAt: Math.floor(Date.now() / 1000) + 3600,
+            },
+            secondary: {
+              usedPercent: 27,
+              windowDurationMins: 10080,
+              resetsAt: Math.floor(Date.now() / 1000) + 604800,
+            },
+          },
+          rateLimitResetCredits: {
+            availableCount: bankedCount,
+            credits: [
+              {
+                id: "fixture-credit",
+                resetType: "codexRateLimits",
+                status: bankedCount === 2 ? "available" : "redeemed",
+                grantedAt: Math.floor(Date.now() / 1000) - 10,
+                expiresAt: null,
+                title: null,
+                description: null,
+              },
+            ],
+          },
+        });
+        break;
+      }
+      log({
+        kind: "quota-read",
+        pid: process.pid,
+        auth,
+        allowed: script.usageAllowed ?? true,
+      });
       result(id, {
         accountId: (
           JSON.parse(readFileSync(scriptPath, "utf8")).backendIdentity ?? auth
@@ -202,6 +257,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       });
       break;
     case "model/list":
+      if (script.holdModels) {
+        log({ kind: "held-models", pid: process.pid, auth });
+        await new Promise((resolve) => {
+          const interval = setInterval(() => {
+            if (JSON.parse(readFileSync(scriptPath, "utf8")).holdModels) return;
+            clearInterval(interval);
+            resolve();
+          }, 10);
+        });
+      }
       if (!auth) {
         error(id, "Authentication missing");
         break;

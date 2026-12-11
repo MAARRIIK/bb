@@ -530,3 +530,73 @@ daemon WebSockets follow it, but other custom socket/agent libraries can still
 bypass it.
 
 Resume interrupted threads after a restart is available in Settings → General (default off). Toggle it with `bb settings general resumeThreadsAfterRestart true` or `false`, or through the SDK’s `system.updateGeneralSettings`. Existing experiment opt-ins are preserved.
+IDE helper, scoped search and safe documents
+
+Settings → IDE helper, search & diagnostics uses the same experimental_ideTools
+SDK area and owner-only /ide-tools routes as the following commands.
+
+bb ide helper <question> [--context-file <path>]
+Prepare a plain chat draft from only the explicit question and optional UTF-8
+file. Maximum question4000/context8000 characters. No history, workspace or
+memory is read automatically; preparation makes no model call or setting
+change. Review the draft, then use an ordinary composer with an explicit
+model/account/permissions. Existing nonempty composer drafts are preserved.
+
+bb ide search <query> --project <id> --host <id>
+  [--environment <id>] [--cursor <value>] [--limit <1-50>]
+Search active visible thread titles in the exact project and host, with a
+query/scope/limit-bound keyset cursor. Hidden/archived threads are excluded.
+The exact environment enables bounded file-name search through the existing
+host.list_paths primitive; it must belong to that project and host. Files and
+the project name are returned on the first page only; file results are capped
+at the requested limit, not exhaustively paged. File unavailability never
+widens the host. This is title/name search; full history search remains
+bb thread search. UI app commands use the existing command registry with
+normal availability and permissions, not a second execution mechanism.
+
+bb ide diagnostics <threadId>
+Export version1 allowlisted persisted thread state and up to20 recent dispatch
+requestId/executionId correlations. generatedAt is document creation time;
+observedAt is the persisted source timestamp, not a fresh vendor health probe.
+No prompts, messages, credentials, account names, cookies, paths or raw errors
+are serialized. Graph task/input/attempt/provider identities remain available
+through bb project team activity and its shared SDK activity service.
+
+bb ide preferences export
+bb ide preferences import <file> --revisions <file>
+bb ide preferences reset --revisions <file>
+Export returns {document,revisions}. Save document as the import JSON and
+revisions as the separate current expected revision object. Document schemaVersion
+must be1 and unknown keys are rejected. Only threadContextCard.pinned and sidebar.updates.providerCli are portable
+boolean core settings. Thread list layout belongs to its plugin's own settings;
+legacy sidebar grouping keys are deliberately excluded. Import/reset validates every revision
+and commits atomically;409 requires a refresh and explicit retry.
+Reset restores these two defaults only. Projects, thread history, credentials,
+appearance, other preferences and provider configuration are untouched.
+Existing preference notifications synchronize open windows. Repeated conflicts
+in regular preference writes now restore the server value with an explicit
+unsaved-change notice.
+Team canvas positions use `experimental_teamCanvasLayouts`: an array of
+`{ projectId, teamId, roles: [{ roleId, x, y }] }`. Coordinates are finite
+numbers from 0 to 10000, with at most 200 layouts and 64 roles each. Use
+`bb settings ui get experimental_teamCanvasLayouts --json` to inspect,
+`bb settings ui set experimental_teamCanvasLayouts '<json-array>'` to replace,
+or `bb settings ui reset experimental_teamCanvasLayouts` to clear. These
+coordinates affect presentation and do not alter team execution.
+Each layout may include up to 256 `links` keyed by immutable edge `id`.
+Optional `start` and `end` use `{side, offset}` (left, top, right or bottom,
+fraction 0–1). Optional `via` uses canvas coordinates `{x,y}` from 0 to 10000.
+Team definitions store transition conditions separately. Teams with outcome
+edges cannot currently execute in chat.
+
+Model menu presentation uses `experimental_modelMenu`: an array of
+`{providerId, modelId, visible, favorite}` overrides (at most 10000). Use
+`bb settings ui get experimental_modelMenu --json`,
+`bb settings ui set experimental_modelMenu '<json-array>'`, or
+`bb settings ui reset experimental_modelMenu`. Favorites are shown first.
+The currently selected model remains visible even when hidden from new choices;
+these preferences do not change provider capabilities or account bindings.
+Duplicate provider/model pairs are rejected without changing the saved revision.
+
+Search is visible by default in sidebar navigation. Explicit stored
+`sidebar.visiblePluginPanels` selections retain their visibility choices.

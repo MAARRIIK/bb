@@ -1,4 +1,5 @@
 import type { ProviderProfileSignInResponse } from "@bb/server-contract";
+import { registerProviderAccountRegistryCommands } from "./provider-account-registry.js";
 import { providerAccountProfileIdSchema } from "@bb/domain";
 import type { Command } from "commander";
 import { action } from "../action.js";
@@ -109,6 +110,7 @@ export function registerProviderAccountCommands(
         );
       }),
     );
+  registerProviderAccountRegistryCommands(account, getUrl);
   const profile = account
     .command("profile")
     .description("Manage isolated registered account profiles");
@@ -116,12 +118,19 @@ export function registerProviderAccountCommands(
     .command("list <providerId>")
     .description("List profile IDs and states on the environment's host")
     .requiredOption("--environment <id>", "Exact ready environment ID")
+    .option(
+      "--expected-host <id>",
+      "Refuse a workspace that moved to another machine",
+    )
     .option("--json", "Print machine-readable JSON output")
     .action(
       action(async (providerId: string, opts: AccountOptions) => {
         const result = await createCliBbSdk(
           getUrl(),
         ).providers.experimental_accountProfiles.list({
+          ...(opts.expectedHost === undefined
+            ? {}
+            : { expectedHostId: opts.expectedHost }),
           providerId,
           environmentId: opts.environment,
         });
@@ -150,12 +159,19 @@ export function registerProviderAccountCommands(
       "Create an empty isolated profile without authentication or capture",
     )
     .requiredOption("--environment <id>", "Exact ready environment ID")
+    .option(
+      "--expected-host <id>",
+      "Refuse a workspace that moved to another machine",
+    )
     .option("--json", "Print machine-readable JSON output")
     .action(
       action(async (providerId: string, opts: AccountOptions) => {
         const result = await createCliBbSdk(
           getUrl(),
         ).providers.experimental_accountProfiles.create({
+          ...(opts.expectedHost === undefined
+            ? {}
+            : { expectedHostId: opts.expectedHost }),
           providerId,
           environmentId: opts.environment,
         });
@@ -200,6 +216,43 @@ export function registerProviderAccountCommands(
         },
       ),
     );
+  profile
+    .command("logout <providerId> <profileId>")
+    .description(
+      "Log out one exact native profile through the durable auth keeper; never substitutes revoke",
+    )
+    .requiredOption("--environment <id>", "Exact environment ID")
+    .requiredOption("--expected-host <id>", "Original machine ID")
+    .requiredOption(
+      "--client-request <id>",
+      "Stable ID for replay of this owner action",
+    )
+    .option("--json", "Print machine-readable JSON errors")
+    .action(
+      action(
+        async (
+          providerId: string,
+          value: string,
+          opts: {
+            environment: string;
+            expectedHost: string;
+            clientRequest: string;
+            json?: boolean;
+          },
+        ) => {
+          const result = await createCliBbSdk(
+            getUrl(),
+          ).providers.experimental_accountProfiles.logout({
+            providerId,
+            environmentId: opts.environment,
+            expectedHostId: opts.expectedHost,
+            profileId: providerAccountProfileIdSchema.parse(value),
+            clientRequestId: opts.clientRequest,
+          });
+          printSignIn(result, opts);
+        },
+      ),
+    );
   const signIn = profile
     .command("sign-in")
     .description(
@@ -240,13 +293,15 @@ export function registerProviderAccountCommands(
         },
       ),
     );
-  for (const operation of ["status", "cancel", "capture"] as const)
+  for (const operation of ["continue", "status", "cancel", "capture"] as const)
     signIn
       .command(operation + " <runId>")
       .description(
         operation === "capture"
           ? "Explicitly confirm a completed sign-in as an immutable binding"
-          : "Read or cancel the exact original sign-in without starting another",
+          : operation === "cancel"
+            ? "Cancel the exact original sign-in without starting another"
+            : "Observe the exact existing sign-in without restarting or capturing",
       )
       .option("--json", "Print the transient owner response")
       .action(
@@ -272,9 +327,10 @@ function printSignIn(
     result.state === "failed" ||
     result.state === "expired" ||
     result.state === "uncertain";
+  const operation = result.operation === "logout" ? "logout" : "sign-in";
   reportCommandResult(opts, result, {
     text: () => {
-      console.log(`Profile sign-in ${result.runId}: ${result.state}`);
+      console.log(`Profile ${operation} ${result.runId}: ${result.state}`);
       if (result.prompt !== undefined) {
         console.log(result.prompt.verificationUrl);
         console.log(result.prompt.userCode);
@@ -282,7 +338,7 @@ function printSignIn(
     },
     failure: failed
       ? {
-          message: `Profile sign-in ${result.runId}: ${result.state}`,
+          message: `Profile ${operation} ${result.runId}: ${result.state}`,
           code: "provider_profile_signin_" + result.state,
           hint: "Inspect the exact run before an explicit owner recovery action.",
         }

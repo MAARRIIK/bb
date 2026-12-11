@@ -440,6 +440,18 @@ export function createSystemArea(args: CreateSdkAreaArgs): SystemArea {
       );
     },
     async usageLimits(input = {}) {
+      if (
+        [
+          "accountBindingId",
+          "accountBinding",
+          "accountRef",
+          "accountProfile",
+          "environmentId",
+        ].some((key) => Object.hasOwn(input, key))
+      )
+        throw new Error(
+          "Machine usage does not accept account selectors; an account-bound quota is not available on this endpoint",
+        );
       return transport.readJson(
         transport.api.v1.system["usage-limits"].$get(
           {

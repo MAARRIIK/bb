@@ -768,8 +768,21 @@ export function collectPluginAppRegistrations(
         const kind = "slots.homepageSection";
         const id = requireSlotId(kind, registration?.id);
         requireUniqueId(kind, seenIds.homepageSection, id);
+        const placement = registration.experimental_placement;
+        if (
+          placement !== undefined &&
+          placement !== "before-composer" &&
+          placement !== "after-composer"
+        ) {
+          throw new Error(
+            `${kind}: experimental_placement must be "before-composer" or "after-composer"`,
+          );
+        }
         collected.homepageSections.push({
           id,
+          ...(placement === undefined
+            ? {}
+            : { experimental_placement: placement }),
           title: requireNonEmptyString(kind, "title", registration.title),
           component: requireComponent(kind, registration.component),
         });

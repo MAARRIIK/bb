@@ -5,6 +5,7 @@ import {
   type ProviderThreadMessageMutationClaim,
   listAgentTeamChatCapacityReservations,
   getActiveAgentTeamChatLaunchForOrigin,
+  getAgentTeamGraphScopeByRequest,
 } from "@bb/db";
 import { NotificationBuffer } from "../lib/notification-buffer.js";
 import { assertProviderThreadExecution } from "./thread-execution-guard.js";
@@ -450,7 +451,7 @@ interface DispatchAttemptRun {
 }
 
 class AgentTeamCapacityWait extends Error {
-  constructor(readonly scope: "team" | "parent") {
+  constructor(readonly scope: "team" | "parent" | "workspace") {
     super("Team execution capacity is occupied");
   }
 }
@@ -463,7 +464,7 @@ function requireManagedDispatch(
   assertProviderThreadExecution(tx, args.threadId);
   try {
     const managed = assertAgentTeamDispatchInTransaction(tx, args);
-    if (managed !== null && checkCapacity) {
+    if (checkCapacity) {
       const scope = agentTeamCapacityWaitInTransaction(tx, args);
       if (scope !== null) throw new AgentTeamCapacityWait(scope);
     }
@@ -743,7 +744,15 @@ async function runDispatchAttempt(
     reattemptThread: null,
   };
 
-  const dispatchReadyThread = async (): Promise<
+  const postCommitLaunch: { value: (() => void | Promise<void>) | null } = { value: null };
+  const lockReadyCommit =
+    managed !== null &&
+    ["controller-fanout-v1", "controller-regions-v1"].includes(getAgentTeamGraphScopeByRequest(deps.db, {
+      requestId: managed.request.id,
+      requestGeneration: managed.execution.requestGeneration,
+    })?.compilerVersion ?? "");
+
+  const dispatchReadyThread = async (deferLaunch = false): Promise<
     DispatchAttemptOutcome | { kind: "thread-changed"; thread: Thread | null }
   > => {
     markTurnTraceSpan("dispatch.checkpoint.done");
@@ -751,6 +760,9 @@ async function runDispatchAttempt(
     let messageSequence: number | null;
     try {
       messageSequence = await sendThreadMessage(deps, {
+        ...(deferLaunch ? { deferLaunch: (launch: () => void | Promise<void>) => {
+          postCommitLaunch.value = launch;
+        } } : {}),
         ...(args.mutationClaim === undefined
           ? {}
           : { mutationClaim: args.mutationClaim }),
@@ -1019,6 +1031,17 @@ async function runDispatchAttempt(
         continued.reattemptThread = current;
       }
     }
+    if (!firstDispatch && lockReadyCommit) {
+      const outcome = await dispatchReadyThread(true);
+      if (outcome.kind === "thread-changed") {
+        if (outcome.thread === null)
+          throw new ApiError(404, "thread_not_found", "Thread not found");
+        continued.reattemptThread = outcome.thread;
+      } else {
+        continued.outcome = outcome;
+      }
+      return;
+    }
     if (
       !firstDispatch &&
       automaticProviderSwitch &&
@@ -1109,6 +1132,7 @@ async function runDispatchAttempt(
     await continueThroughCoreWaits();
   }
 
+  await postCommitLaunch.value?.();
   if (continued.outcome !== null) {
     return continued.outcome;
   }

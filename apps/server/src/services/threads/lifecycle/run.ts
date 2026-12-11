@@ -1,10 +1,14 @@
+import { randomUUID } from "node:crypto";
 import {
   getActiveStoredTurnId,
   getEnvironment,
   getLatestStoredThreadEventOfTypes,
   getLatestThreadSequence,
   getThread,
+  hasPendingAgentTeamControllerRawBranchNativeStop,
   readThreadRunState,
+  parseThreadStopOwner,
+  type ThreadStopOwner,
   writeThreadLifecycleStateInTransaction,
   type DbNotifier,
   type DbQueryConnection,
@@ -29,6 +33,7 @@ import {
 } from "../thread-events.js";
 import { getThreadProvisionContext } from "../thread-startup-store.js";
 import { settleDanglingBackgroundTasksForStoppedThreadInTransaction } from "../background-task-reconciliation.js";
+import { recordBranchReviewStopInputInTransaction } from "./branch-stop-ingestion.js";
 import {
   transitionThreadLifecycle,
   type RuntimeInterruptionReason,
@@ -43,6 +48,13 @@ export interface ThreadLifecycleTransactionDeps {
   db: DbTransaction;
   hub: DbNotifier;
   logger: AppDeps["logger"];
+  recordBranchReviewStopInputInTransaction?: (args: {
+    db: DbTransaction;
+    threadId: string;
+    owner: Extract<ThreadStopOwner, { purpose: "graph-branch-review" }>;
+    input: ThreadLifecycleInput;
+    state: ThreadLifecycleState;
+  }) => void;
 }
 
 type ThreadRow = NonNullable<ReturnType<typeof getThread>>;
@@ -67,6 +79,7 @@ const POST_COMMIT_EFFECT_KINDS: ReadonlySet<ThreadLifecycleEffect["kind"]> =
     "notify-parent",
     "prune-idle",
     "redeliver-steer",
+    "reconcile-branch-review-stop",
     "send-stop",
     "sync-title",
     "turn-ended",
@@ -244,8 +257,34 @@ export function runThreadLifecycleInTransaction(
       threadId,
     };
   }
-  const { state, stored } = loadThreadLifecycleState(deps.db, thread);
-  const transition = transitionThreadLifecycle(state, input);
+  let { state, stored } = loadThreadLifecycleState(deps.db, thread);
+  const freshOrdinaryOwner: Extract<ThreadStopOwner, { purpose: "ordinary" }> = {
+    version: 1, purpose: "ordinary", operationId: `stop_${randomUUID()}`,
+  };
+  let normalizedInput = input;
+  if (input.type === "stop.requested" && input.owner !== undefined) {
+    const owner = parseThreadStopOwner(input.owner);
+    if (owner === null) throw new Error("An explicit Stop operation requires a nonnull owner");
+    normalizedInput = { ...input, owner };
+  }
+  const branchOwner = state.stop?.owner;
+  const ordinarySupersession = normalizedInput.type === "stop.requested" && normalizedInput.owner?.purpose !== "graph-branch-review" ||
+    normalizedInput.type === "daemon.reported" && state.archived;
+  if (branchOwner?.purpose === "graph-branch-review" && !ordinarySupersession) {
+    const record = deps.recordBranchReviewStopInputInTransaction ?? recordBranchReviewStopInputInTransaction;
+    record({ db: deps.db, threadId, owner: { ...branchOwner }, input: structuredClone(normalizedInput), state: structuredClone(state) });
+    const refreshedThread = getThread(deps.db, threadId);
+    if (refreshedThread === null || refreshedThread.status !== thread.status)
+      throw new Error("Branch Stop input ingestion changed its business lifecycle");
+    const refreshed = loadThreadLifecycleState(deps.db, refreshedThread);
+    if (JSON.stringify(refreshed.stored.stop) !== JSON.stringify(stored.stop) ||
+      JSON.stringify(refreshed.stored.heldCompletion) !== JSON.stringify(stored.heldCompletion))
+      throw new Error("Branch Stop input ingestion changed its owned marker or held business completion");
+    state = refreshed.state;
+    stored = refreshed.stored;
+  }
+  const transition = transitionThreadLifecycle(state, normalizedInput, { freshOrdinaryOwner,
+    awaitNativeStopCompletion: hasPendingAgentTeamControllerRawBranchNativeStop(deps.db, threadId) });
   if (transition.refusal !== null) {
     deps.logger.info(
       {

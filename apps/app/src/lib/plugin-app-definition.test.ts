@@ -568,6 +568,7 @@ describe("collectPluginAppRegistrations", () => {
       app.slots.homepageSection({
         id: "home",
         title: "Home",
+        experimental_placement: "before-composer",
         component: Component,
       });
       app.slots.settingsSection({
@@ -664,6 +665,10 @@ describe("collectPluginAppRegistrations", () => {
       app.contentScripts.register({ id: "script", mount });
     });
 
+    expect(
+      collectPluginAppRegistrations(definition).homepageSections[0]
+        ?.experimental_placement,
+    ).toBe("before-composer");
     expect(await loadPluginApp(definition)).toEqual(
       collectPluginAppRegistrations(definition),
     );

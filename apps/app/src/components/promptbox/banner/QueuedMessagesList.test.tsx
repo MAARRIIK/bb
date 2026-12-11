@@ -1075,12 +1075,16 @@ describe("QueuedMessagesList", () => {
   it("does not move focus into actions after pointer expansion", () => {
     const { getByRole } = renderQueuedMessages([
       makeQueuedMessage("q_one", "First queued message"),
+      makeQueuedMessage("q_two", "Second queued message"),
     ]);
     expandQueue();
     const reorderButton = getByRole("button", {
       name: "Reorder queued message 1",
     });
     focusWithKeyboard(reorderButton);
+
+    expect(reorderButton.hasAttribute("disabled")).toBe(false);
+    expect(document.activeElement).toBe(reorderButton);
 
     fireEvent.click(getByRole("button", { name: "Queued message 1 actions" }), {
       detail: 1,

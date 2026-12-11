@@ -1,3 +1,5 @@
+import { useUsageText } from "./usage-locale.js";
+import { experimental_evaluateQuotaWindow } from "@get-bb/plugin-sdk";
 import { useEffect, useState } from "react";
 import type { UsageProvider } from "./usage-schema.js";
 import type { UsageObservationWindow } from "./quota-observation-contract.js";
@@ -22,6 +24,7 @@ export function UsageMeasurementDetails({
   account: UsageProvider;
   unavailable: boolean;
 }) {
+  const t = useUsageText();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -32,18 +35,20 @@ export function UsageMeasurementDetails({
     account.observedAt !== null &&
     (unavailable ||
       account.refreshError !== undefined ||
-      now - account.observedAt > 5 * 60_000);
+      account.observedAt > now ||
+      now - account.observedAt >= 5 * 60_000);
   return (
     <div className="space-y-0.5">
       <p title={account.source.pluginId}>
-        Source: {account.source.displayName}
+        {t("Source: ")}
+        {account.source.displayName}
       </p>
       <p>
         {observedDate === null ? (
-          "Measurement time not reported."
+          t("Measurement time not reported.")
         ) : (
           <>
-            {stale ? "Last measurement (stale): " : "Last measurement: "}
+            {stale ? t("Last measurement (stale): ") : t("Last measurement: ")}
             <time dateTime={observedDate.toISOString()}>
               {formatUsageTimestamp(observedDate.getTime())}
             </time>
@@ -96,14 +101,23 @@ function observationAmount(window: UsageObservationWindow): string {
 function ObservationWindow({
   window,
   compact,
+  available,
 }: {
   window: UsageObservationWindow;
   compact: boolean;
+  available: boolean;
 }) {
+  const t = useUsageText();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = globalThis.setInterval(() => setNow(Date.now()), 60_000);
+    return () => globalThis.clearInterval(timer);
+  }, []);
+  const evaluation = experimental_evaluateQuotaWindow(window, now, available);
   const [expanded, setExpanded] = useState(!compact);
-  const label = observationLabel(window, compact);
-  const fullLabel = observationLabel(window, false);
-  const amount = observationAmount(window);
+  const label = t(observationLabel(window, compact));
+  const fullLabel = t(observationLabel(window, false));
+  const amount = t(observationAmount(window));
   const used = window.usedPercent;
   const reset = formatUsageReset(window.resetsAt);
   const resetAt = formatUsageResetTimestamp(window.resetsAt);
@@ -127,6 +141,14 @@ function ObservationWindow({
           <span>{amount}</span>
         </div>
       )}
+      <p className="text-xs text-muted-foreground">
+        {t(
+          evaluation.remainingPercent === null
+            ? "Remaining unknown"
+            : `${window.utilizationPrecision === "approximate" ? "≈ " : ""}${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(evaluation.remainingPercent)}% remaining`,
+        )}{" "}
+        · {t(evaluation.freshness)}
+      </p>
       {used === null ? null : (
         <div
           role="progressbar"
@@ -146,20 +168,21 @@ function ObservationWindow({
       {expanded ? (
         <div className="space-y-0.5 text-xs text-muted-foreground">
           <p>
-            {reset ?? "Reset time not reported."}
+            {reset ?? t("Reset time not reported.")}
             {resetAt === null ? "" : ` · ${resetAt}`}
           </p>
           <p>
             {window.model === null
-              ? "Account usage limit"
-              : `Model family: ${window.model}`}
+              ? t("Account usage limit")
+              : t(`Model family: ${window.model}`)}
           </p>
           {window.utilizationObservedAt === null ||
           window.utilizationSource === null ? null : (
             <p>
-              Amount source: {window.utilizationSource} ·{" "}
+              {t("Amount source: ")}
+              {window.utilizationSource} ·{" "}
               {amountDate === null ? (
-                "Measurement time unavailable."
+                t("Measurement time unavailable.")
               ) : (
                 <time dateTime={amountDate.toISOString()}>
                   {formatUsageTimestamp(amountDate.getTime())}
@@ -175,22 +198,25 @@ function ObservationWindow({
 export function UsageObservationWindows({
   account,
   compact = false,
+  unavailable = false,
 }: {
   account: UsageProvider;
   compact?: boolean;
+  unavailable?: boolean;
 }) {
+  const t = useUsageText();
   const observation = account.quotaObservation;
   if (!observation) return null;
   return (
     <div className={cn("space-y-3", compact && "col-span-full")}>
       {observation.refreshError ? (
         <p className="text-xs text-muted-foreground">
-          {observation.refreshError} Showing last update.
+          {observation.refreshError} {t("Showing last update.")}
         </p>
       ) : null}
       {observation.windows.length === 0 ? (
         <p className="text-xs text-muted-foreground">
-          No usage limits observed yet.
+          {t("No usage limits observed yet.")}
         </p>
       ) : (
         observation.windows.map((window) => (
@@ -198,6 +224,11 @@ export function UsageObservationWindows({
             key={window.id}
             window={window}
             compact={compact}
+            available={
+              !unavailable &&
+              account.refreshError === undefined &&
+              observation.refreshError === null
+            }
           />
         ))
       )}

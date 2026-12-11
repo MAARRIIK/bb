@@ -12,6 +12,11 @@ import {
   SUBSCRIPTION_AGENT_PROFILES as profiles,
 } from "./subscription-profiles.js";
 
+import {
+  isolatedName,
+  isolatedAgent,
+  isolatedLogin,
+} from "./isolated-antigravity.js";
 const profileViewSchema = z.object({
   id: subscriptionAgentIdSchema,
   name: z.string(),
@@ -24,6 +29,14 @@ const profileViewSchema = z.object({
 });
 
 export const subscriptionRpcContract = defineRpcContract({
+  configureIsolatedAntigravity: {
+    input: z.object({ name: isolatedName }).strict(),
+    output: z.object({ providerId: z.string() }),
+  },
+  signInIsolatedAntigravity: {
+    input: z.object({ name: isolatedName, hostId: z.string().min(1) }).strict(),
+    output: z.object({ terminalId: z.string() }),
+  },
   listSubscriptionAgents: {
     input: z.object({}).strict(),
     output: z.array(profileViewSchema),
@@ -94,6 +107,52 @@ export function registerSubscriptionAgents(deps: {
     });
     return list();
   }
+  async function isolate(name: string) {
+    const profile = isolatedAgent(name);
+    await deps.customAgents.update((value) => {
+      const all = entries(value);
+      const existing = all.find((agent) => agent.id === profile.id);
+      if (existing) {
+        isolatedLogin(existing, name);
+        return value;
+      }
+      const raw = value.trim()
+        ? z.array(z.unknown()).parse(JSON.parse(value))
+        : [];
+      return JSON.stringify([...raw, profile], null, 2);
+    });
+    return { providerId: "acp-" + profile.id };
+  }
+  async function openIsolated(name: string, hostId: string) {
+    const expected = isolatedAgent(name);
+    const host = await bb.sdk.hosts.get({ hostId });
+    if (host.status !== "connected" || host.id !== hostId)
+      throw Error("Machine unavailable");
+    const title = "BB isolated login · " + expected.displayName;
+    const profile = entries(await deps.customAgents.read()).find(
+      (agent) => agent.id === expected.id,
+    );
+    if (!profile) throw Error("Missing isolated profile");
+    const command = isolatedLogin(profile, name);
+    const terminal = await bb.sdk.terminals.create({
+      cols: 100,
+      rows: 28,
+      scope: { kind: "host_path", hostId, cwd: null },
+      title,
+      start: { mode: "command", command },
+    });
+    return { terminalId: terminal.id };
+  }
+  function isolatedSignIn(name: string, hostId: string) {
+    const key = JSON.stringify(["isolated", name, hostId]);
+    const pending = pendingSignIns.get(key);
+    if (pending) return pending;
+    const next = openIsolated(name, hostId).finally(() =>
+      pendingSignIns.delete(key),
+    );
+    pendingSignIns.set(key, next);
+    return next;
+  }
   async function openSignIn(
     id: z.infer<typeof subscriptionAgentIdSchema>,
     hostId: string,
@@ -146,11 +205,32 @@ export function registerSubscriptionAgents(deps: {
     return next;
   }
   bb.rpc.register(subscriptionRpcContract, {
+    configureIsolatedAntigravity: ({ name }) => isolate(name),
+    signInIsolatedAntigravity: ({ name, hostId }) =>
+      isolatedSignIn(name, hostId),
     listSubscriptionAgents: () => list(),
     configureSubscriptionAgent: ({ id }) => configure(id),
     startSubscriptionSignIn: ({ id, hostId }) => signIn(id, hostId),
   });
   return {
+    "subscriptions isolate": cliCommand({
+      summary:
+        "Configure a separate Docker Desktop Antigravity profile and optionally open its native login",
+      positionals: [
+        { name: "name", description: "Local profile name", required: true },
+      ],
+      options: {
+        machine: { type: "string", description: "Open login on this machine" },
+      },
+      async run(input) {
+        const name = isolatedName.parse(input.positionals.name);
+        const result = await isolate(name);
+        const login = input.options.machine
+          ? await isolatedSignIn(name, input.options.machine)
+          : {};
+        return { exitCode: 0, stdout: JSON.stringify({ ...result, ...login }) };
+      },
+    }),
     "subscriptions list": cliCommand({
       summary: "List supported subscription profiles and their setup status",
       options: {

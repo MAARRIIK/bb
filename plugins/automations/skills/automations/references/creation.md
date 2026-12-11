@@ -39,3 +39,21 @@ Script mode flags:
 --env-json <json>              Script variables as a string-to-string JSON object
 --working-directory <value>    automation-storage, project, or an absolute server-host path
 ```
+
+## Assigned project teams
+
+Agent execution accepts optional `team: {teamId, revision}`. CLI creation/update
+uses `--team <id> --team-revision <n>` together; update `--clear-team` restores
+project default. The detail panel selects the currently attached project team and
+its exact revision. An assigned team needs a dedicated occurrence conversation,
+not `--target-thread`. Existing origin provider/model/permission/environment fields
+remain explicit and validated. Team roles retain their accepted own configuration.
+
+The adapter pins expectedProjectTeam on the normal thread spawn route and preserves
+public graph OFF. A missing/changed/detached team or unavailable model/host causes
+an explicit error, never ordinary-agent fallback. Pending dispatch persists the
+complete original payload and occurrence message IDs before sending. An uncertain
+HTTP response replays those IDs after plugin/server restart; schedule timezone/DST,
+occurrence claims, history and permissions remain owned by the existing scheduler.
+Disable before atomic dispatch capture cancels it; an already captured uncertain
+request is reconciled as that same occurrence.

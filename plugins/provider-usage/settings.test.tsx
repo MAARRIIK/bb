@@ -1,3 +1,4 @@
+import { UsageLocale } from "./usage-locale.js";
 // @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -623,3 +624,28 @@ it.each(["success", "failure"])(
     }
   },
 );
+
+it("Russian settings keep localized refresh, independent windows and unavailable reasons", () => {
+  const source: UsageMachine = {
+    id: "source:test",
+    displayName: "Test source",
+    status: "connected",
+    providers: [account("a")],
+    error: null,
+  };
+  const view = render(
+    <UsageLocale language="ru">
+      <UsageSettingsContent
+        machines={[source]}
+        selectedId={source.id}
+        loading={false}
+        error={false}
+        onSelect={() => {}}
+        onRefresh={() => {}}
+      />
+    </UsageLocale>,
+  );
+  expect(view.getByText("Лимиты использования")).toBeTruthy();
+  expect(view.getByRole("button", { name: "Обновить данные" })).toBeTruthy();
+  expect(view.getByText(/Общий лимит всех моделей аккаунта/)).toBeTruthy();
+});

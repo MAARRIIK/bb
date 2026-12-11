@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentTeamWorkspacePolicySchema } from "./agent-team-workspace.js";
 import { agentTeamGraphExecutionSchema } from "./agent-team-graph.js";
 import { agentTeamControllerGraphExecutionSchema } from "./agent-team-controller-graph.js";
 export {
@@ -282,8 +283,16 @@ const graphAgentTeamDefinitionSchema = legacyAgentTeamDefinitionSchema
 
 const controllerGraphAgentTeamDefinitionSchema = legacyAgentTeamDefinitionSchema
   .unwrap()
-  .safeExtend({ execution: agentTeamControllerGraphExecutionSchema })
+  .safeExtend({ execution: agentTeamControllerGraphExecutionSchema, workspacePolicy: agentTeamWorkspacePolicySchema.optional() })
   .superRefine(refineGraphDefinition)
+  .superRefine((definition, context) => {
+    const policy = definition.workspacePolicy;
+    if (policy === undefined) return;
+    if (policy.assignments.length !== definition.roles.length ||
+      definition.roles.some((role) => !policy.assignments.some((item) => item.roleId === role.id)) ||
+      policy.assignments.find((item) => item.roleId === definition.entryRoleId)?.environment.type !== "origin")
+      context.addIssue({ code: "custom", path: ["workspacePolicy"], message: "Assign every accepted role once and keep the chief in its origin workspace" });
+  })
   .readonly();
 
 export const agentTeamDefinitionSchema = z.union([

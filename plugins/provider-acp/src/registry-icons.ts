@@ -52,6 +52,8 @@ export const REGISTRY_ICON_AGENT_IDS: readonly string[] = [
 const registryIconAgentIds = new Set(REGISTRY_ICON_AGENT_IDS);
 
 export function registryAgentIcon(agentId: string): string | undefined {
+  if (/^agy-isolated-[a-z][a-z0-9-]{0,30}$/.test(agentId))
+    return PLUGIN_ID + "/registry-antigravity-acp";
   return registryIconAgentIds.has(agentId)
     ? `${PLUGIN_ID}/registry-${agentId}`
     : undefined;

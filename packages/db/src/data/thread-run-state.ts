@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import type {
   HeldTurnCompletionStatus,
@@ -6,6 +7,7 @@ import type {
   ThreadTurnRequestKind,
   ThreadTurnRequestPhase,
 } from "@bb/domain";
+import type { ThreadStopOwner } from "../schema.js";
 import type { DbQueryConnection, DbTransaction } from "../connection.js";
 import {
   environments,
@@ -28,7 +30,28 @@ export interface HeldTurnCompletion {
   turnId: string;
 }
 
+const stopOperationIdSchema = z.string().min(1).refine((value) => Buffer.byteLength(value, "utf8") <= 256);
+
+const threadStopOwnerSchema = z.discriminatedUnion("purpose", [
+  z.strictObject({ version: z.literal(1), operationId: stopOperationIdSchema, purpose: z.literal("ordinary") }),
+  z.strictObject({ version: z.literal(1), operationId: stopOperationIdSchema, purpose: z.literal("graph-branch-review"),
+    branchOwnerHash: z.string().regex(/^[0-9a-f]{64}$/) }),
+]).nullable();
+
+export function parseThreadStopOwner(value: unknown): ThreadStopOwner | null {
+  const parsed = threadStopOwnerSchema.safeParse(value);
+  if (!parsed.success) throw new Error("Malformed thread Stop owner");
+  return parsed.data;
+}
+
+function sameStopOwner(a: ThreadStopOwner | null, b: ThreadStopOwner | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.version === b.version && a.operationId === b.operationId && a.purpose === b.purpose &&
+    (a.purpose !== "graph-branch-review" || b.purpose === "graph-branch-review" && a.branchOwnerHash === b.branchOwnerHash);
+}
+
 export interface ThreadStopState {
+  owner: ThreadStopOwner | null;
   ackedAt: number | null;
   reason: SystemThreadInterruptedReason;
   requestedAt: number;
@@ -66,6 +89,9 @@ export function readThreadRunState(
       .from(threadRunStates)
       .where(eq(threadRunStates.threadId, threadId))
       .get() ?? null;
+  const owner = parseThreadStopOwner(run?.stopOwner ?? null);
+  if (owner !== null && (run?.stopReason == null || run.stopRequestedAt == null))
+    throw new Error("Thread Stop owner has no paired marker");
   return {
     heldCompletion:
       run?.heldTurnId != null && run.heldTurnStatus != null
@@ -75,6 +101,7 @@ export function readThreadRunState(
     stop:
       run?.stopReason != null && run.stopRequestedAt != null
         ? {
+            owner,
             ackedAt: run.stopAckedAt,
             reason: run.stopReason,
             requestedAt: run.stopRequestedAt,
@@ -121,7 +148,9 @@ function sameRequests(
         request.requestId === other.requestId &&
         request.phase === other.phase &&
         request.kind === other.kind &&
-        request.syncTitle === other.syncTitle
+        request.syncTitle === other.syncTitle &&
+        request.hostId === other.hostId &&
+        request.sentAt === other.sentAt
       );
     })
   );
@@ -134,7 +163,8 @@ function sameRunRow(a: StoredThreadRunState, b: StoredThreadRunState): boolean {
     a.stop?.reason === b.stop?.reason &&
     a.stop?.requestedAt === b.stop?.requestedAt &&
     a.stop?.sentAt === b.stop?.sentAt &&
-    a.stop?.ackedAt === b.stop?.ackedAt
+    a.stop?.ackedAt === b.stop?.ackedAt &&
+    sameStopOwner(a.stop?.owner ?? null, b.stop?.owner ?? null)
   );
 }
 
@@ -142,6 +172,8 @@ export function writeThreadLifecycleStateInTransaction(
   tx: DbTransaction,
   args: WriteThreadLifecycleStateArgs,
 ): WriteThreadLifecycleStateResult {
+  if (args.previous.stop !== null) parseThreadStopOwner(args.previous.stop.owner);
+  if (args.next.stop !== null) parseThreadStopOwner(args.next.stop.owner);
   const now = Date.now();
   const current = tx
     .select()
@@ -151,6 +183,9 @@ export function writeThreadLifecycleStateInTransaction(
   if (!current || current.status !== args.expectedStatus) {
     return { kind: "conflict" };
   }
+  const durable = readThreadRunState(tx, args.threadId);
+  if (!sameRunRow(durable, args.previous) || !sameRequests(durable.requests, args.previous.requests))
+    return { kind: "conflict" };
   let thread: ThreadRow = current;
   const statusChanged = args.next.status !== current.status;
   if (statusChanged) {
@@ -212,6 +247,7 @@ export function writeThreadLifecycleStateInTransaction(
         stopRequestedAt: args.next.stop?.requestedAt ?? null,
         stopSentAt: args.next.stop?.sentAt ?? null,
         stopAckedAt: args.next.stop?.ackedAt ?? null,
+        stopOwner: args.next.stop?.owner ?? null,
         updatedAt: now,
       };
       tx.insert(threadRunStates)

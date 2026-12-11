@@ -30,7 +30,12 @@ import {
   COARSE_POINTER_PROVIDER_TAB_SIZE_CLASS,
   COARSE_POINTER_TEXT_SM_CLASS,
 } from "@bb/shared-ui/coarse-pointer-sizing";
-import { Popover, PopoverContent, PopoverTrigger } from "@bb/shared-ui/popover";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverTrigger,
+} from "@bb/shared-ui/popover";
 import { Skeleton } from "@bb/shared-ui/skeleton";
 import { LIST_HOVER_TRANSITION } from "@bb/shared-ui/motion";
 import { cn } from "@bb/shared-ui/lib/utils";
@@ -88,6 +93,15 @@ import type {
 } from "./SessionOptionsMenu";
 import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
 import { useInterfaceTranslation } from "@/lib/interface-language";
+import { useResolvedSidebarNavigation } from "@/components/sidebar/sidebarNavigationProvider";
+import { useWorkspaceModelControl } from "./WorkspaceModelControl";
+import { WorkspaceProviderTabs } from "./WorkspaceProviderTabs";
+import "./workspace-model-picker.css";
+import { useAtomValue } from "jotai";
+import {
+  arrangeModelMenu,
+  modelMenuPreferenceAtom,
+} from "@/lib/model-menu-preference";
 
 const NO_AGENT_SECTIONS: readonly SessionOptionMenuSection[] = [];
 function ignoreAgentOptionChange(): void {}
@@ -222,7 +236,15 @@ interface ModelReasoningPickerProps {
   providerSwitch?: ModelReasoningPickerProviderSwitch;
 }
 
-export function ModelReasoningPicker({
+export function ModelReasoningPicker(props: ModelReasoningPickerProps) {
+  const menuPreferences = useAtomValue(modelMenuPreferenceAtom);
+  return (
+    <ModelReasoningPickerInner {...props} menuPreferences={menuPreferences} />
+  );
+}
+
+function ModelReasoningPickerInner({
+  menuPreferences,
   providerOptions,
   providerRouting,
   selectedProviderId,
@@ -231,8 +253,8 @@ export function ModelReasoningPicker({
   requireVerifiedProviderPreview = false,
   hasMultipleProviders,
   modelValue,
-  modelOptions,
-  moreModelOptions = [],
+  modelOptions: allModelOptions,
+  moreModelOptions: allMoreModelOptions = [],
   modelIsLoading = false,
   modelLoadFailed = false,
   modelLoadError,
@@ -256,8 +278,37 @@ export function ModelReasoningPicker({
   disabled,
   handoff,
   providerSwitch,
-}: ModelReasoningPickerProps) {
-  const { t } = useInterfaceTranslation();
+}: ModelReasoningPickerProps & {
+  menuPreferences: Parameters<typeof arrangeModelMenu>[1];
+}) {
+  const modelOptions = useMemo(
+    () =>
+      arrangeModelMenu(
+        allModelOptions,
+        menuPreferences,
+        selectedProviderId,
+        modelValue,
+      ),
+    [allModelOptions, menuPreferences, selectedProviderId, modelValue],
+  );
+  const moreModelOptions = useMemo(
+    () =>
+      arrangeModelMenu(
+        allMoreModelOptions,
+        menuPreferences,
+        selectedProviderId,
+        modelValue,
+      ),
+    [allMoreModelOptions, menuPreferences, selectedProviderId, modelValue],
+  );
+  const { t, language } = useInterfaceTranslation();
+  const accountControl = useWorkspaceModelControl();
+  const navigation = useResolvedSidebarNavigation();
+  const workspace =
+    accountControl !== null ||
+    (navigation.kind === "plugin" &&
+      navigation.slot.pluginId === "tailgrids-ide");
+  const workspaceRu = workspace && language === "ru";
   const isCompactViewport = useIsCompactViewport();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -430,9 +481,40 @@ export function ModelReasoningPicker({
       reasoningValue,
     ],
   );
-  const previewModelOptions = previewSelection?.modelOptions ?? modelOptions;
-  const previewMoreModelOptions =
-    previewSelection?.moreModelOptions ?? moreModelOptions;
+  const previewModelOptions = useMemo(
+    () =>
+      arrangeModelMenu(
+        previewSelection?.modelOptions ?? modelOptions,
+        menuPreferences,
+        activeProviderId,
+        activeProviderId === selectedProviderId ? modelValue : "",
+      ),
+    [
+      previewSelection,
+      modelOptions,
+      menuPreferences,
+      activeProviderId,
+      selectedProviderId,
+      modelValue,
+    ],
+  );
+  const previewMoreModelOptions = useMemo(
+    () =>
+      arrangeModelMenu(
+        previewSelection?.moreModelOptions ?? moreModelOptions,
+        menuPreferences,
+        activeProviderId,
+        activeProviderId === selectedProviderId ? modelValue : "",
+      ),
+    [
+      previewSelection,
+      moreModelOptions,
+      menuPreferences,
+      activeProviderId,
+      selectedProviderId,
+      modelValue,
+    ],
+  );
   const activeReasoningOptions = isPreviewing
     ? (previewSelection?.reasoningOptions ?? [])
     : reasoningOptions;
@@ -1010,6 +1092,9 @@ export function ModelReasoningPicker({
       disabled={disabled}
       {...ModelReasoningMenu.intentProps}
       onKeyDown={handleReasoningArrowKeyDown}
+      onClick={(event) => {
+        if (workspace && isCompactViewport) event.currentTarget.focus({ preventScroll: true });
+      }}
       className={cn(
         OPTION_BASE_CLASS_NAME,
         OPTION_INTERACTIVE_CLASS_NAME,
@@ -1106,6 +1191,7 @@ export function ModelReasoningPicker({
   }
 
   const showSearchInput =
+    workspace ||
     isCompactViewport ||
     (hasActiveModelOptions &&
       !activeModelIsLoading &&
@@ -1115,13 +1201,41 @@ export function ModelReasoningPicker({
 
   return (
     <Popover open={open} onOpenChange={setOpen} modal={modal}>
+      {workspace && accountControl ? (
+        <PopoverAnchor virtualRef={accountControl.anchorRef} />
+      ) : null}
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
-        align={align}
-        mobileTitle={handoffMode ? "Handoff to new thread" : "Model"}
+        data-workspace-model-picker={workspace || undefined}
+        align={workspace ? "end" : align}
+        side={workspace ? "top" : undefined}
+        sideOffset={workspace ? 9 : 4}
+        collisionPadding={workspace ? 12 : undefined}
+        onInteractOutside={(event) => {
+          if (
+            !workspace ||
+            !accountControl ||
+            !(event.target instanceof Element)
+          )
+            return;
+          const owner = event.target
+            .closest("[data-workspace-account-menu-owner]")
+            ?.getAttribute("data-workspace-account-menu-owner");
+          if (owner === accountControl.ownerId) event.preventDefault();
+        }}
+        mobileTitle={
+          handoffMode
+            ? workspaceRu
+              ? "Продолжить в новом диалоге"
+              : "Handoff to new thread"
+            : workspaceRu
+              ? "Модели"
+              : "Model"
+        }
         mobileClassName={cn(
           "h-[min(32rem,80dvh)]",
           handoffMode && HANDOFF_DRAWER_TOP_CLASS_NAME,
+          workspace && "workspace-model-picker-sheet",
         )}
         onKeyDown={handleReasoningArrowKeyDown}
         onMobileContentAnimationEnd={handleMobileContentAnimationEnd}
@@ -1136,7 +1250,16 @@ export function ModelReasoningPicker({
       >
         <ResetBrowseStateOnContentUnmount onReset={resetBrowseState} />
         {handoffMode ? <HandoffModeHeader onBack={exitHandoffMode} /> : null}
-        {showProviderTabs ? (
+        {workspace && providerOptions.length > 0 ? (
+          <WorkspaceProviderTabs
+            selectionDisabled={!showProviderTabs && providerOptions.length > 1}
+            providers={providerOptions}
+            activeProviderId={activeProviderId}
+            onSelect={handleProviderSelect}
+            onPrefetch={prefetchProviderTab}
+            ru={workspaceRu}
+          />
+        ) : showProviderTabs ? (
           <div className="flex shrink-0 items-center gap-0.5 border-b border-border bg-background px-2.5 pt-1">
             {providerOptions.map((provider) => {
               const TabIcon = provider.icon;
@@ -1192,6 +1315,7 @@ export function ModelReasoningPicker({
 
         {showSearchInput ? (
           <ModelSearchInput
+            workspaceRu={workspaceRu}
             inputRef={searchInputRef}
             query={searchQuery}
             onQueryChange={handleQueryChange}
@@ -1214,6 +1338,13 @@ export function ModelReasoningPicker({
         ) : null}
 
         <ModelReasoningMenu
+          workspace={workspace}
+          showWorkspaceAccount={workspace && !isPreviewing}
+          workspaceAccountTarget={
+            workspace && !isPreviewing && accountControl?.hasAccountControl
+              ? accountControl.setAccountTarget
+              : undefined
+          }
           listRef={listRef}
           providerId={activeProviderId}
           provider={activeProvider}
@@ -1291,6 +1422,7 @@ function ResetBrowseStateOnContentUnmount({
 }
 
 interface ModelSearchInputProps {
+  workspaceRu?: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   query: string;
   onQueryChange: (query: string) => void;
@@ -1300,6 +1432,7 @@ interface ModelSearchInputProps {
 }
 
 function ModelSearchInput({
+  workspaceRu = false,
   inputRef,
   query,
   onQueryChange,
@@ -1308,7 +1441,10 @@ function ModelSearchInput({
   activeOptionId,
 }: ModelSearchInputProps) {
   return (
-    <div className="shrink-0 border-b border-border px-1.5 py-1">
+    <div
+      data-model-search=""
+      className="shrink-0 border-b border-border px-1.5 py-1"
+    >
       <div className="relative">
         <Icon
           name="Search"
@@ -1319,8 +1455,8 @@ function ModelSearchInput({
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Search models"
-          aria-label="Search models"
+          placeholder={workspaceRu ? "Поиск модели" : "Search models"}
+          aria-label={workspaceRu ? "Найти модель" : "Search models"}
           role="combobox"
           aria-expanded
           aria-controls={listboxId}

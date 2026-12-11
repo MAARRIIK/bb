@@ -62,6 +62,13 @@ beneath their summary line.
 
 Account bindings
 
+Machine/provider usage is not a selected-profile quota report.
+SDK system.usageLimits accepts only hostId/providerId/refresh/signal; account
+selectors are rejected before HTTP, and the HTTP endpoint rejects them too.
+Codex bound sessions validate quota identity inside their private native child.
+A public per-profile usage dashboard is separate work; do not substitute the
+ambient machine account's usage for a selected accountRef.
+
 bb provider account list <providerId> --environment <id> [--json]
 bb provider account capture <providerId> --environment <id> [--json]
 
@@ -72,7 +79,10 @@ environment and provider, requiring a connected updated machine and provider
 support. Unsupported providers fail closed. No binding is captured automatically.
 Responses contain opaque binding metadata, never provider account identities or
 credentials. Use a returned bindingId with `bb thread spawn --account-binding
-<id>`; omission leaves an ordinary new thread unbound. Forks and continuations
+<id>`; omission uses a configured account registry default for a future root
+thread on the resolved machine/provider, otherwise it stays unbound.
+`--current-account` explicitly bypasses that default (SDK: accountBindingId:null).
+Forks and continuations
 inherit the source conversation's exact binding; replacing or clearing a bound
 source is rejected. The binding must match its machine and explicit provider.
 Existing conversations are never enriched automatically.
@@ -80,11 +90,56 @@ SDK: providers.accountBindings({ environmentId, providerId }),
 providers.captureCurrentAccount({ environmentId, providerId }), and
 threads.spawn({ ..., accountBindingId }).
 
-Registered account profiles
+Captured account registry
 
-bb provider account profile list <providerId> --environment <id> [--json]
-bb provider account profile create <providerId> --environment <id> [--json]
+bb provider account registry list <providerId> --expected-host <id> [--environment <id>] [--json]
+bb provider account registry rename <providerId> <accountRef> [name] --environment <id> --expected-host <id> [--json]
+bb provider account registry remove <providerId> <accountRef> --environment <id> --expected-host <id> [--json]
+bb provider account registry restore <providerId> <accountRef> --environment <id> --expected-host <id> [--json]
+bb provider account registry default <providerId> <accountRef|none> --environment <id> --expected-host <id> [--json]
+
+These owner-only operations edit server metadata for an already captured account.
+accountRef is the stable bindingId, scoped to one machine/provider. Create an
+empty native profile below, authenticate explicitly, then capture to add it.
+Registry list returns up to 200 newest entries including removed/revoked entries,
+the default reference, and adapter capabilities. It works offline and does not
+confirm current native availability. accountBinding requires an enabled available
+adapter with confirmed identity support; isolatedProfiles additionally requires
+registered-profile support. Other paid connection routes are unchanged.
+
+Names are trimmed, limited to 120 characters and reject control characters;
+omitting name clears it. Remove hides the entry from new selections without
+deleting credentials, logging out, revoking, or changing accepted snapshots.
+Restore reuses that reference; it cannot undo revoke. Remove/revoke retains a
+default reference so future implicit selections fail explicitly, without fallback
+to current, another profile or another provider. Explicitly choose a different
+default or use none to clear it. Defaults affect only future root conversations;
+children, forks and accepted/running work retain their original selection.
+SDK: providers.experimental_accountRegistry.list/rename/remove/restore/setDefault.
+Reads require providerId and expectedHostId; environmentId is optional for an
+explicit machine registry before provisioning. Mutations additionally require environmentId and
+take accountRef (nullable only for setDefault), rename takes nullable displayName.
+Registered profile creation, authentication and revocation use the lifecycle below.
+
+Every registry response also includes required policy: server protocol requirement,
+host connection/compatibility/platform, signIn provider/platform support and the
+public source gate. publicStartEnabled is true only on an updated, connected
+supported Codex host; startBlocker is null there and reports the first blocker
+elsewhere. The source gate has no configuration or environment override.
+This snapshot is not a native readiness proof. Windows native auth is unsupported;
+darwin/linux/wsl implementation support does not certify installed/live execution.
+Unknown or disconnected hosts have no trusted platform. Metadata remains available
+offline. policy.logout.supported follows the same host auth gate. Profile usage is
+still unavailable: policy.profileUsage.supported is false;
+profileUsage.scope is machine_provider_only. Never enable login from adapter
+capabilities alone or label machine usage as a selected profile quota.
+
+Registered account profile lifecycle
+
+bb provider account profile list <providerId> --environment <id> [--expected-host <id>] [--json]
+bb provider account profile create <providerId> --environment <id> [--expected-host <id>] [--json]
 bb provider account profile revoke <providerId> <profileId> --environment <id> [--expected-host <id>] [--json]
+bb provider account profile logout <providerId> <profileId> --environment <id> --expected-host <id> --client-request <id> [--json]
 bb provider account capture <providerId> --environment <id> --profile <profileId> [--expected-host <id>] [--json]
 
 These experimental operations require owner access and an updated connected
@@ -94,7 +149,9 @@ not authenticate, capture an account, or run inference. No home path, arbitrary
 environment or credentials are accepted or returned. The owner sign-in commands below provide the explicit authentication path; a
 public account-management screen is separate work.
 
-List and create return the host ID with profile metadata. Registered capture
+List and create accept an optional expected host ID and reject a moved environment
+before native RPC. Account UI always pins the selected host; legacy callers may
+omit the pin. Both return the host ID with profile metadata. Registered capture
 and revoke first list once to freeze that host, then send the exact profile and
 expected host. Keep both IDs for retries and pass `--expected-host`; an environment
 moved to another machine fails before the provider call. Omitting `--profile`
@@ -108,8 +165,17 @@ error and list reports `revoking`; retry revoke with the same IDs to finish.
 work to another account. A lost create response may leave an extra empty profile;
 list before creating another. Create is not automatically retried.
 
+Native Codex logout uses the same durable auth keeper as sign-in, pinned to the
+exact profile, host, operation and stable client request ID. It calls native
+account/logout, verifies account/read is signed out, then requires native writer
+retirement before reporting logged_out. Unknown retirement remains uncertain;
+retry or inspect the exact run. Replay never starts another operation. The
+immutable binding and owner remain; selected-profile catalogs and new admissions
+fail until a fresh same-owner sign-in is captured. Logout does not revoke the
+profile or hide its registry entry. Unsupported adapters and Windows fail closed.
+
 SDK: `providers.experimental_accountProfiles.list/create({environmentId,
-providerId})`, `.revoke({environmentId,providerId,profileId,expectedHostId})`,
+providerId,expectedHostId?})`, `.revoke({environmentId,providerId,profileId,expectedHostId})`,
 and `providers.captureCurrentAccount({environmentId,providerId,
 accountProfile:{kind:"registered",profileId},expectedHostId})`. List states are
 `registered`, `unavailable`, `revoking` and `revoked`. Public binding metadata has
@@ -117,6 +183,8 @@ accountProfile:{kind:"registered",profileId},expectedHostId})`. List states are
 
 `bb provider models <providerId> --environment <id> --account-binding <id>`
 confirms the model catalog for the selected binding in that exact environment.
+Before provisioning, use --machine <id> --project <id> instead of --environment,
+or SDK providers.models({hostId,projectId,providerId,accountBindingId}).
 A mismatched, revoked, changed or unsupported binding fails instead of returning
 an unbound cached catalog. SDK: providers.models({ environmentId, providerId,
 accountBindingId }). The binding does not change the provider's logged-in account.
@@ -220,17 +288,18 @@ Codex owner sign-in
 
 bb provider account profile sign-in start <profileId> --environment <id> --expected-host <id> --client-request <id> [--json]
 bb provider account profile sign-in status <runId> [--json]
+bb provider account profile sign-in continue <runId> [--json]
 bb provider account profile sign-in cancel <runId> [--json]
 bb provider account profile sign-in capture <runId> [--json]
 
-Public start remains source-gated while the owner/security/recovery gate is
-reviewed; there is no config or environment override. These routes require the
+Public start is enabled on connected supported hosts after the source/recovery
+gate; Windows native auth remains unavailable. These routes require the
 server owner. Paired-machine and verified plugin credentials are rejected. Known
 agent CLI context is denied as a defense, without claiming isolation from another
 process running as the same OS user on an auth-disabled local server. No model
 tool is registered for sign-in.
 
-Start requires an existing empty Codex profile, the original host and a stable
+Start requires an existing Codex profile without native auth, the original host and a stable
 client request ID. Reuse that ID after a lost response: replay returns the same
 run metadata and never starts another login. Status may return the device URL
 and code only in its current owner response. Terminal and --json output are
@@ -239,6 +308,8 @@ artifacts. There is no automatic polling, retry, capture or profile fallback.
 
 Successful native login waits for explicit capture. Capture confirms the exact
 registered profile identity through the existing immutable binding creator.
+An existing profile can authenticate again only as its original owner. Capture
+reuses the same immutable binding; another account requires a new profile.
 Repeating a committed capture returns that binding without another credential
 probe. Status/cancel/capture accept only runId and retain the original host scope
 after an environment moves or disappears. Unknown writer retirement or a changed
@@ -246,4 +317,120 @@ session remains action-required and keeps its lock; a new epoch does not prove
 that the old process stopped. Revoke denies access first, cancels the exact old
 sign-in and requires its quiescence before physical profile revocation. An
 unconfirmed physical response can be retried against the original frozen host.
-SDK: providers.experimental_accountProfiles.signIn.start/status/cancel/capture.
+Continue observes the exact existing device-code run through the same status
+service. It accepts only runId, does not submit a code or start another login,
+and does not capture automatically. Failed, expired and uncertain remain explicit
+run states in SDK results; start/continue/status/cancel CLI commands preserve that
+snapshot and exit non-zero in text and JSON. HTTP errors preserve a safe code
+and contain no request/native error details. All account routes, including
+unauthorized responses, are no-store.
+SDK: providers.experimental_accountProfiles.signIn.start/continue/status/cancel/capture
+and providers.experimental_accountProfiles.logout({environmentId,providerId,profileId,expectedHostId,clientRequestId}).
+Logout returns the same typed auth-run response with operation:logout. Continue,
+status and cancel accept that exact runId as well. The UI stores only the
+scope, request ID and run ID for recovery; device codes stay transient and are
+removed at their deadline.
+## Private WEB profiles and manual sign-in
+
+`bb web catalog` reports four website entries independently of CLI/API model providers. Claude Web, Kimi Web and Qwen Web currently report `unsupported / adapter-not-implemented` for model routing. Their manual sign-in profiles are available. DeepSeek Web has an experimental adapter requiring an explicit private profile; website model identity, authentication and quota remain unverified.
+
+- `bb web list --host <id>`: read exact profile IDs, revisions and lifecycle states without cookies.
+- `bb web create --host <id> --provider <claude-web|kimi-web|qwen-web|deepseek-web> --name <label>`: create a distinct signed-out account profile.
+- `bb web login <profileId> --revision <n> --host <id> --desktop <id> --generation <id>`: open a native manual sign-in window on that profile's exact host and selected desktop snapshot. Read window IDs with `bb browser instances --host <id>`.
+- `bb web finish <profileId> --revision <n>`: close that sign-in window and retain its local session. The result is `unverified`, never an authentication assertion.
+- `bb web cancel <profileId> --revision <n>`: retire the exact sign-in generation and close its native resources. A late start cannot reopen the cancelled attempt.
+- `bb web status <profileId> --revision <n>`: observe the native session; no login is started. Manual sign-in windows expire after15minutes.
+- `bb web logout <profileId> --revision <n>`: close this profile's auth windows and conversation views, revoke their control, clear its local cookies/storage and rotate its storage generation. Other profiles and the shared browser are untouched. This is local session logout; it does not assert revocation of every server-side vendor session.
+
+All lifecycle commands accept an explicit complete `--host/--desktop/--generation` tuple for owner recovery after a native window changes; partial targets are rejected. Login requires it. Cross-host targets are rejected. Missing original owner metadata cannot confirm logout. Stale profile revisions fail without selecting another account. `cleanup-required` blocks routing and another login until explicit logout retry confirms the same storage rotation; status is not cleanup approval.
+
+Settings → Providers → WEB profiles and the onboarding WEB section call the same `sdk.experimental_webConnections.catalog/list/create/action` service. Owner access is required; machine credentials cannot read or change profiles. Cookies/session storage stay in per-profile, per-server native partitions on the selected host, never in API/CLI output. Passwords, MFA and CAPTCHA are entered manually; password autofill and automatic password entry are disabled. After a private native view is lost, it requires explicit profile reconnect and cannot fall back to the shared browser.
+
+For DeepSeek, finish manual sign-in first, then select that private profile in the thread's DeepSeek Web panel. CLI: `bb deepseek-web connect --thread <id> --profile <profileId> --host <id> --desktop <id> --generation <id>`. Re-authorizing or logging out retires the prior session generation and invalidates its route/receipts. Pre-private shared bindings are preserved for explicit disconnect and private reconnect.
+
+Refresh status in the DeepSeek panel refreshes private profile readiness and the exact native window snapshot; connection remains an explicit action. New blocked exchange receipts can carry `diagnostic.code`, `sendOutcome: not_sent|unknown`, and `automaticRetry: false`. Once Send may have started, inspect the existing conversation before another explicitly requested exchange. Old receipts without diagnostics do not grant permission to resubmit. Stop/profile-generation changes fence late results; raw browser errors are excluded from new exchange diagnostics. Website availability is not verified account quota or model identity.
+
+
+## Exact-account quota foundation (M6.01–M6.03)
+
+Settings → Providers → Source account usage mounts the same Provider usage settings
+component as Installed plugins → Provider usage. Both read one plugin-owned cache;
+there is no second collector or summed quota counter. Known provider-issued owners
+are deduplicated across the broad inventory, while unknown identities remain
+separate. An explicit machine selection can inspect that machine's local source.
+A local account label or isolated auth profile never proves ownership of ambient
+machine limits: registry profile usage remains explicitly unsupported.
+
+Owner-only `sdk.experimental_quota.inventory/read/ledger` and `bb quota sources`,
+`bb quota read --target '<exact target JSON>' [--refresh]`, `bb quota ledger <accountRef>`
+use the same source. Inventory is cheap and returns cached observations. A target
+pins machine, plugin, resource, provider and nullable accountKey; refresh requires
+known identity and producer capability. Identity is checked before collection and
+again after await. A changed target returns conflict, never another account.
+
+Each window retains its own kind, duration, amount timestamp, reset instant,
+precision and measurement source. `experimental_evaluateQuotaWindow(window, now,
+available)` from the Plugin SDK root returns remaining/freshness/authority. A newer
+header does not freshen an older amount. Future observations are clock-skew; passed
+reset instants require rereading and never manufacture 100% quota. Approximate,
+unknown, stale, unavailable and unsupported values cannot authorize reset.
+
+Migration206 adds durable exhaustion epochs, reset operations and audit events.
+Manual and auto callers share one immediate SQLite claim per trusted account owner
+and exhaustion epoch; the claim fixes one operation, credit and idempotency key
+before any consume. Only fresh authoritative positive recovery opens a later epoch.
+Unknown outcomes survive restart and fence new credits. Explicit reconciliation
+uses the same key and the existing version-gated Codex adapter, with exact binding,
+transport lease and authoritative readback. Its 60-second reconciliation ceiling
+never releases the uncertainty fence. No raw adapter errors are persisted.
+
+This is the bounded source/controlled-adapter foundation. No public consume route,
+real account reset, scheduler auto opt-in, live vendor claim or installed-IDE update
+was introduced by the foundation alone. The native controls below complete the
+manual and account opt-in integration; installed/live acceptance remains in M8.
+
+## Native reset controls and account opt-in
+
+Settings → Providers → Source account usage → Сброс лимитов Codex and
+`experimental_quota.resetTargets/resetState/resetManual/resetReconcile/resetPolicy`
+share the owner-only `/quota/reset/*` service. Select a bound conversation/account.
+Only an already open, current bound Codex App Server 0.174.0 session can authorize
+this path. Host protocol296 is required; old295 hosts cannot perform it. No ambient
+profile fallback, automatic native login or paid-credit purchase. Unknown count is
+`—`; only one fresh authoritative exhausted window is needed, while other unknown
+windows cannot prove positive recovery. Read/refresh never consumes a credit.
+
+`bb quota reset targets`; `status --thread <id> --account <binding-ref>`;
+`consume --thread <id> --account <binding-ref> --request <uuid> --confirm`;
+`reconcile <original-key> --thread <id> --account <binding-ref>`;
+`auto on|off --thread <id> --account <binding-ref> --revision <n>`. Reuse the exact
+request UUID after timeout. UI retains it in sessionStorage; changing account
+never reuses another account's intent. Confirmation permits at most one eligible
+credit for that logical operation; quota is always reread, never set optimistically.
+
+Auto is OFF until the user explicitly enables the selected account. Policy revisions
+and frozen binding are checked inside the same immediate SQLite admission claim.
+Disable, Stop, logout/rebind or provider disable block new claims; begun uncertain
+operations retain their key and reconcile even after auto is disabled. A changed
+binding never silently inherits opt-in. Pending reconciliation stops retrying after
+the adapter's60-second ceiling but never releases the uncertainty fence.
+
+Tests use synthetic grants/native responders only. Agents must never redeem real
+grants or enable auto-reset in the user's installation, including QA/M8.
+
+
+The quota panels share the selected native thread/account and reset state between Models and accounts and Usage and limits. Refresh only reads. Manual reset requires fresh provider data, an eligible credit and explicit confirmation. Unknown counts and stale windows remain visible; a timer never restores quota. Auto opt-in is OFF by default and specific to the selected account. A disconnected saved policy can still be disabled. After an interrupted reset, reconcile its original operation instead of creating another request key.
+
+## Isolated Antigravity on Apple silicon
+
+With Docker Desktop running and both local images built, use
+`bb acp subscriptions isolate work --machine <host-id>`. Omit
+`--machine` to register without opening interactive login. Use a distinct
+lowercase slug for each account. Reusing the same slug reopens the same
+volume on that Docker engine. Select `Antigravity · work` per conversation.
+The provider-acp plugin RPCs are `configureIsolatedAntigravity({name})`
+and `signInIsolatedAntigravity({name, hostId})`. Terminal creation does
+not verify Google login. No Mac project directory is mounted. A profile
+uses persistent Docker volume `bb-agy-home-<slug>`. Removing the custom
+agent does not delete the volume. Anyone with control of Docker on this
+machine can access volumes. This is profile separation, not OS user separation.

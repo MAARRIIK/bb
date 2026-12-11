@@ -813,6 +813,7 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
   "environment.hook.cancel": cancelEnvironmentHook,
   "environment.inspect_cleanup": inspectEnvironmentCleanup,
   "desktop.browser.list_instances": forwardDesktopBrowserCommand,
+  "desktop.browser.web_profile": forwardDesktopBrowserCommand,
   "desktop.browser.list_tabs": forwardDesktopBrowserCommand,
   "desktop.browser.create_tab": forwardDesktopBrowserCommand,
   "desktop.browser.reveal_tab": forwardDesktopBrowserCommand,
@@ -962,6 +963,19 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
     withResolvedBridgeLaunch(command, options, (args) =>
       options.providerHealth(args),
     ),
+  "provider.quota_reset": async (command, options) => {
+    const owners = options.runtimeManager.listThreadOwnerEntries(
+      command.request.threadId,
+    );
+    if (owners.length !== 1)
+      return { supported: false, reason: "session_unavailable" };
+    return (
+      owners[0]!.runtime.providerQuotaReset?.({
+        providerId: command.providerId,
+        request: command.request,
+      }) ?? { supported: false, reason: "unsupported_contract" }
+    );
+  },
   "provider.usage": async (command, options) =>
     options.providerUsage({
       providerId: command.providerId,
