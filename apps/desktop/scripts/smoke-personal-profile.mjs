@@ -561,7 +561,7 @@ async function inspectUi(dark) {
       assert.equal(value.theme, dark ? "dark" : "light");
       assert.equal(
         value.canvas,
-        dark ? "rgb(24, 24, 25)" : "rgb(250, 250, 250)",
+        dark ? "rgb(28, 28, 28)" : "rgb(250, 250, 250)",
       );
       assert.equal(value.background, value.canvas);
       return value;
