@@ -1,0 +1,1 @@
+ALTER TABLE `queued_thread_messages` ADD `auto_task_class` text;

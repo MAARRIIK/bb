@@ -44,7 +44,7 @@ export function registerAgentTeamRoutes(app: Hono, deps: AppDeps): void {
   get(routes.list, (context) => {
     requireOwner(context);
     return context.json(
-      readProjectAgentTeams(deps.db, context.req.param("id")),
+      readProjectAgentTeams(deps.db, context.req.param("id"), context.req.query("summaries")==="1", context.req.query("controllerRoute")==="1"),
     );
   });
   get(routes.get, (context) => {

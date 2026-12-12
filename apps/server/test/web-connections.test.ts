@@ -131,35 +131,28 @@ describe("private WEB connections common HTTP SDK", () => {
         "qwen-web",
         "deepseek-web",
       ]);
-      expect(
-        catalog.providers
-          .filter((p) => p.route === "unsupported")
-          .map((p) => p.reason),
-      ).toEqual([
-        "adapter-not-implemented",
-        "adapter-not-implemented",
-        "adapter-not-implemented",
-      ]);
-      expect(
-        catalog.providers.find((p) => p.id === "deepseek-web"),
-      ).toMatchObject({
-        route: "blocked",
-        reason: "adapter-not-loaded",
-        adapter: "provider-deepseek-web",
-      });
+      for (const p of catalog.providers) {
+        expect(p).toMatchObject({
+          route: "blocked",
+          reason: "adapter-not-loaded",
+          adapter: "provider-deepseek-web",
+        });
+      }
       const known = h.deps.providerRegistry.get("codex");
       if (!known) throw Error("Missing fixture provider");
-      const registration = h.deps.providerRegistry.register({
-        ...known,
-        info: { ...known.info, id: "deepseek-web" },
-      });
-      expect(
-        (await f.web.catalog()).providers.find((p) => p.id === "deepseek-web"),
-      ).toMatchObject({
-        route: "experimental",
-        reason: "manual-private-profile-required",
-      });
-      registration.dispose();
+      for (const provider of catalog.providers) {
+        const registration = h.deps.providerRegistry.register({
+          ...known,
+          info: { ...known.info, id: provider.id },
+        });
+        expect(
+          (await f.web.catalog()).providers.find((p) => p.id === provider.id),
+        ).toMatchObject({
+          route: "experimental",
+          reason: "manual-private-profile-required",
+        });
+        registration.dispose();
+      }
       expect(f.seen).toEqual([]);
     }));
   it("keeps A/B profile sessions independent and pins private tab creation to its exact profile generation", async () =>

@@ -3,6 +3,7 @@
 // specs the gallery page renders, so an example the tool returns is known to
 // compile and draw. "app" returns the ```app guide instead, with the example
 // pages in gallery/app/ (appLint.test.ts keeps them lint-clean).
+import { CODE_WORK_INSTRUCTIONS, UI_REFERENCE, UI_REFERENCE_MORE } from "./instructions";
 import { readFile } from "node:fs/promises";
 import { collectLoads, compile } from "./core";
 import { COMPONENTS, componentSignature, type ComponentName } from "./core/catalog";
@@ -147,10 +148,18 @@ async function describe(name: string): Promise<string> {
 
 /** The tool's text: each requested component's signature and its examples, or the app guide for "app". */
 export async function examplesReport(components: readonly string[]): Promise<{ ok: boolean; text: string }> {
-  const names = await listGallery();
+  let names: Awaited<ReturnType<typeof listGallery>> | undefined;
   const sections: string[] = [];
   let ok = true;
   for (const component of components) {
+    if (component === "reference") {
+      sections.push(UI_REFERENCE, UI_REFERENCE_MORE);
+      continue;
+    }
+    if (component === "code-work") {
+      sections.push(CODE_WORK_INSTRUCTIONS);
+      continue;
+    }
     if (component.toLowerCase() === "app") {
       sections.push(await appGuide());
       continue;
@@ -160,6 +169,7 @@ export async function examplesReport(components: readonly string[]): Promise<{ o
       sections.push(`${component}: not a component.`);
       continue;
     }
+    names ??= await listGallery();
     const examples = examplesOf(names, component).slice(0, 3);
     const described = await Promise.all(examples.map(describe));
     const source = SOURCES[component];

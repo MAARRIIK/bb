@@ -6,6 +6,7 @@ export interface AsyncTtlMemoRunOptions<TValue> {
 }
 
 export interface AsyncTtlMemo<TKey, TValue> {
+  peek(key: TKey): TValue | undefined;
   clear(): void;
   invalidateWhere(predicate: (key: TKey) => boolean): void;
   run(
@@ -81,6 +82,10 @@ export function createAsyncTtlMemo<TKey, TValue>({
   }
 
   return {
+    peek(key) {
+      const entry = settledByKey.get(key);
+      return entry && entry.expiresAt > now() ? entry.value : undefined;
+    },
     clear() {
       settledByKey.clear();
       pendingByKey.clear();

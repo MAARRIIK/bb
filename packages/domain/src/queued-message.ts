@@ -1,3 +1,4 @@
+import { codexTurnSelectionSchema } from "./codex-auto.js";
 import { z } from "zod";
 import { resolvedInterfaceLanguageSchema } from "./app-settings.js";
 import { pluginIdSchema } from "./plugin-id.js";
@@ -219,6 +220,7 @@ export type QueuedMessagePayloadKind = z.infer<
 export const queuedMessagePayloadSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("inline"),
+    modelSelection: codexTurnSelectionSchema.optional(),
     clientLanguage: resolvedInterfaceLanguageSchema.nullable().optional(),
   }),
   z.object({

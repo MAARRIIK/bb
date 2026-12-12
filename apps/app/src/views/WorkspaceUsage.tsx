@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
+import { useWorkspaceQuota } from "@/hooks/queries/provider-account-queries";
 import {
   QuotaWindowReading as UsageWindow,
   QuotaPeriodReading,
@@ -14,26 +15,91 @@ import { PluginSettingsSections } from "@/components/plugin/PluginSettingsSectio
 import { useSystemProviders } from "@/hooks/queries/system-queries";
 import { sdk } from "@/lib/sdk";
 import { downloadJson } from "@/lib/download-json";
+import { isolatedProfile, subscriptions } from "@/lib/subscription-profiles";
+import type { QuotaSnapshot } from "@bb/domain";
 import { workspaceProviderLabel } from "./workspace-provider-label";
 
-export function WorkspaceUsage({ ru }: { ru: boolean }) {
-  const inventory = useQuery({
-    queryKey: ["workspace-quota-inventory"],
-    queryFn: () => sdk.experimental_quota.inventory(),
-    retry: false,
+function measurementTime(value: number | null, ru: boolean) {
+  const date = value === null ? null : new Date(value);
+  if (!date || !Number.isFinite(date.getTime()))
+    return ru ? "Время неизвестно" : "Time unknown";
+  return (
+    <time dateTime={date.toISOString()}>
+      {date.toLocaleString(ru ? "ru-RU" : "en-US")}
+    </time>
+  );
+}
+
+function availableProfiles<T extends { id: string }>(
+  providers: readonly T[],
+  snapshots: QuotaSnapshot[],
+) {
+  return providers.flatMap((provider) => {
+    const profile = isolatedProfile(provider.id);
+    return profile &&
+      !snapshots.some((snapshot) => snapshot.target.providerId === provider.id)
+      ? [{ provider, profile }]
+      : [];
   });
+}
+
+export function WorkspaceUsage({ ru }: { ru: boolean }) {
+  const inventory = useWorkspaceQuota();
   const providers = useSystemProviders();
   const [details, setDetails] = useState<string | null>(null);
   const { isContentRealized } = useResponsiveDrawerRealization({
     open: details === "settings",
   });
-  const [now, setNow] = useState(Date.now);
+  const [tick, setTick] = useState(Date.now);
+  const now = Math.max(tick, inventory.dataUpdatedAt);
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 5000);
+    const timer = window.setInterval(() => setTick(Date.now()), 5000);
     return () => window.clearInterval(timer);
   }, []);
   const snapshots = inventory.data?.snapshots ?? [];
-  const selected = snapshots.find((item) => item.snapshotId === details);
+  const sourceKey = ({ target: t }: QuotaSnapshot) =>
+    JSON.stringify([
+      t.machineId,
+      t.pluginId,
+      t.resourceId,
+      t.providerId,
+      t.accountKey,
+    ]);
+  const selected = snapshots.find((item) => sourceKey(item) === details);
+  const reading = useMutation({
+    retry: false,
+    mutationFn: async (source: QuotaSnapshot) => {
+      const result = await sdk.experimental_quota.read({
+        target: source.target,
+        refresh: source.target.accountKey !== null && source.refreshSupported,
+      });
+      if (
+        sourceKey(result) !== sourceKey(source) ||
+        result.refreshError ||
+        result.status !== "observed"
+      )
+        throw Error("Observation unavailable");
+    },
+    onSettled: async () => {
+      await inventory.refetch();
+    },
+  });
+  const missingProfiles = availableProfiles(providers.data ?? [], snapshots);
+  function accountLabel(snapshot: QuotaSnapshot) {
+    const names = inventory.data?.profileLinks
+      ?.filter((link) => link.snapshotId === snapshot.snapshotId)
+      .map((link) => link.label)
+      .filter(Boolean);
+    if (names?.length) return names.join(" · ");
+    const isolated = isolatedProfile(snapshot.target.providerId);
+    if (isolated) return isolated.name;
+    if (
+      snapshot.target.pluginId === "provider-codex" &&
+      snapshot.label === "Codex"
+    )
+      return ru ? "Текущий CLI" : "Current CLI";
+    return snapshot.label;
+  }
   const selectedProvider = providers.data?.find(
     (item) => item.id === selected?.target.providerId,
   );
@@ -48,6 +114,7 @@ export function WorkspaceUsage({ ru }: { ru: boolean }) {
         machineId: snapshot.target.machineId,
         observedAt: snapshot.observedAt,
         status: snapshot.status,
+        refreshFailed: snapshot.refreshError !== null,
         windows: snapshot.windows,
       })),
     });
@@ -60,8 +127,8 @@ export function WorkspaceUsage({ ru }: { ru: boolean }) {
           </h1>
           <p>
             {ru
-              ? "Окна использования и сроки сброса. Для неизвестных и устаревших данных показан статус источника."
-              : "Usage windows and reset times, with explicit unknown and stale states."}
+              ? "Показан остаток лимита. Данные обновляются каждые две минуты."
+              : "Remaining quota updates every two minutes."}
           </p>
         </div>
         <div className="workspace-heading-actions">
@@ -174,14 +241,14 @@ export function WorkspaceUsage({ ru }: { ru: boolean }) {
                               ? ru
                                 ? "Квота машины · профиль не установлен"
                                 : "Machine quota · profile unattributed"
-                              : snapshot.label
+                              : accountLabel(snapshot)
                           }
                         >
                           {snapshot.target.accountKey === null
                             ? ru
                               ? "Квота машины · профиль не установлен"
                               : "Machine quota · profile unattributed"
-                            : snapshot.label}
+                            : accountLabel(snapshot)}
                         </small>
                       </div>
                     </div>
@@ -191,13 +258,17 @@ export function WorkspaceUsage({ ru }: { ru: boolean }) {
                       ? ru
                         ? "Есть наблюдение"
                         : "Observed"
-                      : snapshot.status === "unsupported"
+                      : snapshot.status === "error"
                         ? ru
-                          ? "Не поддерживается"
-                          : "Unsupported"
-                        : ru
-                          ? "Неизвестно"
-                          : "Unknown"}
+                          ? "Ошибка источника"
+                          : "Source error"
+                        : snapshot.status === "unsupported"
+                          ? ru
+                            ? "Не поддерживается"
+                            : "Unsupported"
+                          : ru
+                            ? "Неизвестно"
+                            : "Unknown"}
                   </td>
                   {(["five-hour", "weekly"] as const).map((period) => (
                     <td key={period}>
@@ -205,7 +276,7 @@ export function WorkspaceUsage({ ru }: { ru: boolean }) {
                         snapshot={snapshot}
                         period={period}
                         now={now}
-                        available={available}
+                        available={available && snapshot.refreshError === null}
                         ru={ru}
                       />
                     </td>
@@ -252,7 +323,7 @@ export function WorkspaceUsage({ ru }: { ru: boolean }) {
                       <button
                         type="button"
                         className="workspace-outline"
-                        onClick={() => setDetails(snapshot.snapshotId)}
+                        onClick={() => setDetails(sourceKey(snapshot))}
                       >
                         {ru ? "Открыть" : "Open"}
                       </button>
@@ -261,6 +332,30 @@ export function WorkspaceUsage({ ru }: { ru: boolean }) {
                 </tr>
               );
             })}
+            {available &&
+              missingProfiles.map(({ provider, profile }) => (
+                <tr key={provider.id}>
+                  <td>
+                    <div className="workspace-usage-provider">
+                      <ProviderIcon
+                        providerKind="agent"
+                        provider={provider}
+                        className="size-6"
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <b>{subscriptions[profile.family].label}</b>
+                        <small>{profile.name}</small>
+                      </div>
+                    </div>
+                  </td>
+                  <td colSpan={6}>
+                    {ru
+                      ? "Нет замера для этого профиля"
+                      : "No measurement for this profile"}
+                  </td>
+                </tr>
+              ))}
           </tbody>
         </table>
         {inventory.isPending ? (
@@ -271,7 +366,7 @@ export function WorkspaceUsage({ ru }: { ru: boolean }) {
               ? "Источник квот недоступен. Данные не подставляются из другого аккаунта."
               : "Quota source unavailable. No account data is substituted."}
           </p>
-        ) : snapshots.length === 0 ? (
+        ) : snapshots.length === 0 && missingProfiles.length === 0 ? (
           <p>
             {ru
               ? "Сохранённых наблюдений пока нет."
@@ -308,9 +403,13 @@ export function WorkspaceUsage({ ru }: { ru: boolean }) {
               ? "Лимиты источника"
               : "Source limits"
         }
-        contentClassName="mx-auto max-w-4xl"
+        contentClassName={
+          details === "settings"
+            ? "mx-auto max-w-4xl"
+            : "mx-auto workspace-usage-detail"
+        }
       >
-        <div className="space-y-6 p-6">
+        <div className="min-h-0 overflow-y-auto space-y-6 p-6">
           {details === "settings" && isContentRealized ? (
             <PluginSettingsSections pluginId="bb--provider-usage" />
           ) : selected ? (
@@ -326,22 +425,52 @@ export function WorkspaceUsage({ ru }: { ru: boolean }) {
                     ? ru
                       ? "Квота машины"
                       : "Machine quota"
-                    : selected.label}
+                    : accountLabel(selected)}
                 </p>
                 <p className="workspace-model-note">
                   {selected.sourceLabel} ·{" "}
-                  {selected.observedAt === null
-                    ? ru
-                      ? "Время неизвестно"
-                      : "Time unknown"
-                    : new Date(selected.observedAt).toLocaleString(
-                        ru ? "ru-RU" : "en-US",
-                      )}
+                  {measurementTime(selected.observedAt, ru)}
                 </p>
+                {selected.status !== "unsupported" && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!available || reading.isPending}
+                      onClick={() => reading.mutate(selected)}
+                    >
+                      {reading.isPending &&
+                      reading.variables &&
+                      sourceKey(reading.variables) === details
+                        ? ru
+                          ? "Проверяем…"
+                          : "Checking…"
+                        : selected.target.accountKey === null
+                          ? ru
+                            ? "Прочитать лимиты машины"
+                            : "Read machine limits"
+                          : selected.refreshSupported
+                            ? ru
+                              ? "Обновить лимиты аккаунта"
+                              : "Refresh account limits"
+                            : ru
+                              ? "Прочитать данные источника"
+                              : "Read source data"}
+                    </Button>
+                    {reading.isError &&
+                      sourceKey(reading.variables) === details && (
+                        <p role="alert">
+                          {ru
+                            ? "Новых данных нет. Проверьте подключение и выбранный аккаунт."
+                            : "No new data. Check the connection and selected account."}
+                        </p>
+                      )}
+                  </>
+                )}
               </div>
               {selected.windows.map((window) => (
                 <div
-                  className="flex items-center justify-between gap-4"
+                  className="flex flex-wrap items-center justify-between gap-4"
                   key={window.id}
                 >
                   <span>
@@ -355,18 +484,37 @@ export function WorkspaceUsage({ ru }: { ru: boolean }) {
                       }[window.kind]
                     }
                     {window.model ? " · " + window.model : ""}
+                    <small className="workspace-model-note block">
+                      {ru ? "Замер" : "Measured"} ·{" "}
+                      {measurementTime(
+                        window.utilizationPrecision === "exact-provider"
+                          ? window.utilizationObservedAt
+                          : window.observedAt,
+                        ru,
+                      )}
+                    </small>
                   </span>
                   <UsageWindow
                     window={window}
                     now={now}
-                    available={available && selected.status === "observed"}
+                    available={
+                      available &&
+                      selected.status === "observed" &&
+                      selected.refreshError === null
+                    }
                     ru={ru}
                   />
                 </div>
               ))}
               {!selected.windows.length ? (
                 <p>
-                  {ru ? "Источник не сообщил лимиты." : "No limits reported."}
+                  {selected.status === "unsupported"
+                    ? ru
+                      ? "Источник не поддерживает показ лимитов."
+                      : "This source does not support limits."
+                    : ru
+                      ? "Источник не сообщил лимиты."
+                      : "No limits reported."}
                 </p>
               ) : null}
             </>

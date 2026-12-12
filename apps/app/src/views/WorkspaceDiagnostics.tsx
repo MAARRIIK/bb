@@ -1,3 +1,12 @@
+import { useQueries } from "@tanstack/react-query";
+import { useHosts } from "@/hooks/queries/host-queries";
+import { providerAccountRegistryOptions } from "@/hooks/queries/provider-account-queries";
+import { workspaceProviderProfiles } from "@/components/pickers/workspace-provider-profiles";
+import {
+  modelMenuProviderId,
+  isolatedProfile,
+} from "@/lib/subscription-profiles";
+import { downloadJson } from "@/lib/download-json";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { PersistentResponsiveDrawerShell } from "@bb/shared-ui/responsive-overlay";
@@ -8,6 +17,112 @@ import { workspaceProviderLabel } from "./workspace-provider-label";
 
 export function WorkspaceDiagnostics({ ru }: { ru: boolean }) {
   const providers = useSystemProviders();
+  const hosts = useHosts();
+  const connected = hosts.isSuccess
+    ? hosts.data.filter((h) => h.status === "connected")
+    : [];
+  const hostId = connected.length === 1 ? connected[0]?.id : undefined;
+  const catalog = providers.data ?? [];
+  const { tabs } = workspaceProviderProfiles(
+    catalog.map((row) => ({
+      value: row.id,
+      label: row.displayName,
+      disabled: !row.available,
+    })),
+    "",
+    ru,
+  );
+  const scopes = hostId
+    ? tabs
+        .filter((tab) => !isolatedProfile(tab.value))
+        .map((tab) => ({ expectedHostId: hostId, providerId: tab.value }))
+    : [];
+  const registry = useQueries({
+    queries: scopes.map((scope) =>
+      providerAccountRegistryOptions(scope, "directory"),
+    ),
+  });
+  const checking =
+    providers.isFetching ||
+    hosts.isFetching ||
+    registry.some((q) => q.isFetching);
+  const rows = tabs.map((tab) => {
+    const family = modelMenuProviderId(tab.value);
+    const members = catalog.filter(
+      (item) => modelMenuProviderId(item.id) === family,
+    );
+    const isolated = members.filter((item) => isolatedProfile(item.id)).length;
+    const query =
+      registry[scopes.findIndex((scope) => scope.providerId === tab.value)];
+    const entries = query?.isSuccess
+      ? query.data.entries.filter(
+          (entry) => entry.removedAt === null && entry.revokedAt === null,
+        )
+      : undefined;
+    const count = entries?.length ?? null;
+    const needs =
+      entries?.filter((entry) => entry.requiresSignIn).length ?? null;
+    const available = members.some((row) => row.available);
+    const info = [
+      !available
+        ? ru
+          ? "Провайдер недоступен"
+          : "Provider unavailable"
+        : null,
+      isolated
+        ? ru
+          ? "Изолированных профилей " + isolated
+          : isolated + " isolated profiles"
+        : null,
+      count !== null
+        ? ru
+          ? "Профилей в реестре " + count
+          : count + " registered profiles"
+        : query?.isPending
+          ? ru
+            ? "Проверяем профили…"
+            : "Checking profiles…"
+          : !isolated
+            ? ru
+              ? "Реестр недоступен"
+              : "Registry unavailable"
+            : null,
+      needs ? (ru ? "Требуют входа " + needs : needs + " need sign-in") : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return {
+      id: tab.value,
+      family,
+      label: workspaceProviderLabel(tab.label),
+      available,
+      isolated,
+      count,
+      needs,
+      info,
+    };
+  });
+  const exportSummary = () =>
+    downloadJson("ide-provider-diagnostics-v1.json", {
+      schemaVersion: 1,
+      generatedAt: new Date().toISOString(),
+      connectedHosts: hosts.isSuccess ? connected.length : null,
+      providers: rows.map(({ family, available, count, isolated, needs }) => ({
+        provider: [
+          "codex",
+          "claude-code",
+          "acp-antigravity-acp",
+          "acp-kimi-code",
+          "acp-qwen-code",
+        ].includes(family)
+          ? family
+          : "other",
+        available,
+        registeredProfiles: count,
+        isolatedProfiles: isolated,
+        requiresSignIn: needs,
+      })),
+    });
   const navigate = useNavigate();
   const [exporting, setExporting] = useState(false);
   return (
@@ -25,15 +140,20 @@ export function WorkspaceDiagnostics({ ru }: { ru: boolean }) {
           <button
             type="button"
             className="workspace-outline"
-            onClick={() => setExporting(true)}
+            disabled={checking || !providers.isSuccess}
+            onClick={exportSummary}
           >
             {ru ? "Экспортировать" : "Export"}
           </button>
           <button
             type="button"
             className="workspace-primary"
-            disabled={providers.isFetching}
-            onClick={() => void providers.refetch()}
+            disabled={checking}
+            onClick={() => {
+              void providers.refetch();
+              void hosts.refetch();
+              for (const q of registry) void q.refetch();
+            }}
           >
             {ru ? "Проверить всё" : "Check all"}
           </button>
@@ -55,22 +175,21 @@ export function WorkspaceDiagnostics({ ru }: { ru: boolean }) {
             {ru ? "Нет подключённых провайдеров." : "No connected providers."}
           </p>
         ) : (
-          providers.data?.map((provider) => (
+          rows.map((provider) => (
             <article key={provider.id} className="workspace-status-card">
-              <i aria-hidden="true" data-available={provider.available} />
+              <i
+                aria-hidden="true"
+                data-available={
+                  !provider.available || provider.needs
+                    ? "attention"
+                    : provider.count === null
+                      ? "unknown"
+                      : "available"
+                }
+              />
               <div>
-                <h2 className="text-base">
-                  {workspaceProviderLabel(provider.displayName)}
-                </h2>
-                <p>
-                  {provider.available
-                    ? ru
-                      ? "Провайдер доступен · состояние входа не проверялось"
-                      : "Provider available · sign-in not checked"
-                    : ru
-                      ? "Провайдер недоступен"
-                      : "Provider unavailable"}
-                </p>
+                <h2 className="text-base">{provider.label}</h2>
+                <p>{provider.info}</p>
               </div>
               <button
                 type="button"
@@ -89,9 +208,16 @@ export function WorkspaceDiagnostics({ ru }: { ru: boolean }) {
         )}
         <p className="workspace-panel-note">
           {ru
-            ? "Показан каталог подключений IDE. Живые аккаунты и запуск моделей здесь не проверяются."
-            : "IDE connection catalog. Live accounts and model inference are not checked here."}
+            ? "Данные реестра доступны при одной подключённой машине. Вход и запуск моделей не проверяются."
+            : "The registry requires one connected machine. Sign-in and model inference are not tested."}
         </p>
+        <button
+          type="button"
+          className="workspace-outline"
+          onClick={() => setExporting(true)}
+        >
+          {ru ? "Диагностика диалога" : "Thread diagnostics"}
+        </button>
       </div>
       <PersistentResponsiveDrawerShell
         desktopCentered
@@ -100,7 +226,7 @@ export function WorkspaceDiagnostics({ ru }: { ru: boolean }) {
         srLabel={ru ? "Экспорт диагностики" : "Diagnostic export"}
         contentClassName="mx-auto max-w-3xl"
       >
-        <div className="space-y-6 p-6">
+        <div className="min-h-0 overflow-y-auto space-y-6 p-6">
           <IdeDiagnostics />
           <Button variant="outline" onClick={() => setExporting(false)}>
             {ru ? "Закрыть" : "Close"}

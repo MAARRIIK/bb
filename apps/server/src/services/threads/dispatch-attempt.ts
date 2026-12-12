@@ -92,6 +92,14 @@ import {
   type RecordQueuedMessageWaitArgs,
 } from "./queue-waits.js";
 import { runThreadLifecycleInTransaction } from "./lifecycle/run.js";
+import { getThreadProviderAccountBinding } from "@bb/db";
+import {
+  autoExecution,
+  requireAutoRequest,
+  checkAutoAccount,
+  checkAutoQueue,
+} from "./codex-auto.js";
+import { resolveSystemExecutionOptionsForValidation } from "../system/execution-options.js";
 import { buildExecutionOptions } from "./thread-commands.js";
 import {
   getActiveTurnId,
@@ -628,6 +636,121 @@ async function runDispatchAttempt(
   const respectManualStopPause =
     args.source.kind === "drain" && args.source.respectManualStopPause;
   const attempt = resolveDispatchAttemptKind(thread, payload.mode);
+  if (
+    args.source.kind === "drain" &&
+    args.queuePayload.kind === "inline" &&
+    args.queuePayload.modelSelection
+  ) {
+    const row = args.source.claimed[0]!;
+    if (args.source.claimed.length !== 1 || changingProvider)
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "Auto · Очередь требует отдельного запуска.",
+      );
+    const hostId = threadTargetHostId(deps, thread);
+    const catalog = await resolveSystemExecutionOptionsForValidation(
+      deps,
+      {
+        providerId: "codex",
+        ...(thread.environmentId
+          ? { environmentId: thread.environmentId }
+          : { hostId: hostId ?? undefined }),
+      },
+      null,
+      thread.id,
+    );
+    checkAutoQueue(
+      deps,
+      thread.id,
+      hostId,
+      assignedProviderId,
+      row.model,
+      row.reasoningLevel,
+      row.serviceTier,
+      catalog.models,
+    );
+    payload = { ...payload, modelSelection: args.queuePayload.modelSelection };
+  } else if (payload.modelSelection?.mode === "once") {
+    if (
+      !thread.environmentId ||
+      changingProvider ||
+      managed !== null ||
+      !payload.model ||
+      !payload.reasoningLevel ||
+      payload.serviceTier !== "default" ||
+      thread.providerId !== "codex"
+    )
+      throw new ApiError(
+        400,
+        "invalid_request",
+        "Select a Codex model, reasoning level and Standard for one request.",
+      );
+    const catalog = await resolveSystemExecutionOptionsForValidation(
+      deps,
+      { environmentId: thread.environmentId, providerId: "codex" },
+      null,
+      thread.id,
+    );
+    checkAutoQueue(
+      deps,
+      thread.id,
+      threadTargetHostId(deps, thread),
+      thread.providerId,
+      payload.model,
+      payload.reasoningLevel,
+      payload.serviceTier,
+      catalog.models,
+    );
+  } else if (
+    payload.modelSelection &&
+    !(firstDispatch && args.executionDefaults)
+  ) {
+    requireAutoRequest(thread.providerId, payload);
+    if (attempt === "start-turn") {
+      if (!thread.environmentId || changingProvider || managed !== null)
+        throw new ApiError(
+          409,
+          "invalid_request",
+          "Auto · Дождитесь готовности окружения Codex.",
+        );
+      const catalog = await resolveSystemExecutionOptionsForValidation(
+        deps,
+        { environmentId: thread.environmentId, providerId: "codex" },
+        null,
+        thread.id,
+      );
+      if (catalog.modelLoadError)
+        throw new ApiError(
+          503,
+          "model_catalog_unavailable",
+          "Auto · Каталог Codex недоступен.",
+        );
+      checkAutoAccount(
+        deps,
+        threadTargetHostId(deps, thread),
+        !!getThreadProviderAccountBinding(deps.db, thread.id),
+      );
+      const { taskClass, ...choice } = autoExecution(
+        deps,
+        payload.modelSelection.strategy,
+        payload.input,
+        catalog.models,
+        thread.id,
+      );
+      payload = {
+        ...payload,
+        modelSelection: { ...payload.modelSelection, taskClass },
+        ...choice,
+        executionInputSources: {
+          ...payload.executionInputSources,
+          model: "explicit",
+          serviceTier: "explicit",
+          reasoningLevel: "explicit",
+        },
+      };
+    }
+  }
 
   const execution =
     changingProvider && args.source.kind === "drain"
@@ -671,7 +794,10 @@ async function runDispatchAttempt(
     origin: args.origin,
     originPluginId: args.originPluginId,
     requestedBy: args.startedOnBehalfOf,
-    payload: args.queuePayload,
+    payload:
+      payload.modelSelection && args.queuePayload.kind === "inline"
+        ? { ...args.queuePayload, modelSelection: payload.modelSelection }
+        : args.queuePayload,
     systemNotice,
     deliveryMode: run.deliveryMode,
   };
@@ -1370,6 +1496,8 @@ async function admitPendingThread(
           thread: starting,
           environmentIntent: startContext.environmentIntent,
           execution,
+          autoTaskClass: args.payload.modelSelection?.taskClass,
+          autoStrategy: args.payload.modelSelection?.strategy,
           fork: startContext.fork,
           input: args.payload.input,
           clientLanguage: args.payload.clientLanguage,

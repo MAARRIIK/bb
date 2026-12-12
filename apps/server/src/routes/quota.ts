@@ -6,13 +6,20 @@ import {
   typedRoutes,
   type PublicApiSchema,
 } from "@bb/server-contract";
-import { listQuotaResetOperations } from "@bb/db";
+import {
+  listQuotaResetOperations,
+  listProviderAccountRegistry,
+  listProviderAccountSignedOutProfileIds,
+} from "@bb/db";
 import type { AppDeps } from "../types.js";
 import type { PluginService } from "../services/plugins/plugin-service.js";
 import { ApiError } from "../errors.js";
 import { getGateAuthKind } from "../request-context.js";
 import { browserRequestProblem } from "../browser-request-guard.js";
-import { createQuotaReader } from "../services/system/quota.js";
+import {
+  createQuotaReader,
+  quotaProfileLinks,
+} from "../services/system/quota.js";
 export function registerQuotaRoutes(
   app: Hono,
   deps: AppDeps,
@@ -65,9 +72,25 @@ export function registerQuotaRoutes(
       ),
     ),
   );
-  post(routes.inventory, async (c) =>
-    c.json(await reader.inventory(c.req.raw.signal)),
-  );
+  post(routes.inventory, async (c, input) => {
+    const inventory = await reader.inventory(
+      c.req.raw.signal,
+      input.cachedObservations,
+      input.live,
+    );
+    const profileLinks = quotaProfileLinks(inventory.snapshots, (hostId) => {
+      const scope = { hostId, providerId: "codex" };
+      return {
+        entries: listProviderAccountRegistry(deps.db, scope),
+        signedOut: new Set(
+          listProviderAccountSignedOutProfileIds(deps.db, scope),
+        ),
+      };
+    });
+    return c.json(
+      profileLinks.length ? { ...inventory, profileLinks } : inventory,
+    );
+  });
   post(routes.read, async (c, input) =>
     c.json(await reader.read(input, c.req.raw.signal)),
   );

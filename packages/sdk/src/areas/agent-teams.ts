@@ -26,7 +26,9 @@ export interface ExperimentalAgentTeamsArea {
     threadId: string;
     signal?: AbortSignal;
   }): Promise<AgentTeamDestination>;
-  list(args: ProjectTarget): Promise<ProjectAgentTeamsResponse>;
+  list(
+    args: ProjectTarget & { summaries?: boolean; controllerRoute?: boolean },
+  ): Promise<ProjectAgentTeamsResponse>;
   get(args: ProjectTarget & { teamId: string }): Promise<AgentTeamDefinition>;
   save(
     args: ProjectTarget & SaveAgentTeamRequest,
@@ -69,10 +71,16 @@ export function createAgentTeamsArea({
         ),
       );
     },
-    list({ projectId, signal }) {
+    list({ projectId, signal, summaries, controllerRoute }) {
       return transport.readJson(
         transport.api.v1.projects[":id"]["agent-teams"].$get(
-          { param: { id: projectId } },
+          {
+            param: { id: projectId },
+            query: {
+              ...(summaries ? { summaries: "1" } : {}),
+              ...(controllerRoute ? { controllerRoute: "1" } : {}),
+            },
+          },
           ...signalRequestArgs(signal),
         ),
       );

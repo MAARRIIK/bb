@@ -433,6 +433,21 @@ export async function resolveQueuedMessageExecutionChange(
   ) {
     return null;
   }
+  if (
+    row.autoStrategy &&
+    ((request.providerId !== undefined &&
+      request.providerId !== row.providerId) ||
+      (request.model !== undefined && request.model !== row.model) ||
+      (request.reasoningLevel !== undefined &&
+        request.reasoningLevel !== row.reasoningLevel) ||
+      (request.serviceTier !== undefined &&
+        request.serviceTier !== row.serviceTier))
+  )
+    throw new ApiError(
+      409,
+      "invalid_request",
+      "Auto · Нельзя подменить модель уже поставленного в очередь запроса.",
+    );
   const current = toThreadQueuedMessage(row);
   const providerId =
     request.providerId ?? row.providerId ?? args.thread.providerId;

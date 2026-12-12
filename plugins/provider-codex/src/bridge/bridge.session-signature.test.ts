@@ -267,6 +267,70 @@ function recordedRequests() {
     .map((line) => schema.parse(JSON.parse(line)));
 }
 
+it("preserves the main Codex thread across Auto model and effort changes", async () => {
+  const options = { ...autoAskSessionOptions, serviceTier: "default" };
+  harness.sendRequest(1, "thread/start", {
+    threadId: THREAD_ID,
+    cwd: workspaceDir,
+    instructionMode: "append",
+    options: { ...options, model: "gpt-6-luna", reasoningLevel: "low" },
+  });
+  const { providerThreadId } = z
+    .object({ providerThreadId: z.string() })
+    .parse((await harness.waitForResponse(1)).result);
+  const pairs = [
+    ["gpt-6-luna", "low"],
+    ["gpt-6.2-sol", "medium"],
+    ["gpt-6.3-astra", "high"],
+    ["gpt-6.3-astra", "high"],
+    ["gpt-6-luna", "low"],
+  ] as const;
+  for (const [index, [model, reasoningLevel]] of pairs.entries()) {
+    const id = index + 2;
+    harness.sendRequest(id, "turn/start", {
+      threadId: THREAD_ID,
+      providerThreadId,
+      clientRequestId: `creq_autxmainx${id}`,
+      input: [{ type: "text", text: `Task ${id}`, mentions: [] }],
+      options: { ...options, model, reasoningLevel },
+    });
+    expect((await harness.waitForResponse(id)).error).toBeUndefined();
+  }
+  const requests = recordedRequests();
+  expect(requests.filter((r) => r.method === "thread/start")).toHaveLength(1);
+  expect(requests.some((r) => r.method === "thread/fork")).toBe(false);
+  const turns = requests.filter((r) => r.method === "turn/start");
+  for (const [index, turn] of turns.entries()) {
+    expect(turn.params.input).toEqual([
+      expect.objectContaining({ type: "text", text: `Task ${index + 2}` }),
+    ]);
+  }
+  expect(turns.map((r) => r.params.model)).toEqual(
+    pairs.map(([model]) => model),
+  );
+  for (const request of requests.filter((r) =>
+    ["thread/resume", "turn/start"].includes(r.method),
+  )) {
+    expect(request.params.threadId).toBe(providerThreadId);
+  }
+  for (const message of harness.messages.filter(
+    (m) => m.method === "session/replaced",
+  )) {
+    expect(message.params).toMatchObject({ contextLost: false });
+  }
+  let effort: unknown;
+  const efforts: unknown[] = [];
+  for (const { method, params } of requests) {
+    if (method === "thread/start" || method === "thread/resume") {
+      effort = z
+        .object({ model_reasoning_effort: z.string() })
+        .parse(params.config).model_reasoning_effort;
+    }
+    if (method === "turn/start") efforts.push(params.effort ?? effort);
+  }
+  expect(efforts).toEqual(pairs.map(([, level]) => level));
+}, 30_000);
+
 it("clears Fast for the next turn without replacing the session", async () => {
   harness.sendRequest(1, "thread/start", {
     threadId: THREAD_ID,

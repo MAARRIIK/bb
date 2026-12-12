@@ -65,6 +65,8 @@ export const providerUsageRpcContract = defineRpcContract({
       providerIds: z.array(z.string().check(z.minLength(1))),
       maxAgeMs: z.number().check(z.int(), z.nonnegative()),
       inventoryOnly: z.optional(z.boolean()),
+      cachedObservations: z.optional(z.boolean()),
+      liveInventory: z.optional(z.boolean()),
       expectedTargets: z.optional(z.array(z.strictObject({machineId:z.string(),pluginId:z.string(),resourceId:z.string(),providerId:z.string(),accountKey:z.nullable(z.string())}))),
       resourceRefs: z.optional(
         z
@@ -210,7 +212,7 @@ function resourceProvider(
     observedAt: observation?.observedAt ?? measurement?.observedAt ?? null,
     ...(observation === undefined ? {} : { quotaObservation: observation }),
     ...(source.observationSupported && source.refreshSupported !== null
-      ? { refreshSupported: source.refreshSupported }
+      ? { refreshSupported: resource.accountKey != null && source.refreshSupported }
       : {}),
     accountLabel:
       resource.scope.kind === "shared"
@@ -259,12 +261,21 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
       const listed = source.resources.find(
         (resource) => resource.id === context.resource.id,
       );
+      const cached = measurements.get(key);
+      const identified =
+        listed && !context.observation && !source.observationSupported &&
+        context.resource.accountKey == null && listed.accountKey != null &&
+        cached?.kind === "legacy" && cached.value.usage.status === "ok" &&
+        cached.value.accountKey === listed.accountKey &&
+        sameResourceIdentity(listed, { ...context.resource, accountKey: listed.accountKey });
       if (
         listed === undefined ||
         context.observation !== source.observationSupported ||
         !sameResourceIdentity(listed, context.resource)
-      )
+      ) {
         retireContext(key);
+        if (identified && cached) measurements.set(key, cached);
+      }
     }
     for (const resource of source.resources) {
       const key = keyOf(source.pluginId, resource.id);
@@ -310,7 +321,12 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
         if (context.observation) {
           if (force) {
             const current = inventories.get(context.pluginId);
-            if (current?.refreshSupported === true && current.error === null) {
+            if (context.resource.accountKey == null) {
+              actionError = "This source does not support refreshing quota.";
+            } else if (
+              current?.refreshSupported === true &&
+              current.error === null
+            ) {
               try {
                 const raw = await bb.sdk.plugins.callRpc({
                   pluginId: context.pluginId,
@@ -358,7 +374,16 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
             signal: AbortSignal.timeout(45_000),
           });
           const value = normalizeUsageMeasurement(raw);
-          if (value.usage.status === "error")
+          if (
+            context.resource.accountKey != null &&
+            value.accountKey !== context.resource.accountKey &&
+            (value.accountKey !== null || value.usage.status === "ok")
+          )
+            publish(
+              undefined,
+              "Usage measurement identity did not match the listed account.",
+            );
+          else if (value.usage.status === "error")
             publish(
               undefined,
               value.usage.message || "Usage could not be refreshed.",
@@ -487,7 +512,8 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
               ? `source:${source.pluginId}`
               : resource.scope.hostId;
           return (
-            request.providerIds.includes(resource.providerId) &&
+            (((request.cachedObservations || (request.liveInventory && !request.force)) && request.providerIds.length === 0) ||
+              request.providerIds.includes(resource.providerId)) &&
             (request.machineIds === null ||
               request.machineIds.includes(machineId)) &&
             (resource.scope.kind === "shared" ||
@@ -537,11 +563,38 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
         : eligible.filter(({ source, resource }) =>
             requestedKeys.has(keyOf(source.pluginId, resource.id)),
           );
-    if(request.expectedTargets?.some(target=>!selected.some(({source,resource})=>{
-      const cached=measurements.get(keyOf(source.pluginId,resource.id));
-      const accountKey=!source.observationSupported&&cached?.kind==="legacy"?cached.value.accountKey:resource.accountKey;
-      return source.pluginId===target.pluginId&&resource.id===target.resourceId&&resource.providerId===target.providerId&&accountKey===target.accountKey&&target.machineId===(resource.scope.kind==="shared"?`source:${source.pluginId}`:resource.scope.hostId);
-    })))throw new Error("Selected quota account changed before refresh.");
+    if (request.expectedTargets !== undefined) {
+      const expected = new Map(
+        request.expectedTargets.map((target) => [
+          keyOf(target.pluginId, target.resourceId),
+          target,
+        ]),
+      );
+      if (
+        expected.size !== request.expectedTargets.length ||
+        expected.size !== selected.length ||
+        selected.some(({ source, resource }) => {
+          const key = keyOf(source.pluginId, resource.id);
+          const target = expected.get(key);
+          const cached = measurements.get(key);
+          const accountKey =
+            !source.observationSupported && cached?.kind === "legacy"
+              ? cached.value.accountKey
+              : resource.accountKey;
+          const machineId =
+            resource.scope.kind === "shared"
+              ? `source:${source.pluginId}`
+              : resource.scope.hostId;
+          return (
+            !target ||
+            target.machineId !== machineId ||
+            target.providerId !== resource.providerId ||
+            target.accountKey !== accountKey
+          );
+        })
+      )
+        throw new Error("Selected quota account changed before refresh.");
+    }
     for (let offset = 0; !request.inventoryOnly && offset < selected.length; offset += 3) {
       await Promise.all(
         selected
@@ -555,6 +608,11 @@ export default function providerUsagePlugin(bb: BbPluginApi): void {
             )
               return;
             const cached = measurements.get(key);
+            if (request.cachedObservations) {
+              if (context.observation && source.error === null)
+                await readResource(context, false);
+              return;
+            }
             if (context.observation) {
               if (
                 source.error === null &&

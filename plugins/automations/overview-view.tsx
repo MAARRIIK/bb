@@ -285,7 +285,9 @@ export function OverviewRow({
     runCount: automation.runCount,
     lastRunStatus: automation.lastRunStatus,
   });
-  const lifecycleLocked = !oneShotLifecycleAllowsToggle(oneShotLifecycle);
+  const lifecycleLocked =
+    automation.trigger.triggerType === "manual" ||
+    !oneShotLifecycleAllowsToggle(oneShotLifecycle);
 
   return (
     <ResourceRow
@@ -300,6 +302,11 @@ export function OverviewRow({
         <AutomationActionsMenu
           name={automation.name}
           pending={runPending}
+          runDisabledReason={
+            automation.lastRunStatus === "running"
+              ? "Automation already running."
+              : undefined
+          }
           onRunNow={() => {
             setRunPending(true);
             void onRunNow(route).finally(() => setRunPending(false));
@@ -313,11 +320,13 @@ export function OverviewRow({
           checked={automation.enabled && !lifecycleLocked}
           disabled={lifecycleLocked || togglePending}
           disabledReason={
-            lifecycleLocked
-              ? oneShotLifecycle === "expired"
-                ? "Missed its run time. Edit to reschedule."
-                : "Already ran. Edit to reschedule."
-              : undefined
+            automation.trigger.triggerType === "manual"
+              ? "Manual only. Set a schedule to enable."
+              : lifecycleLocked
+                ? oneShotLifecycle === "expired"
+                  ? "Missed its run time. Edit to reschedule."
+                  : "Already ran. Edit to reschedule."
+                : undefined
           }
           label={`${automation.enabled ? "Disable" : "Enable"} ${automation.name}`}
           onCheckedChange={(enabled) => {

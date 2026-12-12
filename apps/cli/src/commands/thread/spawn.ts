@@ -1,3 +1,4 @@
+import { autoFields, autoHelp } from "./auto-model.js";
 import { outputJson } from "../../command-result.js";
 import { Command } from "commander";
 import {
@@ -64,6 +65,7 @@ interface ThreadSpawnCommandOptions extends ClientMessageIdentityOptions {
   provider?: string;
   accountBinding?: string;
   currentAccount?: boolean;
+  autoStrategy?: string;
   model?: string;
   reasoningLevel?: string;
   title?: string;
@@ -381,6 +383,7 @@ export function registerSpawnCommand(
     )
     .option("--parent-thread <id>", "Parent thread ID for worker thread links")
     .option("--parent-self", "Parent the new thread to BB_THREAD_ID")
+    .option("--auto-strategy <strategy>", autoHelp)
     .option("--provider <id>", PROVIDER_HELP)
     .option(
       "--account-binding <id>",
@@ -636,6 +639,7 @@ export function registerSpawnCommand(
             origin: "cli",
             projectId,
             ...(providerId ? { providerId } : {}),
+            ...autoFields(opts.autoStrategy),
             ...(opts.model ? { model: opts.model } : {}),
             input,
             ...(reasoningLevel ? { reasoningLevel } : {}),

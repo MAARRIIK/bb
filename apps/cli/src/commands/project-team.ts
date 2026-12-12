@@ -46,11 +46,15 @@ export function registerProjectTeamCommands(
   team
     .command("list <projectId>")
     .description("Read team definitions and current binding")
+    .option("--controller-route", "Include the supported attached controller graph ID and revision")
+    .option("--summaries", "Include task counts for the latest visible request per team")
     .action(
-      action(async (projectId: string) => {
+      action(async (projectId: string, options: { summaries?: boolean; controllerRoute?: boolean }) => {
         printJsonResult(
           await createCliBbSdk(getUrl()).experimental_agentTeams.list({
             projectId,
+            ...(options.controllerRoute ? {controllerRoute:true} : {}),
+            ...(options.summaries ? { summaries: true } : {}),
           }),
         );
       }),
@@ -84,7 +88,7 @@ export function registerProjectTeamCommands(
     )
     .requiredOption(
       "--client-file <path>",
-      "JSON with definition and expectedRevision (null for create)",
+      "JSON with definition, expectedRevision (null for create) and optional assignment",
     )
     .action(
       action(async (projectId: string, opts: { clientFile: string }) => {

@@ -1,3 +1,5 @@
+import { AutoDecisionDetails } from "../../pickers/AutoDecisionDetails";
+import { codexAutoUiEnabled } from "../../pickers/codex-auto-control";
 import {
   useLayoutEffect,
   useMemo,
@@ -458,6 +460,14 @@ function UserConversationMessage({
               projectId={projectId}
             />
           </div>
+          {codexAutoUiEnabled && threadId &&
+            turnRequest?.autoDecision &&
+            turnRequest.kind !== "steer" && (
+              <AutoDecisionDetails
+                threadId={threadId}
+                decision={turnRequest.autoDecision}
+              />
+            )}
           <MessageActionBar
             timestamp={timestamp}
             messageText={messageText}

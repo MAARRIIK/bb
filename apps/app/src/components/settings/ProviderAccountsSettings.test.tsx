@@ -50,8 +50,21 @@ vi.mock("@/lib/interface-language", async (importOriginal) => ({
   useResolvedInterfaceLanguage: () => "ru",
 }));
 vi.mock("@/components/thread/terminal/ThreadTerminalView", () => ({
-  ThreadTerminalView: ({ session }: { session: { id: string } }) => (
-    <div data-testid="native-login">{session.id}</div>
+  ThreadTerminalView: ({
+    session,
+    onSessionChange,
+  }: {
+    session: { id: string; hostId: string };
+    onSessionChange: (next: unknown) => void;
+  }) => (
+    <button
+      data-testid="native-login"
+      onClick={() =>
+        onSessionChange({ ...session, status: "exited", exitCode: 0 })
+      }
+    >
+      {session.id}
+    </button>
   ),
 }));
 const loginMocks = vi.hoisted(() => ({
@@ -768,7 +781,10 @@ it("loads the workspace catalog only for the selected default binding and preser
   });
   vi.mocked(sdk.providers.models).mockRejectedValue(new Error("unavailable"));
   fireEvent.click(screen.getByRole("button", { name: "Обновить список" }));
-  await screen.findByText("Не удалось получить список моделей провайдера.");
+  await screen.findByText(
+    "Не удалось обновить модели. Показан последний список.",
+  );
+  expect(screen.getByRole("switch", { name: "Model A в меню" })).toBeTruthy();
   expect(
     sdk.providers.experimental_accountRegistry.setDefault,
   ).not.toHaveBeenCalled();
@@ -1336,7 +1352,7 @@ it.each(["pi", "cursor", "hermes-agent", "openrouter"])(
   },
 );
 
-it("prepares a separate local Claude profile without starting sign-in", async () => {
+it("distinguishes confirmed Claude reconnect from create-only commands in a mocked terminal", async () => {
   const providerId = "claude-code";
   state = {
     ...state,
@@ -1411,12 +1427,15 @@ it("prepares a separate local Claude profile without starting sign-in", async ()
   expect(await screen.findByText("personal")).toBeTruthy();
   expect(screen.getByText("work")).toBeTruthy();
   fireEvent.click(
-    await screen.findByRole("button", { name: /Добавить профиль CLI/ }),
+    await screen.findByRole("button", { name: /Добавить аккаунт/ }),
   );
   const input = screen.getByRole("textbox", { name: "Имя профиля" });
   fireEvent.change(input, { target: { value: "../wrong" } });
   expect(screen.queryByText(/claude auth login/)).toBeNull();
   fireEvent.change(input, { target: { value: "personal" } });
+  expect(screen.queryByText(/claude auth login/)).toBeNull();
+  expect(loginMocks.create).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("checkbox", { name: /Войти повторно/ }));
   expect(screen.getByText(/claude auth login/).textContent).toContain(
     "/.claude-ide-profiles/personal",
   );
@@ -1434,13 +1453,31 @@ it("prepares a separate local Claude profile without starting sign-in", async ()
     expect.objectContaining({
       start: {
         mode: "command",
-        command:
-          'CLAUDE_CONFIG_DIR="$HOME/.claude-ide-profiles/personal" claude auth login',
+        command: expect.stringContaining(
+          'test -d "$HOME/.claude-ide-profiles/personal" && CLAUDE_CONFIG_DIR="$HOME/.claude-ide-profiles/personal" claude auth login',
+        ),
       },
     }),
   );
   fireEvent.change(input, { target: { value: "work" } });
+  expect(screen.queryByText(/claude auth login/)).toBeNull();
   expect(screen.queryByTestId("native-login")).toBeNull();
+  fireEvent.change(input, { target: { value: "another" } });
+  const newCommand = screen.getByText(/claude auth login/).textContent;
+  expect(newCommand).toContain(
+    'mkdir -m 700 "$HOME/.claude-ide-profiles/another" &&',
+  );
+  expect(newCommand).toContain('test ! -L "$HOME/.claude-ide-profiles"');
+  fireEvent.click(
+    screen.getByRole("button", { name: "Открыть вход в терминале" }),
+  );
+  await waitFor(() =>
+    expect(loginMocks.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        start: { mode: "command", command: newCommand },
+      }),
+    ),
+  );
   expect(
     sdk.providers.experimental_accountProfiles.signIn.start,
   ).not.toHaveBeenCalled();
@@ -1501,6 +1538,39 @@ it.each(["antigravity-acp", "kimi-code", "qwen-code"])(
     expect(
       sdk.providers.experimental_accountProfiles.create,
     ).not.toHaveBeenCalled();
+    vi.mocked(sdk.system.providerStates).mockClear();
+    expect(button.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(button);
+    expect(loginMocks.callRpc).toHaveBeenCalledTimes(1);
+    const quotaKey = ["workspace-quota-inventory"];
+    const modelsKey = [
+      "workspace-account-models",
+      "env",
+      scope.expectedHostId,
+      providerId,
+    ];
+    client.setQueryData(quotaKey, { availability: "ready", snapshots: [] });
+    client.setQueryData(modelsKey, []);
+    fireEvent.click(screen.getByTestId("native-login"));
+    expect(client.getQueryState(modelsKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(quotaKey)?.isInvalidated).toBe(true);
+    expect(await screen.findByText(/Команда входа завершена/)).toBeTruthy();
+    expect(screen.queryByTestId("native-login")).toBeNull();
+    expect(screen.queryByText(/Завершите вход у провайдера/)).toBeNull();
+    await waitFor(() =>
+      expect(sdk.system.providerStates).toHaveBeenCalledWith(
+        expect.objectContaining({ hostId: scope.expectedHostId, providerId }),
+      ),
+    );
+    loginMocks.get.mockResolvedValue({
+      id: "native",
+      hostId: scope.expectedHostId,
+      status: "exited",
+      exitCode: 1,
+    });
+    fireEvent.click(button);
+    expect(await screen.findByText(/Вход прерван/)).toBeTruthy();
+    expect(screen.queryByTestId("native-login")).toBeNull();
     loginMocks.get.mockResolvedValue({ id: "native", hostId: "different" });
     fireEvent.click(button);
     expect(await screen.findByText(/Не удалось открыть вход/)).toBeTruthy();
@@ -1508,8 +1578,99 @@ it.each(["antigravity-acp", "kimi-code", "qwen-code"])(
   },
 );
 
-it("opens only the named isolated Antigravity login", async () => {
-  const providerId = "acp-antigravity-acp";
+it.each([
+  ["agy", "acp-antigravity-acp"],
+  ["kimi", "acp-kimi-code"],
+  ["qwen", "acp-qwen-code"],
+] as const)(
+  "opens only the named isolated %s login",
+  async (family, providerId) => {
+    state = {
+      ...state,
+      providerId,
+      entries: [],
+      capabilities: { ...state.capabilities, isolatedProfiles: false },
+    };
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    loginMocks.callRpc
+      .mockResolvedValueOnce({
+        providerId: "acp-" + family + "-isolated-personal",
+        created: false,
+      })
+      .mockResolvedValueOnce({
+        providerId: "acp-" + family + "-isolated-work",
+        created: true,
+      })
+      .mockResolvedValueOnce({ terminalId: "isolated" });
+    loginMocks.get.mockResolvedValue({
+      id: "isolated",
+      hostId: scope.expectedHostId,
+    });
+    const selectProfile = vi.fn();
+    render(
+      <QueryClientProvider client={client}>
+        <AccountWorkspace
+          availableProviderIds={["acp-" + family + "-isolated-known"]}
+          onSelectProfile={selectProfile}
+          scope={{ ...scope, providerId }}
+          workspace
+          disabled={false}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Добавить аккаунт/ }),
+    );
+    const field = screen.getByRole("textbox", { name: "Имя профиля" });
+    fireEvent.change(field, { target: { value: "../work" } });
+    expect(screen.queryByText("Добавить профиль и войти")).toBeNull();
+    fireEvent.change(field, { target: { value: "known" } });
+    expect(
+      screen.getByText("Добавить профиль и войти").hasAttribute("disabled"),
+    ).toBe(true);
+    fireEvent.click(screen.getByText("Открыть профиль"));
+    expect(selectProfile).toHaveBeenCalledExactlyOnceWith(
+      "acp-" + family + "-isolated-known",
+    );
+    expect(loginMocks.callRpc).not.toHaveBeenCalled();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Добавить аккаунт/ }),
+    );
+    const reopened = screen.getByRole("textbox", { name: "Имя профиля" });
+    fireEvent.change(reopened, { target: { value: "personal" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Добавить профиль и войти" }),
+    );
+    expect(await screen.findByText(/Это имя уже занято/)).toBeTruthy();
+    expect(loginMocks.callRpc).toHaveBeenCalledTimes(1);
+    expect(loginMocks.get).not.toHaveBeenCalled();
+    fireEvent.change(reopened, { target: { value: "work" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Добавить профиль и войти" }),
+    );
+    expect((await screen.findByTestId("native-login")).textContent).toBe(
+      "isolated",
+    );
+    expect(reopened.hasAttribute("disabled")).toBe(true);
+    expect(loginMocks.callRpc).toHaveBeenCalledTimes(3);
+    expect(loginMocks.callRpc).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        method: "signInIsolatedAntigravity",
+        input: {
+          ...(family === "agy" ? {} : { family }),
+          name: "work",
+          hostId: scope.expectedHostId,
+        },
+      }),
+    );
+  },
+);
+
+it("reads, grants and detaches the project only for the selected isolated profile", async () => {
+  const providerId = "acp-agy-isolated-work";
   state = {
     ...state,
     providerId,
@@ -1519,13 +1680,11 @@ it("opens only the named isolated Antigravity login", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  const project = "/Users/Example/My Project";
   loginMocks.callRpc
-    .mockResolvedValueOnce({ providerId: "acp-agy-isolated-work" })
-    .mockResolvedValueOnce({ terminalId: "isolated" });
-  loginMocks.get.mockResolvedValue({
-    id: "isolated",
-    hostId: scope.expectedHostId,
-  });
+    .mockResolvedValueOnce({ project: null })
+    .mockResolvedValueOnce({ project })
+    .mockResolvedValueOnce({ project: null });
   render(
     <QueryClientProvider client={client}>
       <AccountWorkspace
@@ -1535,25 +1694,131 @@ it("opens only the named isolated Antigravity login", async () => {
       />
     </QueryClientProvider>,
   );
+  expect(
+    await screen.findByRole("button", { name: "Настройки work" }),
+  ).toBeTruthy();
+  expect(screen.queryByText(/основному подключению машины/)).toBeNull();
+  expect(screen.queryByText("Текущий CLI")).toBeNull();
   fireEvent.click(
-    await screen.findByRole("button", { name: "Вход в аккаунт" }),
+    await screen.findByRole("button", { name: /Добавить аккаунт/ }),
   );
-  const field = screen.getByRole("textbox", { name: "Имя профиля" });
-  fireEvent.change(field, { target: { value: "../work" } });
-  expect(screen.queryByText("Добавить профиль и войти")).toBeNull();
-  fireEvent.change(field, { target: { value: "work" } });
+  expect(
+    (
+      (await screen.findByRole("textbox", {
+        name: "Имя профиля",
+      })) as HTMLInputElement
+    ).value,
+  ).toBe("");
+  expect(screen.queryByRole("button", { name: "Доступ к проекту" })).toBeNull();
   fireEvent.click(
-    screen.getByRole("button", { name: "Добавить профиль и войти" }),
+    screen.getByRole("button", { name: "Закрыть добавление аккаунта" }),
   );
-  expect((await screen.findByTestId("native-login")).textContent).toBe(
-    "isolated",
+  await waitFor(() =>
+    expect(screen.queryByRole("textbox", { name: "Имя профиля" })).toBeNull(),
   );
-  expect(loginMocks.callRpc).toHaveBeenCalledTimes(2);
-  expect(loginMocks.callRpc).toHaveBeenNthCalledWith(
-    2,
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Настройки work" }),
+  );
+  expect(loginMocks.callRpc).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Используется текущий вход CLI/)).toBeNull();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Доступ к проекту" }),
+  );
+  fireEvent.change(
+    await screen.findByRole("textbox", { name: "Полный путь к проекту" }),
+    { target: { value: project } },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Разрешить чтение" }));
+  expect(await screen.findByText("Только чтение · " + project)).toBeTruthy();
+  expect(loginMocks.callRpc).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      method: "signInIsolatedAntigravity",
-      input: { name: "work", hostId: scope.expectedHostId },
+      method: "isolatedAntigravityProject",
+      input: { name: "work", hostId: scope.expectedHostId, project },
     }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Отключить доступ" }));
+  expect(await screen.findByText("Доступ к файлам выключен")).toBeTruthy();
+  expect(loginMocks.callRpc).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      input: { name: "work", hostId: scope.expectedHostId, project: null },
+    }),
+  );
+  expect(loginMocks.get).not.toHaveBeenCalled();
+});
+
+it("shows only quota linked to the active registry revision", async () => {
+  const primary = registry().entries[0]!;
+  state = {
+    ...registry(),
+    entries: [
+      primary,
+      {
+        ...primary,
+        bindingId: "binding-b",
+        accountRef: "binding-b",
+        displayName: "Beta",
+        revision: 2,
+      },
+    ],
+  };
+  const now = Date.now();
+  vi.mocked(sdk.experimental_quota.inventory).mockResolvedValue({
+    availability: "ready",
+    profileLinks: [primary.accountRef, "binding-b"].map((accountRef) => ({
+      accountRef,
+      revision: 1,
+      label: null,
+      snapshotId: "b".repeat(64),
+    })),
+    snapshots: [
+      quotaSnapshotSchema.parse({
+        schemaVersion: 1,
+        snapshotId: "b".repeat(64),
+        target: {
+          machineId: scope.expectedHostId,
+          providerId: "codex",
+          pluginId: "provider-codex",
+          resourceId: "native",
+          accountKey: "A",
+        },
+        label: "Codex",
+        sourceLabel: "CLI",
+        quotaOwnerKey: "A",
+        observedAt: now,
+        status: "observed",
+        refreshSupported: false,
+        refreshError: null,
+        windows: [
+          {
+            id: "week",
+            model: null,
+            kind: "weekly",
+            durationSeconds: 604800,
+            state: "known",
+            usedPercent: 22,
+            utilizationPrecision: "approximate",
+            observedAt: now,
+            utilizationObservedAt: null,
+            utilizationSource: "legacy",
+            measurementSource: "legacy",
+            resetsAt: null,
+          },
+        ],
+      }),
+    ],
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <AccountWorkspace scope={scope} workspace disabled={false} />
+    </QueryClientProvider>,
+  );
+  expect(
+    (await screen.findByText("≈ 78%")).closest("li")?.textContent,
+  ).toContain("Alpha");
+  expect(screen.getByRole("row", { name: /Beta/ }).textContent).not.toContain(
+    "78%",
   );
 });

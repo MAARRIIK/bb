@@ -1,3 +1,4 @@
+import { useProviderAccountRegistry } from "@/hooks/queries/provider-account-queries";
 import { useImperativeHandle, useState, type ReactNode, type Ref } from "react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -229,9 +230,8 @@ export function ProjectTeamRoleRouting({
   );
   const sole =
     availableEnvironments.length === 1 ? availableEnvironments[0] : undefined;
-  const automatic =
+  const soleOnline =
     dialog &&
-    !initialRouting?.accountBindingId &&
     !environments.hasNextPage &&
     !environments.isFetching &&
     !environments.isError &&
@@ -240,8 +240,11 @@ export function ProjectTeamRoleRouting({
     hosts.data?.some(
       (row) => row.id === sole.hostId && row.status === "connected",
     )
-      ? sole.id
-      : "";
+      ? sole
+      : undefined;
+  const automatic = initialRouting?.accountBindingId
+    ? ""
+    : (soleOnline?.id ?? "");
   const environmentId = chosenEnvironment ?? automatic;
   const environment = availableEnvironments.find(
     (item) => item.id === environmentId,
@@ -273,12 +276,65 @@ export function ProjectTeamRoleRouting({
     staleTime: 0,
     retry: false,
   });
-  const compatibleBindings = (bindings.data ?? []).filter(
+  const compatibleBindings = (
+    provider && !accountSupported ? [] : (bindings.data ?? [])
+  ).filter(
     (item) =>
       item.hostId === environment?.hostId &&
       item.providerId === providerId &&
       item.revokedAt === null,
   );
+  const displayScope = environment
+    ? accountSupported && compatibleBindings.length
+      ? environment
+      : undefined
+    : accountBindingId && providerId === initialRouting?.providerId
+      ? soleOnline
+      : undefined;
+  const registry = useProviderAccountRegistry(
+    displayScope
+      ? {
+          environmentId: displayScope.id,
+          providerId,
+          expectedHostId: displayScope.hostId,
+        }
+      : null,
+    "directory",
+  );
+  const names = new Map(
+    registry.data?.entries
+      .filter(
+        (entry) =>
+          entry.hostId === displayScope?.hostId &&
+          entry.providerId === providerId &&
+          entry.revokedAt === null &&
+          entry.removedAt === null,
+      )
+      .map((entry) => [entry.bindingId, entry.displayName?.trim()]),
+  );
+  const labels = compatibleBindings.map(
+    (item) =>
+      names.get(item.bindingId) ||
+      (item.profileKind === "current"
+        ? ru
+          ? "Текущий CLI"
+          : "Current CLI"
+        : ru
+          ? "Профиль"
+          : "Profile"),
+  );
+  const bindingOptions = compatibleBindings.map((item, index) => {
+    const name = labels[index]!;
+    return {
+      value: "binding:" + item.bindingId,
+      label:
+        labels.indexOf(name) === labels.lastIndexOf(name)
+          ? name
+          : name +
+            " · " +
+            labels.slice(0, index + 1).filter((label) => label === name).length,
+    };
+  });
   const binding = compatibleBindings.find(
     (item) => item.bindingId === accountBindingId,
   );
@@ -431,6 +487,26 @@ export function ProjectTeamRoleRouting({
     meta: { showErrorToast: false },
   });
   const busy = disabled || apply.isPending;
+  function retrySettings() {
+    if (environments.isError || hosts.isError) {
+      if (environments.isError) void environments.refetch();
+      if (hosts.isError) void hosts.refetch();
+      return;
+    }
+    if (!environment) return;
+    if (bindings.isError) void bindings.refetch();
+    if (!online) {
+      void hosts.refetch();
+      return;
+    }
+    if (providers.isError) void providers.refetch();
+    if (
+      accountReady &&
+      provider &&
+      (catalog.isError || catalog.data?.modelLoadError)
+    )
+      void catalog.refetch();
+  }
   const resetModel = () => {
     setModel("");
     setReasoning("");
@@ -523,16 +599,18 @@ export function ProjectTeamRoleRouting({
                 value: "unbound",
                 label: ru ? "Без привязки аккаунта" : "No account binding",
               },
-              ...compatibleBindings.map((item) => ({
-                value: `binding:${item.bindingId}`,
-                label: `${item.profileId ?? (ru ? "Сохранённая привязка" : "Captured binding")} · ${item.bindingId}`,
-                description: `${item.profileKind} · ${ru ? "Ревизия" : "Revision"} ${item.revision}`,
-              })),
+              ...bindingOptions,
               ...(unavailableAccount
                 ? [
                     {
                       value: `binding:${accountBindingId}`,
-                      label: `${ru ? "Недоступная привязка" : "Unavailable binding"} · ${accountBindingId}`,
+                      label:
+                        !environment || bindings.isPending
+                          ? names.get(accountBindingId) ||
+                            (ru ? "Сохранённый аккаунт" : "Saved account")
+                          : ru
+                            ? "Недоступный аккаунт"
+                            : "Unavailable account",
                       disabled: true,
                     },
                   ]
@@ -641,11 +719,40 @@ export function ProjectTeamRoleRouting({
       hosts.isError ||
       (environment && providers.isError) ||
       (environment && bindings.isError) ||
-      (accountReady && (catalog.isError || catalog.data?.modelLoadError)) ? (
-        <p role="alert" className="text-sm text-destructive">
+      (environment &&
+        provider &&
+        online &&
+        accountReady &&
+        (catalog.isError || catalog.data?.modelLoadError)) ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 text-sm text-destructive"
+        >
           {ru
-            ? "Не удалось загрузить настройки. Закройте редактор роли и попробуйте снова."
-            : "Could not load role settings. Reopen the role editor to retry."}
+            ? "Не удалось загрузить настройки роли."
+            : "Could not load role settings."}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={
+              busy ||
+              environments.isFetching ||
+              hosts.isFetching ||
+              providers.isFetching ||
+              bindings.isFetching ||
+              catalog.isFetching
+            }
+            onClick={retrySettings}
+          >
+            {ru ? "Повторить" : "Retry"}
+          </Button>
+        </div>
+      ) : null}
+      {dialog && provider && online && !accountSupported ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {ru
+            ? "Этот провайдер не подтверждает аккаунт для запуска графа. Можно сохранить черновик или выбрать другого провайдера."
+            : "This provider cannot confirm accounts for graph execution. Save a draft or choose another provider."}
         </p>
       ) : null}
       {environments.isSuccess && availableEnvironments.length === 0 ? (

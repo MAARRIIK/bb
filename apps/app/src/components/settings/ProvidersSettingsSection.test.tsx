@@ -70,6 +70,34 @@ afterEach(() => {
 });
 
 describe("ProvidersSettingsSection", () => {
+  it("collapses workspace sections independently without changing settings", () => {
+    mocks.providers = [];
+    const change = vi.fn();
+    render(
+      <ProvidersSettingsSection
+        collapsible
+        disabled={false}
+        generalSettings={defaultAppSettings}
+        onGeneralSettingsChange={change}
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: "Configuration" });
+    const panel = document.getElementById(
+      toggle.getAttribute("aria-controls")!,
+    );
+    expect(panel?.hidden).toBe(false);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(panel?.hidden).toBe(true);
+    expect(
+      screen
+        .getByRole("button", { name: "Accounts" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+    fireEvent.click(toggle);
+    expect(panel?.hidden).toBe(false);
+    expect(change).not.toHaveBeenCalled();
+  });
   it("shows the server-wide fast tier setting and saves changes", () => {
     mocks.providers = [];
     const onChange = vi.fn();

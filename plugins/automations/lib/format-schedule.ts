@@ -89,6 +89,8 @@ export function formatAutomationTrigger(
   trigger: AutomationTrigger,
   locale: "en" | "ru" = "en",
 ): string {
+  if (trigger.triggerType === "manual")
+    return locale === "ru" ? "Только вручную" : "Manual only";
   if (trigger.triggerType === "once") {
     return locale === "ru" ? "Однократно" : "One time";
   }
@@ -116,13 +118,14 @@ export function getOneShotLifecycle({
 }: OneShotLifecycleArgs): OneShotLifecycle | null {
   if (trigger.triggerType !== "once") return null;
   if (enabled) return "scheduled";
+  if (trigger.runAt > now) return "paused";
   if (runCount > 0) {
     if (lastRunStatus === "running") return "running";
     if (lastRunStatus === "failed") return "failed";
     if (lastRunStatus === "skipped") return "skipped";
     return "completed";
   }
-  return trigger.runAt <= now ? "expired" : "paused";
+  return "expired";
 }
 
 export function oneShotLifecycleAllowsToggle(
@@ -145,6 +148,7 @@ export function formatScheduleStatusLabel({
   lastRunStatus = null,
   now = Date.now(),
 }: FormatScheduleStatusLabelArgs): string {
+  if (trigger?.triggerType === "manual") return "Manual only";
   if (trigger !== undefined) {
     const oneShotLifecycle = getOneShotLifecycle({
       enabled,

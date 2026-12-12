@@ -77,6 +77,10 @@ const AUTOMATION_ID_POSITIONAL = {
 } as const;
 
 const SCHEDULE_OPTIONS = {
+  manual: {
+    type: "boolean",
+    description: "Run only on explicit request, without a schedule",
+  },
   cron: {
     type: "string",
     placeholder: "expression",
@@ -223,6 +227,7 @@ const SCRIPT_OPTIONS = {
 } as const;
 
 interface ScheduleOptionValues {
+  manual?: boolean;
   cron: string | undefined;
   timezone: string | undefined;
   at: string | undefined;
@@ -347,9 +352,11 @@ function buildTrigger(
   const triggerFlags = [cron, at, runIn].filter(
     (value) => value !== undefined,
   ).length;
-  if (triggerFlags !== 1) {
+  if (options.manual && !triggerFlags && timezone === undefined)
+    return { triggerType: "manual" };
+  if (options.manual || triggerFlags !== 1) {
     throw cliError(
-      "Provide exactly one schedule flag: --cron, --at, or --in.",
+      "Provide exactly one schedule flag: --cron, --at, --in, or --manual.",
       "missing_required",
     );
   }
@@ -369,7 +376,7 @@ function buildTrigger(
     return { triggerType: "once", runAt: parseRunIn(runIn) };
   }
   throw cliError(
-    "Provide exactly one schedule flag: --cron, --at, or --in.",
+    "Provide exactly one schedule flag: --cron, --at, --in, or --manual.",
     "missing_required",
   );
 }
@@ -906,6 +913,7 @@ async function buildUpdateRequest(
   const request: UpdateAutomationInput = { projectId, automationId };
   if (options.name !== undefined) request.name = options.name;
   if (
+    options.manual ||
     options.cron !== undefined ||
     options.timezone !== undefined ||
     options.at !== undefined ||
@@ -967,6 +975,7 @@ function formatTimestamp(value: number | null): string {
 }
 
 function formatAutomationTrigger(automation: AutomationResponse): string {
+  if (automation.trigger.triggerType === "manual") return "manual";
   if (automation.trigger.triggerType === "once") {
     return `once at ${formatTimestamp(automation.trigger.runAt)}`;
   }
@@ -1225,7 +1234,7 @@ export function registerAutomationCli(args: {
             json: JSON_OPTION,
           },
           constraints: [
-            { kind: "exactly-one", options: ["cron", "at", "in"] },
+            { kind: "exactly-one", options: ["cron", "at", "in", "manual"] },
             { kind: "requires", option: "cron", needs: ["timezone"] },
             { kind: "requires", option: "timezone", needs: ["cron"] },
           ],
@@ -1291,7 +1300,7 @@ export function registerAutomationCli(args: {
             json: JSON_OPTION,
           },
           constraints: [
-            { kind: "at-most-one", options: ["cron", "at", "in"] },
+            { kind: "at-most-one", options: ["cron", "at", "in", "manual"] },
             { kind: "requires", option: "cron", needs: ["timezone"] },
             { kind: "requires", option: "timezone", needs: ["cron"] },
           ],

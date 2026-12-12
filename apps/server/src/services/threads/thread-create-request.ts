@@ -20,6 +20,7 @@ export interface ThreadCreateServiceRequestInput {
   accountBindingId?: CreateThreadRequest["accountBindingId"];
   expectedProjectTeam?: CreateThreadRequest["expectedProjectTeam"];
   environment: CreateThreadEnvironmentArgs;
+  modelSelection?: CreateThreadRequest["modelSelection"];
   executionInputSources?: CreateThreadRequest["executionInputSources"];
   /**
    * Epoch ms the first message should dispatch at. Present ⇒ the thread is

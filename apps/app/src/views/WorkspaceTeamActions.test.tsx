@@ -18,7 +18,11 @@ import { getPromptDraftAccessor } from "@/hooks/usePromptDraftStorage";
 import { createControllerTeamGraph } from "@/components/settings/project-team-graph-draft";
 import { WorkspaceTeamTaskDraft } from "./WorkspaceTeamTaskDraft";
 import { sdk } from "@/lib/sdk";
-import { changeOutcome, prepareControllerGraph } from "./WorkspaceTeamLink";
+import {
+  changeOutcome,
+  prepareControllerGraph,
+  graphRunHint,
+} from "./WorkspaceTeamLink";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { useRootComposeProjectId } from "@/lib/root-compose-selection";
 import { getRootComposeRoutePath } from "@/lib/route-paths";
@@ -292,6 +296,21 @@ it("preserves edge identity, fills missing outcomes and respects authority when 
   expect(
     prepareControllerGraph({ ...legacy, edges: legacy.edges.slice(1) }),
   ).toBeNull();
+  expect(graphRunHint({ ...legacy, roles: base.roles }, false)).toBe(
+    "Select an account for Chief",
+  );
+  expect(
+    graphRunHint({ ...legacy, edges: legacy.edges.slice(1) }, true),
+  ).toContain("один выход");
+  expect(
+    graphRunHint(
+      {
+        ...legacy,
+        roles: [...legacy.roles, { ...legacy.roles[1]!, id: "qa", name: "QA" }],
+      },
+      true,
+    ),
+  ).toBe("Нет пути к роли «QA»");
   expect(legacy.revision).toBe(7);
 });
 

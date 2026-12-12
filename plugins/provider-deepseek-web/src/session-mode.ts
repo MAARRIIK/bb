@@ -18,7 +18,7 @@ const modeSchema = z
   .object({
     version: z.literal(1),
     threadId: z.string().min(1),
-    providerThreadId: z.string().regex(/^deepseek_[0-9a-f-]{36}$/u),
+    providerThreadId: z.string().regex(/^(?:deepseek|web)_[0-9a-f-]{36}$/u),
     workspaceActions: z.boolean(),
   })
   .strict();

@@ -619,6 +619,7 @@ export async function createHostDaemonApp(
       }),
   };
   runtimeManager = new RuntimeManager({
+    hostId: options.hostId,
     bridgeBundleDir: options.bridgeBundleDir,
     createRuntime: options.createRuntime,
     dataDir: options.dataDir,

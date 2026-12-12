@@ -18,7 +18,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 24px;
+  margin-bottom: 18px;
 }
 .automation-create-heading button {
   display: grid;
@@ -40,7 +40,7 @@
   letter-spacing: -0.3px;
 }
 .automation-create-dialog input,
-.automation-create-dialog select {
+.automation-create-dialog [role="combobox"] {
   min-height: 39px;
   padding: 8px 10px;
   font-size: var(--text-sm);
@@ -50,17 +50,18 @@
 .automation-create-footer button {
   border-radius: 20px;
   font-size: var(--text-caption, var(--text-sm));
-  height: auto;
+  height: 32px;
   padding: 7px 12px;
 }
 .automation-create-field {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
+  line-height: 18px;
   min-width: 0;
   font-size: var(--text-sm);
 }
-.automation-create-field select {
+.automation-create-field [role="combobox"] {
   width: 100%;
   height: 36px;
   border: 1px solid var(--border);
@@ -69,13 +70,30 @@
   background: var(--tailgrids-raised, var(--background));
   color: var(--foreground);
 }
+.automation-create-name {
+  position: relative;
+}
+.automation-create-name label > span {
+  padding-inline-end: 132px;
+}
+.automation-create-name details[open] {
+  margin-top: 10px;
+}
+.dark .automation-create-dialog input {
+  background: #202022;
+}
 .automation-create-dialog summary {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+  line-height: 18px;
   cursor: pointer;
   font-size: var(--text-caption, var(--text-sm));
   color: var(--muted-foreground);
 }
 .automation-create-dialog fieldset > p {
-  line-height: 1.55;
+  font-size: var(--text-sm);
+  line-height: 1.65;
 }
 .automation-create-dialog [role="alert"] {
   color: var(--destructive-text);

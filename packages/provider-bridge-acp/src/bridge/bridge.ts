@@ -1,4 +1,8 @@
 import {
+  isIsolatedSubscription,
+  projectLaunchArgs,
+} from "./isolated-project.js";
+import {
   isStandaloneBuiltinCompactCommand,
   pendingInteractionResolutionSchema,
   reasoningEffortsForLevels,
@@ -2459,7 +2463,7 @@ async function startAgentSession(
   });
   const connection = createBridgeAgentConnection({
     command: params.agent.command,
-    args: launch.args,
+    args: await projectLaunchArgs(params, launch.args),
     cwd: params.cwd,
     env: childEnv,
     recordThreadId: bbThreadId,
@@ -3704,6 +3708,16 @@ function handleAgentRequest(
   params: unknown,
   responder: AcpAgentRequestResponder,
 ): void {
+  if (
+    (method === "fs/read_text_file" || method === "fs/write_text_file") &&
+    isIsolatedSubscription(session.construction.agent)
+  ) {
+    responder.error(
+      -32000,
+      "Host filesystem access is disabled for this profile. Use the container workspace.",
+    );
+    return;
+  }
   const question = ACP_QUESTION_HANDLERS.get(method);
   if (question !== undefined) {
     question(session, params, responder);

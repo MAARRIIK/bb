@@ -56,6 +56,7 @@ function idleTimeoutLabel(minutes: number, ru = false): string {
 }
 
 interface ProvidersSettingsSectionProps {
+  collapsible?: boolean;
   disabled: boolean;
   generalSettings: AppSettings;
   onNavigateAccounts?: () => void;
@@ -291,6 +292,7 @@ function CompletedTurnDisplayRow({
 }
 
 export function ProvidersSettingsSection({
+  collapsible = false,
   disabled,
   generalSettings,
   onGeneralSettingsChange,
@@ -350,6 +352,7 @@ export function ProvidersSettingsSection({
   return (
     <>
       <SettingsSection
+        collapsible={collapsible}
         title="Providers"
         description="Choose which agents you use in AI. Drag to reorder them in provider pickers."
       >
@@ -441,7 +444,10 @@ export function ProvidersSettingsSection({
           </SortableSettingsRowList>
         )}
       </SettingsSection>
-      <SettingsSection title={ru ? "Аккаунты" : "Accounts"}>
+      <SettingsSection
+        collapsible={collapsible}
+        title={ru ? "Аккаунты" : "Accounts"}
+      >
         <p className="mb-3 text-sm text-muted-foreground">
           {ru
             ? "Добавление аккаунтов, вход и выбор профиля — в одном месте."
@@ -456,7 +462,10 @@ export function ProvidersSettingsSection({
           <Icon name="ArrowRight" className="size-4" />
         </Link>
       </SettingsSection>
-      <SettingsSection title={ru ? "Поведение агентов" : "Configuration"}>
+      <SettingsSection
+        collapsible={collapsible}
+        title={ru ? "Поведение агентов" : "Configuration"}
+      >
         <div className="space-y-5">
           <SettingsWithControl
             label="Allow faster service tiers"

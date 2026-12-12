@@ -53,12 +53,14 @@ import {
   OPTION_MUTED_CLASS_NAME,
   OPTION_TRIGGER_CONTENT_CLASS_NAME,
 } from "@bb/shared-ui/option-display";
-import type { PickerOption } from "./OptionPicker";
+import { OptionPicker, type PickerOption } from "./OptionPicker";
+import { workspaceProviderProfiles } from "./workspace-provider-profiles";
 import type { ModelPickerOption } from "./model-picker-option";
 import {
   MODEL_PICKER_MENU_WIDTH_CLASS_NAME,
   splitModelLabelTag,
 } from "./model-picker-menu";
+import { autoLabel } from "./CodexAutoMenu";
 import { ModelReasoningMenu } from "./ModelReasoningMenuSplit";
 import { searchPickerOptions } from "@bb/shared-ui/picker-search";
 import { useResetPickerScroll } from "@bb/shared-ui/hooks/use-reset-picker-scroll";
@@ -201,6 +203,7 @@ export function buildModelNavRows({
 }
 
 interface ModelReasoningPickerProps {
+  autoControl?: import("./codex-auto-control").CodexAutoControl;
   providerRouting?: SystemProvidersQuery;
   providerOptions: readonly ProviderPickerOption[];
   selectedProviderId: string;
@@ -244,6 +247,7 @@ export function ModelReasoningPicker(props: ModelReasoningPickerProps) {
 }
 
 function ModelReasoningPickerInner({
+  autoControl,
   menuPreferences,
   providerOptions,
   providerRouting,
@@ -555,6 +559,21 @@ function ModelReasoningPickerInner({
     providerOptions.length > 1 &&
     (!isShowingModelError || activeModelErrorIsProviderSpecific);
 
+  const { tabs: providerTabs, accounts: workspaceProfiles } = workspace
+    ? workspaceProviderProfiles(
+        providerOptions,
+        activeProviderId,
+        workspaceRu,
+        selectedProviderId,
+      )
+    : { tabs: providerOptions, accounts: [] };
+  const claudeProfile =
+    workspace &&
+    !isPreviewing &&
+    activeProviderId === "claude-code" &&
+    !accountControl?.hasAccountControl
+      ? agentSections.find((section) => section.id === "claudeLocalProfile")
+      : undefined;
   const activeBrandPrefix = activeProvider?.brandPrefix;
   const filteredModelOptions = useMemo(() => {
     if (!isSearching) {
@@ -718,6 +737,7 @@ function ModelReasoningPickerInner({
         });
         return;
       }
+      autoControl?.choose();
       onModelChange(model);
       setMoreModelsOpenedBy(null);
       setPreviewProviderId(null);
@@ -730,6 +750,7 @@ function ModelReasoningPickerInner({
       isProviderSwitchPreview,
       providerSwitch,
       isPreviewing,
+      autoControl,
       onModelChange,
       previewSelection,
       previewSelectionBlocked,
@@ -912,8 +933,8 @@ function ModelReasoningPickerInner({
       if (handoffMode) {
         const next =
           index === 0
-            ? nextCycleValue(providerOptions, activeProviderId)
-            : previousCycleValue(providerOptions, activeProviderId);
+            ? nextCycleValue(providerTabs, activeProviderId)
+            : previousCycleValue(providerTabs, activeProviderId);
         if (next !== null) {
           handleHandoffProviderSelect(next);
         }
@@ -922,8 +943,8 @@ function ModelReasoningPickerInner({
       if (canSwitchProviders && onSelectedProviderChange !== undefined) {
         const next =
           index === 0
-            ? nextCycleValue(providerOptions, selectedProviderId)
-            : previousCycleValue(providerOptions, selectedProviderId);
+            ? nextCycleValue(providerTabs, activeProviderId)
+            : previousCycleValue(providerTabs, activeProviderId);
         if (next !== null) {
           handleProviderSelect(next);
         }
@@ -1004,6 +1025,18 @@ function ModelReasoningPickerInner({
     KeyboardEventHandler<HTMLInputElement>
   >(
     (event) => {
+      if (
+        autoControl &&
+        !isPreviewing &&
+        activeProviderId === "codex" &&
+        /^(auto|авто)$/i.test(searchQuery.trim()) &&
+        isNonImeKey(event, "Enter")
+      ) {
+        event.preventDefault();
+        autoControl.choose(autoControl.strategy ?? "balanced");
+        setSearchQuery("");
+        return;
+      }
       const total = navRows.length;
 
       if (event.key === "ArrowDown") {
@@ -1054,7 +1087,16 @@ function ModelReasoningPickerInner({
         }
       }
     },
-    [navRows, highlightedIndex, handleModelSelect, toggleShowMoreModels],
+    [
+      autoControl,
+      isPreviewing,
+      activeProviderId,
+      searchQuery,
+      navRows,
+      highlightedIndex,
+      handleModelSelect,
+      toggleShowMoreModels,
+    ],
   );
 
   useEffect(() => {
@@ -1070,13 +1112,18 @@ function ModelReasoningPickerInner({
     : selectedModelLoadFailed
       ? selectedModelLoadErrorText
       : triggerModelLabel;
-  const triggerTitle = [
-    `${selectedProviderLabel}: ${triggerTitleModelLabel}`,
-    triggerReasoningLabel ? ` · ${triggerReasoningLabel} reasoning` : "",
-    selectedServiceTierOption
-      ? ` (${selectedServiceTierOption.label} mode)`
-      : "",
-  ].join("");
+  const autoText = autoControl?.strategy
+    ? "Auto · " + autoLabel(autoControl.strategy, workspaceRu)
+    : null;
+  const triggerTitle =
+    autoText ??
+    [
+      `${selectedProviderLabel}: ${triggerTitleModelLabel}`,
+      triggerReasoningLabel ? ` · ${triggerReasoningLabel} reasoning` : "",
+      selectedServiceTierOption
+        ? ` (${selectedServiceTierOption.label} mode)`
+        : "",
+    ].join("");
   const trigger = (
     <Button
       ref={triggerRef}
@@ -1093,7 +1140,8 @@ function ModelReasoningPickerInner({
       {...ModelReasoningMenu.intentProps}
       onKeyDown={handleReasoningArrowKeyDown}
       onClick={(event) => {
-        if (workspace && isCompactViewport) event.currentTarget.focus({ preventScroll: true });
+        if (workspace && isCompactViewport)
+          event.currentTarget.focus({ preventScroll: true });
       }}
       className={cn(
         OPTION_BASE_CLASS_NAME,
@@ -1129,7 +1177,7 @@ function ModelReasoningPickerInner({
               className="h-3 w-8 shrink-0 rounded-sm"
             />
           </>
-        ) : selectedServiceTierOption ? (
+        ) : !autoText && selectedServiceTierOption ? (
           <Icon
             name={selectedServiceTierOption.icon ?? "Zap"}
             className="size-3.5 shrink-0 fill-current text-subtle-foreground"
@@ -1145,14 +1193,14 @@ function ModelReasoningPickerInner({
                 triggerModelValueIsDestructive && "text-destructive-text",
               )}
             >
-              {triggerModelBase}
+              {autoText ?? triggerModelBase}
             </span>
-            {triggerModelTag ? (
+            {!autoText && triggerModelTag ? (
               <span className="shrink-0 text-subtle-foreground">
                 {triggerModelTag}
               </span>
             ) : null}
-            {triggerReasoningLabel ? (
+            {!autoText && triggerReasoningLabel ? (
               <span
                 className="shrink-0 text-subtle-foreground"
                 data-promptbox-hide-compact=""
@@ -1253,7 +1301,7 @@ function ModelReasoningPickerInner({
         {workspace && providerOptions.length > 0 ? (
           <WorkspaceProviderTabs
             selectionDisabled={!showProviderTabs && providerOptions.length > 1}
-            providers={providerOptions}
+            providers={providerTabs}
             activeProviderId={activeProviderId}
             onSelect={handleProviderSelect}
             onPrefetch={prefetchProviderTab}
@@ -1338,8 +1386,53 @@ function ModelReasoningPickerInner({
         ) : null}
 
         <ModelReasoningMenu
+          autoControl={
+            !isPreviewing && activeProviderId === "codex"
+              ? autoControl
+              : undefined
+          }
           workspace={workspace}
-          showWorkspaceAccount={workspace && !isPreviewing}
+          existingThread={accountControl?.existingThread ?? false}
+          showWorkspaceAccount={
+            workspace && (!isPreviewing || workspaceProfiles.length > 0)
+          }
+          workspaceProfilePicker={
+            claudeProfile ? (
+              <OptionPicker
+                label={workspaceRu ? "Аккаунт" : "Account"}
+                value={String(
+                  claudeProfile.items.find((item) => item.selected)?.value ??
+                    claudeProfile.selectedLabel,
+                )}
+                options={claudeProfile.items.map((item) => ({
+                  value: String(item.value),
+                  label:
+                    item.value === "default"
+                      ? workspaceRu
+                        ? "Текущий CLI"
+                        : "Current CLI"
+                      : item.label,
+                }))}
+                disabled={
+                  accountControl?.existingThread ||
+                  onAgentOptionChange === ignoreAgentOptionChange
+                }
+                onChange={(value) =>
+                  onAgentOptionChange(claudeProfile.id, value)
+                }
+              />
+            ) : workspaceProfiles.length > 0 ? (
+              <OptionPicker
+                label={workspaceRu ? "Аккаунт" : "Account"}
+                value={activeProviderId}
+                options={workspaceProfiles}
+                disabled={!showProviderTabs || workspaceProfiles.length === 1}
+                onChange={(value) => {
+                  if (value !== activeProviderId) handleProviderSelect(value);
+                }}
+              />
+            ) : null
+          }
           workspaceAccountTarget={
             workspace && !isPreviewing && accountControl?.hasAccountControl
               ? accountControl.setAccountTarget
@@ -1360,6 +1453,11 @@ function ModelReasoningPickerInner({
           modelLoadFailed={activeModelLoadFailed}
           navRows={navRows}
           highlightedIndex={highlightedIndex}
+          autoMatches={
+            !isSearching ||
+            "auto".startsWith(searchQuery.trim().toLowerCase()) ||
+            "авто".startsWith(searchQuery.trim().toLowerCase())
+          }
           isSearching={isSearching}
           showMoreModels={showMoreModels}
           onToggleMoreModels={toggleShowMoreModels}
@@ -1378,7 +1476,13 @@ function ModelReasoningPickerInner({
           serviceTierOptions={activeServiceTierOptions}
           serviceTierValue={serviceTierValue}
           onServiceTierChange={onServiceTierChange}
-          agentSections={isPreviewing ? NO_AGENT_SECTIONS : agentSections}
+          agentSections={
+            isPreviewing
+              ? NO_AGENT_SECTIONS
+              : claudeProfile
+                ? agentSections.filter((item) => item !== claudeProfile)
+                : agentSections
+          }
           onAgentOptionChange={onAgentOptionChange}
           onStartHandoff={
             handoff !== undefined && !handoffMode && providerOptions.length > 0

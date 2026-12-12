@@ -262,6 +262,24 @@ restart is needed.
 - `supportsManualCompaction` (default `false`) shows `/compact` only for agents
   that accept an explicit compaction request.
 
+## Isolated Kimi Code and Qwen Code on Docker Desktop
+
+Use `bb acp subscriptions isolate work --provider kimi --machine <host-id>`
+or substitute `qwen`. The same provider flag applies to `subscriptions project`.
+The three isolated RPCs below accept an optional family (`agy` by default,
+`kimi` or `qwen`). Volumes are named `bb-<family>-home-<slug>`. Select the
+provider and account in a new chat. Login and model availability require
+separate verification. Kimi opens its login command and Qwen opens its CLI.
+The launcher never pulls images or falls back to the host CLI.
+
+Prepare a clean Docker build context with only `bridge.mjs` and
+`Dockerfile.subscription` from `plugins/provider-acp/isolated` and the
+unpacked CLI package including its dependencies under `cli/`. Use
+`@moonshot-ai/kimi-code@2.7.3` or `@qwen-code/qwen-code@0.28.4`.
+Exclude personal settings, history and credentials. With a local
+`node:22-bookworm` base, run `docker build --network none --pull=false -f Dockerfile.subscription --build-arg FAMILY=kimi -t bb-kimi-isolated:2.7.3 .`
+or use `FAMILY=qwen` with `-t bb-qwen-isolated:0.28.4`.
+
 ## Isolated Antigravity on Apple silicon
 
 With Docker Desktop running and both local images built, use
@@ -269,9 +287,22 @@ With Docker Desktop running and both local images built, use
 `--machine` to register without opening interactive login. Use a distinct
 lowercase slug for each account. Reusing the same slug reopens the same
 volume on that Docker engine. Select `Antigravity · work` per conversation.
-The provider-acp plugin RPCs are `configureIsolatedAntigravity({name})`
-and `signInIsolatedAntigravity({name, hostId})`. Terminal creation does
-not verify Google login. No Mac project directory is mounted. A profile
+The provider-acp plugin RPC `configureIsolatedAntigravity({name, family?})` returns
+`{providerId, created}`. If `created` is false, choose a different name for a new
+account. Use `signInIsolatedAntigravity({name, hostId, family?})` for an explicit
+sign-in to the selected profile. Terminal creation does
+not verify Google login. No Mac project directory is mounted by default. A profile
 uses persistent Docker volume `bb-agy-home-<slug>`. Removing the custom
 agent does not delete the volume. Anyone with control of Docker on this
 machine can access volumes. This is profile separation, not OS user separation.
+
+Use `bb acp subscriptions project work --machine <host-id>` to inspect access. The optional
+`--directory /absolute/project/path` grants the selected profile read access
+to the whole directory (including hidden files) only on the specified
+machine. Choose a directory without secrets. Only new chat sessions with an
+exact matching working directory get the read-only mount at /workspace.
+Login and catalog discovery stay separate. Use `--detach` to remove access
+for future sessions. Running sessions retain their mounts until they end.
+With the provider-acp plugin RPC `isolatedAntigravityProject({name, hostId, project})`,
+omit project to inspect, pass the path to grant, or pass null to detach.
+These controls require a matching IDE and provider bridge build.

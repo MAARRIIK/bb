@@ -1,3 +1,4 @@
+import { sites, type SiteId } from "./src/sites.js";
 import { useEffect, useRef, useState } from "react";
 import {
   definePluginApp,
@@ -25,13 +26,20 @@ const copy = {
     intro:
       "Uses chat.deepseek.com without an API key. Sign in manually in the dedicated browser tab. The website's selected model is used; account access and subscription quotas are not verified by BB.",
     desktop: "AI IDE window",
+    host_changed:
+      "The workspace moved. Forget the old connection, then choose a local window and profile. The previous window stays open.",
+    forget: "Forget previous connection",
     choose: "Choose an AI IDE window",
     connect: "Open browser and connect",
     reconnect: "Reconnect browser",
     refresh: "Refresh status",
+    provider_changed:
+      "The website changed. Release the previous connection, then choose a window and profile. Chat history stays on the original site.",
+    profile_changed:
+      "The profile changed. Release the old connection, then choose a profile again.",
     disconnect: "Release browser connection",
     disconnected:
-      "Finish manual sign-in in Settings → Providers → WEB profiles, then choose its exact private profile and native window before connecting.",
+      "Sign in using Models and accounts, then refresh status and choose the profile and IDE window.",
     legacy_manual_reconnect:
       "This shared-session binding was preserved. Disconnect explicitly, finish manual sign-in in a private profile, then connect again.",
     unsupported_binding:
@@ -69,9 +77,16 @@ const copy = {
     connect: "Открыть браузер и подключить",
     reconnect: "Подключить снова",
     refresh: "Обновить статус",
+    provider_changed:
+      "Вы сменили сайт. Освободите прежнее подключение и выберите окно и профиль. История останется на прежнем сайте.",
+    profile_changed:
+      "Профиль изменился. Освободите прежнее подключение и выберите профиль заново.",
     disconnect: "Освободить подключение браузера",
+    host_changed:
+      "Рабочая машина изменилась. Отвяжите прежнее окно и выберите профиль на этой машине. Старое окно останется открытым.",
+    forget: "Отвязать прежнее окно",
     disconnected:
-      "Завершите ручной вход в Настройки → Провайдеры → WEB-профили. Затем явно выберите приватный профиль и окно AI IDE для подключения.",
+      "Войдите на сайт через «Модели и аккаунты». Затем обновите статус, выберите профиль и окно AI IDE.",
     legacy_manual_reconnect:
       "Прежнее подключение с общей сессией сохранено. Явно отключите его, завершите ручной вход в приватном профиле и подключитесь заново.",
     unsupported_binding:
@@ -106,10 +121,37 @@ function DeepSeekSetup(props: ExperimentalThreadActionTabProps) {
   return <DeepSeekSetupForm key={props.threadId} {...props} />;
 }
 
-function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
+function ConnectBeforeSend(props: PluginPendingInteractionProps) {
+  return (
+    <DeepSeekSetupForm
+      key={props.interaction.id}
+      threadId={props.interaction.threadId}
+      request={props}
+    />
+  );
+}
+
+function DeepSeekSetupForm({
+  threadId,
+  request,
+}: {
+  threadId: string;
+  request?: PluginPendingInteractionProps;
+}) {
   const rpc = useRpc<typeof rpcContract>();
   const language = experimental_useInterfaceLanguage();
-  const t = copy[language];
+  const [siteId, setSiteId] = useState<SiteId | null>(null);
+  const site = siteId && sites[siteId];
+  const t = {
+    ...copy[language],
+    title: site ? copy[language].title.replace("DeepSeek", site.name) : "WEB",
+    intro: site
+      ? copy[language].intro.replace(
+          "chat.deepseek.com",
+          new URL(site.origin).hostname,
+        )
+      : "",
+  };
   const [desktops, setDesktops] = useState<Desktops>([]);
   const [selectionKey, setSelectionKey] = useState("");
   const [profiles, setProfiles] = useState<
@@ -136,9 +178,11 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
       rpc.call("desktops", { threadId }),
       rpc.call("status", { threadId }),
       rpc.call("profiles", { threadId }),
+      rpc.call("website", { threadId }),
     ])
-      .then(([nextDesktops, nextStatus, nextProfiles]) => {
+      .then(([nextDesktops, nextStatus, nextProfiles, website]) => {
         if (!active) return;
+        if (website.status === "fulfilled") setSiteId(website.value);
         if (nextProfiles.status === "fulfilled")
           setProfiles(nextProfiles.value);
         else
@@ -203,7 +247,17 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
       : (desktops.find(
           (desktop) => JSON.stringify(desktop.target) === selectionKey,
         )?.target ?? null);
-  const run = async (action: "connect" | "refresh" | "disconnect") => {
+  const missingWindow =
+    !!status.binding &&
+    !desktops.some(
+      ({ target }) =>
+        target.hostId === status.binding?.hostId &&
+        target.instanceId === status.binding.instanceId &&
+        target.generation === status.binding.generation,
+    );
+  const run = async (
+    action: "connect" | "refresh" | "disconnect" | "cancel",
+  ) => {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
@@ -211,6 +265,10 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
     const signal = lifetime.current.signal;
     const current = () => !signal.aborted;
     try {
+      if (action === "cancel") {
+        await request?.cancel();
+        return;
+      }
       if (action === "connect") {
         if (selectedTarget === null) return;
         const binding = await rpc.call("connect", {
@@ -220,9 +278,22 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
         });
         if (!current()) return;
         setStatus({ binding, inspection: null, recovery: null });
+        if (request) {
+          await request.submit({ routeBindingId: binding.routeBindingId });
+          return;
+        }
       } else if (action === "disconnect") {
-        await rpc.call("disconnect", { threadId });
+        const expectedRouteBindingId =
+          status.recovery?.routeBindingId ?? status.binding?.routeBindingId;
+        await rpc.call("disconnect", {
+          threadId,
+          ...(expectedRouteBindingId ? { expectedRouteBindingId } : {}),
+          ...(status.recovery?.reason === "host_changed"
+            ? { forgetMovedHost: true as const }
+            : {}),
+        });
         if (!current()) return;
+        setProfileId("");
         setStatus({ binding: null, inspection: null, recovery: null });
         setSelectionKey("");
         return;
@@ -236,6 +307,22 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
       setStatus(nextStatus);
       setDesktops(nextDesktops);
       setProfiles(nextProfiles);
+      if (nextStatus.binding) {
+        const { hostId, instanceId, generation, profile } = nextStatus.binding;
+        setProfileId(profile.profileId);
+        setSelectionKey(JSON.stringify({ hostId, instanceId, generation }));
+      } else {
+        if (
+          nextStatus.recovery ||
+          !nextProfiles.some((p) => p.id === profileId && p.ready)
+        )
+          setProfileId("");
+        if (
+          nextStatus.recovery ||
+          !nextDesktops.some((d) => JSON.stringify(d.target) === selectionKey)
+        )
+          setSelectionKey("");
+      }
     } catch (nextError) {
       if (!current()) return;
       setError(
@@ -249,9 +336,42 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
   return (
     <section aria-label={t.title} className="flex flex-col gap-3 p-4">
       <h3 className="text-sm font-medium">{t.title}</h3>
-      <p className="text-sm text-muted-foreground">{t.intro}</p>
+      <p className="text-sm text-muted-foreground">
+        {request && status.binding
+          ? language === "ru"
+            ? "Сообщение ещё не отправлено. Восстановите подключение к прежней вкладке или освободите его для выбора нового окна."
+            : "Your message is waiting. Reconnect the original tab or release it to choose another window."
+          : request
+            ? language === "ru"
+              ? "Сообщение ещё не отправлено. Выберите окно и профиль для этого диалога."
+              : "Your message is waiting. Choose a window and profile for this chat."
+            : t.intro}
+      </p>
+      {site && siteId && status.binding === null && (
+        <a
+          className="text-sm underline"
+          href={`/workspace/models?provider=${siteId}&connect=web&webProvider=${siteId}`}
+        >
+          {language === "ru" ? "Вход в аккаунт " : "Sign in to "}
+          {site.name} Web
+        </a>
+      )}
+      {siteId && siteId !== "deepseek-web" && (
+        <p className="text-sm text-muted-foreground">
+          {language === "ru"
+            ? "Только текст. Действия с файлами и запуск команд недоступны."
+            : "Text only. Files and commands are unavailable."}
+        </p>
+      )}
       <label className="flex flex-col gap-1 text-sm">
         {t.desktop}
+        {missingWindow && !busy && (
+          <span role="status">
+            {language === "ru"
+              ? "Прежнее окно недоступно. Обновите статус или освободите подключение и выберите новое окно. История сайта не переносится."
+              : "Original window unavailable. Refresh status or release the connection and choose another window. Website history won't transfer."}
+          </span>
+        )}
         <select
           className="h-9 rounded-md border border-input bg-background px-3 text-sm"
           value={selectionKey}
@@ -275,13 +395,15 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
           <select
             className="w-full rounded border bg-background p-2"
             value={profileId}
-            disabled={busy || status.binding !== null}
+            disabled={
+              busy || status.binding !== null || status.recovery !== null
+            }
             onChange={(event) => setProfileId(event.target.value)}
           >
             <option value="">
               {language === "ru"
-                ? "Выберите приватный DeepSeek профиль"
-                : "Choose a private DeepSeek profile"}
+                ? "Выберите приватный WEB-профиль"
+                : "Choose a private WEB profile"}
             </option>
             {profiles.map((profile) => (
               <option
@@ -299,6 +421,7 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
           disabled={
             busy ||
             selectedTarget === null ||
+            missingWindow ||
             !profiles.some(
               (profile) => profile.id === profileId && profile.ready,
             ) ||
@@ -308,9 +431,17 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
         >
           {busy
             ? t.working
-            : status.binding === null && status.recovery === null
-              ? t.connect
-              : t.reconnect}
+            : request
+              ? status.binding
+                ? language === "ru"
+                  ? "Переподключить и отправить"
+                  : "Reconnect and send"
+                : language === "ru"
+                  ? "Подключить и отправить"
+                  : "Connect and send"
+              : status.binding === null && status.recovery === null
+                ? t.connect
+                : t.reconnect}
         </Button>
         <Button
           type="button"
@@ -320,20 +451,45 @@ function DeepSeekSetupForm({ threadId }: ExperimentalThreadActionTabProps) {
         >
           {t.refresh}
         </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={
-            busy || (status.binding === null && status.recovery?.target == null)
-          }
-          onClick={() => void run("disconnect")}
-        >
-          {t.disconnect}
-        </Button>
+        {request ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void run("cancel")}
+          >
+            {t.cancel}
+          </Button>
+        ) : null}
+        {(!request ||
+          status.binding ||
+          status.recovery?.target ||
+          status.recovery?.reason === "host_changed") && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={
+              busy ||
+              (status.binding === null &&
+                status.recovery?.target == null &&
+                status.recovery?.reason !== "host_changed")
+            }
+            onClick={() => void run("disconnect")}
+          >
+            {status.recovery?.reason === "host_changed"
+              ? t.forget
+              : t.disconnect}
+          </Button>
+        )}
       </div>
-      <p role="status" className="text-sm">
-        {status.binding === null ? t.disconnected : t.connected}
-      </p>
+      {!(
+        request &&
+        (status.binding || status.recovery || profiles.some((p) => p.ready))
+      ) && (
+        <p role="status" className="text-sm">
+          {status.binding === null ? t.disconnected : t.connected}
+        </p>
+      )}
       {status.recovery ? (
         <p role="alert" className="text-sm">
           {t[status.recovery.reason]}
@@ -459,12 +615,16 @@ export default definePluginApp((app) => {
     context: { kind: "thread" },
     availability: "action",
     id: "setup",
-    title: "DeepSeek Web",
+    title: "WEB",
     icon: "Globe",
     component: DeepSeekSetup,
   });
   app.slots.pendingInteraction({
     id: "approve-actions",
     component: ApproveActions,
+  });
+  app.slots.pendingInteraction({
+    id: "connect-before-send",
+    component: ConnectBeforeSend,
   });
 });

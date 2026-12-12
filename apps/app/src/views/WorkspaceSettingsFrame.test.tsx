@@ -10,7 +10,15 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Link, MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { WorkspaceSettingsFrame } from "./WorkspaceSettingsFrame";
 
-const state = vi.hoisted(() => ({ workspace: true, settingsMount: vi.fn() }));
+const state = vi.hoisted(() => ({
+  workspace: true,
+  expanded: false,
+  settingsMount: vi.fn(),
+}));
+vi.mock("@/components/ui/sidebar.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/ui/sidebar.js")>()),
+  useSidebar: () => ({ open: state.expanded, isCompactViewport: false }),
+}));
 vi.mock("@/components/sidebar/sidebarNavigationProvider", () => ({
   useResolvedSidebarNavigation: () =>
     state.workspace
@@ -34,6 +42,7 @@ vi.mock("@/components/settings/SettingsSidebar", () => ({
 afterEach(() => {
   cleanup();
   state.workspace = true;
+  state.expanded = false;
   state.settingsMount.mockClear();
 });
 function Probe() {
@@ -117,5 +126,21 @@ it("preserves the regular settings shell when workspace navigation is not select
     }),
   ).toBeNull();
   expect(screen.getByRole("button", { name: "Native setting" })).toBeTruthy();
+  expect(state.settingsMount).not.toHaveBeenCalled();
+});
+
+it("does not duplicate the desktop settings navigation in the page", () => {
+  state.expanded = true;
+  render(
+    <MemoryRouter>
+      <WorkspaceSettingsFrame>Settings content</WorkspaceSettingsFrame>
+    </MemoryRouter>,
+  );
+  expect(screen.getByText("Settings content")).toBeTruthy();
+  expect(
+    screen.queryByRole("button", {
+      name: /Sections and search|Разделы и поиск/,
+    }),
+  ).toBeNull();
   expect(state.settingsMount).not.toHaveBeenCalled();
 });

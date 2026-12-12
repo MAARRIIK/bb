@@ -33,7 +33,7 @@ function barrier() {
   return { promise, arrived, release, enter: entered };
 }
 
-it.each(["ACK-before-terminal", "terminal-before-ACK"])("raw-active A Stop preserves B with %s", async (order) => {
+it.each(["ACK-before-terminal", "terminal-before-ACK", "completion-before-ACK", "failure-before-ACK"])("raw-active A Stop preserves B with %s", async (order) => {
   await withTestHarness(async (harness) => {
     const { data, rpc: priorRpc, chief, members } = await begin(harness, 2, 2, 2);
     const stopRpc = barrier();
@@ -84,10 +84,11 @@ it.each(["ACK-before-terminal", "terminal-before-ACK"])("raw-active A Stop prese
       expect(harness.db.select().from(agentTeamGraphDecisions).where(eq(agentTeamGraphDecisions.id, a.id)).get()?.capacityState).toBe("held");
       expect(harness.db.select().from(agentTeamGraphDecisions).where(eq(agentTeamGraphDecisions.id, b.id)).get()).toEqual(bDecisionBefore);
       expect(requests(harness, b.targetThreadId)).toHaveLength(1);
-      if (order === "terminal-before-ACK") {
+      if (order !== "ACK-before-terminal") {
         await post(harness, data, a.targetThreadId, [{
           type: "turn/completed", threadId: a.targetThreadId, providerThreadId: "native-" + a.targetThreadId,
-          scope: turnScope("branch-A-raw"), status: "interrupted",
+          scope: turnScope("branch-A-raw"), status: order === "completion-before-ACK" ? "completed" : order === "failure-before-ACK" ? "failed" : "interrupted",
+          ...(order === "failure-before-ACK" ? { error: { message: "Native turn failed during Stop" } } : {}),
         }]);
         expect(harness.db.select().from(agentTeamGraphDecisions).where(eq(agentTeamGraphDecisions.id, a.id)).get()?.capacityState).toBe("held");
       }
@@ -104,7 +105,7 @@ it.each(["ACK-before-terminal", "terminal-before-ACK"])("raw-active A Stop prese
             sessionId: data.session.id, eventGroups: groupHostDaemonEvents([{
               threadId: a.targetThreadId, source: { providerId: "codex", providerSessionId: null }, event: {
                 type: "turn/completed", threadId: a.targetThreadId, providerThreadId: "native-" + a.targetThreadId,
-                scope: turnScope("foreign-turn"), status: "interrupted",
+                scope: turnScope("foreign-turn"), status: "failed", error: { message: "Stale failure" },
               },
             }]),
           }),

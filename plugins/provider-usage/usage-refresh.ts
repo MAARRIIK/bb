@@ -59,6 +59,15 @@ export function quotaRefreshRequest(target: QuotaRefreshTarget): UsageRequest {
     machineIds: [target.machineId],
     maxAgeMs: 0,
     providerIds: [target.resource.providerId],
+    expectedTargets: [
+      {
+        machineId: target.machineId,
+        pluginId: target.pluginId,
+        resourceId: target.resource.id,
+        providerId: target.resource.providerId,
+        accountKey: target.resource.accountKey,
+      },
+    ],
     resourceRefs: [
       { pluginId: target.pluginId, resourceId: target.resource.id },
     ],

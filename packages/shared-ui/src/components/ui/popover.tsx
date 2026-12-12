@@ -146,6 +146,11 @@ const PopoverContent = React.forwardRef<
         return;
       const frame = window.requestAnimationFrame(() => {
         const target = autoFocusRef.current;
+        const surface = target?.closest('[role="dialog"]');
+        if (
+          surface?.querySelector('[aria-haspopup="menu"][aria-expanded="true"]')
+        )
+          return;
         target?.focus();
         if (target instanceof HTMLInputElement) target.select();
       });

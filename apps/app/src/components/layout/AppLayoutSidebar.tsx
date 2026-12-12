@@ -27,13 +27,14 @@ export function AppLayoutSidebar({
 }: AppLayoutSidebarProps) {
   useMobileRecentsThreadReveal();
   const navigation = useResolvedSidebarNavigation();
+  const { open, isCompactViewport, isMobileSidebarClosing } = useSidebar();
   const routeSidebar =
     navigation.kind === "plugin" &&
     navigation.slot.pluginId === "tailgrids-ide" &&
-    requestedRouteSidebar?.id === "settings"
+    requestedRouteSidebar?.id === "settings" &&
+    (isCompactViewport || !open)
       ? null
       : requestedRouteSidebar;
-  const { isCompactViewport, isMobileSidebarClosing } = useSidebar();
   const holdCurrentSidebar = isCompactViewport && isMobileSidebarClosing;
   const [lastVisible, setLastVisible] = useState({
     routeSidebar,

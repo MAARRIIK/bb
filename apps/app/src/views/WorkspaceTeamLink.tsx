@@ -1,5 +1,6 @@
 import {
   agentTeamDefinitionSchema,
+  permissionModeRank,
   supportsTeamChatDefinition,
   isAgentTeamGraphDefinition,
   type AgentTeamDefinition,
@@ -19,6 +20,25 @@ export type Edit = {
   trigger: Outcome;
   remove?: boolean;
 };
+export function canRetryOutcome(
+  base: AgentTeamDefinition,
+  current: AgentTeamDefinition,
+  edit: Edit,
+) {
+  if (
+    base.id !== current.id ||
+    base.projectId !== current.projectId ||
+    current.revision < base.revision ||
+    "workspacePolicy" in current ||
+    ![edit.from, edit.to].every((id) =>
+      current.roles.some((role) => role.id === id),
+    )
+  )
+    return false;
+  const graph = (team: AgentTeamDefinition) =>
+    isAgentTeamGraphDefinition(team) ? team.execution.graph : team.edges;
+  return JSON.stringify(graph(base)) === JSON.stringify(graph(current));
+}
 export function changeOutcome(team: AgentTeamDefinition, edit: Edit) {
   if ("workspacePolicy" in team || edit.from === edit.to)
     throw Error("Invalid transition");
@@ -119,4 +139,56 @@ export function prepareControllerGraph(team: AgentTeamDefinition) {
   return parsed.success && supportsTeamChatDefinition(parsed.data)
     ? { definition: parsed.data, added }
     : null;
+}
+
+export function graphRunHint(team: AgentTeamDefinition, ru: boolean) {
+  const entry = team.roles.find((role) => role.id === team.entryRoleId);
+  if (team.edges.length) {
+    const starts = team.edges.filter((e) => e.fromRoleId === team.entryRoleId);
+    if (!starts.length)
+      return ru
+        ? "Добавьте один выход «После успеха» от оркестратора"
+        : "Add one On success arrow from the coordinator";
+    if (starts.length !== 1 || starts[0]?.trigger !== "success")
+      return ru
+        ? "Оставьте у оркестратора один выход «После успеха»"
+        : "Use one On success arrow from the coordinator";
+    const reached = new Set([team.entryRoleId]);
+    for (const id of reached) {
+      for (const edge of team.edges)
+        if (edge.fromRoleId === id) reached.add(edge.toRoleId);
+    }
+    const missing = team.roles.find((role) => !reached.has(role.id));
+    if (missing)
+      return ru
+        ? "Нет пути к роли «" + missing.name + "»"
+        : "No path to " + missing.name;
+  }
+  if (entry?.delegation.enabled)
+    return ru
+      ? "Отключите ручное делегирование оркестратора"
+      : "Disable manual coordinator delegation";
+  if (team.limits.maxTasks < 2 || team.limits.maxDepth < 1)
+    return ru
+      ? "Нужно минимум две задачи и глубина от 1"
+      : "Allow at least two tasks and depth 1";
+  const unbound = team.roles.find((role) => role.accountBindingId === null);
+  if (unbound)
+    return ru
+      ? "Выберите аккаунт роли «" + unbound.name + "»"
+      : "Select an account for " + unbound.name;
+  if (
+    entry &&
+    team.roles.some(
+      (role) =>
+        permissionModeRank(role.permissionMode) >
+        permissionModeRank(entry.permissionMode),
+    )
+  )
+    return ru
+      ? "Права исполнителей превышают права оркестратора"
+      : "Worker permissions exceed coordinator permissions";
+  return ru
+    ? "Проверьте переходы и делегирование ролей"
+    : "Check transitions and role delegation";
 }

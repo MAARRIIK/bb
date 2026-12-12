@@ -1,3 +1,7 @@
+import {
+  isolatedProfile,
+  modelMenuProviderId,
+} from "@/lib/subscription-profiles";
 import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import type { ProviderAccountRegistryResponse } from "@bb/server-contract";
@@ -8,6 +12,83 @@ import {
 } from "@/lib/model-menu-preference";
 import { sdk } from "@/lib/sdk";
 import { workspaceReasoningLabel } from "@/lib/reasoning-labels";
+
+function useAccountCatalog(
+  scope: ProviderAccountScope,
+  registry: ProviderAccountRegistryResponse,
+  unavailable: boolean,
+  currentConnection: boolean,
+  cacheOnly = false,
+) {
+  const account = registry.entries.find(
+    (entry) => entry.accountRef === registry.defaultAccountRef,
+  );
+  const bindingId = account?.bindingId;
+  const enabled =
+    !unavailable &&
+    registry.policy.host.connected &&
+    registry.policy.host.compatible &&
+    (currentConnection ||
+      (account !== undefined &&
+        account.revokedAt === null &&
+        account.removedAt === null &&
+        !account.requiresSignIn &&
+        bindingId !== undefined));
+  const models = useQuery({
+    queryKey: [
+      "workspace-account-models",
+      scope.environmentId,
+      scope.expectedHostId,
+      scope.providerId,
+      bindingId,
+      currentConnection,
+      currentConnection ? null : account?.accountRef,
+    ],
+    queryFn: async ({ signal }) => {
+      if (!enabled) throw new Error("Account model catalog unavailable");
+      const result = currentConnection
+        ? await sdk.providers.models({
+            hostId: scope.expectedHostId,
+            providerId: scope.providerId,
+            signal,
+          })
+        : bindingId
+          ? await sdk.providers.models({
+              environmentId: scope.environmentId,
+              providerId: scope.providerId,
+              accountBindingId: bindingId,
+              signal,
+            })
+          : null;
+      if (!result || result.modelLoadError)
+        throw new Error("Account model catalog unavailable");
+      return result;
+    },
+    enabled: enabled && !cacheOnly,
+    retry: false,
+    gcTime: 300_000,
+    staleTime: 60_000,
+  });
+  const catalog = enabled || cacheOnly ? (models.data?.models ?? []) : [];
+  const option =
+    scope.providerId === "claude-code"
+      ? catalog[0]?.sessionOptions?.find(
+          (item) => item.id === "claudeLocalProfile",
+        )
+      : undefined;
+  const profiles =
+    option?.type === "select"
+      ? option.values.filter((value) => value.id !== "default")
+      : [];
+  return { models, catalog, profiles, enabled };
+}
+
+export function useKnownClaudeProfiles(
+  scope: ProviderAccountScope,
+  registry: ProviderAccountRegistryResponse,
+) {
+  return useAccountCatalog(scope, registry, false, true, true).profiles;
+}
 
 export function ProviderModelCatalog({
   scope,
@@ -35,62 +116,12 @@ export function ProviderModelCatalog({
   onShowLimitPolicy?: () => void;
 }) {
   const [preferences, setPreferences] = useAtom(modelMenuPreferenceAtom);
-  const account = registry.entries.find(
-    (entry) => entry.accountRef === registry.defaultAccountRef,
+  const { models, catalog, profiles, enabled } = useAccountCatalog(
+    scope,
+    registry,
+    unavailable,
+    currentConnection,
   );
-  const bindingId = account?.bindingId;
-  const enabled =
-    !unavailable &&
-    registry.policy.host.connected &&
-    registry.policy.host.compatible &&
-    (currentConnection ||
-      (account !== undefined &&
-        account.revokedAt === null &&
-        account.removedAt === null &&
-        !account.requiresSignIn &&
-        bindingId !== undefined));
-  const models = useQuery({
-    queryKey: [
-      "workspace-account-models",
-      scope.environmentId,
-      scope.expectedHostId,
-      scope.providerId,
-      bindingId,
-      currentConnection,
-      currentConnection ? null : account?.accountRef,
-    ],
-    queryFn: ({ signal }) => {
-      if (!enabled) throw new Error("Account model catalog unavailable");
-      if (currentConnection)
-        return sdk.providers.models({
-          hostId: scope.expectedHostId,
-          providerId: scope.providerId,
-          signal,
-        });
-      if (!bindingId) throw new Error("Account model catalog unavailable");
-      return sdk.providers.models({
-        environmentId: scope.environmentId,
-        providerId: scope.providerId,
-        accountBindingId: bindingId,
-        signal,
-      });
-    },
-    enabled,
-    retry: false,
-    gcTime: 300_000,
-    staleTime: 60_000,
-  });
-  const catalog = enabled ? (models.data?.models ?? []) : [];
-  const option =
-    scope.providerId === "claude-code"
-      ? catalog[0]?.sessionOptions?.find(
-          (item) => item.id === "claudeLocalProfile",
-        )
-      : undefined;
-  const profiles =
-    option?.type === "select"
-      ? option.values.filter((value) => value.id !== "default")
-      : [];
   if (presentation === "profiles") {
     if (!profiles.length) return null;
     return (
@@ -116,20 +147,17 @@ export function ProviderModelCatalog({
     );
   }
   if (presentation === "overview") {
+    const isolated = isolatedProfile(scope.providerId);
     const accounts = registry.entries.filter(
       (entry) => entry.removedAt === null && entry.revokedAt === null,
     );
     const ready = accounts.filter((entry) => !entry.requiresSignIn).length;
-    const knownCatalog =
-      enabled &&
-      models.isSuccess &&
-      !models.isError &&
-      models.data.modelLoadError === null;
+    const knownCatalog = enabled && models.data !== undefined;
     const visible = catalog.filter(
       (model) =>
         !preferences.some(
           (entry) =>
-            entry.providerId === scope.providerId &&
+            entry.providerId === modelMenuProviderId(scope.providerId) &&
             entry.modelId === model.model &&
             !entry.visible,
         ),
@@ -141,6 +169,8 @@ export function ProviderModelCatalog({
           <strong>
             {profiles.length ? (
               <>CLI · {profiles.length + 1}</>
+            ) : isolated && hasCurrentConnection ? (
+              isolated.name
             ) : hasCurrentConnection ? (
               ru ? (
                 "Текущий CLI"
@@ -154,7 +184,13 @@ export function ProviderModelCatalog({
             )}
           </strong>
           <small>
-            {hasCurrentConnection ? (
+            {isolated && hasCurrentConnection ? (
+              ru ? (
+                "изолированный профиль"
+              ) : (
+                "isolated profile"
+              )
+            ) : hasCurrentConnection ? (
               ru ? (
                 "существующее подключение"
               ) : (
@@ -206,6 +242,13 @@ export function ProviderModelCatalog({
           {ru ? "Обновить список" : "Refresh list"}
         </button>
       </header>
+      {enabled && models.isRefetchError && catalog.length > 0 && (
+        <p role="alert">
+          {ru
+            ? "Не удалось обновить модели. Показан последний список."
+            : "Could not refresh models. Showing the last available list."}
+        </p>
+      )}
       {!enabled ? (
         <p className="workspace-model-note">
           {hasCurrentConnection
@@ -218,7 +261,7 @@ export function ProviderModelCatalog({
         </p>
       ) : models.isPending ? (
         <p role="status">{ru ? "Загрузка моделей…" : "Loading models…"}</p>
-      ) : models.isError || models.data?.modelLoadError ? (
+      ) : models.data?.modelLoadError || (models.isError && !catalog.length) ? (
         <p role="alert">
           {ru
             ? "Не удалось получить список моделей провайдера."
@@ -232,7 +275,7 @@ export function ProviderModelCatalog({
         catalog.map((model) => {
           const preference = preferences.find(
             (entry) =>
-              entry.providerId === scope.providerId &&
+              entry.providerId === modelMenuProviderId(scope.providerId) &&
               entry.modelId === model.model,
           );
           const visible = preference?.visible !== false;
@@ -287,7 +330,7 @@ export function ProviderModelCatalog({
                   )
                 }
               >
-                ★
+                {favorite ? "★" : "☆"}
               </button>
             </div>
           );

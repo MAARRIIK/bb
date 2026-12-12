@@ -180,10 +180,8 @@ it("keeps role removal explicit until the role dialog is saved", async () => {
     await screen.findByRole("button", { name: "Remove role: Worker" }),
   );
   expect(sdk.experimental_agentTeams.save).not.toHaveBeenCalled();
-  expect(
-    screen.getByText("The role will be removed when you save."),
-  ).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByText("Remove role?")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
   await waitFor(() =>
     expect(sdk.experimental_agentTeams.save).toHaveBeenCalledOnce(),
   );
@@ -467,7 +465,18 @@ it("creates a role from the inline executor fields with a single team save", asy
     initialRoleId: "new-role",
     createRoleId: "new-role",
   });
-  fireEvent.change(await screen.findByLabelText("Role name: New worker"), {
+  const newName = await screen.findByLabelText("Role name: New worker");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Remove role/ })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Save" }).hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.blur(newName);
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.change(newName, { target: { value: "A" } });
+  fireEvent.change(newName, { target: { value: "" } });
+  expect(screen.getByRole("alert").textContent).toContain("New role");
+  fireEvent.change(newName, {
     target: { value: "Reviewer" },
   });
   await selectRouting(
@@ -554,7 +563,7 @@ it("rejects changing two bound roles to different known machines", async () => {
     "Workspace for verification",
     "Other machine · Other checkout",
   );
-  await selectRouting("Account binding", "Captured binding · account-2");
+  await selectRouting("Account binding", "Current CLI");
   await selectRouting("Role model", "Replacement");
   await selectRouting("Role reasoning", "High");
   await selectRouting("Role permissions", "Accept Edits");
@@ -565,7 +574,10 @@ it("rejects changing two bound roles to different known machines", async () => {
   expect(sdk.experimental_agentTeams.save).not.toHaveBeenCalled();
   expect(
     screen.getByRole("button", { name: "Account binding" }).textContent,
-  ).toContain("account-2");
+  ).toContain("Current CLI");
+  expect(sdk.providers.models).toHaveBeenCalledWith(
+    expect.objectContaining({ accountBindingId: "account-2" }),
+  );
 });
 
 it("adds a worker only after explicit routing, delegation and request limits", async () => {
@@ -860,9 +872,7 @@ it("edits a controller graph through labeled controls and saves the exact revisi
   expect(screen.getByLabelText("Node role: control").textContent).toContain(
     "Lead",
   );
-  expect(
-    screen.getByText(/accepted requests keep their graph/),
-  ).toBeTruthy();
+  expect(screen.getByText(/accepted requests keep their graph/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(sdk.experimental_agentTeams.save).toHaveBeenCalledOnce(),

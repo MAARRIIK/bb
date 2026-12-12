@@ -151,6 +151,7 @@ const automationOnceTriggerSchema = z
 export const automationTriggerSchema = z.discriminatedUnion("triggerType", [
   automationScheduleTriggerSchema,
   automationOnceTriggerSchema,
+  z.object({ triggerType: z.literal("manual") }).strict(),
 ]);
 export type AutomationTrigger = z.infer<typeof automationTriggerSchema>;
 
@@ -467,6 +468,7 @@ export const updateAutomationInputSchema = z
   .object({
     projectId: z.string().min(1),
     automationId: z.string().min(1),
+    expectedUpdatedAt: z.number().int().nonnegative().optional(),
     name: z.string().min(1).max(AUTOMATION_NAME_MAX_LENGTH).optional(),
     trigger: automationTriggerSchema.optional(),
     execution: automationExecutionRequestSchema.optional(),

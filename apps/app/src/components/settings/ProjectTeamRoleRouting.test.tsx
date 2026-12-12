@@ -27,7 +27,12 @@ vi.mock("@/lib/sdk", () => ({
   sdk: {
     hosts: { list: vi.fn() },
     environments: { list: vi.fn(), get: vi.fn() },
-    providers: { list: vi.fn(), accountBindings: vi.fn(), models: vi.fn() },
+    providers: {
+      experimental_accountRegistry: { list: vi.fn() },
+      list: vi.fn(),
+      accountBindings: vi.fn(),
+      models: vi.fn(),
+    },
   },
 }));
 vi.mock("@/lib/ws", () => ({
@@ -214,10 +219,69 @@ it("loads only after explicit workspace selection and never infers an account", 
       .mock.calls.every(([args]) => args?.accountBindingId === undefined),
   ).toBe(true);
 });
+function mockRegistry() {
+  vi.mocked(
+    sdk.providers.experimental_accountRegistry.list,
+  ).mockResolvedValueOnce({
+    hostId: "host",
+    providerId: "codex",
+    defaultAccountRef: null,
+    capabilities: {
+      accountBinding: true,
+      isolatedProfiles: true,
+      registryMetadata: true,
+      logout: false,
+    },
+    policy: {
+      requiredHostDaemonProtocolVersion: 293,
+      host: { connected: true, compatible: true, platform: "darwin" },
+      signIn: {
+        providerSupported: true,
+        platformSupported: true,
+        publicStartEnabled: false,
+        startBlocker: "public_start_disabled",
+      },
+      profileUsage: { supported: false, scope: "machine_provider_only" },
+      logout: { supported: false },
+    },
+    entries: ["account-b", "account-a"].map((id, i) => ({
+      ...binding(id),
+      accountRef: id,
+      displayName: i === 0 ? "Work" : "Personal",
+      removedAt: null,
+      isDefault: false,
+    })),
+  });
+}
+it("shows the saved name without selecting a bound workspace or requesting models", async () => {
+  mockRegistry();
+  show("account-b", true);
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Account binding" }).textContent,
+    ).toBe("Work"),
+  );
+  expect(sdk.providers.accountBindings).not.toHaveBeenCalled();
+  expect(sdk.providers.models).not.toHaveBeenCalled();
+});
+it("shows registry names but requests the catalog with the exact binding", async () => {
+  mockRegistry();
+  show();
+  await workspace();
+  await pick("Account binding", "Work");
+  await waitFor(() =>
+    expect(sdk.providers.models).toHaveBeenCalledWith(
+      expect.objectContaining({ accountBindingId: "account-b" }),
+    ),
+  );
+  expect(
+    screen.getByRole("button", { name: "Account binding" }).textContent,
+  ).toBe("Work");
+});
 it("uses exact account-bound scope and a compatible metadata record", async () => {
   const { onApply } = show();
   await workspace();
-  await pick("Account binding", "Captured binding · account-a");
+  await pick("Account binding", "Current CLI · 1");
   await options();
   fireEvent.click(screen.getByRole("button", { name: "Apply to draft" }));
   await waitFor(() => expect(onApply).toHaveBeenCalledWith(change()));
@@ -247,13 +311,13 @@ it("never shows a stale account catalog after switching accounts", async () => {
   );
   show();
   await workspace();
-  await pick("Account binding", "Captured binding · account-a");
+  await pick("Account binding", "Current CLI · 1");
   await waitFor(() =>
     expect(sdk.providers.models).toHaveBeenCalledWith(
       expect.objectContaining({ accountBindingId: "account-a" }),
     ),
   );
-  await pick("Account binding", "Captured binding · account-b");
+  await pick("Account binding", "Current CLI · 2");
   await act(async () => {
     resolveA(catalog("Account A model", "model-a"));
     await a;
@@ -296,7 +360,7 @@ it("preserves an unlisted stored binding until the user explicitly removes it", 
   );
   expect(
     screen.getByRole("button", { name: "Account binding" }).textContent,
-  ).toContain("older-than-200");
+  ).toContain("Unavailable account");
   expect(sdk.providers.models).not.toHaveBeenCalled();
   expect(
     screen
@@ -352,7 +416,7 @@ it("rechecks revocation before applying and preserves the chosen binding", async
   expect(onApply).not.toHaveBeenCalled();
   expect(
     screen.getByRole("button", { name: "Account binding" }).textContent,
-  ).toContain("account-a");
+  ).toContain("Unavailable account");
 });
 it("does not fall back when a bound catalog fails", async () => {
   vi.mocked(sdk.providers.models).mockRejectedValue(
@@ -542,7 +606,7 @@ it("requires explicit routing and an explicit account decision for a new worker"
     screen.getByRole("button", { name: "Account binding" }).textContent,
   ).toContain("Choose");
   expect(sdk.providers.models).not.toHaveBeenCalled();
-  await pick("Account binding", "Captured binding · account-a");
+  await pick("Account binding", "Current CLI · 1");
   await options();
   fireEvent.click(screen.getByRole("button", { name: "Apply to draft" }));
   await waitFor(() =>
@@ -563,4 +627,40 @@ it("requires explicit checkout selection for a bound account", async () => {
   const { queryClient } = show("binding", true);
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   expect(sdk.providers.accountBindings).not.toHaveBeenCalled();
+});
+
+it("explains unsupported graph bindings and hides obsolete choices on an online provider", async () => {
+  vi.mocked(sdk.providers.list).mockResolvedValue([
+    {
+      ...provider,
+      maintenance: {
+        ...provider.maintenance,
+        experimental_currentAccount: false,
+      },
+    },
+  ]);
+  show(null, true);
+  expect(
+    await screen.findByText(/cannot confirm accounts for graph execution/),
+  ).toBeTruthy();
+  const button = screen.getByRole("button", { name: "Account binding" });
+  await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+  fireEvent.keyDown(button, { key: "Enter" });
+  expect(
+    await screen.findByRole("menuitem", { name: /No account binding/ }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("menuitem", { name: /Current CLI/ })).toBeNull();
+});
+it("retries the same bound catalog without clearing the selected account", async () => {
+  vi.mocked(sdk.providers.models).mockRejectedValueOnce(new Error("offline"));
+  const { onApply } = show("account-b");
+  await workspace();
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  await options();
+  expect(
+    vi
+      .mocked(sdk.providers.models)
+      .mock.calls.every(([args]) => args?.accountBindingId === "account-b"),
+  ).toBe(true);
+  expect(onApply).not.toHaveBeenCalled();
 });

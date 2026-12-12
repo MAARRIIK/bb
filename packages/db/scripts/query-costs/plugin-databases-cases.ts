@@ -222,6 +222,7 @@ const AUTOMATIONS_CASES: readonly QueryCostCase<AutomationsSeed>[] = [
       updateAutomation(db.$client, {
         projectId: seed.projectId,
         automationId: seed.automationId,
+        expectedUpdatedAt: seed.automationUpdatedAt,
         patch: { name: "Renamed automation" },
       }),
   },

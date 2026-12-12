@@ -1,3 +1,4 @@
+import { isolatedProfile } from "@/lib/subscription-profiles";
 import { Link } from "react-router-dom";
 import { Icon } from "@bb/shared-ui/icon";
 import { WorkspaceProviderIcon } from "@/views/WorkspaceProviderIcon";
@@ -26,6 +27,7 @@ export function WorkspaceProviderTabs({
   const renderIcon = (provider: ProviderPickerOption) => {
     const NativeIcon = provider.icon;
     return NativeIcon &&
+      !isolatedProfile(provider.value) &&
       ![
         "acp-antigravity-acp",
         "acp-qwen-code",
@@ -33,6 +35,9 @@ export function WorkspaceProviderTabs({
         "openrouter",
         "claude-code",
         "deepseek-web",
+        "claude-web",
+        "qwen-web",
+        "kimi-web",
       ].includes(provider.value) ? (
       <NativeIcon className="size-6" />
     ) : (

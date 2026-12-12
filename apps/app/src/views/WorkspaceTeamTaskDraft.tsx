@@ -1,3 +1,4 @@
+import { OptionPicker } from "@/components/pickers/OptionPicker";
 import { useRef, useState } from "react";
 import {
   useConfigureProjectAgentTeam,
@@ -19,6 +20,8 @@ import { useSetRootComposeProjectId } from "@/lib/root-compose-selection";
 import { getRootComposeRoutePath } from "@/lib/route-paths";
 
 type TaskProps = {
+  retryDraft?: { title: string; roleId: string } | undefined;
+  mode?: "task" | "message";
   team: AgentTeamDefinition;
   ru: boolean;
   onClose: () => void;
@@ -120,23 +123,43 @@ function BoundTeamTask(props: TaskProps) {
   return <TaskDraftForm {...props} ready={ready} destination={destination()} />;
 }
 function TaskDraftForm({
+  mode = "task",
+  retryDraft,
   team,
   ru,
   onClose,
   ready,
   destination,
 }: TaskProps & { ready: boolean; destination: React.ReactNode }) {
+  const message = mode === "message";
+  const heading = message
+    ? ru
+      ? "Сообщение роли"
+      : "Message a role"
+    : ru
+      ? "Новая задача"
+      : "New task";
+  const recipient = message
+    ? ru
+      ? "Кому"
+      : "To"
+    : ru
+      ? "Исполнитель"
+      : "Assignee";
   const bound = destination !== null;
   const navigate = useNavigate();
   const selectProject = useSetRootComposeProjectId();
   const draft = usePromptDraftController({ kind: "new-thread" });
   const snapshot = usePromptDraftSnapshot(draft);
   const hasDraft = !isPromptDraftEmpty(snapshot);
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(retryDraft?.title ?? "");
   const [details, setDetails] = useState("");
-  const [roleId, setRoleId] = useState(team.entryRoleId);
+  const [roleId, setRoleId] = useState(retryDraft?.roleId ?? team.entryRoleId);
   const [merge, setMerge] = useState(false);
   const submitted = useRef(false);
+  const role = team.roles.find((item) => item.id === roleId);
+  const subject = message ? details.trim() : title.trim();
+  const canOpen = ready && !!role && !!subject && (!hasDraft || merge);
   return (
     <PersistentResponsiveDrawerShell
       desktopCentered
@@ -144,31 +167,29 @@ function TaskDraftForm({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      srLabel={ru ? "Новая задача" : "New task"}
+      srLabel={heading}
       contentClassName="mx-auto workspace-account-dialog-shell"
     >
       <form
-        className="workspace-account-dialog workspace-team-link-dialog"
+        className="workspace-account-dialog workspace-team-link-dialog workspace-team-draft"
         onSubmit={(event) => {
           event.preventDefault();
           if (
-            !ready ||
+            !canOpen ||
+            !role ||
             submitted.current ||
-            !title.trim() ||
             (!isPromptDraftEmpty(draft.getCurrent()) && !merge)
           )
             return;
           submitted.current = true;
-          const role = team.roles.find((item) => item.id === roleId);
-          const text =
-            (ru ? "Команда: " : "Team: ") +
-            team.name +
-            "\n" +
-            (ru ? "Исполнитель: " : "Assignee: ") +
-            (role?.name ?? roleId) +
-            "\n\n" +
-            title.trim() +
-            (details.trim() ? "\n\n" + details.trim() : "");
+          const teamLabel = ru ? "Команда" : "Team";
+          const text = [
+            subject,
+            `${teamLabel}: ${team.name}\n${recipient}: ${role.name}`,
+            !message && details.trim(),
+          ]
+            .filter(Boolean)
+            .join("\n\n");
           draft.restoreUnsent({ ...emptyPromptDraftState(), text });
           onClose();
           selectProject(team.projectId);
@@ -185,32 +206,52 @@ function TaskDraftForm({
         >
           <Icon name="X" className="size-4" />
         </button>
-        <h2>{ru ? "Новая задача" : "New task"}</h2>
-        <label>
-          {ru ? "Название задачи" : "Task title"}
-          <input
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            required
-            maxLength={200}
-          />
-        </label>
-        <label>
-          {ru ? "Исполнитель" : "Assignee"}
-          <select
+        <h2>{heading}</h2>
+        {retryDraft && (
+          <p>
+            {ru
+              ? "Из прошлой задачи перенесены только название и роль. Добавьте детали перед отправкой."
+              : "Only the previous title and role were copied. Add details before sending."}
+          </p>
+        )}
+        {!message ? (
+          <label>
+            {ru ? "Название задачи" : "Task title"}
+            <input
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              required
+              maxLength={retryDraft ? 400 : 200}
+            />
+          </label>
+        ) : null}
+        <div className="team-role-routing-field">
+          <span>{recipient}</span>
+          <OptionPicker
+            label={recipient}
             value={roleId}
-            onChange={(event) => setRoleId(event.target.value)}
-          >
-            {team.roles.map((role) => (
-              <option key={role.id} value={role.id}>
-                {role.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={setRoleId}
+            options={team.roles.map((item) => ({
+              value: item.id,
+              label: item.name,
+            }))}
+            displayOverride={
+              role
+                ? undefined
+                : { label: ru ? "Роль недоступна" : "Role unavailable" }
+            }
+          />
+        </div>
         <label>
-          {ru ? "Описание" : "Description"}
+          {message
+            ? ru
+              ? "Сообщение"
+              : "Message"
+            : ru
+              ? "Описание"
+              : "Description"}
           <textarea
+            required={message}
             rows={4}
             maxLength={16000}
             value={details}
@@ -219,13 +260,17 @@ function TaskDraftForm({
         </label>
         {destination}
         <p>
-          {bound
+          {message && bound
             ? ru
-              ? "Перед отправкой проверьте команду в черновике. Первой задачу получит входная роль. Дальнейшую передачу определяют настройки команды."
-              : "Check the team in the draft before sending. The entry role receives the task first. Team settings determine subsequent handoffs."
-            : ru
-              ? "Этот граф пока нельзя запустить. В черновик скопируется только текст. Перед отправкой проверьте получателя."
-              : "This graph cannot run yet. Only text will be copied to the draft. Check the recipient before sending."}
+              ? "Первым сообщение получит оркестратор. Адресат указан в тексте."
+              : "The recipient is named in the text. After sending, the team’s entry role receives the message first."
+            : bound
+              ? ru
+                ? "Проверьте команду в черновике. Задачу первым получит оркестратор."
+                : "Check the team in the draft before sending. The entry role receives the task first. Team settings determine subsequent handoffs."
+              : ru
+                ? "Этот граф пока нельзя запустить. В черновик скопируется только текст. Перед отправкой проверьте получателя."
+                : "This graph cannot run yet. Only text will be copied to the draft. Check the recipient before sending."}
         </p>
         {hasDraft ? (
           <label className="workspace-task-merge">
@@ -246,7 +291,7 @@ function TaskDraftForm({
           <button
             type="submit"
             className="workspace-primary"
-            disabled={!ready || !title.trim() || (hasDraft && !merge)}
+            disabled={!canOpen}
           >
             {ru ? "Открыть черновик" : "Open draft"}
           </button>

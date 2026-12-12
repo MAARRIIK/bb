@@ -62,7 +62,7 @@ export interface AutomationRow {
   targetThreadId: string | null;
   name: string;
   enabled: boolean;
-  triggerType: "schedule" | "once";
+  triggerType: AutomationTrigger["triggerType"];
   triggerConfig: string;
   runMode: AutomationRunMode;
   execution: string;
@@ -308,16 +308,22 @@ export function getAutomationTeamDispatch(
 export function saveAutomationTeamDispatch(
   db: Db,
   runId: string,
+  claimedUpdatedAt: number,
   payload: string,
 ) {
   db.transaction(() => {
     const row = db
       .prepare(
-        "SELECT a.enabled, r.trigger FROM automation_runs r JOIN automations a ON a.id=r.automation_id WHERE r.id = ?",
+        `SELECT 1 FROM automation_runs r JOIN automations a ON a.id = r.automation_id
+         WHERE r.id = ? AND r.status = 'running'
+           AND (r.trigger = 'manual' OR (
+             a.updated_at = ? AND (a.enabled = 1 OR (
+               a.trigger_type = 'once' AND a.next_run_at IS NULL AND a.last_run_at = r.started_at
+             ))
+           ))`,
       )
-      .get(runId) as { enabled: number; trigger: string } | undefined;
-    if (!row || (row.trigger === "schedule" && row.enabled !== 1))
-      throw new Error("Automation disabled before dispatch");
+      .get(runId, claimedUpdatedAt);
+    if (!row) throw new Error("Automation disabled or changed before dispatch");
     db.prepare(
       "INSERT INTO automation_team_dispatches (run_id,payload) VALUES (?,?) ON CONFLICT(run_id) DO NOTHING",
     ).run(runId, payload);
@@ -483,14 +489,14 @@ export function createAutomation(
         ? (input.execution.targetThreadId ?? null)
         : null,
     name: input.name,
-    enabled: boolToInt(input.enabled),
+    enabled: boolToInt(input.trigger.triggerType !== "manual" && input.enabled),
     triggerType: input.trigger.triggerType,
     triggerConfig: serializeTrigger(input.trigger),
     runMode: input.runMode,
     execution: serializeExecution(input.execution),
     origin: input.origin,
     createdByThreadId: input.createdByThreadId,
-    nextRunAt: input.nextRunAt,
+    nextRunAt: input.trigger.triggerType === "manual" ? null : input.nextRunAt,
     now,
   });
   const created = getAutomation(db, id);
@@ -566,29 +572,32 @@ export function updateAutomation(
   args: {
     projectId: string;
     automationId: string;
+    expectedUpdatedAt: number;
     patch: UpdateAutomationInput;
   },
 ): AutomationRow | null {
   const existing = getAutomationForProject(db, args);
   if (!existing) return null;
   const next = resolveAutomationUpdate(existing, args.patch);
-  const now = Date.now();
+  const now = Math.max(Date.now(), existing.updatedAt + 1);
   const updated: AutomationRow = {
     ...existing,
     name: next.name,
+    enabled: next.trigger.triggerType === "manual" ? false : existing.enabled,
     triggerType: next.trigger.triggerType,
     triggerConfig: serializeTrigger(next.trigger),
     runMode: next.execution.mode,
     execution: serializeExecution(next.execution),
     targetThreadId: next.targetThreadId,
-    nextRunAt: next.nextRunAt,
+    nextRunAt: next.trigger.triggerType === "manual" ? null : next.nextRunAt,
     updatedAt: now,
   };
   toAutomationResponse(updated);
-  statement(
+  const result = statement(
     db,
     `UPDATE automations SET
        name = @name,
+       enabled = @enabled,
        trigger_type = @triggerType,
        trigger_config = @triggerConfig,
        run_mode = @runMode,
@@ -596,11 +605,13 @@ export function updateAutomation(
        target_thread_id = @targetThreadId,
        next_run_at = @nextRunAt,
        updated_at = @now
-     WHERE id = @automationId AND project_id = @projectId`,
+     WHERE id = @automationId AND project_id = @projectId AND updated_at = @expectedUpdatedAt`,
   ).run({
+    expectedUpdatedAt: args.expectedUpdatedAt,
     automationId: updated.id,
     projectId: updated.projectId,
     name: updated.name,
+    enabled: boolToInt(updated.enabled),
     triggerType: updated.triggerType,
     triggerConfig: updated.triggerConfig,
     runMode: updated.runMode,
@@ -609,6 +620,8 @@ export function updateAutomation(
     nextRunAt: updated.nextRunAt,
     now: updated.updatedAt,
   });
+  if (result.changes !== 1)
+    throw new Error("Automation changed. Reload it before saving again.");
   return updated;
 }
 
@@ -633,7 +646,7 @@ export function setAutomationEnabled(
          WHEN @resetConsecutiveFailures = 1 THEN 0
          ELSE consecutive_failures
        END,
-       updated_at = @now
+       updated_at = MAX(updated_at + 1, @now)
      WHERE id = @automationId AND project_id = @projectId`,
   ).run({
     automationId: args.automationId,
@@ -729,6 +742,7 @@ export function claimAutomationScheduledRun(
   args: {
     automationId: string;
     expectedNextRunAt: number;
+    expectedUpdatedAt?: number;
     newNextRunAt: number | null;
     now: number;
     skipReason?: string | null;
@@ -739,6 +753,8 @@ export function claimAutomationScheduledRun(
     if (
       !row ||
       !row.enabled ||
+      (args.expectedUpdatedAt !== undefined &&
+        args.expectedUpdatedAt !== row.updatedAt) ||
       (row.triggerType !== "schedule" && row.triggerType !== "once") ||
       row.nextRunAt !== args.expectedNextRunAt
     ) {
@@ -761,7 +777,7 @@ export function claimAutomationScheduledRun(
            END,
            last_run_status = @lastRunStatus,
            last_error = CASE WHEN @skip = 1 THEN NULL ELSE last_error END,
-           updated_at = @now
+           updated_at = MAX(updated_at + 1, @now)
          WHERE id = @automationId AND next_run_at = @expectedNextRunAt
          RETURNING
            ${AUTOMATION_COLUMNS}`,
@@ -831,7 +847,7 @@ function recordAutomationFailure(
        consecutive_failures = @consecutiveFailures,
        last_run_status = 'failed',
        last_error = @lastError,
-       updated_at = @now
+       updated_at = MAX(updated_at + 1, @now)
      WHERE id = @automationId`,
   ).run({
     automationId: args.automationId,
@@ -911,7 +927,7 @@ export function closeAutomationRun(
              ELSE last_run_thread_id
            END,
            last_error = NULL,
-           updated_at = @now
+           updated_at = MAX(updated_at + 1, @now)
          WHERE id = @automationId`,
       ).run({
         automationId: existing.automationId,
@@ -968,6 +984,12 @@ export function createManualRun(
       idempotencyKey: args.idempotencyKey ?? null,
       now: args.now,
     });
+    statement(
+      db,
+      `UPDATE automations SET last_run_status = 'running',
+         updated_at = MAX(updated_at + 1, @now)
+       WHERE id = @automationId`,
+    ).run({ automationId: args.automationId, now: args.now });
     const run = getAutomationRun(db, runId);
     if (!run) throw new Error("failed to create manual run");
     return { run, deduped: false };
@@ -1068,7 +1090,7 @@ export function disableAutomationsForTargetThread(
          enabled = 0,
          next_run_at = NULL,
          last_error = @error,
-         updated_at = @now
+         updated_at = MAX(updated_at + 1, @now)
        WHERE target_thread_id = @threadId AND enabled = 1
        RETURNING
          ${AUTOMATION_COLUMNS}`,

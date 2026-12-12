@@ -340,3 +340,18 @@ it.each(["success", "failure"] as const)(
     expect(next.revision).toBe(linked.revision + 1);
   },
 );
+
+it("round-trips the specialty without changing worker instructions or privileges", () => {
+  const base = team();
+  const draft = createProjectTeamDraft(base);
+  draft.roles.worker!.specialty = "tester";
+  const next = buildProjectTeamDefinition(base, draft);
+  expect(next.roles[1]).toEqual({ ...base.roles[1], specialty: "tester" });
+  expect(createProjectTeamDraft(next).roles.worker!.specialty).toBe("tester");
+  expect(
+    agentTeamDefinitionSchema.safeParse({
+      ...base,
+      roles: [{ ...base.roles[0], specialty: "tester" }, base.roles[1]],
+    }).success,
+  ).toBe(false);
+});

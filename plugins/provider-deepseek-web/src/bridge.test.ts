@@ -42,6 +42,7 @@ afterEach(() => harness.restore());
 async function start(
   sessionOptions?: Record<string, string | boolean>,
   envVars?: Record<string, string>,
+  tools = dynamicTools,
 ) {
   const selectedOptions = {
     ...options,
@@ -55,7 +56,7 @@ async function start(
     cwd: "/workspace",
     instructionMode: "append",
     options: selectedOptions,
-    dynamicTools,
+    dynamicTools: tools,
   });
   const response = await harness.waitForResponse(requestId);
   expect(response.error).toBeUndefined();
@@ -150,7 +151,9 @@ describe("DeepSeek website bridge", () => {
         },
       ],
     });
+    expect(first.params.arguments.offerConnection).toBe(true);
     const continuation = calls()[2]!;
+    expect(continuation.params.arguments.offerConnection).toBe(false);
     expect(continuation.params.tool).toBe(EXCHANGE_TOOL);
     expect(continuation.params.arguments.turnKey).toBe(
       first.params.arguments.turnKey,
@@ -260,6 +263,13 @@ describe("DeepSeek website bridge", () => {
       calls().filter((call) => call.params.tool === EXECUTE_TOOL),
     ).toHaveLength(1);
     expectBoundary("failed", /Repeated action id/);
+  });
+
+  it("ends a cancelled connection without failing or retrying the prompt", async()=>{
+    await start();
+    answer(calls()[0]!.id,{status:"blocked",reason:"Cancelled",diagnostic:{code:"cancelled",sendOutcome:"not_sent",automaticRetry:false}});
+    expectBoundary("interrupted");
+    expect(calls()).toHaveLength(1);
   });
 
   it("ignores late website replies after interruption and fails blocked requests without resubmission", async () => {
@@ -398,6 +408,15 @@ describe("DeepSeek website bridge", () => {
 });
 
 describe("DeepSeek text-only exchange", () => {
+  it("uses only text when the website does not support execution", async () => {
+    await start(
+      { "workspace-actions": true },
+      undefined,
+      dynamicTools.filter((t) => t.name === EXCHANGE_TOOL),
+    );
+    expect(calls()[0]?.params.arguments.replyMode).toBe("text");
+    expect(calls()[0]?.params.arguments.text).toBe("Inspect the workspace.");
+  });
   it("advertises an explicit workspace-actions switch without changing legacy defaults", async () => {
     const id = randomUUID();
     harness.sendRequest(id, "model/list", { envVars: {} });
@@ -417,14 +436,11 @@ describe("DeepSeek text-only exchange", () => {
       ],
     });
   });
-  it("keeps required instructions and sends a compact text protocol without workspace action examples", async () => {
+  it("sends the exact text without a protocol or BB instructions", async () => {
     await start({ "workspace-actions": false });
     const first = calls()[0]!;
     expect(first.params.arguments).toMatchObject({ replyMode: "text" });
-    expect(first.params.arguments.text).toContain("Follow project rules.");
-    expect(first.params.arguments.text).toContain("Inspect the workspace.");
-    expect(first.params.arguments.text).not.toContain('"kind":"actions"');
-    expect(first.params.arguments.text).not.toContain("shell command");
+    expect(first.params.arguments.text).toBe("Inspect the workspace.");
     const finalText = '{"check":"quoted JSON","value":"a \\"quoted\\" string"}';
     answer(first.id, {
       status: "reply",

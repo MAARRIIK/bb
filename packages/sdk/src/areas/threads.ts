@@ -899,6 +899,7 @@ function sendJson(args: ThreadSendArgs): SendMessageRequest {
     originPluginId: args.originPluginId,
     serviceTier: args.serviceTier,
     pluginSubmission: args.pluginSubmission,
+    ...(args.modelSelection ? { modelSelection: args.modelSelection } : {}),
     executionInputSources: args.executionInputSources,
     // Present ⇒ the message joins the queue waiting for the clock instead
     // of attempting now; the response reports `delivery: "queued"`.

@@ -1,4 +1,8 @@
 import {
+  isolatedProfile,
+  modelMenuProviderId,
+} from "@/lib/subscription-profiles";
+import {
   useEffect,
   useImperativeHandle,
   useState,
@@ -6,7 +10,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { webProviderCatalog } from "@bb/domain";
+import { webProviderCatalog, type QuotaSnapshot } from "@bb/domain";
 import { createPortal } from "react-dom";
 import { PersistentResponsiveDrawerShell } from "@bb/shared-ui/responsive-overlay";
 import {
@@ -24,6 +28,7 @@ import { useHosts } from "@/hooks/queries/host-queries";
 import { useSystemProviders } from "@/hooks/queries/system-queries";
 import {
   providerAccountRegistryQueryKey,
+  useWorkspaceQuota,
   useProviderAccountRegistry,
   type ProviderAccountScope,
 } from "@/hooks/queries/provider-account-queries";
@@ -31,11 +36,16 @@ import { useResolvedInterfaceLanguage } from "@/lib/interface-language";
 import { useProviderSignInRecovery } from "@/hooks/useProviderSignInRecovery";
 import { sdk } from "@/lib/sdk";
 import {
-  IsolatedAntigravity,
+  claudeProfileCommand,
+  IsolatedSubscription,
+  ProjectAccess,
   LocalProviderLogin,
   subscriptionFor,
 } from "./LocalProviderLogin";
-import { ProviderModelCatalog } from "./ProviderModelCatalog";
+import {
+  ProviderModelCatalog,
+  useKnownClaudeProfiles,
+} from "./ProviderModelCatalog";
 import {
   QuotaPeriodReading,
   selectCurrentCliQuota,
@@ -447,6 +457,8 @@ export function ProviderAccountsSettings({
         ) : null}
         {scope ? (
           <AccountWorkspace
+            availableProviderIds={providers.data?.map((item) => item.id)}
+            onSelectProfile={setProviderId}
             signInHint={
               providers.data?.find((item) => item.id === providerId)?.strings
                 ?.signInHint
@@ -469,6 +481,8 @@ export function ProviderAccountsSettings({
 }
 
 export function AccountWorkspace({
+  availableProviderIds,
+  onSelectProfile,
   signInHint,
   scope,
   providerLabel,
@@ -483,6 +497,8 @@ export function AccountWorkspace({
   connectRequested?: boolean;
   onConnectHandled?: () => void;
   scope: ProviderAccountScope;
+  availableProviderIds?: readonly string[];
+  onSelectProfile?: (id: string) => void;
   signInHint?: string;
   providerLabel?: string;
   disabled: boolean;
@@ -497,10 +513,8 @@ export function AccountWorkspace({
   const [currentSettingsOpen, setCurrentSettingsOpen] = useState(false);
   const [limitPolicyOpen, setLimitPolicyOpen] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
-  const isolated =
-    /^acp-agy-isolated-([a-z][a-z0-9-]{0,30})$/.exec(scope.providerId)?.[1] ??
-    null;
-  const subscription = subscriptionFor(scope.providerId);
+  const isolated = isolatedProfile(scope.providerId)?.name ?? null;
+  const subscription = subscriptionFor(modelMenuProviderId(scope.providerId));
   const [showInstructions, setShowInstructions] = useState(false);
   const command = signInHint?.match(
     /^Run `([^`]+)` on the machine to sign in\.$/u,
@@ -518,13 +532,14 @@ export function AccountWorkspace({
     registry.data.entries.length === 0 &&
     !webProviderCatalog.some((entry) => entry.id === scope.providerId);
   const connectionLabel =
-    scope.providerId === "openrouter"
+    isolated ??
+    (scope.providerId === "openrouter"
       ? ru
         ? "Подключение API"
         : "API connection"
       : ru
         ? "Текущий CLI"
-        : "Current CLI";
+        : "Current CLI");
   const currentConnection = useQuery({
     queryKey: ["workspace-current-cli", scope.expectedHostId, scope.providerId],
     queryFn: ({ signal }) =>
@@ -553,13 +568,15 @@ export function AccountWorkspace({
     hasCurrentConnection &&
     !contextUnavailable &&
     currentState?.status === "ready";
-  const currentQuotaInventory = useQuery({
-    queryKey: ["workspace-quota-inventory"],
-    queryFn: () => sdk.experimental_quota.inventory(),
-    enabled: currentReady && !disabled,
-    retry: false,
-    refetchInterval: 60_000,
-  });
+  const trackQuota =
+    currentReady ||
+    (workspace &&
+      registry.isSuccess &&
+      registry.data.entries.length > 0 &&
+      !contextUnavailable &&
+      registry.data.policy.host.connected &&
+      registry.data.policy.host.compatible);
+  const currentQuotaInventory = useWorkspaceQuota(trackQuota && !disabled);
   const currentQuota = currentReady
     ? selectCurrentCliQuota(
         currentQuotaInventory.data?.snapshots ?? [],
@@ -569,14 +586,44 @@ export function AccountWorkspace({
     : undefined;
   const [quotaNow, setQuotaNow] = useState(Date.now);
   useEffect(() => {
-    if (!hasCurrentConnection) return;
+    if (!trackQuota) return;
     const timer = window.setInterval(() => setQuotaNow(Date.now()), 5000);
     return () => window.clearInterval(timer);
-  }, [hasCurrentConnection]);
+  }, [trackQuota]);
+  function profileQuota(
+    entry: ProviderAccountRegistryResponse["entries"][number],
+  ) {
+    const inventory = currentQuotaInventory.data;
+    if (
+      !trackQuota ||
+      disabled ||
+      !currentQuotaInventory.isSuccess ||
+      inventory?.availability !== "ready" ||
+      entry.revokedAt !== null ||
+      entry.removedAt !== null ||
+      entry.requiresSignIn
+    )
+      return;
+    const links = inventory.profileLinks?.filter(
+      (link) =>
+        link.accountRef === entry.accountRef &&
+        link.revision === entry.revision,
+    );
+    if (links?.length !== 1) return;
+    const matches = inventory.snapshots.filter(
+      (s) =>
+        s.snapshotId === links[0]?.snapshotId &&
+        s.target.machineId === entry.hostId &&
+        s.target.providerId === entry.providerId &&
+        s.target.accountKey !== null,
+    );
+    return matches.length === 1 ? matches[0] : undefined;
+  }
   const currentQuotaAvailable =
     currentQuotaInventory.isSuccess &&
     currentQuotaInventory.data?.availability === "ready" &&
     currentQuota?.status === "observed" &&
+    currentQuota.refreshError === null &&
     currentReady;
   const profiles = useQuery({
     queryKey: [
@@ -642,6 +689,29 @@ export function AccountWorkspace({
     (registry.isFetching || registry.isPaused);
   const busy = disabled || action.isPending || contextUnavailable || refreshing;
   const change = (operation: () => Promise<void>) => action.mutate(operation);
+  const claude = scope.providerId === "claude-code";
+  const family =
+    subscription === "kimi-code"
+      ? "kimi"
+      : subscription === "qwen-code"
+        ? "qwen"
+        : "agy";
+  const localProfile =
+    workspace &&
+    !registry.data?.capabilities.isolatedProfiles &&
+    (claude || !!subscription);
+  const localDisabled =
+    disabled ||
+    contextUnavailable ||
+    !registry.data?.policy.host.connected ||
+    !registry.data.policy.host.compatible ||
+    (claude
+      ? registry.data.policy.host.platform === "win32"
+      : registry.data.policy.host.platform !== "darwin");
+  const closeConnect = () => {
+    setConnectOpen(false);
+    onConnectHandled?.();
+  };
   const canCreate =
     !busy &&
     registry.data?.capabilities.isolatedProfiles === true &&
@@ -835,31 +905,31 @@ export function AccountWorkspace({
             <header className="workspace-box-head">
               <h2 className="text-base">{ru ? "Аккаунты" : "Accounts"}</h2>
               <span>{providerLabel ?? scope.providerId}</span>
-              {!data.capabilities.isolatedProfiles ? (
-                <button
-                  type="button"
-                  className="workspace-outline"
-                  aria-expanded={showInstructions}
-                  onClick={() => setShowInstructions((open) => !open)}
-                >
-                  {scope.providerId === "claude-code"
-                    ? ru
-                      ? "＋ Добавить профиль CLI"
-                      : "+ Add CLI profile"
-                    : subscription || isolated
+              {!data.capabilities.isolatedProfiles &&
+                scope.providerId !== "claude-code" && (
+                  <button
+                    type="button"
+                    className="workspace-outline"
+                    aria-expanded={showInstructions}
+                    onClick={() => setShowInstructions((open) => !open)}
+                  >
+                    {subscription
                       ? ru
                         ? "Вход в аккаунт"
                         : "Account sign-in"
                       : ru
                         ? "Как подключить"
                         : "How to connect"}
-                </button>
-              ) : (
+                  </button>
+                )}
+              {(localProfile || data.capabilities.isolatedProfiles) && (
                 <button
                   type="button"
                   className="workspace-outline"
-                  disabled={!canCreate}
-                  onClick={createProfile}
+                  disabled={!localProfile && !canCreate}
+                  onClick={
+                    localProfile ? () => setConnectOpen(true) : createProfile
+                  }
                 >
                   {ru ? "＋ Добавить аккаунт" : "+ Add account"}
                 </button>
@@ -869,60 +939,30 @@ export function AccountWorkspace({
           {workspace &&
           !data.capabilities.isolatedProfiles &&
           showInstructions ? (
-            scope.providerId === "claude-code" ? (
-              <ClaudeLocalProfile
-                ru={ru}
-                hostId={scope.expectedHostId}
-                disabled={
-                  disabled ||
-                  contextUnavailable ||
-                  !data.policy.host.connected ||
-                  !data.policy.host.compatible ||
-                  data.policy.host.platform === "win32"
-                }
-              />
-            ) : isolated || subscription === "antigravity-acp" ? (
-              <div className="space-y-4">
-                <IsolatedAntigravity
+            subscription ? (
+              isolated ? (
+                <IsolatedSubscription
                   key={JSON.stringify(scope)}
                   existing={isolated}
+                  family={family}
+                  ru={ru}
+                  hostId={scope.expectedHostId}
+                  disabled={localDisabled}
+                />
+              ) : (
+                <LocalProviderLogin
+                  key={JSON.stringify(scope)}
+                  login={{ subscription }}
                   ru={ru}
                   hostId={scope.expectedHostId}
                   disabled={
                     disabled ||
                     contextUnavailable ||
                     !data.policy.host.connected ||
-                    !data.policy.host.compatible ||
-                    data.policy.host.platform !== "darwin"
+                    !data.policy.host.compatible
                   }
                 />
-                {!isolated && (
-                  <LocalProviderLogin
-                    login={{ subscription: "antigravity-acp" }}
-                    ru={ru}
-                    hostId={scope.expectedHostId}
-                    disabled={
-                      disabled ||
-                      contextUnavailable ||
-                      !data.policy.host.connected ||
-                      !data.policy.host.compatible
-                    }
-                  />
-                )}
-              </div>
-            ) : subscription ? (
-              <LocalProviderLogin
-                key={JSON.stringify(scope)}
-                ru={ru}
-                hostId={scope.expectedHostId}
-                login={{ subscription }}
-                disabled={
-                  disabled ||
-                  contextUnavailable ||
-                  !data.policy.host.connected ||
-                  !data.policy.host.compatible
-                }
-              />
+              )
             ) : (
               <p className="workspace-model-note">
                 {scope.providerId === "openrouter" ? (
@@ -1051,9 +1091,13 @@ export function AccountWorkspace({
                   <strong>{connectionLabel}</strong>
                   <small>
                     {currentState?.accountEmail ??
-                      (ru
-                        ? "Без переноса авторизации"
-                        : "Existing authentication")}
+                      (isolated
+                        ? ru
+                          ? "Изолированный профиль"
+                          : "Isolated profile"
+                        : ru
+                          ? "Без переноса авторизации"
+                          : "Existing authentication")}
                   </small>
                 </div>
                 <div role="cell">
@@ -1116,6 +1160,8 @@ export function AccountWorkspace({
                 <AccountRegistryRow
                   key={entry.accountRef}
                   entry={entry}
+                  quota={profileQuota(entry)}
+                  now={quotaNow}
                   workspace={workspace}
                   ru={ru}
                 >
@@ -1251,13 +1297,17 @@ export function AccountWorkspace({
           ) : null}
           {workspace ? (
             <p className="workspace-account-note">
-              {!data.capabilities.isolatedProfiles
+              {isolated
                 ? ru
-                  ? "Данные входа и лимиты относятся к основному подключению машины."
-                  : "Sign-in and limits cover the default machine connection."
-                : ru
-                  ? "У каждого аккаунта отдельный вход и лимиты. Квота отображается только при наличии данных этого профиля."
-                  : "Each account has its own sign-in and limits. Quotas require data for that profile."}
+                  ? "Вход и лимиты относятся только к выбранному профилю."
+                  : "Sign-in and limits apply only to the selected profile."
+                : !data.capabilities.isolatedProfiles
+                  ? ru
+                    ? "Данные входа и лимиты относятся к основному подключению машины."
+                    : "Sign-in and limits cover the default machine connection."
+                  : ru
+                    ? "У каждого аккаунта отдельный вход и лимиты. Квота отображается только при наличии данных этого профиля."
+                    : "Each account has its own sign-in and limits. Quotas require data for that profile."}
             </p>
           ) : null}
         </AccountContentSection>
@@ -1286,135 +1336,212 @@ export function AccountWorkspace({
           srLabel={ru ? "Добавить аккаунт" : "Add account"}
           contentClassName="mx-auto workspace-account-dialog-shell"
         >
-          <form
-            className="workspace-account-dialog space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (
-                !canCreate ||
-                !connectName.trim() ||
-                !data.policy.signIn.publicStartEnabled ||
-                connectPending.current
-              )
-                return;
-              connectPending.current = true;
-              change(() =>
-                (async () => {
-                  let id = connectProfile.current;
-                  if (!id) {
-                    const created =
-                      await sdk.providers.experimental_accountProfiles.create({
-                        ...scope,
-                      });
-                    if (
-                      created.hostId !== scope.expectedHostId ||
-                      created.providerId !== scope.providerId
-                    )
-                      throw new Error("Account context changed");
-                    id = created.profileId;
-                    connectProfile.current = id;
+          {localProfile ? (
+            (connectOpen || connectRequested) && (
+              <div
+                className="workspace-account-dialog space-y-4"
+                key={JSON.stringify(scope)}
+              >
+                <button
+                  type="button"
+                  className="workspace-dialog-close"
+                  aria-label={
+                    ru ? "Закрыть добавление аккаунта" : "Close add account"
                   }
-                  const selected =
-                    startRequest?.profileId === id &&
-                    startRequest.operation === undefined
-                      ? { ...startRequest, displayName: connectName.trim() }
-                      : {
+                  onClick={closeConnect}
+                >
+                  ×
+                </button>
+                <h2 className="text-xl">
+                  {ru ? "Добавить аккаунт" : "Add account"}
+                  {claude ? " Claude Code" : ""}
+                </h2>
+                <p>
+                  {ru ? "Машина: " : "Machine: "}
+                  {hostNames.data?.find(
+                    (host) => host.id === scope.expectedHostId,
+                  )?.name ?? (ru ? "Выбранная машина" : "Selected machine")}
+                </p>
+                {localDisabled && (
+                  <p role="status">
+                    {claude
+                      ? ru
+                        ? "Выберите подключённую машину с macOS или Linux."
+                        : "Select a connected macOS or Linux machine."
+                      : ru
+                        ? "Выберите подключённый Mac с Docker Desktop."
+                        : "Select a connected Mac with Docker Desktop."}
+                  </p>
+                )}
+                {claude ? (
+                  <ClaudeLocalProfile
+                    ru={ru}
+                    scope={scope}
+                    registry={data}
+                    disabled={localDisabled}
+                  />
+                ) : (
+                  <IsolatedSubscription
+                    existing={null}
+                    availableProviderIds={availableProviderIds}
+                    onSelectProfile={
+                      onSelectProfile &&
+                      ((id) => {
+                        closeConnect();
+                        onSelectProfile(id);
+                      })
+                    }
+                    family={family}
+                    ru={ru}
+                    hostId={scope.expectedHostId}
+                    disabled={localDisabled}
+                  />
+                )}
+                <div className="workspace-dialog-actions">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={closeConnect}
+                  >
+                    {ru ? "Отмена" : "Cancel"}
+                  </Button>
+                </div>
+              </div>
+            )
+          ) : (
+            <form
+              className="workspace-account-dialog space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (
+                  !canCreate ||
+                  !connectName.trim() ||
+                  !data.policy.signIn.publicStartEnabled ||
+                  connectPending.current
+                )
+                  return;
+                connectPending.current = true;
+                change(() =>
+                  (async () => {
+                    let id = connectProfile.current;
+                    if (!id) {
+                      const created =
+                        await sdk.providers.experimental_accountProfiles.create(
+                          {
+                            ...scope,
+                          },
+                        );
+                      if (
+                        created.hostId !== scope.expectedHostId ||
+                        created.providerId !== scope.providerId
+                      )
+                        throw new Error("Account context changed");
+                      id = created.profileId;
+                      connectProfile.current = id;
+                    }
+                    const selected =
+                      startRequest?.profileId === id &&
+                      startRequest.operation === undefined
+                        ? { ...startRequest, displayName: connectName.trim() }
+                        : {
+                            profileId: id,
+                            clientRequestId: crypto.randomUUID(),
+                            displayName: connectName.trim(),
+                          };
+                    remember(selected);
+                    observe(
+                      await sdk.providers.experimental_accountProfiles.signIn.start(
+                        {
+                          environmentId: scope.environmentId,
+                          expectedHostId: scope.expectedHostId,
                           profileId: id,
-                          clientRequestId: crypto.randomUUID(),
-                          displayName: connectName.trim(),
-                        };
-                  remember(selected);
-                  observe(
-                    await sdk.providers.experimental_accountProfiles.signIn.start(
-                      {
-                        environmentId: scope.environmentId,
-                        expectedHostId: scope.expectedHostId,
-                        profileId: id,
-                        clientRequestId: selected.clientRequestId,
-                      },
-                    ),
-                    selected,
-                  );
-                  setConnectOpen(false);
-                  onConnectHandled?.();
-                })().finally(() => {
-                  connectPending.current = false;
-                }),
-              );
-            }}
-          >
-            <button
-              type="button"
-              className="workspace-dialog-close"
-              aria-label={
-                ru ? "Закрыть добавление аккаунта" : "Close add account"
-              }
-              onClick={() => {
-                setConnectOpen(false);
-                onConnectHandled?.();
+                          clientRequestId: selected.clientRequestId,
+                        },
+                      ),
+                      selected,
+                    );
+                    setConnectOpen(false);
+                    onConnectHandled?.();
+                  })().finally(() => {
+                    connectPending.current = false;
+                  }),
+                );
               }}
             >
-              ×
-            </button>
-            <h2 className="text-xl">
-              {ru ? "Добавить аккаунт " : "Add account "}
-              {providerLabel ?? scope.providerId}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {ru ? "Машина: " : "Machine: "}
-              {hostNames.data?.find((host) => host.id === scope.expectedHostId)
-                ?.name ?? (ru ? "Выбранная машина" : "Selected machine")}
-            </p>
-            <label className="block space-y-2 text-sm">
-              <span>{ru ? "Название аккаунта" : "Account name"}</span>
-              <Input
-                value={connectName}
-                maxLength={100}
-                placeholder={ru ? "Например, Рабочий" : "For example, Work"}
-                onChange={(event) => setConnectName(event.target.value)}
-                disabled={busy}
-              />
-            </label>
-            <p className="text-sm text-muted-foreground">
-              {ru
-                ? "Откроется отдельный вход. Уже подключённые аккаунты сохранят свои сессии."
-                : "A separate sign-in will open. Existing accounts keep their sessions."}
-            </p>
-            {!data.policy.signIn.publicStartEnabled ? (
-              <p role="status" className="text-sm">
-                {ru
-                  ? "Вход в дополнительные аккаунты недоступен в текущей конфигурации сервера."
-                  : "Additional account sign-in is unavailable in the current server configuration."}
-              </p>
-            ) : null}
-            {error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-            <div className="workspace-dialog-actions">
-              <Button
+              <button
                 type="button"
-                variant="outline"
+                className="workspace-dialog-close"
+                aria-label={
+                  ru ? "Закрыть добавление аккаунта" : "Close add account"
+                }
                 onClick={() => {
                   setConnectOpen(false);
                   onConnectHandled?.();
                 }}
               >
-                {ru ? "Отмена" : "Cancel"}
-              </Button>
-              <Button
-                type="submit"
-                disabled={
-                  !canCreate ||
-                  !connectName.trim() ||
-                  !data.policy.signIn.publicStartEnabled
-                }
-              >
-                {ru ? "Войти" : "Sign in"}
-              </Button>
-            </div>
-          </form>
+                ×
+              </button>
+              <h2 className="text-xl">
+                {ru ? "Добавить аккаунт " : "Add account "}
+                {providerLabel ?? scope.providerId}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {ru ? "Машина: " : "Machine: "}
+                {hostNames.data?.find(
+                  (host) => host.id === scope.expectedHostId,
+                )?.name ?? (ru ? "Выбранная машина" : "Selected machine")}
+              </p>
+              <label className="block space-y-2 text-sm">
+                <span>{ru ? "Название аккаунта" : "Account name"}</span>
+                <Input
+                  value={connectName}
+                  maxLength={100}
+                  placeholder={ru ? "Например, Рабочий" : "For example, Work"}
+                  onChange={(event) => setConnectName(event.target.value)}
+                  disabled={busy}
+                />
+              </label>
+              <p className="text-sm text-muted-foreground">
+                {ru
+                  ? "Откроется отдельный вход. Уже подключённые аккаунты сохранят свои сессии."
+                  : "A separate sign-in will open. Existing accounts keep their sessions."}
+              </p>
+              {!data.policy.signIn.publicStartEnabled ? (
+                <p role="status" className="text-sm">
+                  {ru
+                    ? "Вход в дополнительные аккаунты недоступен в текущей конфигурации сервера."
+                    : "Additional account sign-in is unavailable in the current server configuration."}
+                </p>
+              ) : null}
+              {error ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
+              ) : null}
+              <div className="workspace-dialog-actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setConnectOpen(false);
+                    onConnectHandled?.();
+                  }}
+                >
+                  {ru ? "Отмена" : "Cancel"}
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={
+                    !canCreate ||
+                    !connectName.trim() ||
+                    !data.policy.signIn.publicStartEnabled
+                  }
+                >
+                  {ru ? "Войти" : "Sign in"}
+                </Button>
+              </div>
+            </form>
+          )}
         </PersistentResponsiveDrawerShell>
       ) : null}
       <PersistentResponsiveDrawerShell
@@ -1443,11 +1570,22 @@ export function AccountWorkspace({
             {ru ? "Профиль" : "Profile"}
             <Input readOnly value={connectionLabel} />
           </label>
-          <p>
-            {ru
-              ? "Используется текущий вход CLI на выбранной машине."
-              : "Uses the existing CLI sign-in on the selected machine."}
-          </p>
+          {isolated ? (
+            <ProjectAccess
+              key={JSON.stringify([family, scope.expectedHostId, isolated])}
+              family={family}
+              hostId={scope.expectedHostId}
+              name={isolated}
+              disabled={localDisabled}
+              ru={ru}
+            />
+          ) : (
+            <p>
+              {ru
+                ? "Используется текущий вход CLI на выбранной машине."
+                : "Uses the existing CLI sign-in on the selected machine."}
+            </p>
+          )}
           <div className="workspace-dialog-actions">
             <Button
               variant="outline"
@@ -1724,8 +1862,8 @@ export function AccountWorkspace({
         {data.capabilities.isolatedProfiles ? (
           <p className="text-xs text-muted-foreground">
             {ru
-              ? "Квота выбранного профиля пока недоступна. Общая квота машины не подставляется вместо неё."
-              : "Selected-profile quota is unavailable. Machine usage is not substituted."}
+              ? "Квота отображается только при совпадении аккаунта и источника данных."
+              : "Quota requires a matching account and data source."}
           </p>
         ) : null}
       </div>
@@ -1962,11 +2100,15 @@ function AuthRunControls({
 }
 function AccountRegistryRow({
   entry,
+  quota,
+  now,
   workspace,
   ru,
   children,
 }: {
   entry: ProviderAccountRegistryResponse["entries"][number];
+  quota: QuotaSnapshot | undefined;
+  now: number;
   workspace: boolean;
   ru: boolean;
   children: ReactNode;
@@ -2018,19 +2160,25 @@ function AccountRegistryRow({
         >
           {state}
         </span>
-        <small>{ru ? "Нет квоты профиля" : "No profile quota"}</small>
+        <small>
+          {quota
+            ? quota.sourceLabel
+            : ru
+              ? "Нет квоты профиля"
+              : "No profile quota"}
+        </small>
       </div>
-      {["five-hour", "weekly"].map((period) => (
-        <div
-          role="cell"
-          key={period}
-          title={
-            ru
-              ? "Источник сообщает только квоту машины без привязки к профилю."
-              : "Only machine usage is reported without profile attribution."
-          }
-        >
-          —
+      {(["five-hour", "weekly"] as const).map((period) => (
+        <div role="cell" key={period}>
+          <QuotaPeriodReading
+            snapshot={quota}
+            period={period}
+            now={now}
+            available={
+              quota?.status === "observed" && quota.refreshError === null
+            }
+            ru={ru}
+          />
         </div>
       ))}
       <div role="cell">
@@ -2078,14 +2226,20 @@ function AccountRegistryRow({
 
 function ClaudeLocalProfile({
   ru,
-  hostId,
+  scope,
+  registry,
   disabled,
 }: {
   ru: boolean;
-  hostId: string;
+  scope: ProviderAccountScope;
+  registry: ProviderAccountRegistryResponse;
   disabled: boolean;
 }) {
-  const [name, setName] = useState("work");
+  const hostId = scope.expectedHostId;
+  const profiles = useKnownClaudeProfiles(scope, registry);
+  const [confirmed, setConfirmed] = useState(false);
+  const [name, setName] = useState("");
+  const existing = profiles.some((p) => p.id === name);
   const valid = /^[a-z][a-z0-9_-]{0,31}$/.test(name) && name !== "default";
   return (
     <section className="space-y-2">
@@ -2094,38 +2248,64 @@ function ClaudeLocalProfile({
         <input
           className="workspace-form-input"
           value={name}
+          placeholder="work"
+          disabled={disabled}
           maxLength={32}
-          onChange={(event) => setName(event.target.value)}
-          aria-invalid={!valid}
+          onChange={(event) => {
+            setName(event.target.value);
+            setConfirmed(false);
+          }}
+          aria-invalid={!!name && !valid}
         />
       </label>
-      {valid ? (
+      {existing && (
+        <label>
+          <input
+            type="checkbox"
+            checked={confirmed}
+            disabled={disabled}
+            onChange={(event) => setConfirmed(event.target.checked)}
+          />
+          {ru
+            ? "Войти повторно в существующий профиль. Это может заменить текущий вход."
+            : "Sign in again to this existing profile. This may replace its login."}
+        </label>
+      )}
+      {existing && !confirmed ? (
+        <p>
+          {ru
+            ? "Для нового аккаунта выберите другое имя."
+            : "Choose another name for a new account."}
+        </p>
+      ) : valid ? (
         <>
           <p className="workspace-model-note">
-            {ru
-              ? "Откройте вход здесь или выполните команду ниже в терминале выбранной машины. Используйте отдельное имя для каждого аккаунта."
-              : "Run this on the selected machine and sign in to a different Claude account. Your default sign-in stays in place."}
+            {existing
+              ? ru
+                ? "Повторный вход изменит только выбранный профиль."
+                : "Sign in again for the selected profile only."
+              : ru
+                ? "Откройте вход здесь или выполните команду ниже на выбранной машине. Если папка уже существует, обновите список моделей и подтвердите повторный вход или выберите другое имя."
+                : "Start sign-in here or run the command on the selected machine. If the folder exists, refresh the models and confirm signing in again or choose another name."}
           </p>
           <LocalProviderLogin
             key={JSON.stringify([hostId, name])}
-            login={{ claudeProfile: name }}
+            login={{ claudeProfile: name, reconnect: existing && confirmed }}
             hostId={hostId}
             ru={ru}
             disabled={disabled}
           />
           <code className="block break-all select-all">
-            {'CLAUDE_CONFIG_DIR="$HOME/.claude-ide-profiles/' +
-              name +
-              '" claude auth login'}
+            {claudeProfileCommand(name, existing && confirmed)}
           </code>
           <p className="workspace-model-note">
             {ru
-              ? "После обновления каталога в новом диалоге выберите профиль Claude Code в параметрах модели. Для каждого аккаунта используйте отдельное имя и отдельный диалог."
-              : "After the catalog updates, select the Claude Code profile in a new chat’s model options. Use a distinct name and chat per account."}
+              ? "После обновления каталога в новом диалоге откройте меню модели Claude Code и выберите профиль в поле «Аккаунт». Для каждого аккаунта используйте отдельное имя и отдельный диалог."
+              : "After the catalog updates, choose the profile in the Account field of the Claude Code model menu in a new chat. Use a distinct name and chat per account."}
           </p>
         </>
       ) : (
-        <p role="alert">
+        <p role={name ? "alert" : undefined}>
           {ru
             ? "Начните с латинской буквы. Допустимы строчные буквы, цифры, дефис и подчёркивание. Имя default занято."
             : "Use lowercase letters, digits, hyphens or underscores, starting with a letter. The name default is reserved."}

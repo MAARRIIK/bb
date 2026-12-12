@@ -7,6 +7,16 @@ import {
 export const quotaInventorySchema = z
   .object({
     snapshots: z.array(quotaSnapshotSchema),
+    profileLinks: z
+      .array(
+        z.strictObject({
+          snapshotId: quotaSnapshotSchema.shape.snapshotId,
+          accountRef: z.string().min(1),
+          revision: z.number().int().positive(),
+          label: z.string().nullable(),
+        }),
+      )
+      .optional(),
     availability: z.enum(["ready", "unavailable"]),
   })
   .strict();

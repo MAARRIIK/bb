@@ -66,6 +66,7 @@ export interface AgentRuntimeProcessExitInfo {
 }
 
 export interface AgentRuntimeOptions {
+  hostId?: string;
   workspacePath: string;
 
   env?: Record<string, string>;

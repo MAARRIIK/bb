@@ -102,8 +102,23 @@ export function registerQuotaCommands(program: Command, getUrl: () => string) {
     );
   quota
     .command("sources")
-    .description("Cheap inventory and cached observations")
-    .action(action(async () => printJsonResult(await api().inventory())));
+    .description("List quota sources and optionally load usage")
+    .option("--live", "Read usage with the Provider Usage two-minute cache")
+    .option(
+      "--cached-observations",
+      "Read stored source observations without requesting fresh usage",
+    )
+    .action(
+      action(async (options: { cachedObservations?: boolean; live?: boolean }) => {
+        if (options.live && options.cachedObservations)
+          throw new Error("Choose either --live or --cached-observations");
+        return printJsonResult(
+          await api().inventory(
+            options.live ? { live: true } : options.cachedObservations ? { cachedObservations: true } : {},
+          ),
+        );
+      }),
+    );
   quota
     .command("read")
     .requiredOption("--target <json>", "Exact target object from quota sources")

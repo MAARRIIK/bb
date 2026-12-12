@@ -49,6 +49,7 @@ const roleSchema = z
     id: identifierSchema,
     name: z.string().trim().min(1).max(200),
     kind: z.enum(["orchestrator", "worker"]),
+    specialty: z.enum(["researcher", "tester", "reviewer"]).optional(),
     providerId: identifierSchema,
     model: z
       .string()
@@ -148,6 +149,8 @@ const legacyAgentTeamDefinitionSchema = z
     }
     for (const [index, role] of definition.roles.entries()) {
       const path = ["roles", index, "delegation"];
+      if (role.kind !== "worker" && role.specialty !== undefined)
+        issue(["roles", index, "specialty"], "Only workers have a specialty");
       const policy = role.delegation;
       if (
         new Set(policy.allowedRoleIds).size !== policy.allowedRoleIds.length

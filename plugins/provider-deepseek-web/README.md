@@ -1,18 +1,26 @@
-# DeepSeek Web (experimental)
+# WEB chat providers (experimental)
+
+The shared tool is called `web_exchange`. New conversations use the `web_` ID prefix. Existing `deepseek_` conversation IDs remain valid. The selected provider determines the website for both prefixes.
+
+The shared `provider-deepseek-web` plugin registers DeepSeek Web, Claude Web, Kimi Web and Qwen Web. Each site has its own origin, chat paths and page selectors in `src/sites.ts`. Claude, Kimi and Qwen are text-only. Workspace actions are available only on DeepSeek. A loaded adapter does not prove that the current live website layout is supported.
+
+Open **Models and accounts → WEB** and choose the matching website and profile. Pick the sign-in window, sign in on the website, then confirm completion in the IDE. The profile remains unverified. In a conversation using that same provider, open **+ → WEB**, refresh, select that profile and window and connect. If the site shows a login prompt or a verification challenge, complete it manually. Never resend an uncertain message automatically.
+
+## DeepSeek-specific behavior
 
 DeepSeek Web runs a BB coding thread through `https://chat.deepseek.com/`, using the model currently selected on the website. It uses your manually signed-in browser account, without an API key. BB does not verify account access, a subscription, remaining quota, or the identity of the website model. This is an experimental browser integration; changes to the website can stop it.
 
 ## Connect a thread
 
-Select **DeepSeek Web → Website current model** when creating a thread or in an existing thread, then choose an AI IDE window in the DeepSeek Web panel and connect explicitly. An unbound exchange is blocked even when only one window is available. The selected host, window and generation are frozen in the request; BB does not choose a newer generation or another window. Existing threads keep their own dedicated tabs and conversations. Complete sign-in manually if requested. Choose an explicit private WEB profile created in Settings → Providers → WEB profiles. Native cookies and sessions are isolated per profile and host.
+Select **DeepSeek Web → Website current model** when creating a thread or in an existing thread, then choose an AI IDE window in the WEB panel and connect explicitly. On the first message in a new unbound chat, choose a private profile and window in the inline form, then click **Connect and send**. Cancelling leaves the message unsent. Standalone CLI exchanges still require an existing connection. The selected host, window and generation are frozen in the request; BB does not choose a newer generation or another window. Existing threads keep their own dedicated tabs and conversations. Complete sign-in manually if requested. Choose an explicit private WEB profile created in Models and accounts → WEB. Native cookies and sessions are isolated per profile and host.
 
 If no desktop is connected, or several are available, choose one explicitly:
 
 1. Select the DeepSeek Web thread.
-2. Open that thread's side-panel actions and choose **DeepSeek Web**.
+2. Open that thread's side-panel actions and choose **WEB**.
 3. Select a connected desktop browser and click **Open browser and connect**. This creates and reveals a dedicated DeepSeek chat tab for this BB thread.
 4. Complete account sign-in yourself in that browser. If the browser requires manual control, take control, finish signing in, then click **Reconnect browser**. It reacquires the same dedicated tab and conversation. Use **Refresh status** to inspect the page again. A connected tab or a ready-looking page does not confirm authentication.
-5. Send a text request in the BB thread. The selected website model receives the instructions and can request supported workspace actions.
+5. Send a text request in the BB thread. Only DeepSeek in workspace mode receives BB instructions and can request workspace actions.
 
 The setup is bound to a thread, rather than a global provider settings page, and depends on the built-in Browser Automation plugin. The AI desktop includes both plugins. In another source installation, build with Turbo and install both plugins:
 
@@ -25,7 +33,7 @@ bb plugin install ./plugins/provider-deepseek-web --yes
 
 After manually taking browser control, use **Reconnect browser**, rather than releasing the connection. A failed lease can leave the bridge stopped; reconnect the same tab to resume. Reconnect remains available after an inspection error and does not create a replacement chat. The desktop selection stays locked while a binding exists. The equivalent CLI action is `connect` with that same desktop instance ID.
 
-Open these controls from the thread's right-panel **+** menu: choose **DeepSeek Web**. In the Russian interface, **Reconnect browser** is labelled **Подключить снова**. Keep the existing website tab and use this button after manual sign-in or a stopped browser session.
+Open these controls from the thread's right-panel **+** menu: choose **WEB**. In the Russian interface, **Reconnect browser** is labelled **Подключить снова**. Keep the existing website tab and use this button after manual sign-in or a stopped browser session.
 
 Desktop automation sessions have a bounded control lease. A completed answer does not renew that lease indefinitely. If a later exchange reports `Session stopped or expired`, reconnect explicitly before starting a new request. An exchange reported as uncertain must not be automatically resent after reconnecting: inspect its existing conversation first. Reconnecting automation does not establish a separate website account or quota.
 
@@ -41,7 +49,9 @@ A new page has up to ten seconds to finish loading before any draft is inserted.
 
 Turn **Workspace actions** off in the model's session options for summaries and other text-only tasks. The discovered model catalog exposes this switch; the legacy default is on. The choice remains active across turns. BB supplies per-thread `BB_THREAD_STORAGE`; the bridge saves only the exact thread/provider identity and boolean mode there, so release/restart does not silently re-enable workspace actions. Without host thread storage, the choice lasts only for the current bridge session and must be supplied again on resume. Invalid saved state blocks resume. The CLI equivalent is `bb thread options <thread-id> --set workspace-actions=false`, then `bb thread tell <thread-id> --message-file <brief-file>`.
 
-Text-only mode sends a short text protocol and accepts the completed website answer literally, including Markdown or JSON. It cannot dispatch workspace actions. BB instructions are still included; this switch does not remove project or user rules. Workspace mode retains the strict final/actions JSON protocol and the existing user approvals.
+Text-only mode sends only the current user message. The bridge omits BB instructions, project rules and protocol prompts. The website retains its own conversation context. Replies are literal text, including Markdown or JSON, and cannot dispatch workspace actions. Workspace mode retains the strict final/actions JSON protocol and the existing user approvals.
+
+If Qwen does not acknowledge submission within five seconds, check the website before sending anything else. The plugin never automatically repeats an uncertain submission.
 
 For a direct exchange, use `bb deepseek-web exchange --thread <id> --turn <uuid> --text <text> --format text`. Omit `--format` or use `--format workspace` for the legacy protocol. The RPC field is optional `replyMode: "text" | "workspace"`. A saved exchange cannot be reinterpreted under another format; its receipt is preserved without resubmission. Inspect an uncertain exchange before sending a new request.
 
@@ -53,7 +63,7 @@ A blocked attempt before Send reports `not_sent`. Once the click may have starte
 
 Stop is checked again after asynchronous profile/workspace validation and after journal persistence. A cancelled attempt leaves a blocked receipt; late tool/DOM replies cannot complete the stopped bridge turn. Reading the same receipt, including after plugin reload, does not submit again. Preserve the exact thread, turn UUID, text, reply format and private route generation when checking a receipt.
 
-Use **Refresh status** after finishing manual sign-in in Settings → Providers → WEB profiles. It refreshes both the exact window snapshot and private profile readiness; it never connects automatically. An unavailable or retired profile must be selected and connected explicitly.
+Use **Refresh status** after finishing manual sign-in in Models and accounts → WEB. It refreshes both the exact window snapshot and private profile readiness; it never connects automatically. An unavailable or retired profile must be selected and connected explicitly.
 
 The adapter consumes only a completed bounded answer after the website stops generating; it does not expose partial DOM text as a final answer. Paragraphs and preformatted indentation are preserved, thinking/copy controls excluded. Text mode returns literal text; workspace mode still validates its complete action envelope and approvals.
 
@@ -100,6 +110,6 @@ New bindings have `version: 3`, a server-created `routeBindingId`, the actual De
 
 Status includes `recovery: null` or `{ target, reason }`. `legacy_manual_reconnect` exposes only the older shared connection's original target; disconnect explicitly and select a private profile after manual sign-in. Shared v1/v2 bindings are not automatically migrated. `unsupported_binding` has no target and preserves the unsupported bytes without dispatching or deleting them. Reads never migrate a binding. Legacy or mismatched exchange/action receipts are retained without returning their bodies or replaying effects. Current receipts are checked against the provider, route and workspace before return; provider changes during workspace approval are refused.
 
-Release closes automation and removes a supported route only on explicit client action. Local session logout uses Settings → Providers → WEB profiles or bb web logout: it closes that exact profile's auth windows and conversation views, clears local cookies/storage and rotates storage generation. Password entry, MFA and CAPTCHA remain manual; password autofill is disabled. Authentication and quota are unverified. Missing private views never restore through the shared browser; reconnect explicitly.
+Release closes automation and removes a supported route only on explicit client action. Local session logout uses Models and accounts → WEB or bb web logout: it closes that exact profile's auth windows and conversation views, clears local cookies/storage and rotates storage generation. Password entry, MFA and CAPTCHA remain manual; password autofill is disabled. Authentication and quota are unverified. Missing private views never restore through the shared browser; reconnect explicitly.
 
 Private profile lifecycle uses the common `sdk.experimental_webConnections` service and `bb web catalog/list/create/login/finish/cancel/status/logout` commands (providers guide). Manual login expires after15minutes. Finish reports `unverified`; a connected page is not authentication proof. Unknown logout cleanup remains `cleanup-required` and blocks routing until an explicit retry. Logging in again or logging out invalidates prior profile generations and their receipts. Claude/Kimi/Qwen WEB model adapters are explicitly unavailable; manual sign-in alone never enables a model route.

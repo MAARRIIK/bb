@@ -647,3 +647,146 @@ it("rejects unsafe names and modified isolated launchers", async () => {
   }
   expect(host.harness.sdk.callsTo("terminals.create")).toHaveLength(0);
 });
+
+it("distinguishes a new profile from a repeated name within each provider", async () => {
+  const host = await loadPlugin();
+  for (const family of ["agy", "kimi", "qwen"]) {
+    for (const created of [true, false]) {
+      expect(
+        await host.harness.callRpc("configureIsolatedAntigravity", {
+          name: "personal",
+          family,
+        }),
+      ).toEqual({
+        providerId: "acp-" + family + "-isolated-personal",
+        created,
+      });
+    }
+  }
+});
+
+it("keeps a read-only project opt-in separate from login and other profiles", async () => {
+  const host = await loadPlugin();
+  for (const name of ["personal", "work"])
+    await host.harness.callRpc("configureIsolatedAntigravity", { name });
+  const project = "/Users/Example/My Project";
+  const cli = await host.harness.runCli([
+    "subscriptions",
+    "project",
+    "work",
+    "--machine",
+    "host-login",
+    "--directory",
+    project,
+  ]);
+  expect(cli.exitCode).toBe(0);
+  await expect(
+    host.harness.callRpc("isolatedAntigravityProject", {
+      name: "work",
+      hostId: "different",
+      project: null,
+    }),
+  ).rejects.toThrow();
+  expect(
+    await host.harness.callRpc("isolatedAntigravityProject", {
+      name: "work",
+      hostId: "host-login",
+    }),
+  ).toEqual({ project });
+  expect(
+    await host.harness.callRpc("isolatedAntigravityProject", {
+      name: "personal",
+      hostId: "host-login",
+    }),
+  ).toEqual({ project: null });
+  await host.harness.callRpc("signInIsolatedAntigravity", {
+    name: "work",
+    hostId: "host-login",
+  });
+  expect(
+    JSON.stringify(host.harness.sdk.callsTo("terminals.create")),
+  ).not.toContain(project);
+  for (const dir of [
+    "/",
+    "/Users/Example",
+    "/Users/Example/.config",
+    "/Users/Example/../project",
+    "/Users/Example/foo,bar",
+  ]) {
+    expect(
+      (
+        await host.harness.runCli([
+          "subscriptions",
+          "project",
+          "work",
+          "--machine",
+          "host-login",
+          "--directory",
+          dir,
+        ])
+      ).exitCode,
+    ).not.toBe(0);
+  }
+  expect(
+    (
+      await host.harness.runCli([
+        "subscriptions",
+        "project",
+        "work",
+        "--machine",
+        "host-login",
+        "--detach",
+      ])
+    ).exitCode,
+  ).toBe(0);
+  expect(
+    await host.harness.callRpc("isolatedAntigravityProject", {
+      name: "work",
+      hostId: "host-login",
+    }),
+  ).toEqual({ project: null });
+});
+
+it("keeps the same profile name separate across isolated providers", async () => {
+  const host = await loadPlugin();
+  for (const family of ["kimi", "qwen"]) {
+    const result = await host.harness.runCli([
+      "subscriptions",
+      "isolate",
+      "work",
+      "--provider",
+      family,
+      "--machine",
+      "host-login",
+    ]);
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      providerId: "acp-" + family + "-isolated-work",
+    });
+    expect(
+      await host.harness.callRpc("isolatedAntigravityProject", {
+        name: "work",
+        family,
+        hostId: "host-login",
+      }),
+    ).toEqual({ project: null });
+  }
+  const calls = host.harness.sdk.callsTo("terminals.create");
+  expect(calls).toHaveLength(2);
+  for (const [i, family] of ["kimi", "qwen"].entries()) {
+    const command = JSON.stringify(calls[i]);
+    expect(command).toContain(
+      "source=bb-" + family + "-home-work,target=/home/node",
+    );
+    expect(command).toContain("bb-" + family + "-isolated:");
+    expect(command).toContain("acp --login");
+    expect(command).not.toContain("type=bind");
+  }
+  await expect(
+    host.harness.callRpc("signInIsolatedAntigravity", {
+      name: "work",
+      hostId: "host-login",
+    }),
+  ).rejects.toThrow();
+  expect(host.harness.sdk.callsTo("terminals.create")).toHaveLength(2);
+});

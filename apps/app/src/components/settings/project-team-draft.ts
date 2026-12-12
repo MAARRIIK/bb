@@ -18,6 +18,7 @@ export type RolePolicyDraft = {
 export type TeamRoleDraft = {
   id: string;
   kind: AgentTeamRole["kind"];
+  specialty?: AgentTeamRole["specialty"];
   name: string;
   systemPrompt: string;
   rules: string;
@@ -81,6 +82,7 @@ export function createProjectTeamDraft(
         {
           id: role.id,
           kind: role.kind,
+          specialty: role.specialty,
           name: role.name,
           systemPrompt: role.instructions.systemPrompt,
           rules: role.instructions.rules,
@@ -456,6 +458,7 @@ export function buildProjectTeamDefinition(
       id: role.id,
       name: role.name.trim(),
       kind: role.kind,
+      ...(role.specialty ? { specialty: role.specialty } : {}),
       ...role.routing,
       instructions: {
         systemPrompt: role.systemPrompt,

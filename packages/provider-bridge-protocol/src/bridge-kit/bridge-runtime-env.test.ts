@@ -15,6 +15,7 @@ describe("bridge runtime env", () => {
   it("removes bridge-only Electron runtime flags from child env", () => {
     const sourceEnv = {
       ELECTRON_RUN_AS_NODE: "1",
+      BB_BRIDGE_HOST_ID: "host-a",
       PATH: "/usr/bin",
       BB_THREAD_ID: "thr_123",
     };

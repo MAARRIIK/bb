@@ -120,6 +120,7 @@ async function processDueAutomation(
   let execution;
   try {
     const trigger = parseAutomationTrigger(args.automation.triggerConfig);
+    if (trigger.triggerType === "manual") return;
     execution = parseAutomationExecution(args.automation.execution);
     newNextRunAt =
       trigger.triggerType === "once"
@@ -151,6 +152,7 @@ async function processDueAutomation(
   const claim = claimAutomationScheduledRun(db, {
     automationId: args.automation.id,
     expectedNextRunAt,
+    expectedUpdatedAt: args.automation.updatedAt,
     newNextRunAt,
     now: args.now,
     skipReason: handoff.kind === "stand-down" ? handoff.reason : null,
@@ -166,7 +168,7 @@ async function processDueAutomation(
   });
   if (execution.mode === "agent") {
     await executeAgentRun(bb, db, {
-      automation: args.automation,
+      automation: claim.automation,
       run: claim.run,
       execution,
       onFailure,

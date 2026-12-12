@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import {
   definePluginApp,
   experimental_Icon as Icon,
@@ -132,6 +133,54 @@ function NavigationRow({ item }: { item: ExperimentalSidebarNavigationItem }) {
   );
 }
 
+function WorkspaceDestinations({
+  items,
+}: {
+  items: ExperimentalSidebarNavigationItem[];
+}) {
+  const { activeItemId } = useSidebarNavigation();
+  const group = useRef<HTMLDivElement>(null);
+  const previous = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    const target =
+      group.current?.querySelector<HTMLButtonElement>(
+        'button[aria-current="page"]',
+      ) ?? null;
+    const from = previous.current;
+    previous.current = target;
+    if (
+      !from ||
+      !target ||
+      from === target ||
+      !target.offsetWidth ||
+      !from.offsetWidth ||
+      !target.animate ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    const dy = from.offsetTop - target.offsetTop;
+    const animation = target.animate(
+      [
+        { transform: "translateY(" + dy + "px)" },
+        { transform: "translateY(0px)" },
+      ],
+      {
+        duration: 160,
+        easing: "cubic-bezier(.2,.8,.2,1)",
+        pseudoElement: "::before",
+      },
+    );
+    return () => animation.cancel();
+  }, [activeItemId]);
+  return (
+    <div ref={group} className="tg-tools-items">
+      {items.map((item) => (
+        <NavigationRow key={item.id} item={item} />
+      ))}
+    </div>
+  );
+}
+
 export function WorkspaceNavigation() {
   const language = useInterfaceLanguage();
   const copy = COPY[language];
@@ -192,11 +241,7 @@ export function WorkspaceNavigation() {
               aria-hidden
             />
           </summary>
-          <div className="tg-tools-items">
-            {destinations.map((item) => (
-              <NavigationRow key={item.id} item={item} />
-            ))}
-          </div>
+          <WorkspaceDestinations items={destinations} />
         </details>
       ) : null}
       <details className="tg-tools">

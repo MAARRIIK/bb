@@ -102,6 +102,12 @@ import {
 } from "./telemetry-initiator.js";
 import { deriveForkTitle, deriveTitleFallback } from "./title-generation.js";
 import type { ThreadProvisionEnvironmentIntent } from "./thread-startup-store.js";
+import {
+  acceptedAuto,
+  autoExecution,
+  requireAutoRequest,
+  checkAutoAccount,
+} from "./codex-auto.js";
 import { resolveSystemProviderModels } from "../system/execution-options.js";
 import { requestBoundProviderModelsForPlacement } from "../providers/provider-account-bindings.js";
 import {
@@ -855,6 +861,9 @@ async function createPendingThreadAndAttemptFirstDispatch(
         input: args.request.input,
         clientLanguage: args.request.clientLanguage,
         mode: "start",
+        ...(args.request.modelSelection
+          ? { modelSelection: args.request.modelSelection }
+          : {}),
         model: execution.model,
         reasoningLevel: execution.reasoningLevel,
         serviceTier: execution.serviceTier,
@@ -884,10 +893,11 @@ async function createPendingThreadAndAttemptFirstDispatch(
     discardUnstartedThread(deps, thread);
     throw error;
   }
-  rememberProjectExecutionDefaultsForCreate(deps, {
-    execution,
-    request: args.request,
-  });
+  if (!args.request.modelSelection)
+    rememberProjectExecutionDefaultsForCreate(deps, {
+      execution,
+      request: args.request,
+    });
   return getThreadSafe(deps, thread.id);
 }
 
@@ -1246,6 +1256,40 @@ async function createThreadFromRequestImpl(
       hostId: childHostId,
       providerId,
     });
+  const delegated =
+    parentThread &&
+    request.senderThreadId === parentThread.id &&
+    request.projectId === parentThread.projectId &&
+    parentThread.providerId === "codex" &&
+    providerId === "codex" &&
+    request.origin === "cli" &&
+    originKind === null &&
+    options.managedTask === undefined;
+  if (
+    delegated &&
+    !request.modelSelection &&
+    request.model === undefined &&
+    request.reasoningLevel === undefined &&
+    request.serviceTier === undefined &&
+    !Object.keys(request.sessionOptions ?? {}).length &&
+    requestInput.accountBindingId === undefined
+  ) {
+    const active = getActiveTurnId(deps, parentThread.id);
+    const parent = active
+      ? acceptedAuto(deps, parentThread.id, active)
+      : undefined;
+    if (parent)
+      request.modelSelection = { mode: "auto", strategy: parent.strategy };
+  }
+  if (
+    delegated &&
+    request.modelSelection &&
+    requestInput.accountBindingId === undefined
+  ) {
+    requestedAccountBindingId =
+      getThreadProviderAccountBinding(deps.db, parentThread.id)?.bindingId ??
+      null;
+  }
   const modelCatalogCwd =
     resolvedCatalogCwd ??
     (requestedAccountBindingId === null || childHostId === null
@@ -1287,8 +1331,43 @@ async function createThreadFromRequestImpl(
             ? {}
             : { selectedModel: requestedModel ?? inheritedDefaultModel! }),
         });
-  const catalogDefault =
-    boundCatalog === null
+  if (request.modelSelection) {
+    requireAutoRequest(request.providerId, request);
+    if (childHostId === null)
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "Auto · Выберите подключённую машину.",
+      );
+    checkAutoAccount(deps, childHostId, accountBinding !== null);
+    const catalog =
+      boundCatalog ??
+      (await resolveSystemProviderModels(deps, {
+        hostId: childHostId,
+        providerId: "codex",
+        ...(modelCatalogCwd !== undefined ? { cwd: modelCatalogCwd } : {}),
+      }));
+    const { taskClass, ...decision } = autoExecution(
+      deps,
+      request.modelSelection.strategy,
+      request.input,
+      catalog.models,
+      undefined,
+      delegated ? request.title : undefined,
+    );
+    Object.assign(request, decision, {
+      modelSelection: { ...request.modelSelection, taskClass },
+      executionInputSources: {
+        ...request.executionInputSources,
+        model: "explicit",
+        reasoningLevel: "explicit",
+        serviceTier: "explicit",
+      },
+    });
+  }
+  const catalogDefault = request.modelSelection
+    ? { model: request.model!, providerId: "codex" }
+    : boundCatalog === null
       ? await resolveCatalogDefaultModel(deps, {
           ...(modelCatalogCwd !== undefined ? { cwd: modelCatalogCwd } : {}),
           defaultModel: inheritedDefaultModel,

@@ -15,6 +15,7 @@ const WorkspaceModelControlContext = createContext<{
   ownerId: string;
   anchorRef: RefObject<HTMLSpanElement | null>;
   hasAccountControl: boolean;
+  existingThread: boolean;
   setAccountTarget: (target: HTMLDivElement | null) => void;
 } | null>(null);
 
@@ -25,9 +26,11 @@ export function useWorkspaceModelControl() {
 export function WorkspaceModelControl({
   children,
   accountControl,
+  existingThread = false,
 }: {
   children: ReactNode;
   accountControl: ReactNode;
+  existingThread?: boolean;
 }) {
   const [target, setAccountTarget] = useState<HTMLDivElement | null>(null);
   const anchorRef = useRef<HTMLSpanElement>(null);
@@ -38,12 +41,13 @@ export function WorkspaceModelControl({
   const value = useMemo(
     () => ({
       ownerId,
+      existingThread,
       anchorRef,
       hasAccountControl:
         accountControl !== null && accountControl !== undefined,
       setAccountTarget,
     }),
-    [accountControl, ownerId],
+    [accountControl, ownerId, existingThread],
   );
   useLayoutEffect(() => {
     if (!host || !target) return;

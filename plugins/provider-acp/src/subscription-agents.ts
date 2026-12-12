@@ -14,6 +14,9 @@ import {
 
 import {
   isolatedName,
+  isolatedFamily,
+  type IsolatedFamily,
+  isolatedProject,
   isolatedAgent,
   isolatedLogin,
 } from "./isolated-antigravity.js";
@@ -29,12 +32,31 @@ const profileViewSchema = z.object({
 });
 
 export const subscriptionRpcContract = defineRpcContract({
+  isolatedAntigravityProject: {
+    input: z
+      .object({
+        family: isolatedFamily.optional(),
+        name: isolatedName,
+        hostId: z.string().min(1),
+        project: isolatedProject.nullable().optional(),
+      })
+      .strict(),
+    output: z.object({ project: isolatedProject.nullable() }),
+  },
   configureIsolatedAntigravity: {
-    input: z.object({ name: isolatedName }).strict(),
-    output: z.object({ providerId: z.string() }),
+    input: z
+      .object({ family: isolatedFamily.optional(), name: isolatedName })
+      .strict(),
+    output: z.object({ providerId: z.string(), created: z.boolean() }),
   },
   signInIsolatedAntigravity: {
-    input: z.object({ name: isolatedName, hostId: z.string().min(1) }).strict(),
+    input: z
+      .object({
+        family: isolatedFamily.optional(),
+        name: isolatedName,
+        hostId: z.string().min(1),
+      })
+      .strict(),
     output: z.object({ terminalId: z.string() }),
   },
   listSubscriptionAgents: {
@@ -107,13 +129,15 @@ export function registerSubscriptionAgents(deps: {
     });
     return list();
   }
-  async function isolate(name: string) {
-    const profile = isolatedAgent(name);
+  async function isolate(name: string, family?: IsolatedFamily) {
+    const profile = isolatedAgent(name, undefined, undefined, family);
+    let created = false;
     await deps.customAgents.update((value) => {
       const all = entries(value);
       const existing = all.find((agent) => agent.id === profile.id);
+      created = !existing;
       if (existing) {
-        isolatedLogin(existing, name);
+        isolatedLogin(existing, name, family);
         return value;
       }
       const raw = value.trim()
@@ -121,10 +145,51 @@ export function registerSubscriptionAgents(deps: {
         : [];
       return JSON.stringify([...raw, profile], null, 2);
     });
-    return { providerId: "acp-" + profile.id };
+    return { providerId: "acp-" + profile.id, created };
   }
-  async function openIsolated(name: string, hostId: string) {
-    const expected = isolatedAgent(name);
+  async function projectAccess(
+    name: string,
+    hostId: string,
+    project?: string | null,
+    family?: IsolatedFamily,
+  ) {
+    if (!hostId) throw Error("Select the machine with --machine");
+    if (project) {
+      const host = await bb.sdk.hosts.get({ hostId });
+      if (host.status !== "connected" || host.id !== hostId)
+        throw Error("Machine unavailable");
+    }
+    const id = isolatedAgent(name, undefined, undefined, family).id;
+    function inspect(value: string) {
+      const all = entries(value);
+      const index = all.findIndex((agent) => agent.id === id);
+      const profile = all[index];
+      if (!profile || all.filter((agent) => agent.id === id).length !== 1)
+        throw Error("Expected one isolated profile");
+      isolatedLogin(profile, name, family);
+      if (
+        profile.env.BB_AGY_PROJECT_HOST &&
+        profile.env.BB_AGY_PROJECT_HOST !== hostId
+      )
+        throw Error("Detach the project on its original machine first.");
+      return { index, project: profile.env.BB_AGY_READONLY_PROJECT ?? null };
+    }
+    if (project === undefined)
+      return { project: inspect(await deps.customAgents.read()).project };
+    await deps.customAgents.update((value) => {
+      const { index } = inspect(value);
+      const raw = z.array(z.unknown()).parse(JSON.parse(value));
+      raw[index] = isolatedAgent(name, project, hostId, family);
+      return JSON.stringify(raw, null, 2);
+    });
+    return { project };
+  }
+  async function openIsolated(
+    name: string,
+    hostId: string,
+    family?: IsolatedFamily,
+  ) {
+    const expected = isolatedAgent(name, undefined, undefined, family);
     const host = await bb.sdk.hosts.get({ hostId });
     if (host.status !== "connected" || host.id !== hostId)
       throw Error("Machine unavailable");
@@ -133,7 +198,7 @@ export function registerSubscriptionAgents(deps: {
       (agent) => agent.id === expected.id,
     );
     if (!profile) throw Error("Missing isolated profile");
-    const command = isolatedLogin(profile, name);
+    const command = isolatedLogin(profile, name, family);
     const terminal = await bb.sdk.terminals.create({
       cols: 100,
       rows: 28,
@@ -143,11 +208,15 @@ export function registerSubscriptionAgents(deps: {
     });
     return { terminalId: terminal.id };
   }
-  function isolatedSignIn(name: string, hostId: string) {
-    const key = JSON.stringify(["isolated", name, hostId]);
+  function isolatedSignIn(
+    name: string,
+    hostId: string,
+    family?: IsolatedFamily,
+  ) {
+    const key = JSON.stringify(["isolated", family ?? "agy", name, hostId]);
     const pending = pendingSignIns.get(key);
     if (pending) return pending;
-    const next = openIsolated(name, hostId).finally(() =>
+    const next = openIsolated(name, hostId, family).finally(() =>
       pendingSignIns.delete(key),
     );
     pendingSignIns.set(key, next);
@@ -205,28 +274,74 @@ export function registerSubscriptionAgents(deps: {
     return next;
   }
   bb.rpc.register(subscriptionRpcContract, {
-    configureIsolatedAntigravity: ({ name }) => isolate(name),
-    signInIsolatedAntigravity: ({ name, hostId }) =>
-      isolatedSignIn(name, hostId),
+    isolatedAntigravityProject: ({ name, hostId, project, family }) =>
+      projectAccess(name, hostId, project, family),
+    configureIsolatedAntigravity: ({ name, family }) => isolate(name, family),
+    signInIsolatedAntigravity: ({ name, hostId, family }) =>
+      isolatedSignIn(name, hostId, family),
     listSubscriptionAgents: () => list(),
     configureSubscriptionAgent: ({ id }) => configure(id),
     startSubscriptionSignIn: ({ id, hostId }) => signIn(id, hostId),
   });
   return {
+    "subscriptions project": cliCommand({
+      summary: "Show or set the read-only project for a Docker Desktop profile",
+      positionals: [
+        { name: "name", description: "Isolated profile", required: true },
+      ],
+      options: {
+        provider: {
+          type: "string",
+          description: "agy (default), kimi or qwen",
+        },
+        machine: {
+          type: "string",
+          description: "Machine ID for the grant",
+          required: true,
+        },
+        directory: {
+          type: "string",
+          description:
+            "Absolute path, shared read-only only in matching new sessions",
+        },
+        detach: {
+          type: "boolean",
+          description: "Do not mount the directory in new sessions",
+        },
+      },
+      async run(input) {
+        if (input.options.detach && input.options.directory !== undefined)
+          throw Error("Choose either --directory or --detach");
+        const result = await projectAccess(
+          isolatedName.parse(input.positionals.name),
+          z.string().min(1).parse(input.options.machine),
+          input.options.detach
+            ? null
+            : isolatedProject.optional().parse(input.options.directory),
+          isolatedFamily.optional().parse(input.options.provider),
+        );
+        return { exitCode: 0, stdout: JSON.stringify(result) };
+      },
+    }),
     "subscriptions isolate": cliCommand({
       summary:
-        "Configure a separate Docker Desktop Antigravity profile and optionally open its native login",
+        "Configure a separate Docker Desktop profile and optionally open its native login",
       positionals: [
         { name: "name", description: "Local profile name", required: true },
       ],
       options: {
+        provider: {
+          type: "string",
+          description: "agy (default), kimi or qwen",
+        },
         machine: { type: "string", description: "Open login on this machine" },
       },
       async run(input) {
         const name = isolatedName.parse(input.positionals.name);
-        const result = await isolate(name);
+        const family = isolatedFamily.optional().parse(input.options.provider);
+        const result = await isolate(name, family);
         const login = input.options.machine
-          ? await isolatedSignIn(name, input.options.machine)
+          ? await isolatedSignIn(name, input.options.machine, family)
           : {};
         return { exitCode: 0, stdout: JSON.stringify({ ...result, ...login }) };
       },

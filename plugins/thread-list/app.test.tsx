@@ -25,8 +25,12 @@ import {
 } from "./shared/preferences.js";
 
 const app = await loadPluginApp(() => import("./app"));
-const registration = app.threadLists[0];
-if (!registration) throw new Error("thread-list slot not registered");
+function threadList(id: string) {
+  const slot = app.threadLists.find((item) => item.id === id);
+  if (!slot) throw new Error(id + " slot not registered");
+  return slot;
+}
+const registration = threadList("thread-list");
 
 const PERSONAL_PROJECT_ID = "proj_personal";
 
@@ -153,6 +157,47 @@ afterEach(() => {
 });
 
 describe("thread-list plugin", () => {
+  it("shows a pinned parent and its six children once in the workspace slot", async () => {
+    const workspace = threadList("workspace");
+    setPreferencesMirrorStorageForTest(null);
+    const parent = makeSidebarThread({
+      id: "thr_lead",
+      projectId: "proj_app",
+      title: "Lead",
+      isPinned: true,
+      pinnedAt: 10,
+      pinSortKey: "a",
+    });
+    const children = Array.from({ length: 6 }, (_, i) =>
+      makeSidebarThread({
+        id: "thr_worker_" + i,
+        projectId: "proj_app",
+        title: "Worker " + i,
+        parentThreadId: parent.id,
+      }),
+    );
+    renderSlot(workspace, props(), {
+      sidebarThreads: {
+        projects: PROJECTS,
+        sections: [],
+        threads: [parent, ...children],
+      },
+      rpc: {
+        listPreferences: () => ({ preferences: defaultPreferences() }),
+        setPreference: (input: unknown) => input,
+      },
+    });
+    const ids = [parent, ...children].map((t) => t.id).sort();
+    await waitFor(() => expect(threadIds().sort()).toEqual(ids));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Collapse Lead threads" }),
+    );
+    await waitFor(() => expect(threadIds()).toEqual([parent.id]));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand Lead threads" }),
+    );
+    await waitFor(() => expect(threadIds().sort()).toEqual(ids));
+  });
   it.each([
     ["empty", true],
     ["empty", false],

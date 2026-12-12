@@ -36,6 +36,7 @@ interface ExecutionProviderConfig {
 }
 
 interface ExecutionModelConfig {
+  autoControl?: import("../pickers/codex-auto-control").CodexAutoControl;
   active?: { model: string } | null;
   selected: string;
   options: readonly ModelPickerOption[];
@@ -149,6 +150,7 @@ export const ExecutionControls = memo(function ExecutionControls({
     <>
       {showModelPicker ? (
         <ModelReasoningPicker
+          autoControl={model.autoControl}
           providerOptions={provider.options ?? []}
           providerRouting={providerRouting}
           selectedProviderId={selectedProviderId}

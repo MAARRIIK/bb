@@ -166,6 +166,7 @@ interface RefreshEnvironmentWorkspaceArgs {
 }
 
 export interface RuntimeManagerOptions {
+  hostId?: string;
   bridgeBundleDir?: AgentRuntimeOptions["bridgeBundleDir"];
   createRuntime?: (options: AgentRuntimeOptions) => AgentRuntime;
   dataDir?: string;
@@ -1228,6 +1229,7 @@ export class RuntimeManager {
     const shellEnv = this.getShellEnv();
     const providerProcessEnv = providerProcessEnvFromShellEnv(shellEnv);
     runtime = this.createRuntime({
+      ...(this.options.hostId ? { hostId: this.options.hostId } : {}),
       workspacePath,
       ...(providerProcessEnv ? { env: providerProcessEnv } : {}),
       shellEnv,
@@ -1283,6 +1285,7 @@ export class RuntimeManager {
     const shellEnvGeneration = this.shellEnvGeneration;
     const providerProcessEnv = providerProcessEnvFromShellEnv(shellEnv);
     runtime = this.createRuntime({
+      ...(this.options.hostId ? { hostId: this.options.hostId } : {}),
       workspacePath: workspace.path,
       ...(args.skillConfig ? { skillRoots: args.skillConfig.skillRoots } : {}),
       ...(providerProcessEnv ? { env: providerProcessEnv } : {}),

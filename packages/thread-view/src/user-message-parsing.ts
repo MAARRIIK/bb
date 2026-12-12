@@ -247,6 +247,9 @@ function buildTurnRequest(
   acceptedClientRequest: AcceptedClientRequest | undefined,
 ): EventProjectionTurnRequest {
   return {
+    ...(decoded.autoDecision && status === "accepted"
+      ? { autoDecision: decoded.autoDecision }
+      : {}),
     isGrouped: decoded.inputGroups !== undefined,
     kind: resolveTurnRequestKind({
       acceptedClientRequest,

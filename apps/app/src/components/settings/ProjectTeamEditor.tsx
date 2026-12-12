@@ -1,3 +1,4 @@
+import { OptionPicker } from "@/components/pickers/OptionPicker";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -23,6 +24,7 @@ import {
   removeProjectTeamWorker,
   type TeamRoleDraft,
 } from "./project-team-draft";
+import { usePrefersReducedMotion } from "@bb/shared-ui/hooks/use-media-query";
 import { Button } from "@bb/shared-ui/button";
 import { Icon } from "@bb/shared-ui/icon";
 import { Input } from "@bb/shared-ui/input";
@@ -36,6 +38,16 @@ import { useResolvedInterfaceLanguage } from "@/lib/interface-language";
 import { sdk } from "@/lib/sdk";
 import { ProjectTeamGraphEditor } from "./ProjectTeamGraphEditor";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@bb/shared-ui/tabs";
+
+function editorTitle(
+  roleId: string | undefined,
+  createId: string | undefined,
+  ru: boolean,
+) {
+  if (!roleId) return ru ? "Редактировать команду" : "Edit team";
+  if (createId === roleId) return ru ? "Добавить роль" : "Add role";
+  return ru ? "Настройки роли" : "Role settings";
+}
 
 export function ProjectTeamEditor({
   team,
@@ -57,6 +69,12 @@ export function ProjectTeamEditor({
   const ru = useResolvedInterfaceLanguage() === "ru";
   const { isContentRealized } = useResponsiveDrawerRealization({ open });
   const [pending, setPending] = useState(false);
+  const reducedMotion = usePrefersReducedMotion();
+  const [closing, setClosing] = useState(false);
+  const closeEditor = () => {
+    if (initialRoleId && !reducedMotion) setClosing(true);
+    else onClose();
+  };
   if (inline)
     return open ? (
       <div className="rounded-xl border border-border bg-card p-5">
@@ -73,32 +91,28 @@ export function ProjectTeamEditor({
   return (
     <PersistentResponsiveDrawerShell
       desktopCentered
-      open={open}
-      onOpenChange={(next) => {
-        if (!next && !pending) onClose();
+      open={open && !closing}
+      motionDurationMs={initialRoleId ? 180 : undefined}
+      onContentAnimationEnd={(visible) => {
+        if (closing && !visible) onClose();
       }}
-      srLabel={
-        initialRoleId
-          ? ru
-            ? "Настройки роли"
-            : "Role settings"
-          : ru
-            ? "Редактировать команду"
-            : "Edit team"
-      }
+      onOpenChange={(next) => {
+        if (!next && !pending) closeEditor();
+      }}
+      srLabel={editorTitle(initialRoleId, createRoleId, ru)}
       contentClassName={
         initialRoleId
           ? "project-team-role-sheet mx-auto max-w-[580px]"
           : "mx-auto max-w-3xl"
       }
     >
-      {isContentRealized ? (
+      {initialRoleId || isContentRealized ? (
         <ProjectTeamEditorForm
           key={session}
           team={team}
           initialRoleId={initialRoleId}
           createRoleId={createRoleId}
-          onClose={onClose}
+          onClose={closeEditor}
           onPendingChange={setPending}
         />
       ) : null}
@@ -151,6 +165,13 @@ function ProjectTeamEditorForm({
   const formIssues = createRoleId
     ? issues.filter((issue) => issue.code !== "routing")
     : issues;
+  const [nameTouched, setNameTouched] = useState(false);
+  const visibleIssues =
+    createRoleId && !nameTouched
+      ? formIssues.filter(
+          (issue) => issue.code !== "name" || issue.roleName !== createRoleId,
+        )
+      : formIssues;
   const issueMessage = (issue: (typeof issues)[number]) =>
     projectTeamDraftIssueMessage(
       {
@@ -249,6 +270,10 @@ function ProjectTeamEditorForm({
     !roles.some((role) => role.id === initialRoleId) &&
     !team.roles.some((role) => role.id === initialRoleId) &&
     createRoleId !== initialRoleId;
+  const removing =
+    initialRoleId !== undefined &&
+    !missingRole &&
+    !roles.some((role) => role.id === initialRoleId);
   return (
     <Tabs
       ref={formRoot}
@@ -256,17 +281,16 @@ function ProjectTeamEditorForm({
       onValueChange={setRoleTab}
       className="flex min-h-0 flex-col"
       data-team-role-dialog={initialRoleId ? "" : undefined}
+      data-confirm-removal={removing || undefined}
     >
       <div className="min-h-0 space-y-4 overflow-y-auto p-6">
         <div className="project-team-editor-heading">
           <h2 className="text-lg font-semibold">
-            {initialRoleId
+            {removing
               ? ru
-                ? "Настройки роли"
-                : "Role settings"
-              : ru
-                ? "Редактировать команду"
-                : "Edit team"}
+                ? "Удалить роль?"
+                : "Remove role?"
+              : editorTitle(initialRoleId, createRoleId, ru)}
           </h2>
           <button
             type="button"
@@ -291,7 +315,7 @@ function ProjectTeamEditorForm({
               ? "Сохранение меняет настройки команды, но не привязывает её к проекту. Уже принятые задания сохраняют прежние роли, инструкции и лимиты."
               : "Saving updates the team but does not attach it to the project. Already accepted work keeps its original roles, instructions and limits."}
         </p>
-        {initialRoleId ? (
+        {initialRoleId && !removing ? (
           <TabsList aria-label={ru ? "Настройки роли" : "Role settings"}>
             <TabsTrigger value="settings">
               {ru ? "Основное" : "Settings"}
@@ -301,13 +325,11 @@ function ProjectTeamEditorForm({
             </TabsTrigger>
           </TabsList>
         ) : null}
-        {initialRoleId &&
-        !roles.some((role) => role.id === initialRoleId) &&
-        !missingRole ? (
-          <p role="status">
+        {removing ? (
+          <p role="status" className="text-sm text-muted-foreground">
             {ru
-              ? "Роль будет удалена после сохранения."
-              : "The role will be removed when you save."}
+              ? "Роль исчезнет из состава команды. История уже принятых задач сохранится."
+              : "This role will leave the team. Previously accepted tasks keep their history."}
           </p>
         ) : null}
         {missingRole ? (
@@ -429,32 +451,77 @@ function ProjectTeamEditorForm({
                           autoFocus={role.baseline === null}
                           maxLength={200}
                           value={role.name}
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            if (role.id === createRoleId) setNameTouched(true);
+                            const nextName = event.target.value;
                             updateRole(role.id, (current) => ({
                               ...current,
-                              name: event.target.value,
-                            }))
-                          }
+                              name: nextName,
+                            }));
+                          }}
                         />
                       </label>
                       {initialRoleId ? (
-                        <label className="block space-y-1 text-sm">
+                        <div className="team-role-routing-field">
                           <span>{ru ? "Назначение" : "Role kind"}</span>
-                          <Input
-                            readOnly
-                            value={
+                          <OptionPicker
+                            label={ru ? "Назначение" : "Role kind"}
+                            value={role.specialty ?? role.kind}
+                            options={
+                              [
+                                {
+                                  value: "orchestrator",
+                                  label: ru ? "Оркестратор" : "Orchestrator",
+                                  disabled: role.kind !== "orchestrator",
+                                },
+                                {
+                                  value: "worker",
+                                  label: ru ? "Исполнитель" : "Worker",
+                                  disabled: role.kind === "orchestrator",
+                                },
+                                {
+                                  value: "researcher",
+                                  label: ru ? "Исследователь" : "Researcher",
+                                  disabled: role.kind === "orchestrator",
+                                },
+                                {
+                                  value: "tester",
+                                  label: ru ? "Тестировщик" : "Tester",
+                                  disabled: role.kind === "orchestrator",
+                                },
+                                {
+                                  value: "reviewer",
+                                  label: ru ? "Ревьюер" : "Reviewer",
+                                  disabled: role.kind === "orchestrator",
+                                },
+                              ] as const
+                            }
+                            disabled={busy}
+                            notice={
                               role.kind === "orchestrator"
                                 ? ru
-                                  ? "Оркестратор"
-                                  : "Orchestrator"
+                                  ? "Входная роль закреплена за оркестратором."
+                                  : "The orchestrator is the entry role."
                                 : ru
-                                  ? "Исполнитель"
-                                  : "Worker"
+                                  ? "Специализация не меняет права и инструкции."
+                                  : "Specialty does not change permissions or instructions."
                             }
+                            onChange={(value) => {
+                              if (
+                                value === "orchestrator" ||
+                                role.kind !== "worker"
+                              )
+                                return;
+                              updateRole(role.id, (current) => ({
+                                ...current,
+                                specialty:
+                                  value === "worker" ? undefined : value,
+                              }));
+                            }}
                           />
-                        </label>
+                        </div>
                       ) : null}
-                      {role.kind === "orchestrator" ? (
+                      {!initialRoleId && role.kind === "orchestrator" ? (
                         <p className="text-sm text-muted-foreground">
                           {ru
                             ? "Входная роль команды. Её ID и тип сохраняются."
@@ -526,7 +593,7 @@ function ProjectTeamEditorForm({
                       )}
                     </div>
                     <div
-                      className="space-y-3"
+                      className="team-role-instructions space-y-3"
                       hidden={
                         initialRoleId !== undefined &&
                         roleTab !== "instructions"
@@ -537,6 +604,7 @@ function ProjectTeamEditorForm({
                           {ru ? "Системный промпт роли" : "System prompt"}
                         </span>
                         <Textarea
+                          rows={initialRoleId ? 4 : undefined}
                           aria-label={
                             ru ? "Системный промпт роли" : "System prompt"
                           }
@@ -560,6 +628,7 @@ function ProjectTeamEditorForm({
                       <label className="block space-y-1 text-sm">
                         <span>{ru ? "Правила роли" : "Role rules"}</span>
                         <Textarea
+                          rows={initialRoleId ? 4 : undefined}
                           aria-label={ru ? "Правила роли" : "Role rules"}
                           value={role.rules}
                           onChange={(event) =>
@@ -649,7 +718,7 @@ function ProjectTeamEditorForm({
                           }
                         />
                       </RolePolicyPanel>
-                      {role.kind === "worker" ? (
+                      {role.kind === "worker" && role.id !== createRoleId ? (
                         <>
                           {blockers.length > 0 ? (
                             <p className="text-sm text-muted-foreground">
@@ -674,13 +743,6 @@ function ProjectTeamEditorForm({
                               }
                               disabled={policyBusy || blockers.length > 0}
                               onClick={() => {
-                                if (
-                                  initialRoleId === role.id &&
-                                  role.baseline === null
-                                ) {
-                                  onClose();
-                                  return;
-                                }
                                 focusAddAfterRemoval.current = true;
                                 setDraft((current) =>
                                   removeProjectTeamWorker(
@@ -733,9 +795,9 @@ function ProjectTeamEditorForm({
             ) : null}
           </fieldset>
         </RoleEditorPanel>
-        {formIssues.length > 0 ? (
+        {visibleIssues.length > 0 ? (
           <div role="alert" className="space-y-1 text-sm text-destructive">
-            {formIssues.map((issue, index) => (
+            {visibleIssues.map((issue, index) => (
               <p key={`${issue.code}-${issue.roleName ?? "team"}-${index}`}>
                 {issueMessage(issue)}
               </p>
@@ -765,7 +827,13 @@ function ProjectTeamEditorForm({
             save.mutate();
           }}
         >
-          {ru ? "Сохранить" : "Save"}
+          {removing
+            ? ru
+              ? "Подтвердить"
+              : "Confirm"
+            : ru
+              ? "Сохранить"
+              : "Save"}
         </Button>
         <Button variant="outline" disabled={busy} onClick={onClose}>
           {ru ? "Отмена" : "Cancel"}

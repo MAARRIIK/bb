@@ -1,3 +1,4 @@
+import { siteId, sites } from "./src/sites.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
@@ -21,53 +22,57 @@ import {
 
 export default function deepSeekWebPlugin(bb: BbPluginApi): void {
   const service = createDeepSeekWebService(bb);
-  bb.providers.register({
-    id: PROVIDER_ID,
-    displayName: "DeepSeek Web (experimental)",
-    icon: "Globe",
-    strings: {
-      signInHint:
-        "Connect a dedicated desktop browser tab in DeepSeek Web settings and sign in manually on the website.",
-      expiredHint:
-        "Inspect the dedicated DeepSeek tab and sign in manually again.",
-      installUrl: "https://chat.deepseek.com",
-    },
-    maintenance: { health: false, usage: false, installation: false },
-    capabilities: {
-      supportsServiceTier: false,
-      supportsNativeUserQuestion: false,
-      fork: "none",
-      supportsManualCompaction: false,
-      supportsThreadArchive: false,
-      supportsThreadRename: false,
-      permissionModes: ["accept-edits", "full"],
-      reasoningLevels: ["medium"],
-    },
-    models: {
-      fallback: [
-        {
-          id: MODEL_ID,
-          displayName: "Website selected model",
-          description:
-            "Uses the model currently selected in the attached website; account access and quota are not verified.",
-          supportedReasoningEfforts: [
-            {
-              reasoningEffort: "medium",
-              description:
-                "Controlled by the website; BB does not change its reasoning settings.",
-            },
-          ],
-          defaultReasoningEffort: "medium",
-          isDefault: true,
-        },
-      ],
-    },
-    composerActions: [],
-  });
+  for (const id of siteId.options) {
+    const site = sites[id];
+    bb.providers.register({
+      id,
+      displayName: site.name + " Web (experimental)",
+      icon: "Globe",
+      strings: {
+        signInHint:
+          "Connect a dedicated desktop browser tab in Web settings and sign in manually on the website.",
+        expiredHint:
+          "Inspect the dedicated website tab and sign in manually again.",
+        installUrl: site.origin,
+      },
+      maintenance: { health: false, usage: false, installation: false },
+      capabilities: {
+        supportsServiceTier: false,
+        supportsNativeUserQuestion: false,
+        fork: "none",
+        supportsManualCompaction: false,
+        supportsThreadArchive: false,
+        supportsThreadRename: false,
+        permissionModes: ["accept-edits", "full"],
+        reasoningLevels: ["medium"],
+      },
+      models: {
+        fallback: [
+          {
+            id: MODEL_ID,
+            displayName: "Website selected model",
+            description:
+              "Uses the model currently selected in the attached website; account access and quota are not verified.",
+            supportedReasoningEfforts: [
+              {
+                reasoningEffort: "medium",
+                description:
+                  "Controlled by the website; BB does not change its reasoning settings.",
+              },
+            ],
+            defaultReasoningEffort: "medium",
+            isDefault: true,
+          },
+        ],
+      },
+      composerActions: [],
+    });
+  }
   bb.rpc.register(rpcContract, {
-    profiles:({threadId})=>service.profiles(threadId),
+    website: ({ threadId }) => service.website(threadId),
+    profiles: ({ threadId }) => service.profiles(threadId),
     desktops: ({ threadId }) => service.desktops(threadId),
-    connect: ({ threadId, target,profileId }, ctx) =>
+    connect: ({ threadId, target, profileId }, ctx) =>
       service.connect(
         threadId,
         target,
@@ -77,19 +82,22 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
       ),
     status: ({ threadId }, ctx) =>
       service.status(threadId, ctx.experimental_signal),
-    disconnect: ({ threadId }, ctx) =>
+    disconnect: ({ threadId, expectedRouteBindingId, forgetMovedHost }, ctx) =>
       service.disconnect(
         threadId,
         ctx.experimental_signal,
         ctx.experimental_caller,
+        expectedRouteBindingId,
+        forgetMovedHost,
       ),
-    exchange: ({ threadId, turnKey, text, replyMode }, ctx) =>
+    exchange: ({ threadId, turnKey, text, replyMode, offerConnection }, ctx) =>
       service.exchange(
         threadId,
         turnKey,
         text,
         ctx.experimental_signal,
         replyMode,
+        offerConnection,
       ),
     execute: ({ threadId, turnKey, actions }, ctx) =>
       service.execute(threadId, turnKey, actions, ctx.experimental_signal),
@@ -103,7 +111,7 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
   bb.agents.registerTool({
     name: EXCHANGE_TOOL,
     description:
-      "Exchange one message with the dedicated DeepSeek website conversation. Never automatically resend an uncertain exchange.",
+      "Exchange one message with the dedicated website conversation. Never automatically resend an uncertain exchange.",
     parameters: exchangeInputSchema,
     execute: async (input, ctx) =>
       JSON.stringify(
@@ -164,7 +172,12 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
     },
   });
   bb.agents.configure((ctx) => ({
-    tools: ctx.provider.id === PROVIDER_ID ? [EXCHANGE_TOOL, EXECUTE_TOOL] : [],
+    tools:
+      ctx.provider.id === PROVIDER_ID
+        ? [EXCHANGE_TOOL, EXECUTE_TOOL]
+        : siteId.safeParse(ctx.provider.id).success
+          ? [EXCHANGE_TOOL]
+          : [],
     skills: [],
   }));
   const threadOption = {
@@ -208,7 +221,11 @@ export default function deepSeekWebPlugin(bb: BbPluginApi): void {
           summary:
             "Explicitly connect a dedicated DeepSeek tab to a frozen AI IDE window target",
           options: {
-            profile: {type:"string",required:true,description:"Private DeepSeek WEB profile ID from bb web list"},
+            profile: {
+              type: "string",
+              required: true,
+              description: "Private DeepSeek WEB profile ID from bb web list",
+            },
             thread: threadOption,
             desktop: {
               type: "string",

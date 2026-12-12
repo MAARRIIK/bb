@@ -1221,6 +1221,13 @@ export const queuedThreadMessages = sqliteTable(
     reasoningLevel: text("reasoning_level").notNull(),
     permissionMode: text("permission_mode").$type<PermissionMode>().notNull(),
     serviceTier: text("service_tier").notNull(),
+    autoTaskClass:
+      text("auto_task_class").$type<
+        import("@bb/domain").AutoDecision["taskClass"]
+      >(),
+    autoStrategy: text("auto_strategy").$type<
+      import("@bb/domain").AutoStrategy | "once"
+    >(),
     groupWithNext: integer("group_with_next", { mode: "boolean" })
       .notNull()
       .default(false),

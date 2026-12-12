@@ -433,7 +433,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
   const interactiveRequests = new RuntimeProviderRequests();
   const backgroundWorkState = new RuntimeBackgroundWorkState();
   const threadEventGrammar = new ThreadEventGrammar();
-  const bridgeNodeEnv = defaultBridgeNodeEnv();
+  const bridgeNodeEnv = options.hostId
+    ? { ...defaultBridgeNodeEnv(), BB_BRIDGE_HOST_ID: options.hostId }
+    : defaultBridgeNodeEnv();
 
   const providerProcesses = new RuntimeProviderProcessManager({
     bridgeBundleDir: options.bridgeBundleDir,

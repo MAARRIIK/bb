@@ -64,6 +64,7 @@ type AcpModelSelection =
     };
 
 export interface AcpSessionParams {
+  readOnlyAntigravityProject?: string;
   threadId: string;
   cwd: string;
   agent: { command: string; args: string[] };
@@ -317,6 +318,13 @@ export function buildAcpSessionParams(
   return {
     threadId: args.threadId,
     cwd,
+    ...(launchSpec.env.BB_AGY_READONLY_PROJECT &&
+    !!process.env.BB_BRIDGE_HOST_ID &&
+    launchSpec.env.BB_AGY_PROJECT_HOST === process.env.BB_BRIDGE_HOST_ID &&
+    !launchSpec.cwd &&
+    launchSpec.env.BB_AGY_READONLY_PROJECT === args.cwd
+      ? { readOnlyAntigravityProject: args.cwd }
+      : {}),
     agent: {
       command: launchSpec.command,
       args: [...launchSpec.args],

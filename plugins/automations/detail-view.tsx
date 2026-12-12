@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { observeSharedResize } from "@/lib/shared-resize-observer";
 import type { ReactNode, UIEvent } from "react";
 import type {
@@ -82,6 +82,7 @@ function AutomationTeamAssignment({
           disabled={pending || execution.targetThreadId !== undefined}
           onChange={(event) => {
             const selected = event.target.value;
+            setError("");
             void onUpdate({
               team:
                 selected && team
@@ -105,8 +106,8 @@ function AutomationTeamAssignment({
       </label>
       <p className="text-xs text-muted-foreground">
         Фиксируется версия прикреплённой команды проекта. Изменение или удаление
-        даёт явную ошибку, без подмены маршрута. Graph launch остаётся
-        недоступным.
+        останавливает запуск. Для графа нужны оркестратор и подтверждённые
+        аккаунты всех ролей.
       </p>
       {error ? (
         <p role="alert" className="text-xs">
@@ -569,26 +570,30 @@ export function AgentAutomationDefinition({
   onCancel: () => void;
   onUpdate: (update: AgentExecutionUpdate) => Promise<void>;
 }) {
-  const [prompt, setPrompt] = useState(execution.prompt);
-  const [providerModel, setProviderModel] = useState(() =>
-    providerModelValue(execution),
-  );
-  const [permissionMode, setPermissionMode] = useState(
-    execution.permissionMode,
-  );
-  useEffect(() => {
-    setPrompt(execution.prompt);
-    setProviderModel(providerModelValue(execution));
-    setPermissionMode(execution.permissionMode);
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [
-    execution.model,
-    execution.permissionMode,
-    execution.prompt,
-    execution.providerId,
-    execution.reasoningLevel,
-    execution.serviceTier,
-  ]);
+  const [draft, setDraft] = useState<{
+    original: typeof execution;
+    prompt: string;
+    providerModel: ExperimentalProviderModelPickerValue;
+    permissionMode: typeof execution.permissionMode;
+  } | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const fields = draft ?? {
+    original: execution,
+    prompt: execution.prompt,
+    providerModel: providerModelValue(execution),
+    permissionMode: execution.permissionMode,
+  };
+  const { original, prompt, providerModel, permissionMode } = fields;
+  const stale =
+    original.prompt !== execution.prompt ||
+    original.providerId !== execution.providerId ||
+    original.model !== execution.model ||
+    original.reasoningLevel !== execution.reasoningLevel ||
+    original.serviceTier !== execution.serviceTier ||
+    original.permissionMode !== execution.permissionMode ||
+    original.targetThreadId !== execution.targetThreadId ||
+    JSON.stringify(original.environment) !==
+      JSON.stringify(execution.environment);
   const pickerRouting = providerModelRouting(execution.environment);
   const trimmedPrompt = prompt.trim();
   const dirty =
@@ -630,7 +635,7 @@ export function AgentAutomationDefinition({
         <PermissionModePicker
           providerId={providerModel.providerId}
           value={permissionMode}
-          onChange={setPermissionMode}
+          onChange={(permissionMode) => setDraft({ ...fields, permissionMode })}
           {...(pickerRouting === undefined ? {} : { routing: pickerRouting })}
           disabled={pending}
           className="h-6 shrink-0"
@@ -653,7 +658,8 @@ export function AgentAutomationDefinition({
       className="overflow-hidden rounded-xl border border-border bg-background shadow-lift"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!dirty || trimmedPrompt.length === 0) return;
+        if (pending || stale || !dirty || trimmedPrompt.length === 0) return;
+        setSaveError(null);
         void onUpdate({
           prompt: trimmedPrompt,
           providerId: providerModel.providerId,
@@ -661,12 +667,18 @@ export function AgentAutomationDefinition({
           reasoningLevel: providerModel.reasoningLevel,
           serviceTier: providerModel.serviceTier ?? null,
           permissionMode,
-        });
+        }).catch((error: unknown) =>
+          setSaveError(
+            error instanceof Error ? error.message : "Could not save prompt.",
+          ),
+        );
       }}
     >
       <Textarea
         value={prompt}
-        onChange={(event) => setPrompt(event.target.value)}
+        onChange={(event) =>
+          setDraft({ ...fields, prompt: event.target.value })
+        }
         aria-label="Automation prompt"
         disabled={pending}
         className="min-h-28 resize-none border-0 bg-transparent px-4 pb-1 pr-14 pt-3 text-sm leading-relaxed shadow-none focus-visible:ring-0"
@@ -678,7 +690,7 @@ export function AgentAutomationDefinition({
         <div className="flex min-w-0 flex-1 items-center gap-1">
           <ProviderModelPicker
             value={providerModel}
-            onChange={setProviderModel}
+            onChange={(providerModel) => setDraft({ ...fields, providerModel })}
             {...(pickerRouting === undefined ? {} : { routing: pickerRouting })}
             allowProviderChange={execution.targetThreadId === undefined}
             disabled={pending}
@@ -690,7 +702,7 @@ export function AgentAutomationDefinition({
           variant="ghost"
           size="sm"
           className="ml-auto shrink-0"
-          disabled={pending || dirty}
+          disabled={pending}
           onClick={onCancel}
         >
           Cancel
@@ -699,12 +711,19 @@ export function AgentAutomationDefinition({
           type="submit"
           size="sm"
           className="shrink-0"
-          disabled={pending || !dirty || trimmedPrompt.length === 0}
+          disabled={pending || stale || !dirty || trimmedPrompt.length === 0}
         >
           <Icon name="Check" className="size-3.5" aria-hidden />
           Save Prompt
         </Button>
       </div>
+      {stale || saveError ? (
+        <p role="alert" className="px-4 pb-2 text-xs text-destructive">
+          {stale
+            ? "This automation changed elsewhere. Copy your draft, then cancel and reopen the editor."
+            : saveError}
+        </p>
+      ) : null}
       {promptFooter}
     </form>
   ) : (
@@ -824,14 +843,19 @@ export function AutomationDetailView({
   const requiresPrompt =
     automation.execution.mode === "agent" && automation.execution.prompt === "";
   const lifecycleLocked =
-    requiresPrompt || !oneShotLifecycleAllowsToggle(oneShotLifecycle);
-  const lifecycleDisabledReason = requiresPrompt
-    ? "Add a prompt before changing this automation."
-    : lifecycleLocked
-      ? oneShotLifecycle === "expired"
-        ? "Missed its run time. Edit to reschedule."
-        : "Already ran. Edit to reschedule."
-      : undefined;
+    requiresPrompt ||
+    automation.trigger.triggerType === "manual" ||
+    !oneShotLifecycleAllowsToggle(oneShotLifecycle);
+  const lifecycleDisabledReason =
+    automation.trigger.triggerType === "manual"
+      ? "Manual only. Set a schedule to enable."
+      : requiresPrompt
+        ? "Add a prompt before changing this automation."
+        : lifecycleLocked
+          ? oneShotLifecycle === "expired"
+            ? "Missed its run time. Edit to reschedule."
+            : "Already ran. Edit to reschedule."
+          : undefined;
   const bodyLabel = automationBodyLabel(automation.execution);
   const execution = automation.execution;
   const projectContextLabel = projectLabel;
@@ -915,7 +939,9 @@ export function AutomationDetailView({
           runDisabledReason={
             requiresPrompt
               ? "Add a prompt before running this automation."
-              : undefined
+              : automation.lastRunStatus === "running"
+                ? "Automation already running."
+                : undefined
           }
           onRunNow={onRunNow}
           onDelete={onDelete}
@@ -949,6 +975,7 @@ export function AutomationDetailView({
           ) : null}
           {execution.mode === "agent" ? (
             <AgentAutomationDefinition
+              key={editing ? "editing" : "preview"}
               execution={execution}
               editing={editing}
               pending={actionPending}

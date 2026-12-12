@@ -49,8 +49,8 @@ its exact revision. An assigned team needs a dedicated occurrence conversation,
 not `--target-thread`. Existing origin provider/model/permission/environment fields
 remain explicit and validated. Team roles retain their accepted own configuration.
 
-The adapter pins expectedProjectTeam on the normal thread spawn route and preserves
-public graph OFF. A missing/changed/detached team or unavailable model/host causes
+The adapter pins expectedProjectTeam on the normal thread spawn route and requires
+server confirmation for the exact attached controller graph revision. A missing/changed/detached team or unavailable model/host causes
 an explicit error, never ordinary-agent fallback. Pending dispatch persists the
 complete original payload and occurrence message IDs before sending. An uncertain
 HTTP response replays those IDs after plugin/server restart; schedule timezone/DST,

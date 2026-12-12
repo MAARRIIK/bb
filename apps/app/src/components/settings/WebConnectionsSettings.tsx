@@ -5,16 +5,36 @@ import "@/views/workspace.css";
 import { useHosts } from "@/hooks/queries/host-queries";
 import { useResolvedInterfaceLanguage } from "@/lib/interface-language";
 import { WebProviderSetup } from "@/components/onboarding/WebProviderSetup";
-export function WebConnectionsSettings({
+type Props = { providerId?: WebProviderId; initialHostId?: string | null };
+export function WebConnectionsSettings(props: Props) {
+  const hosts = useHosts();
+  const ru = useResolvedInterfaceLanguage() === "ru";
+  if (!hosts.data)
+    return hosts.isError ? (
+      <button
+        type="button"
+        className="workspace-outline"
+        onClick={() => void hosts.refetch()}
+      >
+        {ru ? "Повторить загрузку машин" : "Retry loading machines"}
+      </button>
+    ) : (
+      <p role="status">{ru ? "Загрузка машин…" : "Loading machines…"}</p>
+    );
+  return <WebHostSelection {...props} hosts={hosts} ru={ru} />;
+}
+function WebHostSelection({
   providerId,
   initialHostId,
-}: {
-  providerId?: WebProviderId;
-  initialHostId?: string | null;
-}) {
-  const hosts = useHosts(),
-    ru = useResolvedInterfaceLanguage() === "ru";
-  const [id, setId] = useState(initialHostId ?? "");
+  hosts,
+  ru,
+}: Props & { hosts: ReturnType<typeof useHosts>; ru: boolean }) {
+  const [id, setId] = useState(() => {
+    const connected = hosts.data?.filter((host) => host.status === "connected");
+    return (
+      initialHostId ?? (connected?.length === 1 ? connected[0]?.id : "") ?? ""
+    );
+  });
   const host = hosts.data?.find((value) => value.id === id);
   const hostControl = (
     <div className="workspace-web-field">

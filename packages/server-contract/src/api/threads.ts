@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  autoSelectionSchema,
+  codexTurnSelectionSchema,
   activeThinkingSchema,
   agentTeamChatIdentifierSchema,
   callerExecutionInputSourceSchema,
@@ -195,6 +197,7 @@ export const createThreadRequestSchema = z
     reasoningLevel: reasoningLevelSchema.optional(),
     sessionOptions: sessionOptionSelectionsSchema.optional(),
     permissionMode: permissionModeInputSchema.optional(),
+    modelSelection: autoSelectionSchema.optional(),
     executionInputSources: createExecutionInputSourcesSchema.optional(),
     environment: createThreadEnvironmentArgsSchema,
     parentThreadId: z.string().min(1).optional(),
@@ -350,6 +353,7 @@ const sendMessageRequestFieldsSchema = z.object({
   serviceTier: serviceTierSchema.optional(),
   reasoningLevel: reasoningLevelSchema.optional(),
   permissionMode: permissionModeInputSchema.optional(),
+  modelSelection: codexTurnSelectionSchema.optional(),
   executionInputSources: existingThreadExecutionInputSourcesSchema.optional(),
   mode: sendMessageModeSchema,
   senderThreadId: z.string().min(1).optional(),

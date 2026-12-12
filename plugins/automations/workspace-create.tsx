@@ -1,7 +1,14 @@
 import { useId, useState } from "react";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type { PluginBrowserBbSdk } from "@get-bb/plugin-sdk/app";
-import type { CreateAutomationInput } from "./src/rpc-types";
+import type {
+  AutomationResponse,
+  CreateAutomationInput,
+} from "./src/rpc-types";
+import {
+  attachedAutomationTeam,
+  hasAutomationRoute,
+} from "./lib/assigned-team";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,13 +16,63 @@ import {
   PersistentResponsiveDrawerShell,
   useResponsiveDrawerRealization,
 } from "@/components/ui/responsive-overlay";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
 import { Icon } from "@/components/ui/icon";
 type TeamInventory = Awaited<
   ReturnType<PluginBrowserBbSdk["experimental_agentTeams"]["list"]>
 >;
 
+function AutomationChoice({
+  label,
+  value,
+  placeholder,
+  items,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  items: readonly { id: string; name: string; reason?: string | null }[];
+  disabled?: boolean;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <div className="automation-create-field">
+      <span>{label}</span>
+      <Select value={value} onValueChange={onChange} disabled={disabled}>
+        <SelectTrigger aria-label={label}>
+          <SelectValue placeholder={placeholder}>
+            {items.find((item) => item.id === value)?.name}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((item) => (
+            <SelectItem
+              key={item.id}
+              value={item.id}
+              disabled={!!item.reason}
+              title={item.reason ?? undefined}
+            >
+              {item.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 export function AutomationCreateDialog({
   open,
+  editing,
+  onDelete,
   onClose,
   projects,
   loadTeams,
@@ -24,6 +81,8 @@ export function AutomationCreateDialog({
   ru,
 }: {
   open: boolean;
+  editing?: AutomationResponse;
+  onDelete?: () => void;
   onClose: () => void;
   projects: readonly { id: string; name: string }[];
   loadTeams: (projectId: string, signal: AbortSignal) => Promise<TeamInventory>;
@@ -33,16 +92,26 @@ export function AutomationCreateDialog({
 }) {
   const titleId = useId();
   const { isContentRealized } = useResponsiveDrawerRealization({ open });
-  const [name, setName] = useState("");
+  const saved =
+    editing?.execution.mode === "agent" ? editing.execution : undefined;
+  const schedule =
+    editing?.trigger.triggerType === "schedule" ? editing.trigger : undefined;
+  const [name, setName] = useState(editing?.name ?? "");
   const [selectedProjectId, setProjectId] = useState("");
   const projectId =
-    selectedProjectId || (projects.length === 1 ? projects[0]!.id : "");
+    editing?.projectId ||
+    selectedProjectId ||
+    (projects.length === 1 ? projects[0]!.id : "");
   const [selectedTeam, setTeam] = useState<{
     id: string;
     revision: number;
-  } | null>(null);
-  const [cron, setCron] = useState("0 10 * * 1-5");
-  const [prompt, setPrompt] = useState("");
+  } | null>(
+    saved?.team
+      ? { id: saved.team.teamId, revision: saved.team.revision }
+      : null,
+  );
+  const [cron, setCron] = useState(schedule?.cron ?? "manual");
+  const [prompt, setPrompt] = useState(saved?.prompt ?? "");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const project = projects.find((row) => row.id === projectId);
@@ -59,7 +128,7 @@ export function AutomationCreateDialog({
   const reason = (row: TeamInventory["teams"][number]) => {
     if (row.projectId !== projectId)
       return ru ? "Другой проект" : "Different project";
-    if (row.edges.length || "execution" in row)
+    if (!hasAutomationRoute(row, teams.data?.controllerRoute))
       return ru
         ? "Запуск графа пока недоступен"
         : "Graph execution unavailable";
@@ -72,15 +141,11 @@ export function AutomationCreateDialog({
         : "Team not attached to project";
     return null;
   };
-  const attached = teams.data?.teams.find(
-    (row) =>
-      row.id === teams.data?.binding?.teamId && row.projectId === projectId,
-  );
+  const attached = teams.data && attachedAutomationTeam(teams.data, projectId);
   const team =
     teams.isSuccess &&
     !teams.isFetching &&
     attached &&
-    !reason(attached) &&
     attached.id === selectedTeam?.id &&
     attached.revision === selectedTeam.revision
       ? attached
@@ -101,7 +166,13 @@ export function AutomationCreateDialog({
         <div className="automation-create-body">
           <header className="automation-create-heading">
             <h2 id={titleId}>
-              {ru ? "Новая автоматизация" : "New automation"}
+              {editing
+                ? ru
+                  ? "Автоматизация"
+                  : "Automation"
+                : ru
+                  ? "Новая автоматизация"
+                  : "New automation"}
             </h2>
             <button
               type="button"
@@ -124,12 +195,17 @@ export function AutomationCreateDialog({
                   name: name.trim(),
                   enabled: false,
                   origin: "app",
-                  trigger: {
-                    triggerType: "schedule",
-                    cron,
-                    timezone:
-                      Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-                  },
+                  trigger:
+                    cron === "manual"
+                      ? { triggerType: "manual" }
+                      : {
+                          triggerType: "schedule",
+                          cron,
+                          timezone:
+                            schedule?.timezone ||
+                            Intl.DateTimeFormat().resolvedOptions().timeZone ||
+                            "UTC",
+                        },
                   execution: {
                     mode: "agent",
                     team: { teamId: team.id, revision: team.revision },
@@ -143,6 +219,7 @@ export function AutomationCreateDialog({
                 });
                 onClose();
               } catch (failure) {
+                void teams.refetch();
                 setError(
                   failure instanceof Error
                     ? failure.message
@@ -156,67 +233,66 @@ export function AutomationCreateDialog({
             }}
           >
             <fieldset disabled={pending} className="space-y-4">
-              <label className="automation-create-field">
-                <span>{ru ? "Название" : "Name"}</span>
-                <Input
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  maxLength={200}
-                  required
-                  autoFocus
-                />
-              </label>
-              {projects.length > 1 ? (
+              <div className="automation-create-name">
                 <label className="automation-create-field">
-                  <span>{ru ? "Проект" : "Project"}</span>
-                  <select
-                    value={projectId}
-                    onChange={(event) => {
-                      setProjectId(event.target.value);
-                      setTeam(null);
-                    }}
-                  >
-                    <option value="">
-                      {ru ? "Выберите проект" : "Select project"}
-                    </option>
-                    {projects.map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {row.name}
-                      </option>
-                    ))}
-                  </select>
+                  <span>{ru ? "Название" : "Name"}</span>
+                  <Input
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    maxLength={200}
+                    required
+                    autoFocus
+                  />
                 </label>
-              ) : null}
-              <label className="automation-create-field">
-                <span>{ru ? "Команда" : "Team"}</span>
-                <select
-                  value={team?.id ?? ""}
-                  disabled={!project || teams.isPending || teams.isError}
-                  onChange={(event) => {
-                    const row = teams.data?.teams.find(
-                      (item) =>
-                        item.id === event.target.value && reason(item) === null,
-                    );
-                    setTeam(
-                      row ? { id: row.id, revision: row.revision } : null,
-                    );
+                <details>
+                  <summary>{ru ? "Текст задания" : "Task text"}</summary>
+                  <Textarea
+                    aria-label={ru ? "Текст задания" : "Task text"}
+                    value={prompt}
+                    placeholder={name}
+                    onChange={(event) => setPrompt(event.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {ru
+                      ? "Если текст не задан, задачей будет название автоматизации."
+                      : "The automation name is used as the task when this is empty."}
+                  </p>
+                </details>
+              </div>
+              {!editing && projects.length > 1 ? (
+                <AutomationChoice
+                  label={ru ? "Проект" : "Project"}
+                  value={projectId}
+                  items={projects}
+                  placeholder={ru ? "Выберите проект" : "Select project"}
+                  onChange={(id) => {
+                    setProjectId(id);
+                    setTeam(null);
                   }}
-                >
-                  <option value="">
-                    {ru ? "Выберите команду" : "Select team"}
-                  </option>
-                  {(teams.data?.teams ?? []).map((row) => (
-                    <option
-                      key={row.id}
-                      value={row.id}
-                      disabled={reason(row) !== null}
-                      title={reason(row) ?? undefined}
-                    >
-                      {row.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                />
+              ) : null}
+              <AutomationChoice
+                label={ru ? "Команда" : "Team"}
+                value={team?.id ?? ""}
+                items={(teams.data?.teams ?? []).map((row) => ({
+                  id: row.id,
+                  name: row.name,
+                  reason: reason(row),
+                }))}
+                placeholder={ru ? "Выберите команду" : "Select team"}
+                disabled={
+                  !project ||
+                  teams.isPending ||
+                  teams.isError ||
+                  teams.isFetching
+                }
+                onChange={(id) => {
+                  const row = teams.data?.teams.find(
+                    (item) => item.id === id && reason(item) === null,
+                  );
+                  setTeam(row ? { id: row.id, revision: row.revision } : null);
+                }}
+              />
               {projects.length === 0 ? (
                 <p role="status">
                   {ru ? "Сначала создайте проект." : "Create a project first."}
@@ -233,8 +309,8 @@ export function AutomationCreateDialog({
                       (row.edges.length || "execution" in row),
                   )
                     ? ru
-                      ? "Команды со стрелками пока нельзя запускать по расписанию. Прикрепите к проекту команду с ручным делегированием без стрелок."
-                      : "Graph teams cannot run on a schedule yet. Attach a manual team without arrows to this project."
+                      ? "Прикрепите к проекту граф с оркестратором и аккаунтами у всех ролей или команду без стрелок."
+                      : "Attach a supported controller graph with bound accounts for every role or a manual team without arrows."
                     : ru
                       ? "Сначала прикрепите команду в настройках проекта."
                       : "Attach a team in project settings first."}
@@ -247,38 +323,46 @@ export function AutomationCreateDialog({
                     : "The team changed or is unavailable. Select it again."}
                 </p>
               ) : null}
-              <label className="automation-create-field">
-                <span>{ru ? "Расписание" : "Schedule"}</span>
-                <select
-                  value={cron}
-                  onChange={(event) => setCron(event.target.value)}
-                >
-                  <option value="0 10 * * 1-5">
-                    {ru ? "Каждый будний день · 10:00" : "Weekdays · 10:00"}
-                  </option>
-                  <option value="0 18 * * *">
-                    {ru ? "Каждый день · 18:00" : "Every day · 18:00"}
-                  </option>
-                </select>
-              </label>
-              <details>
-                <summary>{ru ? "Текст задания" : "Task text"}</summary>
-                <Textarea
-                  aria-label={ru ? "Текст задания" : "Task text"}
-                  value={prompt}
-                  placeholder={name}
-                  onChange={(event) => setPrompt(event.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {ru
-                    ? "Если текст не задан, задачей будет название автоматизации."
-                    : "The automation name is used as the task when this is empty."}
-                </p>
-              </details>
+              <AutomationChoice
+                label={ru ? "Расписание" : "Schedule"}
+                value={cron}
+                onChange={setCron}
+                items={[
+                  ...(schedule &&
+                  !["0 10 * * 1-5", "0 18 * * *"].includes(schedule.cron)
+                    ? [
+                        {
+                          id: schedule.cron,
+                          name: schedule.cron + " · " + schedule.timezone,
+                        },
+                      ]
+                    : []),
+                  {
+                    id: "0 10 * * 1-5",
+                    name: ru
+                      ? "Каждый будний день · 10:00"
+                      : "Weekdays · 10:00",
+                  },
+                  {
+                    id: "0 18 * * *",
+                    name: ru ? "Каждый день · 18:00" : "Every day · 18:00",
+                  },
+                  { id: "manual", name: ru ? "Только вручную" : "Manual only" },
+                ]}
+              />
+
               <p className="text-xs text-muted-foreground">
-                {ru
-                  ? "Новая автоматизация сохранится на паузе. Перед включением проверьте задание и расписание."
-                  : "New automations are saved paused. Review the task and schedule before enabling."}
+                {editing?.enabled
+                  ? ru
+                    ? "Изменения вступят в силу сразу после сохранения."
+                    : "Changes apply immediately after saving."
+                  : cron === "manual"
+                    ? ru
+                      ? "Запускается только кнопкой «Запустить»."
+                      : "Runs only on request."
+                    : ru
+                      ? "Сохранится на паузе. Включите после проверки задания."
+                      : "Saved paused. Check the task before enabling."}
               </p>
               {teams.isError ? (
                 <p role="alert">
@@ -297,6 +381,16 @@ export function AutomationCreateDialog({
               ) : null}
               {error ? <p role="alert">{error}</p> : null}
               <div className="automation-create-footer">
+                {editing && onDelete ? (
+                  <Button
+                    type="button"
+                    className="mr-auto text-destructive"
+                    variant="outline"
+                    onClick={onDelete}
+                  >
+                    {ru ? "Удалить" : "Delete"}
+                  </Button>
+                ) : null}
                 <Button type="button" variant="outline" onClick={onClose}>
                   {ru ? "Отмена" : "Cancel"}
                 </Button>

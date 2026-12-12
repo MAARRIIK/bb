@@ -332,23 +332,23 @@ scope, request ID and run ID for recovery; device codes stay transient and are
 removed at their deadline.
 ## Private WEB profiles and manual sign-in
 
-`bb web catalog` reports four website entries independently of CLI/API model providers. Claude Web, Kimi Web and Qwen Web currently report `unsupported / adapter-not-implemented` for model routing. Their manual sign-in profiles are available. DeepSeek Web has an experimental adapter requiring an explicit private profile; website model identity, authentication and quota remain unverified.
+`bb web catalog` reports four website entries independently of CLI/API model providers. The shared experimental provider plugin supports Claude Web, Kimi Web and Qwen Web for text and DeepSeek Web for text or approved workspace actions. Each route requires an explicit matching private profile. Inspect the running catalog for disabled or missing adapters. The website model, authentication and quota remain unverified.
 
 - `bb web list --host <id>`: read exact profile IDs, revisions and lifecycle states without cookies.
 - `bb web create --host <id> --provider <claude-web|kimi-web|qwen-web|deepseek-web> --name <label>`: create a distinct signed-out account profile.
 - `bb web login <profileId> --revision <n> --host <id> --desktop <id> --generation <id>`: open a native manual sign-in window on that profile's exact host and selected desktop snapshot. Read window IDs with `bb browser instances --host <id>`.
 - `bb web finish <profileId> --revision <n>`: close that sign-in window and retain its local session. The result is `unverified`, never an authentication assertion.
 - `bb web cancel <profileId> --revision <n>`: retire the exact sign-in generation and close its native resources. A late start cannot reopen the cancelled attempt.
-- `bb web status <profileId> --revision <n>`: observe the native session; no login is started. Manual sign-in windows expire after15minutes.
+- `bb web status <profileId> --revision <n>`: observe the native session; no login is started. Manual sign-in windows expire after 15 minutes.
 - `bb web logout <profileId> --revision <n>`: close this profile's auth windows and conversation views, revoke their control, clear its local cookies/storage and rotate its storage generation. Other profiles and the shared browser are untouched. This is local session logout; it does not assert revocation of every server-side vendor session.
 
 All lifecycle commands accept an explicit complete `--host/--desktop/--generation` tuple for owner recovery after a native window changes; partial targets are rejected. Login requires it. Cross-host targets are rejected. Missing original owner metadata cannot confirm logout. Stale profile revisions fail without selecting another account. `cleanup-required` blocks routing and another login until explicit logout retry confirms the same storage rotation; status is not cleanup approval.
 
 Settings → Providers → WEB profiles and the onboarding WEB section call the same `sdk.experimental_webConnections.catalog/list/create/action` service. Owner access is required; machine credentials cannot read or change profiles. Cookies/session storage stay in per-profile, per-server native partitions on the selected host, never in API/CLI output. Passwords, MFA and CAPTCHA are entered manually; password autofill and automatic password entry are disabled. After a private native view is lost, it requires explicit profile reconnect and cannot fall back to the shared browser.
 
-For DeepSeek, finish manual sign-in first, then select that private profile in the thread's DeepSeek Web panel. CLI: `bb deepseek-web connect --thread <id> --profile <profileId> --host <id> --desktop <id> --generation <id>`. Re-authorizing or logging out retires the prior session generation and invalidates its route/receipts. Pre-private shared bindings are preserved for explicit disconnect and private reconnect.
+For each website, finish manual sign-in first, then select that private profile in the thread's WEB panel. CLI: `bb deepseek-web connect --thread <id> --profile <profileId> --host <id> --desktop <id> --generation <id>`. Re-authorizing or logging out retires the prior session generation and invalidates its route/receipts. Pre-private shared bindings are preserved for explicit disconnect and private reconnect.
 
-Refresh status in the DeepSeek panel refreshes private profile readiness and the exact native window snapshot; connection remains an explicit action. New blocked exchange receipts can carry `diagnostic.code`, `sendOutcome: not_sent|unknown`, and `automaticRetry: false`. Once Send may have started, inspect the existing conversation before another explicitly requested exchange. Old receipts without diagnostics do not grant permission to resubmit. Stop/profile-generation changes fence late results; raw browser errors are excluded from new exchange diagnostics. Website availability is not verified account quota or model identity.
+Refresh status in the WEB panel refreshes private profile readiness and the exact native window snapshot; connection remains an explicit action. New blocked exchange receipts can carry `diagnostic.code`, `sendOutcome: not_sent|unknown`, and `automaticRetry: false`. Once Send may have started, inspect the existing conversation before another explicitly requested exchange. Old receipts without diagnostics do not grant permission to resubmit. Stop/profile-generation changes fence late results; raw browser errors are excluded from new exchange diagnostics. Website availability is not verified account quota or model identity.
 
 
 ## Exact-account quota foundation (M6.01–M6.03)
@@ -363,7 +363,9 @@ machine limits: registry profile usage remains explicitly unsupported.
 
 Owner-only `sdk.experimental_quota.inventory/read/ledger` and `bb quota sources`,
 `bb quota read --target '<exact target JSON>' [--refresh]`, `bb quota ledger <accountRef>`
-use the same source. Inventory is cheap and returns cached observations. A target
+use the same source. Inventory is cheap by default. Use `bb quota sources --live`
+or `sdk.experimental_quota.inventory({live:true})` for the two-minute Provider Usage
+cache and collection on a miss. Use `--cached-observations` for saved data only. A target
 pins machine, plugin, resource, provider and nullable accountKey; refresh requires
 known identity and producer capability. Identity is checked before collection and
 again after await. A changed target returns conflict, never another account.
@@ -421,6 +423,24 @@ grants or enable auto-reset in the user's installation, including QA/M8.
 
 The quota panels share the selected native thread/account and reset state between Models and accounts and Usage and limits. Refresh only reads. Manual reset requires fresh provider data, an eligible credit and explicit confirmation. Unknown counts and stale windows remain visible; a timer never restores quota. Auto opt-in is OFF by default and specific to the selected account. A disconnected saved policy can still be disabled. After an interrupted reset, reconcile its original operation instead of creating another request key.
 
+## Isolated Kimi Code and Qwen Code on Docker Desktop
+
+Use `bb acp subscriptions isolate work --provider kimi --machine <host-id>`
+or substitute `qwen`. The same provider flag applies to `subscriptions project`.
+The three isolated RPCs below accept an optional family (`agy` by default,
+`kimi` or `qwen`). Volumes are named `bb-<family>-home-<slug>`. Select the
+provider and account in a new chat. Login and model availability require
+separate verification. Kimi opens its login command and Qwen opens its CLI.
+The launcher never pulls images or falls back to the host CLI.
+
+Prepare a clean Docker build context with only `bridge.mjs` and
+`Dockerfile.subscription` from `plugins/provider-acp/isolated` and the
+unpacked CLI package including its dependencies under `cli/`. Use
+`@moonshot-ai/kimi-code@2.7.3` or `@qwen-code/qwen-code@0.28.4`.
+Exclude personal settings, history and credentials. With a local
+`node:22-bookworm` base, run `docker build --network none --pull=false -f Dockerfile.subscription --build-arg FAMILY=kimi -t bb-kimi-isolated:2.7.3 .`
+or use `FAMILY=qwen` with `-t bb-qwen-isolated:0.28.4`.
+
 ## Isolated Antigravity on Apple silicon
 
 With Docker Desktop running and both local images built, use
@@ -428,9 +448,22 @@ With Docker Desktop running and both local images built, use
 `--machine` to register without opening interactive login. Use a distinct
 lowercase slug for each account. Reusing the same slug reopens the same
 volume on that Docker engine. Select `Antigravity · work` per conversation.
-The provider-acp plugin RPCs are `configureIsolatedAntigravity({name})`
-and `signInIsolatedAntigravity({name, hostId})`. Terminal creation does
-not verify Google login. No Mac project directory is mounted. A profile
+The provider-acp plugin RPC `configureIsolatedAntigravity({name, family?})` returns
+`{providerId, created}`. If `created` is false, choose a different name for a new
+account. Use `signInIsolatedAntigravity({name, hostId, family?})` for an explicit
+sign-in to the selected profile. Terminal creation does
+not verify Google login. No Mac project directory is mounted by default. A profile
 uses persistent Docker volume `bb-agy-home-<slug>`. Removing the custom
 agent does not delete the volume. Anyone with control of Docker on this
 machine can access volumes. This is profile separation, not OS user separation.
+
+Use `bb acp subscriptions project work --machine <host-id>` to inspect access. The optional
+`--directory /absolute/project/path` grants the selected profile read access
+to the whole directory (including hidden files) only on the specified
+machine. Choose a directory without secrets. Only new chat sessions with an
+exact matching working directory get the read-only mount at /workspace.
+Login and catalog discovery stay separate. Use `--detach` to remove access
+for future sessions. Running sessions retain their mounts until they end.
+With the provider-acp plugin RPC `isolatedAntigravityProject({name, hostId, project})`,
+omit project to inspect, pass the path to grant, or pass null to detach.
+These controls require a matching IDE and provider bridge build.

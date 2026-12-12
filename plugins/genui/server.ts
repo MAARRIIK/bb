@@ -48,7 +48,7 @@ import {
   type EnvironmentsResult,
 } from "./core/project";
 import { examplesReport } from "./examples";
-import { AGENT_INSTRUCTIONS, AGENT_INSTRUCTIONS_WEB_OFF, CODE_WORK_INSTRUCTIONS, UI_REFERENCE, UI_REFERENCE_MORE } from "./instructions";
+import { AGENT_INSTRUCTIONS, AGENT_INSTRUCTIONS_WEB_OFF, CODE_WORK_SUMMARY, UI_QUICK_REFERENCE } from "./instructions";
 import { foundImageSchema, wikiPhotoSchema } from "./web/commons";
 import { locatedSchema } from "./web/geocode";
 import { createWebLookups, MAX_TILE_ZOOM } from "./web/lookups";
@@ -242,7 +242,7 @@ export default async function plugin(bb: BbPluginApi) {
     name: "check_ui",
     description:
       "Checks a ```ui block before you put it in your reply: compile errors, files Load or Snippet can't read, inaccessible local images (Image, Gallery, Compare, Hotspots and Entity), wrong line ranges, errors its inputs cause once used (each slider end, toggle, option, emptied list), and the text version of what the user will see. Local images must be in this thread's workspace, $BB_THREAD_STORAGE or /tmp; copy external tool screenshots there first. Optional; use it for blocks with files, images or inputs. With language \"app\" it checks a ```app page instead: script syntax, network use, dialogs, genui calls outside a handler.",
-    instructions: UI_REFERENCE,
+    instructions: UI_QUICK_REFERENCE,
     parameters: z.object({
       // A ```ui spec has its own, smaller cap, which compile reports.
       spec: z.string().min(1).max(MAX_APP_CHARS).describe("The block's content, without the ``` fence lines"),
@@ -267,8 +267,7 @@ export default async function plugin(bb: BbPluginApi) {
   bb.agents.registerTool({
     name: "ui_examples",
     description:
-      "Returns working ```ui examples of the components you name (from the plugin's gallery), with each component's signature. Optional; use it for a component you haven't written before.",
-    instructions: UI_REFERENCE_MORE,
+      "Returns working ```ui examples of the components you name (from the plugin's gallery), with each component's signature. Use 'reference' for the full catalog or 'code-work' for report formats.",
     parameters: z.object({
       components: z.array(z.string().min(1).max(40)).min(1).max(6).describe('Component names, e.g. ["Map", "Chart"]'),
     }),
@@ -282,7 +281,7 @@ export default async function plugin(bb: BbPluginApi) {
   // Threads configure last found to have a person reading their replies. BB
   // resolves configure before it asks instruction contributors, within the
   // same session resolution, so the code-work section below reaches exactly
-  // the sessions that get the other three. Bounded; oldest forgotten first.
+  // the sessions that get the other two. Bounded; oldest forgotten first.
   const personThreads = new Set<string>();
   bb.agents.configure((context) => {
     // Only sessions whose replies a person reads in chat: not threads another
@@ -300,7 +299,7 @@ export default async function plugin(bb: BbPluginApi) {
     const instructions = web.isOn() ? AGENT_INSTRUCTIONS : AGENT_INSTRUCTIONS_WEB_OFF;
     return { tools: ["check_ui", "ui_examples"], skills: [], instructions };
   });
-  bb.agents.contributeInstructions(({ threadId }) => (personThreads.has(threadId) ? CODE_WORK_INSTRUCTIONS : null));
+  bb.agents.contributeInstructions(({ threadId }) => (personThreads.has(threadId) ? CODE_WORK_SUMMARY : null));
 
   bb.rpc.register(rpcContract, {
     async get_ui({ id }) {

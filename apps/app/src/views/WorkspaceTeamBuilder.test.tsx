@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
 import { writeFileSync } from "node:fs";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { agentTeamDefinitionSchema } from "@bb/domain";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 import { createControllerTeamGraph } from "@/components/settings/project-team-graph-draft";
+import { demoTransition, finished } from "./WorkspaceTeamDemo";
 import { WorkspaceTeamBuilder } from "./WorkspaceTeamBuilder";
 import { sdk } from "@/lib/sdk";
 vi.mock("@/lib/sdk", () => ({
@@ -73,7 +80,7 @@ const team = agentTeamDefinitionSchema.parse({
   ...base,
   execution: createControllerTeamGraph(base),
 });
-it("keeps the entry role legible in a narrow pane without moving graph nodes", () => {
+it("fits the entire graph even below the manual zoom floor without moving nodes", () => {
   const { wrapper } = createQueryClientTestHarness();
   const original = viewportSize.width;
   try {
@@ -92,11 +99,21 @@ it("keeps the entry role legible in a narrow pane without moving graph nodes", (
       '[data-entry-role="true"]',
     )!;
     expect(first.style.left).toBe("359px");
-    expect(screen.getByText("92% · авто")).toBeTruthy();
+    expect(screen.getByText("21% · авто")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Уменьшить" }));
-    expect(screen.getByText("82%")).toBeTruthy();
+    expect(screen.getByText("35%")).toBeTruthy();
+    const plus = screen.getByRole("button", { name: "Увеличить" });
+    for (let i = 0; i < 13; i++) fireEvent.click(plus);
+    expect(screen.getByText("150%")).toBeTruthy();
+    const expand = screen.getByRole("button", {
+      name: "Развернуть конструктор",
+    });
+    fireEvent.click(expand);
+    expect(expand.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.keyDown(expand, { key: "Escape" });
+    expect(expand.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(screen.getByText("Авто"));
-    expect(screen.getByText("92% · авто")).toBeTruthy();
+    expect(screen.getByText("21% · авто")).toBeTruthy();
     expect(first.style.left).toBe("359px");
   } finally {
     viewportSize.width = original;
@@ -226,9 +243,7 @@ it("selects an outcome inline and edits the current revision without touching au
     />,
     { wrapper },
   );
-  expect(
-    screen.getByText(/Черновик · запуск со стрелками недоступен/),
-  ).toBeTruthy();
+  expect(screen.getByText("Нет пути к роли «Исследователь»")).toBeTruthy();
   fireEvent.click(
     screen.getByRole("button", { name: "Связь Оркестратор → Разработчик" }),
   );
@@ -340,7 +355,10 @@ it.each([
         .querySelector("[data-team-link-preview]")
         ?.getAttribute("d"),
     ).toBe(path);
-    fireEvent.keyDown(card, { key: "Escape" });
+    expect(document.activeElement).toBe(
+      card.closest(".workspace-team-builder"),
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(view.container.querySelector("[data-team-link-preview]")).toBeNull();
   } finally {
     vi.unstubAllGlobals();
@@ -515,4 +533,223 @@ it("retains moved anchors and a bend across remount, changes trigger and resets 
     document.elementFromPoint = prev;
     vi.unstubAllGlobals();
   }
+});
+
+it.each([true, false])(
+  "retains a failed edit and retries only on a compatible revision (%s)",
+  async (conflict) => {
+    const { wrapper } = createQueryClientTestHarness();
+    const withEdge = agentTeamDefinitionSchema.parse({
+      ...base,
+      edges: [
+        {
+          id: "edge",
+          fromRoleId: "role-0",
+          toRoleId: "role-1",
+          trigger: "success",
+        },
+      ],
+    });
+    const next = {
+      ...withEdge,
+      name: "Updated",
+      revision: 2,
+      edges: conflict ? [] : withEdge.edges,
+    };
+    const save = vi
+      .mocked(sdk.experimental_agentTeams.save)
+      .mockReset()
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValueOnce(next);
+    const builder = (data: typeof withEdge) => (
+      <WorkspaceTeamBuilder
+        team={data}
+        projectName="P"
+        ru
+        onBack={vi.fn()}
+        onEdit={vi.fn()}
+      />
+    );
+    const view = render(builder(withEdge), { wrapper });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Связь Оркестратор → Разработчик" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "При ошибке" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Оркестратор → Разработчик · при ошибке",
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "После успеха" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    view.rerender(builder(next));
+    expect(save).toHaveBeenCalledOnce();
+    if (conflict) {
+      expect(
+        screen.queryByRole("button", { name: "Повторить сохранение" }),
+      ).toBeNull();
+      expect(screen.getByRole("alert").textContent).toContain("Граф изменился");
+      return;
+    }
+    fireEvent.click(
+      screen.getByRole("button", { name: "Повторить сохранение" }),
+    );
+    await vi.waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          expectedRevision: 2,
+          definition: expect.objectContaining({
+            name: "Updated",
+            revision: 3,
+            edges: [expect.objectContaining({ trigger: "failure" })],
+          }),
+        }),
+      ),
+    );
+  },
+);
+
+it("opens only the concurrency picker, closes without writing and saves just the cap", async () => {
+  const { wrapper } = createQueryClientTestHarness();
+  const edit = vi.fn();
+  const save = vi.mocked(sdk.experimental_agentTeams.save);
+  save.mockClear();
+  save.mockResolvedValueOnce({ ...base, revision: base.revision + 1 });
+  render(
+    <WorkspaceTeamBuilder
+      team={base}
+      ru
+      projectName="Project"
+      onBack={vi.fn()}
+      onEdit={edit}
+    />,
+    { wrapper },
+  );
+  fireEvent.click(screen.getByText("Параллельно до 3"));
+  fireEvent.click(await screen.findByText("До 3 ролей"));
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Параллельно до 3"));
+  fireEvent.click(await screen.findByText("До 4 ролей"));
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save).toHaveBeenCalledWith({
+    projectId: base.projectId,
+    expectedRevision: base.revision,
+    definition: {
+      ...base,
+      revision: base.revision + 1,
+      limits: { ...base.limits, maxConcurrentExecutions: 4 },
+    },
+  });
+  expect(edit).not.toHaveBeenCalled();
+});
+
+it("lets the coordinator connection bend without changing dispatch into an outcome", async () => {
+  const { wrapper } = createQueryClientTestHarness();
+  const save = vi.mocked(sdk.experimental_agentTeams.save).mockClear();
+  const view = render(
+    <WorkspaceTeamBuilder
+      team={team}
+      projectName="P"
+      ru
+      onBack={vi.fn()}
+      onEdit={vi.fn()}
+    />,
+    { wrapper },
+  );
+  const first = view.container.querySelector(".workspace-graph-link-hit")!;
+  fireEvent.click(first);
+  expect(screen.getByRole("button", { name: "Начало" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Конец" })).toBeTruthy();
+  const bend = screen.getByRole("button", { name: "Изгиб" });
+  const x = parseFloat(bend.style.left);
+  fireEvent.keyDown(bend, { key: "ArrowRight" });
+  await waitFor(() => expect(parseFloat(bend.style.left)).toBeGreaterThan(x));
+  expect(screen.queryByRole("button", { name: "При ошибке" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Удалить связь" })).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.keyDown(bend, { key: "Delete" });
+});
+
+it("runs a local demo step, stops and resets without sending work", () => {
+  const { wrapper } = createQueryClientTestHarness();
+  const { container } = render(
+    <WorkspaceTeamBuilder
+      team={team}
+      projectName="Demo"
+      ru
+      onBack={vi.fn()}
+      onEdit={vi.fn()}
+    />,
+    { wrapper },
+  );
+  const click = (name: string) =>
+    fireEvent.click(screen.getByRole("button", { name }));
+  click("Запустить демо");
+  click("Пауза");
+  click("Шаг");
+  expect(
+    container.querySelector('.workspace-role-state[data-status="running"]'),
+  ).toBeTruthy();
+  const activeCards = () =>
+    container.querySelectorAll('.workspace-role-activity[data-running="true"]');
+  expect(activeCards()).toHaveLength(1);
+  click("Остановить демо");
+  expect(activeCards()).toHaveLength(0);
+  expect(screen.getByRole("button", { name: "Запустить демо" })).toBeTruthy();
+  expect(
+    container.querySelector('.workspace-role-state[data-status="running"]'),
+  ).toBeNull();
+  click("Шаг");
+  click("Шаг");
+  click("Шаг");
+  click("Обмен");
+  expect(screen.getByText("Оркестратор → Разработчик")).toBeTruthy();
+  click("Задачи");
+  click("Шаг");
+  click("Имитировать ошибку");
+  click("Повторить");
+  expect(screen.getByText(/попытка 2/)).toBeTruthy();
+  click("Сбросить задачи");
+  expect(screen.queryByText(/попытка 2/)).toBeNull();
+  click("Выйти из демо");
+  expect(screen.getByRole("button", { name: "Запустить демо" })).toBeTruthy();
+});
+it("routes demo success and failure separately and terminates controller return", () => {
+  let state = demoTransition(team, null, "step");
+  for (let i = 0; i < 3; i++) state = demoTransition(team, state, "step");
+  expect(state.mode).toBe("manual");
+  const playing = demoTransition(team, state, "play");
+  expect(playing.mode).toBe("running");
+  const paused = demoTransition(team, playing, "play");
+  expect(demoTransition(team, paused, "step").mode).toBe("paused");
+  expect(demoTransition(team, paused, "stop").mode).toBe("idle");
+  expect(state.tasks[1]?.role).toBe("role-1");
+  const failed = demoTransition(team, state, { fail: 1 });
+  expect(failed.tasks[2]?.role).toBe("role-0");
+  expect(failed.tasks[2]?.trail).toEqual(["dispatch-1", "failure-1"]);
+  const retry = demoTransition(team, failed, { retry: 1 });
+  expect(retry.tasks.map((t) => t.role)).toEqual(["role-0", "role-1"]);
+  expect(retry.tasks[1]).toMatchObject({
+    attempt: 2,
+    status: "queued",
+    parent: 0,
+  });
+  for (let i = 0; i < 32 && !finished(state); i++)
+    state = demoTransition(team, state, "step");
+  expect(state.tasks.map((t) => t.role)).toEqual([
+    "role-0",
+    "role-1",
+    "role-2",
+    "role-3",
+    "role-4",
+    "role-5",
+    "role-0",
+  ]);
+  expect(finished(state)).toBe(true);
+  expect(demoTransition(team, state, "play").tasks).toHaveLength(1);
+  expect(
+    demoTransition({ ...team, revision: team.revision + 1 }, state, "step")
+      .tasks,
+  ).toHaveLength(1);
 });

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { MemoryRouter } from "react-router-dom";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 import {
@@ -41,6 +42,7 @@ import {
   type ModelReasoningPickerHandoff,
   type ModelReasoningPickerProviderSwitch,
 } from "./ModelReasoningPicker";
+import { WorkspaceModelControl } from "./WorkspaceModelControl";
 import { ModelReasoningMenu } from "./ModelReasoningMenuSplit";
 import type { PickerOption } from "./OptionPicker";
 import type { ProviderPickerOption } from "./model-brand-prefix";
@@ -192,7 +194,8 @@ function renderPicker({
   serviceTierValue,
   serviceTierOptions = [],
   serviceTierSupportByProvider,
-  alternateProvider = makeProviderInfo({ id: "claude-code" }),
+  alternateProviderId = "claude-code",
+  alternateProvider = makeProviderInfo({ id: alternateProviderId }),
   modelOptions = codexModels,
   modelValue = modelOptions[0]?.value ?? "",
   pickerReasoningOptions = reasoningOptions,
@@ -205,6 +208,7 @@ function renderPicker({
   modelIsLoading = false,
   reasoningIsLoading = false,
   modelLoadError = null,
+  workspaceThread = false,
   compact = false,
   splitPane = false,
   muted = false,
@@ -220,6 +224,7 @@ function renderPicker({
   serviceTierValue?: ServiceTier;
   serviceTierOptions?: readonly ProviderOptionDescriptor[];
   serviceTierSupportByProvider?: Record<string, boolean>;
+  alternateProviderId?: string;
   alternateProvider?: ProviderInfo;
   modelOptions?: readonly ModelPickerOption[];
   modelValue?: string;
@@ -233,6 +238,7 @@ function renderPicker({
   modelIsLoading?: boolean;
   reasoningIsLoading?: boolean;
   modelLoadError?: SystemExecutionOptionsModelLoadError | null;
+  workspaceThread?: boolean;
   compact?: boolean;
   splitPane?: boolean;
   muted?: boolean;
@@ -246,7 +252,7 @@ function renderPicker({
     systemExecutionOptionsQueryKey({
       environmentId: providerRouting?.environmentId ?? null,
       hostId: providerRouting?.hostId ?? null,
-      providerId: "claude-code",
+      providerId: alternateProviderId,
     }),
     executionOptions({
       models: alternateProviderModels ?? [
@@ -299,7 +305,13 @@ function renderPicker({
     picker
   );
   render(
-    compact ? (
+    workspaceThread ? (
+      <MemoryRouter>
+        <WorkspaceModelControl existingThread accountControl={null}>
+          {pickerWithPane}
+        </WorkspaceModelControl>
+      </MemoryRouter>
+    ) : compact ? (
       <CompactViewportOverrideProvider isCompactViewport>
         {pickerWithPane}
       </CompactViewportOverrideProvider>
@@ -1111,6 +1123,141 @@ describe("ModelReasoningPicker", () => {
       expect(onStart).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ["agy", "acp-antigravity-acp", "Antigravity", false],
+    ["kimi", "acp-kimi-code", "Kimi Code", true],
+    ["qwen", "acp-qwen-code", "Qwen Code", false],
+  ] as const)(
+    "restores the %s thread profile and model after browsing another provider",
+    async (family, id, label, keyboard) => {
+      const work = `acp-${family}-isolated-work`;
+      const requestReview = vi.fn();
+      const { onSelectedProviderChange, onModelChange } = renderPicker({
+        workspaceThread: true,
+        selectedProviderId: work,
+        pickerProviderOptions: [
+          { value: id, label },
+          { value: work, label: `${label} · work` },
+          { value: "claude-code", label: "Claude Code", brandPrefix: "Claude " },
+        ],
+        modelOptions: [{ value: "source", label: "Source model" }],
+        providerSwitch: { disabled: false, onSelect: requestReview },
+      });
+      const trigger = screen.getByRole("button", {
+        name: "Provider, model and reasoning",
+      });
+      fireEvent.click(trigger);
+      const browse = (name: string) => {
+        if (keyboard) {
+          act(() => {
+            expect(
+              commandHandlers.get("modelPicker.cycleProvider")?.({
+                target: trigger,
+              }),
+            ).toBe(true);
+          });
+        } else {
+          fireEvent.click(screen.getByRole("button", { name }));
+        }
+      };
+      browse("Claude Code");
+      expect(await screen.findByText("Opus 4.7")).toBeTruthy();
+      browse(label);
+      expect(
+        screen.queryByText(/review switching in this conversation/),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Account" }).textContent,
+      ).toContain("work");
+      expect(
+        screen.getByRole("option", { name: "Source model" }),
+      ).toBeTruthy();
+      expect(requestReview).not.toHaveBeenCalled();
+      expect(onSelectedProviderChange).not.toHaveBeenCalled();
+      expect(onModelChange).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([true, false])(
+    "requires a review before switching accounts in a thread (locked=%s)",
+    async (disabled) => {
+      const work = "acp-kimi-isolated-work";
+      const requestReview = vi.fn();
+      const { onSelectedProviderChange, onModelChange } = renderPicker({
+        workspaceThread: true,
+        selectedProviderId: "acp-kimi-code",
+        pickerProviderOptions: [
+          { value: "acp-kimi-code", label: "Kimi Code" },
+          { value: work, label: "Kimi Code · work" },
+        ],
+        alternateProviderId: work,
+        alternateProviderModels: [
+          availableModel({ value: "k3", label: "K3", isDefault: true }),
+        ],
+        providerSwitch: { disabled, onSelect: requestReview },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Provider, model and reasoning" }),
+      );
+      const account = screen.getByRole("button", { name: "Account" });
+      account.focus();
+      fireEvent.keyDown(account, { key: "Enter" });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "work" }));
+      const model = await screen.findByRole("option", { name: "K3" });
+      expect(model).toHaveProperty("disabled", disabled);
+      expect(requestReview).not.toHaveBeenCalled();
+      fireEvent.click(model);
+      if (disabled) {
+        expect(requestReview).not.toHaveBeenCalled();
+      } else {
+        expect(requestReview).toHaveBeenCalledExactlyOnceWith({
+          providerId: work,
+          model: "k3",
+          reasoningLevel: "medium",
+        });
+      }
+      expect(onSelectedProviderChange).not.toHaveBeenCalled();
+      expect(onModelChange).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a missing Claude thread profile visible and locked", () => {
+    const { onAgentOptionChange } = renderPicker({
+      workspaceThread: true,
+      selectedProviderId: "claude-code",
+      agentSections: buildSessionOptionMenuSections(
+        [
+          {
+            type: "select",
+            id: "claudeLocalProfile",
+            label: "Claude Code · CLI",
+            description: null,
+            category: null,
+            value: "former-work",
+            pendingValue: null,
+            values: [
+              {
+                id: "default",
+                label: "Default",
+                description: null,
+                group: null,
+              },
+              { id: "home", label: "Home", description: null, group: null },
+            ],
+          },
+        ],
+        {},
+      ),
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Provider, model and reasoning" }),
+    );
+    const account = screen.getByRole("button", { name: "Account" });
+    expect(account.textContent).toContain("former-work");
+    expect(account).toHaveProperty("disabled", true);
+    expect(onAgentOptionChange).not.toHaveBeenCalled();
+  });
 
   it("blocks a provider review while the conversation cannot switch", async () => {
     const requestReview = vi.fn();

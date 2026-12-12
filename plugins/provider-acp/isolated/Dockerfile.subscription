@@ -1,0 +1,10 @@
+FROM node:22-bookworm
+ARG FAMILY
+ENV BB_ISOLATED_CLI=${FAMILY}
+WORKDIR /workspace
+COPY bridge.mjs /usr/local/lib/bridge.mjs
+COPY cli/ /opt/cli/
+RUN node -e "const pkg=require('/opt/cli/package.json'); const expected={kimi:'@moonshot-ai/kimi-code@2.7.3',qwen:'@qwen-code/qwen-code@0.28.4'};if(expected[process.env.BB_ISOLATED_CLI]!==pkg.name+'@'+pkg.version)process.exit(1)"
+USER node
+ENTRYPOINT ["node", "/usr/local/lib/bridge.mjs"]
+CMD ["acp"]

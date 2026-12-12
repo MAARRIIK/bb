@@ -18,6 +18,37 @@ const textInput: PromptInput[] = [
 ];
 
 describe("threadDetailPromptSubmission", () => {
+  it("keeps the main agent in Auto without sticky model or permission defaults", () => {
+    const modelSelection = { mode: "auto", strategy: "quality" } as const;
+    const args = { execution: { modelSelection }, input: textInput, threadId: "main" };
+    expect(buildAutoFollowUpRequest({ ...args, compactFirst: false })).toStrictEqual({
+      id: "main", input: textInput, mode: "queue-if-active", modelSelection,
+    });
+  });
+  it("omits stale manual fields for Auto and keeps the selected permissions", () => {
+    const execution = {
+      modelSelection: { mode: "auto", strategy: "balanced" },
+      model: "manual",
+      reasoningLevel: "high",
+      permissionMode: "full",
+      supportsServiceTier: true,
+      serviceTier: "fast",
+      executionInputSources: { model: "explicit" },
+    } as const;
+    const args = { execution, input: textInput, threadId: "chat" };
+    const fields = {
+      id: "chat",
+      modelSelection: execution.modelSelection,
+      permissionMode: "full",
+      input: textInput,
+    };
+    expect(buildAutoFollowUpRequest({ ...args, compactFirst: false })).toEqual({
+      ...fields, mode: "queue-if-active",
+    });
+    expect(buildFollowUpShortcutRequest({ ...args, queuedMessages: [] })?.request).toEqual({
+      ...fields, mode: "steer-if-active",
+    });
+  });
   it("prioritizes current prompt input over queued messages for the follow-up shortcut", () => {
     expect(
       buildFollowUpShortcutRequest({

@@ -42,6 +42,9 @@ import {
   sendQueuedMessageNow,
 } from "../../src/services/threads/queued-messages.js";
 import { queueParentSystemMessage } from "../../src/services/threads/parent-system-messages.js";
+import { listNonDeletedChildThreads } from "@bb/db";
+import { availableModelFixture } from "../helpers/available-models.js";
+import { seedModelCatalog } from "../helpers/provider-model-catalogs.js";
 import { acceptThreadSendRequest } from "../../src/services/threads/thread-send-request.js";
 import { handleUpdateEnvironmentDirectoryToolCall } from "../../src/services/threads/thread-environment-directory.js";
 import { moveThreadStatus } from "../helpers/thread-status.js";
@@ -1406,6 +1409,93 @@ describe("turn submit failure settlement", () => {
       expect(eventTypes).not.toContain("client/turn/rejected");
       expect(eventTypes).not.toContain("system/error");
     });
+  });
+});
+
+it("runs consecutive Auto tasks in the main chat without creating children", async () => {
+  await withTestHarness(async (harness) => {
+    const { thread, sessionId } = seedProviderThreadFixture({
+      harness,
+      value: 901,
+    });
+    const priorEvents = listEvents(harness.db, { threadId: thread.id });
+    const providerThreadId = "provider-send-dispatch-901";
+    await seedModelCatalog(harness, {
+      hostId: "host-send-dispatch-901",
+      providerId: "codex",
+      models: ["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"].map((model) =>
+        availableModelFixture({
+          model,
+          reasoningLevels: ["low", "medium", "high"],
+        }),
+      ),
+    });
+    const tasks = [
+      ["Поменяй цвет кнопки", "gpt-6-luna", "low"],
+      ["Добавь экспорт CSV", "gpt-6.2-sol", "medium"],
+      ["Почему падает сервер?", "gpt-6.3-astra", "medium"],
+      ["Продолжай", "gpt-6.3-astra", "medium"],
+      ["Исправь опечатку", "gpt-6-luna", "low"],
+    ] as const;
+    for (const [index, [text, model, reasoningLevel]] of tasks.entries()) {
+      await acceptThreadSendRequest(harness.deps, {
+        thread: getThread(harness.db, thread.id)!,
+        payload: {
+          input: textInput(text),
+          mode: "queue-if-active",
+          modelSelection: { mode: "auto", strategy: "balanced" },
+        },
+      });
+      const queued = await waitForQueuedCommand(
+        harness,
+        ({ command }) =>
+          command.type === "turn.submit" && command.threadId === thread.id,
+      );
+      const { command } = queued;
+      if (command.type !== "turn.submit") throw new Error("Expected main turn");
+      expect(command.options).toMatchObject({
+        model,
+        reasoningLevel,
+        serviceTier: "default",
+      });
+      const turn = {
+        threadId: thread.id,
+        providerThreadId,
+        scope: turnScope(`auto-${index}`),
+      };
+      await postProviderEvents(harness, sessionId, [
+        { ...turn, type: "turn/started" },
+        {
+          ...turn,
+          type: "turn/input/accepted",
+          clientRequestId: command.requestId,
+        },
+        { ...turn, type: "turn/completed", status: "completed" },
+      ]);
+      await reportQueuedCommandSuccess(harness, queued, {
+        trace: { spans: [] },
+      });
+      expect(getThread(harness.db, thread.id)?.status).toBe("idle");
+      expect(
+        listNonDeletedChildThreads(harness.db, { parentThreadId: thread.id }),
+      ).toHaveLength(0);
+    }
+    const events = listEvents(harness.db, { threadId: thread.id });
+    expect(events.slice(0, priorEvents.length)).toEqual(priorEvents);
+    const requests = events
+      .slice(priorEvents.length)
+      .filter((e) => e.type === "client/turn/requested")
+      .map((e) => JSON.parse(e.data));
+    expect(requests.map((r) => r.input)).toEqual(
+      tasks.map(([text]) => textInput(text)),
+    );
+    expect(requests.map((r) => r.autoDecision.taskClass)).toEqual([
+      "simple",
+      "feature",
+      "debug",
+      "debug",
+      "simple",
+    ]);
   });
 });
 

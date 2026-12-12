@@ -30,6 +30,178 @@ const binding = {
 };
 
 describe("DeepSeek browser setup", () => {
+  it("only forgets a moved connection after explicit confirmation for the exact route", async () => {
+    const disconnect = vi.fn(() => null);
+    const slot = renderSlot(
+      app.threadPanelActions[0]!,
+      { threadId: "thr_test", environment: null, params: null },
+      {
+        interfaceLanguage: "ru",
+        rpc: {
+          profiles: () => [],
+          desktops: () => [],
+          status: () => ({
+            binding: null,
+            inspection: null,
+            recovery: {
+              target: null,
+              reason: "host_changed",
+              routeBindingId: binding.routeBindingId,
+            },
+          }),
+          disconnect,
+        },
+      },
+    );
+    const forget = await slot.findByRole("button", {
+      name: "Отвязать прежнее окно",
+    });
+    expect(disconnect).not.toHaveBeenCalled();
+    fireEvent.click(forget);
+    await waitFor(() =>
+      expect(disconnect).toHaveBeenCalledExactlyOnceWith({
+        threadId: "thr_test",
+        expectedRouteBindingId: binding.routeBindingId,
+        forgetMovedHost: true,
+      }),
+    );
+  });
+
+  it("does not reconnect to a replacement window with the same id", async () => {
+    const slot = renderSlot(
+      app.threadPanelActions[0]!,
+      { threadId: "thr_test", environment: null, params: null },
+      {
+        interfaceLanguage: "ru",
+        rpc: {
+          profiles: () => [{ id: profileId, label: "Private A", ready: true }],
+          desktops: () => [
+            {
+              target: { ...manualTarget, generation: "generation_2" },
+              label: "Laptop",
+            },
+          ],
+          status: () => ({ binding, inspection: null, recovery: null }),
+        },
+      },
+    );
+    await slot.findByText(/Прежнее окно недоступно/);
+    expect(
+      slot
+        .getByRole("button", { name: "Подключить снова" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+  });
+  it("requires a fresh window and profile after releasing the prior site", async () => {
+    const submit = vi.fn(async () => undefined);
+    const disconnect = vi.fn(() => null);
+    const connect = vi.fn(() => ({ ...binding, providerId: "claude-web" }));
+    const slot = renderSlot(
+      app.pendingInteractions[1]!,
+      {
+        interaction: {
+          id: "wait_2",
+          threadId: "thr_test",
+          title: "Claude Web",
+          createdAt: 0,
+          expiresAt: null,
+          payload: { providerId: "claude-web" },
+        },
+        submit,
+        cancel: vi.fn(async () => undefined),
+      },
+      {
+        interfaceLanguage: "ru",
+        rpc: {
+          website: () => "claude-web",
+          profiles: () => [{ id: profileId, label: "Private A", ready: true }],
+          desktops: () => [{ target: manualTarget, label: "Laptop" }],
+          status: () => ({
+            binding: null,
+            inspection: null,
+            recovery: {
+              target: manualTarget,
+              reason: "provider_changed",
+              routeBindingId: binding.routeBindingId,
+            },
+          }),
+          disconnect,
+          connect,
+        },
+      },
+    );
+    await slot.findByText(/Вы сменили сайт/);
+    fireEvent.click(
+      slot.getByRole("button", { name: "Освободить подключение браузера" }),
+    );
+    await waitFor(() => expect(slot.queryByText(/Вы сменили сайт/)).toBeNull());
+    expect(disconnect).toHaveBeenCalledExactlyOnceWith({
+      threadId: "thr_test",
+      expectedRouteBindingId: binding.routeBindingId,
+    });
+    const send = slot.getByRole("button", { name: "Подключить и отправить" });
+    expect(send.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(slot.getByLabelText("Окно AI IDE"), {
+      target: { value: JSON.stringify(manualTarget) },
+    });
+    fireEvent.change(slot.getByLabelText("Приватный WEB-профиль"), {
+      target: { value: profileId },
+    });
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(send);
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  });
+  it("connects the explicitly selected window and profile before releasing the waiting turn", async () => {
+    const submit = vi.fn(async () => undefined);
+    const connect = vi.fn(() => binding);
+    const slot = renderSlot(
+      app.pendingInteractions[1]!,
+      {
+        interaction: {
+          id: "wait_1",
+          threadId: "thr_test",
+          title: "DeepSeek Web",
+          createdAt: 0,
+          expiresAt: null,
+          payload: { providerId: "deepseek-web" },
+        },
+        submit,
+        cancel: vi.fn(async () => undefined),
+      },
+      {
+        interfaceLanguage: "ru",
+        rpc: {
+          website: () => "deepseek-web",
+          profiles: () => [{ id: profileId, label: "Private A", ready: true }],
+          desktops: () => [{ target: manualTarget, label: "Laptop" }],
+          status: () => ({ binding: null, inspection: null, recovery: null }),
+          connect,
+        },
+      },
+    );
+    const send = await slot.findByRole("button", {
+      name: "Подключить и отправить",
+    });
+    expect(send.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(slot.getByLabelText("Окно AI IDE"), {
+      target: { value: JSON.stringify(manualTarget) },
+    });
+    fireEvent.change(slot.getByLabelText("Приватный WEB-профиль"), {
+      target: { value: profileId },
+    });
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledExactlyOnceWith({
+        routeBindingId: binding.routeBindingId,
+      }),
+    );
+    expect(connect).toHaveBeenCalledExactlyOnceWith({
+      threadId: "thr_test",
+      profileId,
+      target: manualTarget,
+    });
+  });
   it("refreshes private profile readiness after manual sign-in and never connects automatically", async () => {
     let ready = false;
     const profiles = vi.fn(() => [
@@ -42,6 +214,7 @@ describe("DeepSeek browser setup", () => {
       {
         interfaceLanguage: "ru",
         rpc: {
+          website: () => "kimi-web",
           profiles,
           desktops: () => [{ target: manualTarget, label: "Laptop window" }],
           status: () => ({ binding: null, inspection: null, recovery: null }),
@@ -52,6 +225,13 @@ describe("DeepSeek browser setup", () => {
     );
     const profile = await slot.findByRole("option", { name: "Private A" });
     expect(profile.hasAttribute("disabled")).toBe(true);
+    expect(
+      (
+        await slot.findByRole("link", { name: "Вход в аккаунт Kimi Web" })
+      ).getAttribute("href"),
+    ).toBe(
+      "/workspace/models?provider=kimi-web&connect=web&webProvider=kimi-web",
+    );
     ready = true;
     fireEvent.click(slot.getByRole("button", { name: "Обновить статус" }));
     await waitFor(() => expect(profile.hasAttribute("disabled")).toBe(false));
@@ -173,9 +353,12 @@ describe("DeepSeek browser setup", () => {
       slot.getByRole("button", { name: "Освободить подключение браузера" }),
     );
     await waitFor(() =>
-      expect(slot.getByRole("status").textContent).toContain("WEB-профили"),
+      expect(slot.getByRole("status").textContent).toContain(
+        "Модели и аккаунты",
+      ),
     );
     expect(disconnect).toHaveBeenCalledExactlyOnceWith({
+      expectedRouteBindingId: binding.routeBindingId,
       threadId: "thr_test",
     });
   });

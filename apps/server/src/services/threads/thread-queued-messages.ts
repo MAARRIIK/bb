@@ -38,6 +38,8 @@ interface StoredQueuedThreadMessageRow {
   providerId: string | null;
   providerSwitchPolicy: string;
   dependsOnQueuedMessageIds: string[];
+  autoTaskClass?: import("@bb/domain").AutoDecision["taskClass"] | null;
+  autoStrategy?: import("@bb/domain").AutoStrategy | "once" | null;
   payloadKind: QueuedMessagePayloadKind;
   reasoningLevel: string;
   retryAttempt: number | null;
@@ -169,7 +171,21 @@ function toQueuedMessagePayload(
   const language =
     row.clientLanguage === null ? {} : { clientLanguage: row.clientLanguage };
   if (row.payloadKind === "inline") {
-    return { kind: "inline", ...language };
+    return {
+      kind: "inline",
+      ...language,
+      ...(row.autoStrategy === "once"
+        ? { modelSelection: { mode: "once" as const } }
+        : row.autoStrategy
+          ? {
+              modelSelection: {
+                mode: "auto" as const,
+                strategy: row.autoStrategy,
+                ...(row.autoTaskClass ? { taskClass: row.autoTaskClass } : {}),
+              },
+            }
+          : {}),
+    };
   }
   if (
     row.retryOfTurnRequestId === null ||

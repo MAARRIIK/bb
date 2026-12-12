@@ -5,6 +5,10 @@ import {
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import {
+  validateAutomationTeam,
+  type AutomationTeams,
+} from "../lib/assigned-team.js";
+import {
   closeAutomationRun,
   disableAutomationsForTargetThread,
   getAutomation,
@@ -48,26 +52,12 @@ type AgentThreadsSdk = {
 export type AgentRunApi = Pick<BbPluginApi, "realtime" | "log"> & {
   sdk: {
     threads: AgentThreadsSdk;
-    experimental_agentTeams?: {
-      list(args: {
-        projectId: string;
-      }): Promise<{
-        teams: readonly { id: string; revision: number }[];
-        binding: { teamId: string | null } | null;
-      }>;
-    };
+    experimental_agentTeams?: AutomationTeams;
   };
 };
 export type ReconcileApi = Pick<BbPluginApi, "realtime" | "log"> & {
   sdk: {
-    experimental_agentTeams?: {
-      list(args: {
-        projectId: string;
-      }): Promise<{
-        teams: readonly { id: string; revision: number }[];
-        binding: { teamId: string | null } | null;
-      }>;
-    };
+    experimental_agentTeams?: AutomationTeams;
     threads: AgentThreadsSdk & {
       queue: {
         list(
@@ -634,26 +624,15 @@ async function executeTeamRun(bb: AgentRunApi, db: Db, args: AgentRunArgs) {
       "Assigned teams require a dedicated occurrence conversation",
     );
   if (!saved) {
-    const teams = bb.sdk.experimental_agentTeams;
-    if (!teams) throw new Error("Team SDK unavailable");
-    const inventory = await teams.list({
-      projectId: args.automation.projectId,
-    });
-    const team = inventory.teams.find((t) => t.id === execution.team!.teamId);
-    if (
-      !team ||
-      inventory.binding?.teamId !== team.id ||
-      team.revision !== execution.team.revision
-    )
-      throw new Error("Assigned team was removed, detached or changed");
-    if (
-      args.run.trigger === "schedule" &&
-      !getAutomation(db, args.automation.id)?.enabled
-    )
-      throw new Error("Automation disabled before dispatch");
+    await validateAutomationTeam(
+      bb.sdk.experimental_agentTeams,
+      args.automation.projectId,
+      execution,
+    );
     saveAutomationTeamDispatch(
       db,
       args.run.id,
+      args.automation.updatedAt,
       JSON.stringify({
         projectId: args.automation.projectId,
         title: args.automation.name,

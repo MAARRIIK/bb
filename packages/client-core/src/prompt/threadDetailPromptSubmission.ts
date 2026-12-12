@@ -24,6 +24,7 @@ export interface SendQueuedMessageByIdRequest {
 }
 
 interface ThreadExecutionSelection {
+  modelSelection?: SendMessageRequest["modelSelection"];
   model: string;
   permissionMode: PermissionMode;
   reasoningLevel: ReasoningLevel;
@@ -32,7 +33,10 @@ interface ThreadExecutionSelection {
   executionInputSources: ExistingThreadExecutionInputSources;
 }
 
-export type FollowUpExecutionSelection = ThreadExecutionSelection | null;
+export type FollowUpExecutionSelection =
+  | ThreadExecutionSelection
+  | { modelSelection: Extract<SendMessageRequest["modelSelection"], { mode: "auto" }>; permissionMode?: never }
+  | null;
 
 interface SharedThreadExecutionRequestFields {
   model?: string;
@@ -190,11 +194,19 @@ export function buildAutoFollowUpRequest({
     return null;
   }
 
+  const selection =
+    isStandaloneBuiltinCompactCommand(input) ||
+    isStandaloneBuiltinClearCommand(input)
+      ? undefined
+      : execution?.modelSelection;
   return {
     id: threadId,
     input,
     mode: "queue-if-active",
-    ...buildSharedThreadExecutionRequestFields(execution),
+    ...(selection?.mode === "auto"
+      ? (execution?.permissionMode ? { permissionMode: execution.permissionMode } : {})
+      : buildSharedThreadExecutionRequestFields(execution)),
+    ...(selection ? { modelSelection: selection } : {}),
     ...(compactFirst &&
     !isStandaloneBuiltinCompactCommand(input) &&
     !isStandaloneBuiltinClearCommand(input)
@@ -218,6 +230,10 @@ function buildSteerFollowUpRequest({
     return null;
   }
 
+  if (execution?.modelSelection?.mode === "auto") {
+    const request = buildAutoFollowUpRequest({ compactFirst: false, execution, input, threadId });
+    return request && { ...request, mode: "steer-if-active" };
+  }
   return {
     id: threadId,
     input,
@@ -269,7 +285,7 @@ export function buildFollowUpShortcutRequest({
 function buildSharedThreadExecutionRequestFields(
   execution: FollowUpExecutionSelection,
 ): SharedThreadExecutionRequestFields {
-  if (execution === null) {
+  if (execution === null || !("model" in execution)) {
     return {};
   }
 

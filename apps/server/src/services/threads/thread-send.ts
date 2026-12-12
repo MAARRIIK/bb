@@ -183,6 +183,8 @@ interface SendThreadMessageQueueRequest {
 }
 
 interface AppendAndQueueSendThreadMessageArgs {
+  autoTaskClass?: import("@bb/domain").AutoDecision["taskClass"];
+  autoStrategy?: import("@bb/domain").AutoStrategy;
   mutationClaim?: ProviderThreadMessageMutationClaim;
   /** Retry provenance; absent for an original dispatch. */
   retryOf?: TurnRequestRetryMarker;
@@ -450,6 +452,8 @@ export function captureUserMessageSentTelemetry(
 }
 
 function appendAndQueueSendThreadMessageInTransaction({
+  autoTaskClass,
+  autoStrategy,
   retryOf,
   mutationClaim,
   beforeAppendInTransaction,
@@ -490,6 +494,8 @@ function appendAndQueueSendThreadMessageInTransaction({
             clientLanguage,
             ...(inputGroups !== undefined ? { inputGroups } : {}),
             execution,
+            autoTaskClass,
+            autoStrategy,
             initiator,
             originPluginId,
             senderThreadId,
@@ -728,7 +734,7 @@ async function sendThreadMessageWithoutContextClear(
   // A retry's model is provenance — the failed attempt's tuple, replayed —
   // not a fresh model choice, so it must not rewrite the thread's sticky
   // override the way an explicit user send's model does.
-  if (initiator === "user") {
+  if (initiator === "user" && !payload.modelSelection) {
     await recoverThreadModelOverride(deps, {
       model: payload.model,
       modelSource:
@@ -873,6 +879,8 @@ async function sendThreadMessageWithoutContextClear(
       },
       db: deps.db,
       environmentId: thread.environmentId,
+      autoTaskClass: payload.modelSelection?.taskClass,
+      autoStrategy: payload.modelSelection?.strategy,
       execution,
       initiator,
       input,
@@ -1041,6 +1049,8 @@ async function sendThreadMessageWithoutContextClear(
     beforeAppendInTransaction,
     db: deps.db,
     environmentId: thread.environmentId,
+    autoTaskClass: payload.modelSelection?.taskClass,
+    autoStrategy: payload.modelSelection?.strategy,
     execution,
     initiator,
     input,

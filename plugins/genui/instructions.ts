@@ -1,16 +1,5 @@
-// What agents are told about ```ui blocks, in the three sections BB adds to
-// sessions whose replies a person reads (see server.ts). BB appends tool
-// sections before plugin sections, so:
-// - UI_REFERENCE (the check_ui tool's instructions) and UI_REFERENCE_MORE
-//   (the ui_examples tool's) come first: the syntax and every component
-//   signature, generated from the catalog so the prompt cannot drift from
-//   what the parser accepts, plus the icon names.
-// - AGENT_INSTRUCTIONS (bb.agents.configure) comes last, closest to the
-//   conversation: when to write UI, and worked examples. Examples here are the
-//   strongest lever on what models write; moved to the earlier section, the
-//   same calculator example stopped being followed.
-// BB refuses a tool whose instructions pass 4096 characters and truncates the
-// configure section there; instructions.test.ts holds all three.
+// Keep the syntax and output rules in context. ui_examples provides the full
+// catalog and code-work guide on demand. BB caps each prompt section at 4096 characters.
 import { ACTIONS, callSignature, COMPONENTS, componentSignature, type ComponentGroup, type ComponentName, type ComponentSpec } from "./core/catalog";
 
 /**
@@ -37,17 +26,25 @@ const actionList = Object.entries(ACTIONS)
 
 /** Groups in the first reference section; the rest are in UI_REFERENCE_MORE. */
 export const REFERENCE_GROUPS: readonly ComponentGroup[] = ["Layout", "Content", "Data", "Project"];
-export const REFERENCE_MORE_GROUPS: readonly ComponentGroup[] = ["Inputs", "Widgets", "Media", "Dev", "Manage", "3D"];
+export const REFERENCE_MORE_GROUPS: readonly ComponentGroup[] = ["Inputs", "Widgets", "Media", "Dev", "Manage", "Evidence", "3D"];
 
-export const UI_REFERENCE = `# Inline UI reference
+function reference(components: string) {
+  return `# Inline UI reference
 The \`\`\`ui language used by the Inline UI section below.
 Syntax: one statement per line. \`$x = 8\` is state inputs bind to; \`name = expr\` names a value and \`f = (a, b) => expr\` a function; each bare expression renders. JS expressions incl. ** ?: ?? \`\${x}\` [lists] {objects} x.y map/filter/find/join/length, plus round(x, d), fmt(x, d), sum, min, max, abs, entries, Load(path), sqrt floor ceil clamp range(a, b, step?). Named args go last: Slider($n, 0, 10, label: "N").
-Components (? optional; tone: neutral|good|warn|bad|info if meaningful; more in the next section):
-${componentLines(REFERENCE_GROUPS)}
+Components (? optional; tone: neutral|good|warn|bad|info if meaningful):
+${components}
 Actions: ${actionList}; a list runs in order; a picked Send puts its text in the user's message.
 Data: Load("path") reads JSON/CSV/TSV/JSONL from the workspace, "$BB_THREAD_STORAGE/x.json" or /tmp into lists and objects, and other files (a log, tsc output) as text; never retype values a file or command output holds. Snippet and Image read files the same way. Table/Chart/Metric not from Load: source: "illustrative"|"user-provided"|URL.
 External screenshots: copy into workspace, thread storage or /tmp first.
 Games, simulations, custom visuals: write \`\`\`app, a self-contained HTML page (inline CSS/JS, CSS vars --foreground --muted-foreground --border --primary --card; no network; localStorage persists; dialogs don't show). Contract: ui_examples(["app"]); check with check_ui(spec, language: "app").`;
+}
+
+export const UI_REFERENCE = reference(componentLines(REFERENCE_GROUPS));
+export const UI_QUICK_REFERENCE = reference(
+  (["Card", "Row", "Table", "Metric", "Button", "Snippet", "Image"] as const).map(componentSignature).join(" · ") +
+  '\nUse ui_examples with component names for signatures and examples, ["reference"] for all signatures and icons, or ["code-work"] for commands and report formats. For 3D request the component guide first.',
+);
 
 export const UI_REFERENCE_MORE = `# Inline UI reference, continued
 ${componentLines(REFERENCE_MORE_GROUPS)}
@@ -57,14 +54,11 @@ const MAP_EXAMPLE = `\`\`\`ui
 Card("Day 1", [Map([{name: "Belém Tower, Lisbon", note: "Opens 9:30"}, {name: "Pena Palace, Sintra"}], route: true)])
 \`\`\``;
 
-/**
- * Engineering and management work, contributed as its own section
- * (bb.agents.contributeInstructions), which BB places after the tool sections
- * and right before AGENT_INSTRUCTIONS. Says, per kind of tool output, which
- * command saves it and which component reads it, so results are shown from
- * the file instead of pasted. It no longer calls prose "the worse answer":
- * with that line, replies after a task shrank to one sentence plus UI.
- */
+// The short routing guide is always available. Request code-work for full examples.
+export const CODE_WORK_SUMMARY = `# Inline UI for code work
+Explain changes, findings and remaining work in prose. For fully passing tests or builds use one sentence, no block. Save tool output to $BB_THREAD_STORAGE as you run it. Show results via Load(path), never paste or retype them. Use ui_examples for the exact component signature and input format.
+Tests for tests, Logs for commands, StackTrace for crashes, Findings for lint/types/review, Coverage, Dependencies, Pipeline for CI, Benchmark for timings, Waterfall for page loads, Treemap for sizes, Json for API data, Board for tasks. Use Changes for edits, Commits for history, PullRequest for PRs, Threads for agents, Environments for worktrees. Use Acceptance for evidence, Compare for screenshots (reference first), Transcript for speech, Provenance for builds. Separate checked, claimed and untested results.`;
+
 export const CODE_WORK_INSTRUCTIONS = `# Inline UI for code work
 After a task, say in prose what you did, what you found and what is left. Show a tool's output through its component, read from the file the tool saved (save as you run, in the format it reads, to $BB_THREAD_STORAGE; /tmp reports load too), instead of pasting or retyping it. Tests or a build that fully passed need one sentence and no block.
 - tests → Tests: \`vitest run --reporter=json --outputFile=$BB_THREAD_STORAGE/tests.json\`, \`jest --json --outputFile=…\`, JUnit XML
@@ -80,7 +74,6 @@ After a task, say in prose what you did, what you found and what is left. Show a
 - tasks or issues → Board(Load(…)) from \`bb tasks list --project <KEY> --json\` or \`gh issue list --json number,title,state,labels,assignees,url,updatedAt\`
 - this project's worktrees and their threads → Environments()
 - work the user approves before you start → Plan(steps); options against criteria → Decision(options, criteria); effort → Estimate(tasks); workstream health → Status(items); dated phases → Roadmap(items)
-${componentLines(["Evidence"])}
 Examples:
 \`\`\`ui
 Card("npm run build fails", [Logs(Load("$BB_THREAD_STORAGE/build.log"), "npm run build", 2), Findings(Load("$BB_THREAD_STORAGE/tsc.txt"))])

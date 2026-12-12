@@ -51,7 +51,11 @@ export function WorkspaceProviderIcon(
         draggable={false}
       />
     );
-  if (id === "acp-qwen-code" || id === "qwen-web")
+  if (
+    id === "acp-qwen-code" ||
+    id.startsWith("acp-qwen-isolated-") ||
+    id === "qwen-web"
+  )
     return (
       <svg
         className={props.className}
@@ -67,7 +71,11 @@ export function WorkspaceProviderIcon(
         ></path>
       </svg>
     );
-  if (id === "acp-kimi-code" || id === "kimi-web")
+  if (
+    id === "acp-kimi-code" ||
+    id.startsWith("acp-kimi-isolated-") ||
+    id === "kimi-web"
+  )
     return (
       <svg
         className={props.className}

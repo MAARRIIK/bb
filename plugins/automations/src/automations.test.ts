@@ -60,12 +60,14 @@ import { createScriptWorkingDirectoryResolver } from "./working-directory.js";
 import { sweepDueAutomations } from "./sweep.js";
 import { createAutomationService } from "./service.js";
 import { registerAutomationCli } from "./cli.js";
+import { createRpcHandlers } from "./rpc.js";
 import { automationScriptDir, scriptsRoot } from "./script-files.js";
 import plugin from "./server.js";
 import {
   automationDetailResponseSchema,
   automationRunListResponseSchema,
   automationRunRpcResponseSchema,
+  updateAutomationInputSchema,
 } from "./rpc-types.js";
 
 const BASH_SCRIPT_RUNS_ARE_POSIX_ONLY =
@@ -614,10 +616,20 @@ describe("schedule helpers", () => {
 describe("automation data access", () => {
   it("CAS claims a scheduled run only once", () => {
     const db = createTestDb();
-    createScheduledAutomation(db, 1000);
+    const original = createScheduledAutomation(db, 1000);
+    expect(
+      claimAutomationScheduledRun(db, {
+        automationId: original.id,
+        expectedNextRunAt: 1000,
+        expectedUpdatedAt: original.updatedAt - 1,
+        newNextRunAt: 2000,
+        now: 1000,
+      }),
+    ).toEqual({ advanced: false });
     const first = claimAutomationScheduledRun(db, {
       automationId: "auto_test",
       expectedNextRunAt: 1000,
+      expectedUpdatedAt: original.updatedAt,
       newNextRunAt: 2000,
       now: 1000,
     });
@@ -1068,6 +1080,11 @@ describe("automation data access", () => {
     expect(first.deduped).toBe(false);
     expect(second.deduped).toBe(true);
     expect(second.run.id).toBe(first.run.id);
+    expect(getAutomation(db, "auto_test")).toMatchObject({
+      lastRunStatus: "running",
+      nextRunAt: 1000,
+      runCount: 0,
+    });
   });
 
   it("records skipped script close state", () => {
@@ -1095,6 +1112,96 @@ describe("automation data access", () => {
 });
 
 describe("automation service", () => {
+  it("persists paused edits across reopen and rejects stale writes in the same millisecond", async () => {
+    const pluginDataDir = await mkdtemp(join(tmpdir(), "automation-paused-"));
+    const path = join(pluginDataDir, "plugin.sqlite");
+    let db = new Database(path);
+    const bb = createAutomationServiceBb();
+    const inventory = {
+      teams: [{ id: "team-a", projectId: "proj_test", edges: [], revision: 3 }],
+      binding: { projectId: "proj_test", teamId: "team-a" },
+    };
+    const list = vi.fn(async () => inventory);
+    const rpc = () =>
+      createRpcHandlers(
+        createAutomationService({
+          bb: { ...bb, sdk: { ...bb.sdk, experimental_agentTeams: { list } } },
+          db,
+          pluginDataDir,
+          scriptRuns: createScriptRunScope(),
+        }),
+      );
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1800000000000);
+    try {
+      for (const migration of migrations) db.exec(migration);
+      const created = await rpc().automations_create({
+        projectId: "proj_test",
+        name: "Team digest",
+        enabled: false,
+        trigger: {
+          triggerType: "schedule",
+          cron: "0 18 * * *",
+          timezone: "UTC",
+        },
+        execution: {
+          mode: "agent",
+          team: { teamId: "team-a", revision: 3 },
+          prompt: "Original",
+          providerId: "codex",
+          model: "fixture",
+          reasoningLevel: "medium",
+          permissionMode: "accept-edits",
+          environment: { type: "project-default" },
+        },
+        origin: "app",
+      });
+      const route = { projectId: created.projectId, automationId: created.id };
+      await expect(
+        rpc().automations_update({
+          ...route,
+          agent: { team: { teamId: "team-a", revision: 2 } },
+        }),
+      ).rejects.toThrow(/team.*changed/i);
+      const update = updateAutomationInputSchema.parse({
+        ...route,
+        expectedUpdatedAt: created.updatedAt,
+        agent: { prompt: "Saved" },
+      });
+      const saved = await rpc().automations_update(update);
+      expect(saved.updatedAt).toBeGreaterThan(created.updatedAt);
+      await expect(
+        rpc().automations_update({ ...update, agent: { prompt: "Stale" } }),
+      ).rejects.toThrow(/changed/i);
+      list.mockImplementationOnce(async () => {
+        await rpc().automations_update({ ...route, name: "Renamed" });
+        return inventory;
+      });
+      await expect(
+        rpc().automations_update({
+          ...route,
+          expectedUpdatedAt: saved.updatedAt,
+          agent: { prompt: "Racing write" },
+        }),
+      ).rejects.toThrow(/changed/i);
+      db.close();
+      db = new Database(path);
+      expect(await rpc().automations_get(route)).toMatchObject({
+        name: "Renamed",
+        enabled: false,
+        nextRunAt: null,
+        trigger: created.trigger,
+        execution: { ...created.execution, prompt: "Saved" },
+      });
+      expect(
+        listAutomationRuns(db, { automationId: created.id, limit: 1 }),
+      ).toEqual([]);
+    } finally {
+      clock.mockRestore();
+      db.close();
+      await rm(pluginDataDir, { recursive: true, force: true });
+    }
+  });
+
   it("chooses runnable defaults for new scripts and preserves the automation-storage directory on replacement", async () => {
     const db = createTestDb();
     const pluginDataDir = await mkdtemp(join(tmpdir(), "bb-auto-service-"));

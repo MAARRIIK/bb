@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   agentTeamDefinitionSchema,
   permissionModeRank,
+  type AgentTeamDefinition,
   type PermissionMode,
 } from "@bb/domain";
 import { Button } from "@bb/shared-ui/button";
@@ -26,14 +27,19 @@ import {
 import { getMutationErrorMessage } from "@/lib/mutation-errors";
 import { PERMISSION_MODE_OPTIONS } from "@/lib/permission-mode-options";
 import { sdk } from "@/lib/sdk";
+import { ProjectTeamCreatorTemplate } from "./ProjectTeamCreatorTemplate";
 
 export function ProjectTeamCreator({
   projectId,
+  projectName,
+  onCreated,
   open,
   session,
   onClose,
 }: {
   projectId: string;
+  projectName?: string;
+  onCreated?: (team: AgentTeamDefinition) => void;
   open: boolean;
   session: number;
   onClose: () => void;
@@ -41,6 +47,7 @@ export function ProjectTeamCreator({
   const ru = useResolvedInterfaceLanguage() === "ru";
   const { isContentRealized } = useResponsiveDrawerRealization({ open });
   const [pending, setPending] = useState(false);
+  const withTemplates = projectName !== undefined || onCreated !== undefined;
   return (
     <PersistentResponsiveDrawerShell
       desktopCentered
@@ -48,10 +55,31 @@ export function ProjectTeamCreator({
       onOpenChange={(next) => {
         if (!next && !pending) onClose();
       }}
-      srLabel={ru ? "Создать команду" : "Create team"}
-      contentClassName="mx-auto max-w-3xl"
+      srLabel={
+        withTemplates
+          ? ru
+            ? "Новая команда"
+            : "New team"
+          : ru
+            ? "Создать команду"
+            : "Create team"
+      }
+      contentClassName={
+        withTemplates
+          ? "workspace-account-dialog-shell mx-auto md:max-h-[calc(100dvh-4rem)] shadow-2xl"
+          : "mx-auto max-w-3xl"
+      }
     >
-      {isContentRealized ? (
+      {isContentRealized && withTemplates ? (
+        <ProjectTeamCreatorTemplate
+          key={session}
+          projectId={projectId}
+          projectName={projectName ?? projectId}
+          onCreated={onCreated}
+          onClose={onClose}
+          onPendingChange={setPending}
+        />
+      ) : isContentRealized ? (
         <ProjectTeamCreatorForm
           key={session}
           projectId={projectId}

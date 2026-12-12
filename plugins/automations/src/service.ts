@@ -2,6 +2,10 @@ import { isAbsolute, join } from "node:path";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import {
+  validateAutomationTeam,
+  type AutomationTeams,
+} from "../lib/assigned-team.js";
+import {
   createAutomation,
   createManualRun,
   decodeAutomationRow,
@@ -74,6 +78,7 @@ import {
 type ServiceApi = Pick<BbPluginApi, "realtime" | "log"> & {
   server: Pick<BbPluginApi["server"], "loopbackBaseUrl">;
   sdk: {
+    experimental_agentTeams?: AutomationTeams;
     system: { config(): Promise<{ primaryHostId: string | null }> };
     projects: Pick<BbPluginApi["sdk"]["projects"], "get" | "list">;
     providers: Pick<BbPluginApi["sdk"]["providers"], "list">;
@@ -123,7 +128,7 @@ function validateTrigger(
       cron: trigger.cron,
       timezone: trigger.timezone,
     });
-  } else {
+  } else if (trigger.triggerType === "once") {
     validateOnceDefinition({ runAt: trigger.runAt, now });
   }
 }
@@ -131,7 +136,8 @@ function validateTrigger(
 function computeNextRunAt(
   trigger: ResolvedCreateAutomationInput["trigger"],
   now: number,
-): number {
+): number | null {
+  if (trigger.triggerType === "manual") return null;
   if (trigger.triggerType === "once") {
     return trigger.runAt;
   }
@@ -667,6 +673,11 @@ export function createAutomationService(args: {
           payload.execution.permissionMode,
           providerRoutingForEnvironment(payload.execution.environment),
         );
+        await validateAutomationTeam(
+          bb.sdk.experimental_agentTeams,
+          payload.projectId,
+          payload.execution,
+        );
       }
       const automationId = createAutomationId();
       const stored = await resolveStoredExecution({
@@ -720,6 +731,11 @@ export function createAutomationService(args: {
     async update(input) {
       const project = await requireProjectAvailable(bb, input.projectId);
       const current = requireProjectAutomation(db, input);
+      if (
+        input.expectedUpdatedAt !== undefined &&
+        input.expectedUpdatedAt !== current.updatedAt
+      )
+        throw new Error("Automation changed. Reload it before saving again.");
       const currentAutomation = decodeAutomationRow(current).automation;
       if (
         "problem" in currentAutomation &&
@@ -808,6 +824,13 @@ export function createAutomationService(args: {
         patch.execution = stored.execution;
         stagedScriptFile = stored.writtenScriptFile;
       }
+      if (patch.execution?.mode === "agent") {
+        await validateAutomationTeam(
+          bb.sdk.experimental_agentTeams,
+          input.projectId,
+          patch.execution,
+        );
+      }
       if (
         "problem" in currentAutomation &&
         currentAutomation.problem === "missing-agent-prompt" &&
@@ -825,6 +848,7 @@ export function createAutomationService(args: {
         updated = updateAutomation(db, {
           projectId: input.projectId,
           automationId: input.automationId,
+          expectedUpdatedAt: current.updatedAt,
           patch,
         });
       } catch (error) {
@@ -898,6 +922,10 @@ export function createAutomationService(args: {
         "resume",
       );
       const { trigger } = canonical;
+      if (trigger.triggerType === "manual")
+        throw new Error(
+          "Manual automation requires a schedule before it can be resumed.",
+        );
       const now = Date.now();
       validateTrigger(trigger, now);
       const updated = setAutomationEnabled(db, {

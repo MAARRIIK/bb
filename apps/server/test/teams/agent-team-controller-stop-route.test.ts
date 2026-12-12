@@ -322,15 +322,22 @@ async function admit(
   rpc: ReturnType<typeof rpcFor>,
   threadId: string,
   turnId: string,
+  recheckCapacity = false,
 ) {
   try {
     await expect
       .poll(
-        () =>
-          rpc.requests.filter(
+        async () => {
+          if (recheckCapacity)
+            await runQueuedMessageDispatch(harness.deps, {
+              kind: "plugin-recheck",
+            });
+          return rpc.requests.filter(
             ({ command }) =>
               command.type === "thread.start" && command.threadId === threadId,
-          ).length,
+          ).length;
+        },
+        recheckCapacity ? { interval: 100, timeout: 3_000 } : {},
       )
       .toBe(1);
   } catch (error) {
@@ -671,7 +678,7 @@ describe("HTTP graph controller Stop uses the accepted whole-request owner", () 
             Date.now(),
           );
           await wakeConnected(harness, delegated.threadId);
-          await admit(harness, data, rpc, delegated.threadId, "S-work");
+          await admit(harness, data, rpc, delegated.threadId, "S-work", true);
           expect(
             listRunningThreadsWithIntendedHosts(harness.deps).map(
               (row) => row.id,

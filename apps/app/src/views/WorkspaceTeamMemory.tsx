@@ -91,25 +91,25 @@ function ScopedTeamMemory({ team, projectName, ru, enabled }: Props) {
     <section className="workspace-team-memory workspace-accounts-box">
       <header className="workspace-box-head">
         <h2 className="text-base">{ru ? "Память команды" : "Team memory"}</h2>
-        <button
-          className="workspace-outline"
-          type="button"
-          disabled={query.isFetching || mutation.isPending}
-          onClick={() => {
-            setDraft(null);
-            setSaved(false);
-            mutation.reset();
-            void query.refetch();
-          }}
-        >
-          {ru ? "Загрузить сохранённую версию" : "Reload saved version"}
-        </button>
+        {draft || query.isError ? (
+          <button
+            className="workspace-outline"
+            type="button"
+            disabled={query.isFetching || mutation.isPending}
+            onClick={async () => {
+              const result = await query.refetch();
+              if (!result.isSuccess) return;
+              setDraft((currentDraft) =>
+                currentDraft === draft ? null : currentDraft,
+              );
+              setSaved(false);
+              mutation.reset();
+            }}
+          >
+            {ru ? "Загрузить сохранённую версию" : "Reload saved version"}
+          </button>
+        ) : null}
       </header>
-      <p className="workspace-model-note">
-        {ru
-          ? `Сохраняется в памяти проекта «${projectName}».`
-          : `Stored in project memory for ${projectName}.`}
-      </p>
       {query.isFetching && !query.data ? (
         <p role="status">{ru ? "Загрузка памяти…" : "Loading memory…"}</p>
       ) : null}
@@ -153,8 +153,8 @@ function ScopedTeamMemory({ team, projectName, ru, enabled }: Props) {
         </label>
         <small>
           {ru
-            ? "Память не заменяет правила команды и инструкции ролей."
-            : "Memory does not replace team rules or role instructions."}
+            ? `Память проекта «${projectName}». Правила команды и инструкции ролей действуют отдельно.`
+            : `Stored in project memory for ${projectName}. Team rules and role instructions still apply.`}
         </small>
         {mutation.isError ? <p role="alert">{mutation.error.message}</p> : null}
         {saved ? <p role="status">{ru ? "Сохранено" : "Saved"}</p> : null}

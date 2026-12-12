@@ -1,10 +1,11 @@
+import { textInput } from "../helpers/prompt-input.js";
 import { eq } from "drizzle-orm";
 import { regionsDefinition } from "../helpers/controller-regions-fixture.js";
 import { bootstrapAgentTeamControllerGraphChatLaunch } from "../../src/services/teams/agent-team-graph-launch.js";
 import { afterEach, expect, it } from "vitest";
 import { createBbSdk } from "@bb/sdk/core";
 import { createHttpTransport } from "@bb/sdk/node";
-import { agentTeamTasks, queuedTaskRuns, agentTeamGraphDecisions, agentTeamRequests } from "@bb/db";
+import { threads, agentTeamTasks, queuedTaskRuns, agentTeamGraphDecisions, agentTeamRequests } from "@bb/db";
 import { resolveAgentTeamPolicyContext } from "../../src/services/teams/agent-team-policy-context.js";
 import { fixture, startSpecialist, cleanupConnectedFixture, requests, rpcFor, installCapacity, until, admit, parsedDispatch, tool, finish } from "../helpers/agent-team-fanout-connected.js";
 import { seedThread } from "../helpers/seed.js";
@@ -159,5 +160,75 @@ it("rejects foreign requests and invalid cursors without widening ownership, and
     for (const query of ["cursor=bad", "limit=0", "limit=101", "policy=enabled"]) {
       expect((await harness.app.request("/api/v1/threads/" + data.thread.id + "/team-activity?" + query)).status).toBe(400);
     }
+  });
+});
+
+it("returns latest visible request totals only when requested", async () => {
+  await withTestHarness(async (harness) => {
+    const data = fixture(harness);
+    const api = sdk(harness).experimental_agentTeams;
+    const projectId = data.thread.projectId;
+    expect((await api.list({projectId})).summaries).toBeUndefined();
+    const list = async () => (await api.list({projectId, summaries:true})).summaries;
+    expect(await list()).toEqual([{teamId:data.definition.id, latest:{requestId:data.accepted.request.id,threadId:data.thread.id}, status:data.accepted.request.status, total:1, completed:0}]);
+    harness.db.update(agentTeamTasks).set({status:"completed"}).where(eq(agentTeamTasks.id,data.accepted.task.id)).run();
+    expect(await list()).toMatchObject([{total:1,completed:1}]);
+    harness.db.update(threads).set({visibility:"hidden"}).where(eq(threads.id,data.thread.id)).run();
+    expect(await list()).toEqual([]);
+    harness.db.update(threads).set({visibility:"visible", archivedAt:Date.now()}).where(eq(threads.id,data.thread.id)).run();
+    expect(await list()).toEqual([]);
+  });
+});
+
+it("opts into the attached controller's chat route for its exact revision without requesting history", async () => {
+  await withTestHarness(async (harness) => {
+    const data = fixture(harness, 2, undefined, { regionDefinition: (bindingId, projectId) => regionsDefinition({ bindingId, projectId }) });
+    const api = sdk(harness).experimental_agentTeams;
+    const projectId = data.thread.projectId;
+    expect((await api.list({projectId})).controllerRoute).toBeUndefined();
+    const response = await api.list({ projectId, controllerRoute: true });
+    expect(response.summaries).toBeUndefined();
+    expect(response.controllerRoute).toEqual({ teamId: data.definition.id, revision: data.definition.revision });
+    const entry = data.definition.roles.find(role => role.id === data.definition.entryRoleId)!;
+    const creation = {
+      projectId, expectedProjectTeam: response.controllerRoute!,
+      providerId: entry.providerId, model: entry.model, reasoningLevel: entry.reasoningLevel,
+      permissionMode: entry.permissionMode, clientMutationId: "scheduled-controller",
+      clientMessageId: "scheduled-controller-message", input: textInput("Scheduled review"),
+      environment: { type: "reuse" as const, environmentId: data.environment.id },
+      origin: "sdk" as const, sendAt: Date.now() + 3_600_000,
+    };
+    const threadsApi = sdk(harness).threads;
+    const origin = await threadsApi.spawn(creation);
+    expect(origin).toMatchObject({ executionKind: "team-origin", status: "idle" });
+    expect((await threadsApi.spawn(creation)).id).toBe(origin.id);
+
+  });
+});
+
+it("does not advertise a controller route for the internal fanout fixture", async () => {
+  await withTestHarness(async (harness) => {
+    const data = fixture(harness);
+    const api = sdk(harness).experimental_agentTeams;
+    expect((await api.list({ projectId:data.thread.projectId, controllerRoute:true })).controllerRoute).toBeNull();
+  });
+});
+
+it("saves settings and assignment together and rolls back a stale binding", async () => {
+  await withTestHarness(async (harness) => {
+    const data = fixture(harness, 2, undefined, { regionDefinition: (bindingId, projectId) => regionsDefinition({ bindingId, projectId }) });
+    const api = sdk(harness).experimental_agentTeams;
+    const projectId = data.thread.projectId;
+    const before = await api.list({ projectId });
+    const original = before.teams.find(t => t.id === data.definition.id)!;
+    const update = { projectId, expectedRevision: original.revision, definition: { ...original, name: "Review", revision: original.revision + 1 } };
+    const revision = before.binding!.revision;
+    await expect(api.save({...update,assignment:{attached:false,expectedRevision:revision+1}})).rejects.toMatchObject({status:409});
+    expect(await api.list({projectId})).toEqual(before);
+    const saved = await api.save({...update,assignment:{attached:false,expectedRevision:revision}});
+    const detached = await api.list({projectId});
+    expect(detached.binding?.teamId).toBeNull();
+    await api.save({projectId,expectedRevision:saved.revision,definition:{...saved,revision:saved.revision+1},assignment:{attached:true,expectedRevision:detached.binding!.revision}});
+    expect((await api.list({projectId})).binding?.teamId).toBe(original.id);
   });
 });

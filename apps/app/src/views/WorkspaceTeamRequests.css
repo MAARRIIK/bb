@@ -1,0 +1,122 @@
+.workspace-team-queue .workspace-queue-progress {
+  gap: 3px;
+  margin-bottom: 15px;
+  overflow: hidden;
+}
+
+.workspace-team-queue .workspace-queue-progress i {
+  min-width: 0;
+}
+
+.workspace-queue-section {
+  margin-top: 8px;
+  padding-top: 15px;
+  border-top: 1px dashed var(--border);
+}
+
+.workspace-queue-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.workspace-queue-section h3 span::first-letter {
+  text-transform: uppercase;
+}
+
+.workspace-queue-section i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+}
+
+.workspace-queue-section
+  i:is([data-status="completed"], [data-status="succeeded"]) {
+  background: var(--success-text);
+}
+
+.workspace-queue-section i[data-status="running"] {
+  background: var(--warning-text);
+}
+
+.workspace-team-queue i[data-status="failed"] {
+  background: var(--destructive-text);
+}
+
+.workspace-team-queue
+  i:is([data-status="awaiting_review"], [data-status="awaiting-verification"]) {
+  background: var(--primary);
+}
+
+.workspace-queue-section button.workspace-queue-task {
+  padding: 13px 0;
+  gap: 6px;
+  border: 0;
+  border-radius: 4px;
+}
+
+.workspace-queue-section .workspace-queue-task strong {
+  font-weight: 450;
+  line-height: 1.55;
+}
+
+.workspace-queue-task strong span {
+  margin-right: 6px;
+  font:
+    var(--text-xs) ui-monospace,
+    monospace;
+}
+
+.workspace-queue-section .workspace-queue-task small {
+  order: 0;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.workspace-team-request-tab[data-tab="exchange"] > header {
+  justify-content: space-between;
+}
+
+.workspace-team-request-tab .workspace-team-event {
+  gap: 14px;
+  padding-block: 13px;
+  line-height: 1.7;
+}
+
+.workspace-team-request-tab .workspace-event-time {
+  font-family: ui-monospace, monospace;
+  white-space: nowrap;
+}
+
+.workspace-task-table-scroll {
+  overflow: auto;
+  max-height: 60dvh;
+}
+
+.workspace-task-table-scroll table {
+  min-width: 520px;
+}
+
+.workspace-task-table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sidebar);
+  box-shadow: inset 0 -1px var(--border);
+}
+
+.workspace-task-table-scroll tbody td[colspan] {
+  white-space: normal;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+.workspace-account-dialog .workspace-task-merge input[type="checkbox"] {
+  width: auto;
+  height: auto;
+}

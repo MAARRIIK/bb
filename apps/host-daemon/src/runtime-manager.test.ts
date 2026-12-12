@@ -442,6 +442,7 @@ describe("RuntimeManager", () => {
     const runtimeOptions: RuntimeOptionsRef = { current: null };
     const manager = new RuntimeManager({
       dataDir,
+      hostId: "host-a",
       provisionWorkspace,
       createRuntime: (options) => {
         runtimeOptions.current = options;
@@ -456,6 +457,7 @@ describe("RuntimeManager", () => {
     });
 
     expect(entry.skillCatalogHash).toMatch(/^[a-f0-9]{64}$/u);
+    expect(runtimeOptions.current?.hostId).toBe("host-a");
     expect(runtimeOptions.current?.skillRoots).toEqual([
       {
         id: `global-skills:${entry.skillCatalogHash}`,

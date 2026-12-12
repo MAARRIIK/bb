@@ -4,6 +4,10 @@ import { agentTeamDefinitionSchema } from "@bb/domain";
 const revision = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 export const saveAgentTeamRequestSchema = z.strictObject({
   definition: agentTeamDefinitionSchema,
+  assignment: z.strictObject({
+    attached: z.boolean(),
+    expectedRevision: revision.nullable(),
+  }).optional(),
   expectedRevision: revision.nullable(),
 });
 export const projectAgentTeamBindingSchema = z.strictObject({
@@ -19,6 +23,32 @@ export const setProjectAgentTeamRequestSchema = z.strictObject({
 });
 export const projectAgentTeamsResponseSchema = z.strictObject({
   teams: z.array(agentTeamDefinitionSchema),
+  controllerRoute: z
+    .strictObject({ teamId: z.string().min(1), revision })
+    .nullable()
+    .optional(),
+  summaries: z
+    .array(
+      z.strictObject({
+        teamId: z.string().min(1),
+        latest: z
+          .strictObject({
+            requestId: z.string().min(1),
+            threadId: z.string().min(1),
+          })
+          .optional(),
+        status: z.enum([
+          "accepted",
+          "running",
+          "completed",
+          "cancelled",
+          "failed",
+        ]),
+        total: z.number().int().nonnegative(),
+        completed: z.number().int().nonnegative(),
+      }),
+    )
+    .optional(),
   binding: projectAgentTeamBindingSchema.nullable(),
 });
 export type SaveAgentTeamRequest = z.infer<typeof saveAgentTeamRequestSchema>;

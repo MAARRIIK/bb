@@ -25,7 +25,10 @@ export interface ExperimentalQuotaArea {
     idempotencyKey: string;
   }): Promise<QuotaResetRecord | null>;
   resetPolicy(input: QuotaResetPolicyInput): Promise<QuotaAutoPolicy>;
-  inventory(): Promise<QuotaInventory>;
+  inventory(options?: {
+    cachedObservations?: boolean;
+    live?: boolean;
+  }): Promise<QuotaInventory>;
   read(input: QuotaRead): Promise<QuotaSnapshot>;
   ledger(input: { accountRef: string; limit: number }): Promise<QuotaLedger>;
 }
@@ -44,7 +47,8 @@ export function createQuotaArea({
       transport.readJson(api().reset.reconcile.$post({ json: input })),
     resetPolicy: (input) =>
       transport.readJson(api().reset.policy.$post({ json: input })),
-    inventory: () => transport.readJson(api().inventory.$post({ json: {} })),
+    inventory: (options = {}) =>
+      transport.readJson(api().inventory.$post({ json: options })),
     read: (input) => transport.readJson(api().read.$post({ json: input })),
     ledger: (input) => transport.readJson(api().ledger.$post({ json: input })),
   };

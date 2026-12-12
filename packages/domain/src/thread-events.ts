@@ -1,3 +1,4 @@
+import { autoDecisionSchema } from "./codex-auto.js";
 import { z } from "zod";
 import { resolvedInterfaceLanguageSchema } from "./app-settings.js";
 import {
@@ -67,6 +68,7 @@ export type ClientTurnLifecycleEventData = z.infer<
 >;
 
 export const turnRequestEventDataSchema = z.object({
+  autoDecision: autoDecisionSchema.optional(),
   direction: z.literal("outbound"),
   requestId: clientTurnRequestIdSchema,
   // Retry provenance, written only when a `turn.failed` gate's retry row

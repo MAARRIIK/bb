@@ -1,3 +1,4 @@
+import { codexAutoUiEnabled, useCodexAuto } from "../pickers/codex-auto-control";
 import { useInterfaceTranslation } from "@/lib/interface-language";
 import { useDraftSubmission } from "@/hooks/useDraftSubmission";
 import { ComposerAccountPicker } from "./ComposerAccountPicker";
@@ -278,6 +279,7 @@ export function resolveSubmittedExecutionSources(
 }
 
 export interface NewThreadComposerSubmission extends NewThreadRequest {
+  modelSelection?: CreateThreadRequest["modelSelection"];
   teamDestination?: true;
   pluginSubmission?: CreateThreadRequest["pluginSubmission"];
   sendAt?: number;
@@ -349,6 +351,7 @@ type ProjectDefaultsState =
   | { status: "resolved"; defaults: ProjectExecutionDefaults | null };
 
 export interface ResolveNewThreadSubmitDisabledReasonArgs {
+  autoEnabled?: boolean;
   environmentProviderInputsBlocker: string | null;
   environmentSetupRequiredReason: string | null;
   isCopyingAttachments: boolean;
@@ -382,6 +385,7 @@ export function resolveNewThreadSubmitDisabledReason(
 }
 
 export function resolveNewThreadBlocker({
+  autoEnabled,
   environmentProviderInputsBlocker,
   environmentSetupRequiredReason,
   isCopyingAttachments,
@@ -436,7 +440,7 @@ export function resolveNewThreadBlocker({
             : "model_unavailable",
     };
   }
-  if (!selectedThreadModel) {
+  if (!selectedThreadModel && !(autoEnabled && selectedProviderId === "codex")) {
     return { message: "Select a model.", reason: "model_selection" };
   }
   const setupMessage =
@@ -1895,7 +1899,15 @@ export function NewThreadComposer({
     : (selectedEnvironment ??
       (selectionScope === "new-thread" ? seed?.environment : undefined) ??
       null);
+  const autoControl = useCodexAuto(
+    projectId,
+    undefined,
+    codexAutoUiEnabled && selectionScope === "new-thread" &&
+      !teamMode &&
+      selectedProviderId === "codex",
+  );
   const nativeSubmissionBlocker = resolveNewThreadBlocker({
+    autoEnabled: Boolean(autoControl?.strategy),
     environmentProviderInputsBlocker:
       machineProviderInputs.blockedReason ?? environmentProviderInputsBlocker,
     environmentSetupRequiredReason: account.unavailable
@@ -1945,7 +1957,7 @@ export function NewThreadComposer({
         isSubmittingRef.current ||
         (!teamMode && projectDefaultsUnavailable) ||
         submissionEnvironment === null ||
-        (!teamMode && (!selectedProviderId || !selectedThreadModel))
+        (!teamMode && (!selectedProviderId || (!selectedThreadModel && !autoControl?.strategy)))
       ) {
         throw new Error(
           blockedReason ??
@@ -1961,6 +1973,14 @@ export function NewThreadComposer({
       };
       const request: NewThreadComposerSubmission = {
         projectId,
+        ...(autoControl?.strategy
+          ? {
+              modelSelection: {
+                mode: "auto" as const,
+                strategy: autoControl.strategy,
+              },
+            }
+          : {}),
         ...(teamMode ? { teamDestination: true as const } : {}),
         providerId: entryRole?.providerId ?? selectedProviderId,
         ...(!teamMode && account.bindingId !== undefined
@@ -1995,8 +2015,10 @@ export function NewThreadComposer({
           setAttachmentError,
         }),
       );
+      autoControl?.resetDraft();
     },
     [
+      autoControl,
       clearReuseEnvironment,
       account.bindingId,
       submitSharedDraft,
@@ -2340,6 +2362,7 @@ export function NewThreadComposer({
               hasMultiple: hasMultipleProviders,
             },
             model: {
+              autoControl,
               active: activeModel,
               selected: selectedModel,
               options: modelOptions,
@@ -2378,6 +2401,7 @@ export function NewThreadComposer({
       projectTeamLabel,
       account,
       teamMode,
+      autoControl,
       activeModel,
       attachmentError,
       commandSource,

@@ -10,9 +10,14 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
-import { installTestPluginRuntime } from "@get-bb/plugin-sdk/testing/app";
+import {
+  installTestPluginRuntime,
+  loadPluginApp,
+  renderSlot,
+} from "@get-bb/plugin-sdk/testing/app";
 import { AutomationCreateDialog } from "../workspace-create";
 installTestPluginRuntime();
+HTMLElement.prototype.scrollIntoView ??= vi.fn();
 
 it("withholds save when the selected team is detached, without silently attaching another team", async () => {
   const f = mount();
@@ -24,10 +29,13 @@ it("withholds save when the selected team is detached, without silently attachin
     });
   });
   await screen.findByText("Attach a team in project settings first.");
+  await openChoices("Team");
   expect(
-    (screen.getByRole("option", { name: "Review" }) as HTMLOptionElement)
-      .disabled,
+    screen
+      .getByRole("option", { name: "Review" })
+      .getAttribute("aria-disabled") === "true",
   ).toBe(true);
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
   expect(
     (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement)
       .disabled,
@@ -48,6 +56,8 @@ it("keeps the app root accessible and prevents dismissal while saving", async ()
   expect(f.container.getAttribute("aria-hidden")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(onCreate).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(onCreate).toHaveBeenCalledOnce();
   fireEvent.keyDown(document, { key: "Escape" });
   expect(f.onClose).not.toHaveBeenCalled();
   await act(async () => {
@@ -119,18 +129,26 @@ function mount(
   view.container.setAttribute("data-app-shell", "");
   return { ...view, ...props };
 }
+async function openChoices(name: string) {
+  const trigger = await screen.findByRole("combobox", { name });
+  await waitFor(() => expect(trigger.matches(":disabled")).toBe(false));
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  await screen.findByRole("listbox");
+}
+async function choose(name: string, option: string) {
+  await openChoices(name);
+  fireEvent.click(await screen.findByRole("option", { name: option }));
+}
 async function fill() {
   fireEvent.change(await screen.findByLabelText("Name"), {
     target: { value: "  Review changes  " },
   });
-  await screen.findByRole("option", { name: "Review" });
-  fireEvent.change(screen.getByLabelText("Team"), {
-    target: { value: "team-a" },
-  });
+  await choose("Team", "Review");
 }
 it("saves a paused schedule pinned to the selected team's revision and entry routing, without running it", async () => {
   const f = mount();
   await fill();
+  await choose("Schedule", "Weekdays · 10:00");
   fireEvent.change(screen.getByLabelText("Task text"), {
     target: { value: "  Review the diff  " },
   });
@@ -179,9 +197,7 @@ it("requires explicit reselection after a team revision changes and preserves th
     (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
-  fireEvent.change(screen.getByLabelText("Team"), {
-    target: { value: "team-a" },
-  });
+  await choose("Team", "Review");
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await screen.findByText("Revision conflict");
   expect(onCreate.mock.calls[0]?.[0]).toEqual(
@@ -224,27 +240,27 @@ it("clears the selection on project change and excludes foreign and graph teams"
     ],
     loadTeams: vi.fn(async () => ({ teams: [team, foreign, graph], binding })),
   });
-  fireEvent.change(await screen.findByLabelText("Project"), {
-    target: { value: "project-a" },
-  });
+  await choose("Project", "A");
   await fill();
+  await openChoices("Team");
   expect(
-    (screen.getByRole("option", { name: "Foreign" }) as HTMLOptionElement)
-      .disabled,
+    screen
+      .getByRole("option", { name: "Foreign" })
+      .getAttribute("aria-disabled") === "true",
   ).toBe(true);
   expect(
-    (screen.getByRole("option", { name: "Graph" }) as HTMLOptionElement)
-      .disabled,
+    screen
+      .getByRole("option", { name: "Graph" })
+      .getAttribute("aria-disabled") === "true",
   ).toBe(true);
-  fireEvent.change(screen.getByLabelText("Project"), {
-    target: { value: "project-b" },
-  });
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+  await choose("Project", "B");
   await waitFor(() =>
-    expect((screen.getByLabelText("Team") as HTMLSelectElement).disabled).toBe(
+    expect((screen.getByLabelText("Team") as HTMLButtonElement).disabled).toBe(
       false,
     ),
   );
-  expect((screen.getByLabelText("Team") as HTMLSelectElement).value).toBe("");
+  expect(screen.getByLabelText("Team").textContent).toContain("Select team");
   expect(
     (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement)
       .disabled,
@@ -252,6 +268,33 @@ it("clears the selection on project change and excludes foreign and graph teams"
   expect(f.onCreate).not.toHaveBeenCalled();
 });
 
+it("allows only the controller revision confirmed by the server", async () => {
+  const graph = { ...team, execution: { mode: "graph-v1" } } as Teams[number];
+  const f = mount({
+    loadTeams: async () => ({
+      teams: [graph],
+      binding,
+      controllerRoute: { teamId: team.id, revision: team.revision },
+    }),
+  });
+  await fill();
+  fireEvent.change(screen.getByLabelText("Task text"), {
+    target: { value: "Review" },
+  });
+  const save = screen.getByRole("button", {
+    name: "Save",
+  }) as HTMLButtonElement;
+  expect(save.disabled).toBe(false);
+  await act(async () => {
+    f.queryClient.setQueryData(["automation-create-teams", team.projectId], {
+      teams: [graph],
+      binding,
+      controllerRoute: { teamId: team.id, revision: 2 },
+    });
+  });
+  await waitFor(() => expect(save.disabled).toBe(true));
+  expect(f.onCreate).not.toHaveBeenCalled();
+});
 it("explains why a project with only a graph cannot be scheduled", async () => {
   const graph = {
     ...team,
@@ -267,10 +310,12 @@ it("explains why a project with only a graph cannot be scheduled", async () => {
   const f = mount({
     loadTeams: async () => ({ teams: [graph], binding: null }),
   });
-  await screen.findByText(/Graph teams cannot run/);
+  await screen.findByText(/Attach a supported controller graph/);
+  await openChoices("Team");
   expect(
     screen.getByRole("option", { name: "Review" }).getAttribute("title"),
   ).toBe("Graph execution unavailable");
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
   expect(
     screen.getByRole("button", { name: "Save" }).matches(":disabled"),
   ).toBe(true);
@@ -282,7 +327,132 @@ it("retries a failed team list without submitting", async () => {
     .mockRejectedValueOnce(new Error("offline"));
   const f = mount({ loadTeams });
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  await openChoices("Team");
   await screen.findByRole("option", { name: "Review" });
   expect(loadTeams).toHaveBeenCalledTimes(2);
   expect(f.onCreate).not.toHaveBeenCalled();
+});
+
+it("retries an offline workspace, cancels and reopens a fresh draft without writes", async () => {
+  const app = await loadPluginApp(() => import("../app"));
+  const overview = vi
+    .fn(async () => ({ automations: [] }))
+    .mockRejectedValueOnce(new Error("Offline"));
+  const slot = renderSlot(
+    app.navPanels[0]!,
+    { subPath: "" },
+    {
+      rpc: { automations_overview: overview },
+      sdk: {
+        experimental_agentTeams: {
+          list: async () => ({ teams: [team], binding }),
+        },
+      },
+      sidebarThreads: {
+        projects: [
+          {
+            id: team.projectId,
+            name: "Project A",
+            isPersonal: false,
+            href: "/projects/project-a",
+            settingsHref: "/settings/projects/project-a",
+          },
+        ],
+      },
+      interfaceLanguage: "ru",
+    },
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Повторить" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Создать автоматизацию" }),
+  );
+  fireEvent.change(await screen.findByLabelText("Название"), {
+    target: { value: "Черновик" },
+  });
+  await choose("Расписание", "Каждый день · 18:00");
+  fireEvent.click(screen.getByRole("button", { name: "Отмена" }));
+  fireEvent.click(screen.getByRole("button", { name: "＋ Создать" }));
+  expect(
+    ((await screen.findByLabelText("Название")) as HTMLInputElement).value,
+  ).toBe("");
+  expect(screen.getByLabelText("Расписание").textContent).toContain(
+    "Только вручную",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Закрыть" }));
+  expect(slot.inspection.rpcCalls.map(({ method }) => method)).toEqual([
+    "automations_overview",
+    "automations_overview",
+  ]);
+});
+
+it("defaults to manual only and sends no cron or timezone", async () => {
+  const f = mount();
+  await fill();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(f.onClose).toHaveBeenCalledOnce());
+  expect(f.onCreate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      enabled: false,
+      trigger: { triggerType: "manual" },
+    }),
+  );
+});
+
+it("restores the team revision, custom schedule, timezone and prompt in edit mode", async () => {
+  const onDelete = vi.fn();
+  const f = mount({
+    editing: {
+      id: "saved",
+      projectId: "project-a",
+      name: "Night",
+      enabled: false,
+      origin: "app",
+      trigger: {
+        triggerType: "schedule",
+        cron: "10 4 * * 2",
+        timezone: "Asia/Tokyo",
+      },
+      execution: {
+        mode: "agent",
+        team: { teamId: team.id, revision: team.revision },
+        prompt: "Keep this prompt",
+        providerId: "codex",
+        model: "fixture-model",
+        reasoningLevel: "medium",
+        permissionMode: "accept-edits",
+        environment: { type: "project-default" },
+      },
+      createdByThreadId: null,
+      nextRunAt: null,
+      lastRunAt: null,
+      runCount: 0,
+      lastRunStatus: null,
+      lastRunThreadId: null,
+      lastError: null,
+      createdAt: 1,
+      updatedAt: 2,
+    },
+    onDelete,
+  });
+  await waitFor(() =>
+    expect(screen.getByLabelText("Team").textContent).toContain("Review"),
+  );
+  expect(screen.getByLabelText("Schedule").textContent).toContain("Asia/Tokyo");
+  fireEvent.change(screen.getByLabelText("Name"), {
+    target: { value: "Edited" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(f.onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Edited",
+        trigger: f.editing?.trigger,
+        execution: expect.objectContaining({
+          prompt: "Keep this prompt",
+          team: { teamId: team.id, revision: team.revision },
+        }),
+      }),
+    ),
+  );
+  expect(onDelete).not.toHaveBeenCalled();
 });

@@ -10,6 +10,7 @@ it("lists cheaply, fetches only the selected source/provider, preserves failed m
   let enabled = true;
   let failure = false;
   let hasWork = true;
+  let hostAccount: string | null = null;
   const rpc = vi.fn(async ({ pluginId, method, input }) => {
     if (method === usageListMethod)
       return pluginId === "pool"
@@ -44,6 +45,7 @@ it("lists cheaply, fetches only the selected source/provider, preserves failed m
             resources: [
               {
                 id: "host",
+                accountKey: hostAccount,
                 providerId: "codex",
                 label: "Codex",
                 scope: { kind: "host", hostId: "host", hostName: "Machine" },
@@ -63,7 +65,9 @@ it("lists cheaply, fetches only the selected source/provider, preserves failed m
     }
     if (failure && input.resourceId === "work")
       throw new Error("Upstream failed");
+    if (input.resourceId === "host") hostAccount = "account-A";
     return {
+      accountKey: input.resourceId === "host" ? hostAccount : null,
       observedAt: 123,
       usage: {
         status: "ok",
@@ -207,6 +211,19 @@ it("lists cheaply, fetches only the selected source/provider, preserves failed m
     expect(
       rpc.mock.calls.filter(([args]) => args.method === usageFetchMethod),
     ).toHaveLength(2);
+    const live = { ...request, liveInventory: true, machineIds: ["host"] };
+    await host.harness.behavior.callRpc("getUsage", live);
+    expect(await host.harness.behavior.callRpc("getUsage", live)).toMatchObject({
+      machines: expect.arrayContaining([expect.objectContaining({
+        id: "host",
+        providers: [expect.objectContaining({ observedAt: 123 })],
+      })]),
+    });
+    expect(
+      rpc.mock.calls
+        .filter(([args]) => args.method === usageFetchMethod)
+        .map(([args]) => [args.input.resourceId, args.input.refresh]),
+    ).toEqual([["personal", false], ["work", false], ["host", false]]);
     failure = true;
     expect(
       await host.harness.behavior.callRpc("getUsage", {
@@ -261,6 +278,7 @@ it("lists cheaply, fetches only the selected source/provider, preserves failed m
     await host.harness.behavior.callRpc("getUsage", {
       ...target,
       machineIds: null,
+      maxAgeMs: 0,
     });
     expect(
       rpc.mock.calls

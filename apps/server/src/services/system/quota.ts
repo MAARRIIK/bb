@@ -52,6 +52,7 @@ const response = z.object({
                 "never-observed",
                 "unsupported",
               ]),
+              refreshError: z.string().nullable().optional(),
               windows: z.array(windowSchema),
             })
             .optional(),
@@ -63,34 +64,8 @@ const response = z.object({
     }),
   ),
 });
-export function createQuotaReader(
-  plugins: Pick<PluginService, "getRpcHandler" | "invokeRpcHandler">,
-) {
-  async function call(input: unknown, signal: AbortSignal) {
-    const lookup = plugins.getRpcHandler("bb--provider-usage", "getUsage");
-    if (lookup.outcome !== "found")
-      throw new ApiError(
-        503,
-        "quota_source_unavailable",
-        "Provider usage source unavailable",
-      );
-    const outcome = await plugins.invokeRpcHandler(
-      lookup.owner,
-      "getUsage",
-      lookup.value,
-      input,
-      { kind: "client" },
-      signal,
-    );
-    if (!outcome.ok)
-      throw new ApiError(
-        409,
-        "quota_source_changed",
-        "Usage source unavailable or selected resource changed",
-      );
-    return response.parse(outcome.result);
-  }
-  function normalize(value: z.infer<typeof response>): QuotaSnapshot[] {
+export const quotaInventorySnapshots = response.transform(
+  (value): QuotaSnapshot[] => {
     return value.machines.flatMap((machine) =>
       machine.providers.flatMap((provider) => {
         const resource = provider.resourceIdentity;
@@ -160,11 +135,12 @@ export function createQuotaReader(
             machine.status === "connected" &&
             resource.accountKey !== null &&
             provider.refreshSupported === true,
-          refreshError: provider.refreshError
-            ? "Usage refresh unavailable; last observation retained."
-            : machine.status === "disconnected"
-              ? "Machine disconnected; last observation retained."
-              : null,
+          refreshError:
+            provider.refreshError || observed?.refreshError
+              ? "Usage refresh unavailable; last observation retained."
+              : machine.status === "disconnected"
+                ? "Machine disconnected; last observation retained."
+                : null,
           windows,
         };
         return [
@@ -177,6 +153,34 @@ export function createQuotaReader(
         ];
       }),
     );
+  },
+);
+export function createQuotaReader(
+  plugins: Pick<PluginService, "getRpcHandler" | "invokeRpcHandler">,
+) {
+  async function call(input: unknown, signal: AbortSignal) {
+    const lookup = plugins.getRpcHandler("bb--provider-usage", "getUsage");
+    if (lookup.outcome !== "found")
+      throw new ApiError(
+        503,
+        "quota_source_unavailable",
+        "Provider usage source unavailable",
+      );
+    const outcome = await plugins.invokeRpcHandler(
+      lookup.owner,
+      "getUsage",
+      lookup.value,
+      input,
+      { kind: "client" },
+      signal,
+    );
+    if (!outcome.ok)
+      throw new ApiError(
+        409,
+        "quota_source_changed",
+        "Usage source unavailable or selected resource changed",
+      );
+    return quotaInventorySnapshots.parse(outcome.result);
   }
   const base = {
     force: false,
@@ -185,12 +189,21 @@ export function createQuotaReader(
     maxAgeMs: 300_000,
   };
   return {
-    async inventory(signal: AbortSignal): Promise<QuotaInventory> {
+    async inventory(
+      signal: AbortSignal,
+      cachedObservations = false,
+      live = false,
+    ): Promise<QuotaInventory> {
       try {
         return {
           availability: "ready",
-          snapshots: normalize(
-            await call({ ...base, inventoryOnly: true }, signal),
+          snapshots: await call(
+            cachedObservations
+              ? { ...base, cachedObservations: true, maxAgeMs: 0 }
+              : live
+                ? { ...base, liveInventory: true, maxAgeMs: 120_000 }
+                : { ...base, inventoryOnly: true },
+            signal,
           ),
         };
       } catch (error) {
@@ -218,22 +231,20 @@ export function createQuotaReader(
           "quota_refresh_unsupported",
           "Exact-account refresh unsupported for this source",
         );
-      const result = normalize(
-        await call(
-          {
-            ...base,
-            force: input.refresh,
-            providerIds: [input.target.providerId],
-            resourceRefs: [
-              {
-                pluginId: input.target.pluginId,
-                resourceId: input.target.resourceId,
-              },
-            ],
-            expectedTargets: [input.target],
-          },
-          signal,
-        ),
+      const result = await call(
+        {
+          ...base,
+          force: input.refresh,
+          providerIds: [input.target.providerId],
+          resourceRefs: [
+            {
+              pluginId: input.target.pluginId,
+              resourceId: input.target.resourceId,
+            },
+          ],
+          expectedTargets: [input.target],
+        },
+        signal,
       );
       const snapshot = result.find((item) =>
         isDeepStrictEqual(item.target, input.target),
@@ -247,4 +258,68 @@ export function createQuotaReader(
       return snapshot;
     },
   };
+}
+
+type AccountOwner = {
+  id: string;
+  revision: number;
+  hostId: string;
+  providerId: string;
+  displayName: string | null;
+  removedAt: number | null;
+  revokedAt: number | null;
+  identity: {
+    account: { id: string; userId: string };
+    profile: { kind: "registered"; profileId: string } | { kind: "current" };
+  };
+};
+
+export function quotaProfileLinks(
+  snapshots: readonly QuotaSnapshot[],
+  registry: (hostId: string) => {
+    entries: readonly AccountOwner[];
+    signedOut: ReadonlySet<string>;
+  },
+): NonNullable<QuotaInventory["profileLinks"]> {
+  const links: NonNullable<QuotaInventory["profileLinks"]> = [];
+  for (const snapshot of snapshots) {
+    const { machineId, providerId, pluginId, accountKey, resourceId } =
+      snapshot.target;
+    if (
+      providerId !== "codex" ||
+      pluginId !== "provider-codex" ||
+      !accountKey ||
+      resourceId !== JSON.stringify([machineId, providerId]) ||
+      machineId.startsWith("source:")
+    )
+      continue;
+    const { entries, signedOut } = registry(machineId);
+    if (entries.length >= 200) continue;
+    const matches = entries.filter(
+      (entry) =>
+        entry.hostId === machineId &&
+        entry.providerId === providerId &&
+        accountKey === "openai:chatgpt:" + entry.identity.account.id,
+    );
+    if (
+      new Set(matches.map((entry) => entry.identity.account.userId)).size !== 1
+    )
+      continue;
+    for (const entry of matches) {
+      const profile = entry.identity.profile;
+      if (
+        entry.revokedAt !== null ||
+        entry.removedAt !== null ||
+        (profile.kind === "registered" && signedOut.has(profile.profileId))
+      )
+        continue;
+      links.push({
+        snapshotId: snapshot.snapshotId,
+        accountRef: entry.id,
+        revision: entry.revision,
+        label: entry.displayName,
+      });
+    }
+  }
+  return links;
 }

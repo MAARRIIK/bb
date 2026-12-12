@@ -1,3 +1,4 @@
+import { autoFields, autoHelp } from "./auto-model.js";
 import { Command } from "commander";
 import { randomUUID } from "node:crypto";
 import {
@@ -93,6 +94,7 @@ interface ThreadDeleteCommandOptions {
 }
 
 interface ThreadTellCommandOptions extends ClientMessageIdentityOptions {
+  autoStrategy?: string;
   json?: boolean;
   messageFile?: string;
   model?: string;
@@ -137,6 +139,7 @@ interface ThreadEditMessageCommandOptions {
 type ThreadTellDeliveryMode = "auto" | "queue" | "steer";
 
 interface PostThreadMessageArgs extends ClientMessageIdentityOptions {
+  autoStrategy?: string;
   getUrl: () => string;
   threadId: string;
   message: string;
@@ -570,6 +573,7 @@ export function registerActionsCommands(
       "Stable message ID; provide with --client-mutation-id",
     )
     .option("--json", "Print machine-readable JSON output")
+    .option("--auto-strategy <strategy>", autoHelp)
     .option("--model <model>", "Model ID for this message")
     .option("--service-tier <tier>", SERVICE_TIER_HELP)
     .option(
@@ -619,6 +623,7 @@ export function registerActionsCommands(
             threadId: id,
             message,
             mode: resolveThreadMessageMode(opts.mode),
+            autoStrategy: opts.autoStrategy,
             model: opts.model,
             permissionMode: parsePermissionMode(opts.permissionMode),
             reasoningLevel: parseReasoningLevel(opts.reasoningLevel),
@@ -793,6 +798,7 @@ async function postThreadMessage(
           : args.mode === "auto"
             ? "auto"
             : "queue-if-active",
+      ...autoFields(args.autoStrategy),
       ...(args.model ? { model: args.model } : {}),
       ...(args.permissionMode ? { permissionMode: args.permissionMode } : {}),
       ...(args.reasoningLevel ? { reasoningLevel: args.reasoningLevel } : {}),

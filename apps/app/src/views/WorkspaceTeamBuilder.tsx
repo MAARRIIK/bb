@@ -1,3 +1,5 @@
+import { DemoTasks, finished, useTeamDemo } from "./WorkspaceTeamDemo";
+import { WorkspaceTeamConcurrency } from "./WorkspaceTeamConcurrency";
 import {
   useId,
   useLayoutEffect,
@@ -23,12 +25,15 @@ import { routeOrthogonal } from "@/lib/team-graph-routing.js";
 import { WorkspaceTeamMemory } from "./WorkspaceTeamMemory";
 import {
   RoleActivity,
+  roleActivityStatus,
   WorkspaceTeamMotion,
   routedTasks,
 } from "./WorkspaceTeamMotion";
 import {
   changeOutcome,
+  canRetryOutcome,
   prepareControllerGraph,
+  graphRunHint,
   type Edit,
 } from "./WorkspaceTeamLink";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -43,6 +48,7 @@ import {
 } from "@/lib/team-graph-routing.js";
 import { WorkspaceTeamTaskDraft } from "./WorkspaceTeamTaskDraft";
 import {
+  type TeamRequestSelection,
   useWorkspaceTeamRequests,
   statusLabel,
   WorkspaceTeamQueue,
@@ -78,23 +84,30 @@ function canvasModelName(providerId: string, model: string) {
 }
 
 export function WorkspaceTeamBuilder({
+  initialRequest,
   team,
   projectName,
   ru,
   onBack,
   onEdit,
 }: {
+  initialRequest?: TeamRequestSelection;
   team: AgentTeamDefinition;
   projectName: string;
   ru: boolean;
   onBack: () => void;
-  onEdit: (roleId?: string, createRole?: boolean) => void;
+  onEdit: (roleId?: string, createRole?: boolean, full?: boolean) => void;
 }) {
   const marker = useId();
   const [selectedId, select] = useState<string | null>(null);
   const client = useQueryClient();
   const [linkSource, setLinkSource] = useState<string | null>(null);
-  const [taskDraftOpen, setTaskDraftOpen] = useState(false);
+  const [retryDraft, setRetryDraft] = useState<
+    { title: string; roleId: string } | undefined
+  >();
+  const [taskDraftOpen, setTaskDraftOpen] = useState<
+    false | "task" | "message"
+  >(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const editableLinks = !("workspacePolicy" in team);
   const plane = useRef<HTMLDivElement>(null);
@@ -111,6 +124,7 @@ export function WorkspaceTeamBuilder({
     revision: number;
   } | null>(null);
   const linkDragRef = useRef<typeof linkDrag>(null);
+  const builder = useRef<HTMLElement>(null);
   const suppressLinkClick = useRef(false);
   const beginLinkDrag = (
     event: PointerEvent<Element>,
@@ -120,6 +134,7 @@ export function WorkspaceTeamBuilder({
     if (!editableLinks || save.isPending || event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
+    builder.current?.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
     const box = plane.current!.getBoundingClientRect();
     const origin = {
@@ -143,9 +158,18 @@ export function WorkspaceTeamBuilder({
   const [tab, setTab] = useState<"builder" | "tasks" | "exchange" | "memory">(
     "builder",
   );
-  const activity = useWorkspaceTeamRequests(team);
-  const page = activity.request ? activity.query.data?.pages[0] : null;
-  const live = page?.request.definitionRevision === team.revision ? page : null;
+  const activity = useWorkspaceTeamRequests(team, initialRequest);
+  const busyLive = ["running", "paused", "stopping"].includes(
+    activity.request?.status ?? "",
+  );
+  const simulation = useTeamDemo(team, busyLive);
+  const { demo, act } = simulation;
+  const demoDone = demo && finished(demo);
+  const page = !demo && activity.request ? activity.query.data?.pages[0] : null;
+  const live =
+    page?.request.definitionRevision === team.revision
+      ? { ...page, items: activity.items }
+      : null;
   const providers = useSystemProviders();
   const viewport = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState({ width: 860, height: 570 });
@@ -229,6 +253,10 @@ export function WorkspaceTeamBuilder({
     return a ? { side: a.side, offset: a.offset } : undefined;
   }
   const selected = links.find((e) => e.id === selectedId);
+  const selectedRoute =
+    selected?.from && selected.to
+      ? { id: selected.id, from: selected.from, to: selected.to }
+      : null;
   const active: Edit | null =
     selected?.from &&
     selected.to &&
@@ -287,11 +315,14 @@ export function WorkspaceTeamBuilder({
       }
       await invalidateProjectAgentTeamQueries(client, base.projectId);
     },
-    onError: (_, { base }) => {
-      void invalidateProjectAgentTeamQueries(client, base.projectId);
-    },
+    onError: (_, { base }) =>
+      invalidateProjectAgentTeamQueries(client, base.projectId),
+    retry: false,
     meta: { showErrorToast: false },
   });
+  const failedEdit = save.isError ? save.variables : null;
+  const retryAllowed =
+    failedEdit && canRetryOutcome(failedEdit.base, team, failedEdit.edit);
   function connect(
     from: string,
     to: string,
@@ -300,9 +331,18 @@ export function WorkspaceTeamBuilder({
   ) {
     if (from === to || save.isPending) return;
     const existing = links.find(
-      (l) => l.from === from && l.to === to && l.trigger === "success",
+      (l) =>
+        l.from === from &&
+        l.to === to &&
+        (l.trigger === "success" || l.trigger === "dispatch"),
     );
     if (existing) {
+      if (origin && end)
+        storeGeometry({
+          ...geometry(existing.id),
+          start: anchor(from, origin),
+          end: anchor(to, end),
+        });
       select(existing.id);
       return;
     }
@@ -348,25 +388,14 @@ export function WorkspaceTeamBuilder({
     ...positions.map((position) => position.y + 204),
     ...routes.map((link) => link.route.bounds.height),
   );
-  const compact = available.width > 0 && available.width < 480;
   const fitted = Math.max(
-    compact ? Math.min(1, Math.max(0.7, (available.width - 16) / 190)) : 0.2,
+    0.2,
     Math.min(1, available.width / width, (available.height - 5) / height),
   );
   const scale = drag?.scale ?? zoom ?? fitted;
-  useLayoutEffect(() => {
-    const element = viewport.current;
-    if (!element || !compact || zoom !== null || tab !== "builder") return;
-    const entry = element.querySelector<HTMLElement>(
-      '[data-entry-role="true"]',
-    );
-    if (!entry) return;
-    element.scrollLeft = Math.max(
-      0,
-      (entry.offsetLeft + entry.offsetWidth / 2) * fitted - available.width / 2,
-    );
-    element.scrollTop = Math.max(0, entry.offsetTop * fitted - 12);
-  }, [compact, fitted, available.width, zoom, tab, team.id, team.entryRoleId]);
+  function adjustZoom(delta: number) {
+    setZoom(Math.max(0.35, Math.min(1.5, scale + delta)));
+  }
   function dropIndex(point: GraphPoint) {
     const contains = (rect: GraphRectangle, margin: number) =>
       point.x >= rect.left - margin &&
@@ -374,9 +403,18 @@ export function WorkspaceTeamBuilder({
       point.y >= rect.top - margin &&
       point.y <= rect.bottom + margin;
     const direct = obstacles.findIndex((rect) => contains(rect, 0));
-    return direct >= 0
-      ? direct
-      : obstacles.findIndex((rect) => contains(rect, 14 / scale));
+    if (direct >= 0) return direct;
+    let closest = -1;
+    let distance = 14 / scale;
+    for (const [index, rect] of obstacles.entries()) {
+      if (!contains(rect, distance)) continue;
+      const candidate = projectAnchor(point, rect);
+      if (candidate && candidate.distance <= distance) {
+        closest = index;
+        distance = candidate.distance;
+      }
+    }
+    return closest;
   }
   const editingRoute = routes.find((link) => link.id === selectedId);
   function previewPath(gesture: NonNullable<typeof linkDrag>) {
@@ -451,9 +489,11 @@ export function WorkspaceTeamBuilder({
     !team.roles.find((role) => role.id === team.entryRoleId)?.delegation
       .enabled;
   const unavailable = graphOnly
-    ? ru
-      ? "Нужны аккаунты ролей, один выход оркестратора, минимум две задачи и глубина от 1. Отключите ручное делегирование оркестратора."
-      : "Check role accounts, one controller dispatch, at least two tasks, depth ≥ 1 and disabled manual coordinator delegation."
+    ? conversion
+      ? ru
+        ? "Нажмите «Подготовить граф»"
+        : "Select Prepare graph"
+      : graphRunHint(team, ru)
     : controller
       ? ru
         ? "Граф доступен в чате"
@@ -468,6 +508,8 @@ export function WorkspaceTeamBuilder({
   return (
     <section
       className="workspace-team-builder"
+      tabIndex={-1}
+      ref={builder}
       onPointerMove={(event) => {
         const gesture = linkDragRef.current;
         const box = plane.current?.getBoundingClientRect();
@@ -504,14 +546,14 @@ export function WorkspaceTeamBuilder({
         };
         if (gesture.mode === "via") {
           if (
-            active &&
-            routes.find((l) => l.id === active.id)?.route.viaApplied &&
+            selectedRoute &&
+            routes.find((l) => l.id === selectedRoute.id)?.route.viaApplied &&
             point.x >= 0 &&
             point.y >= 0 &&
             point.x <= 10000 &&
             point.y <= 10000
           )
-            storeGeometry({ ...geometry(active.id), via: point });
+            storeGeometry({ ...geometry(selectedRoute.id), via: point });
           return;
         }
         suppressLinkClick.current = true;
@@ -523,20 +565,21 @@ export function WorkspaceTeamBuilder({
         if (!target || !team.roles.some((r) => r.id === target)) return;
         if (gesture.mode === "new")
           connect(gesture.roleId, target, gesture.origin, point);
-        else if (active) {
+        else if (selectedRoute) {
           const start = gesture.mode === "start";
-          const edit = {
-            ...active,
-            ...(start ? { from: target } : { to: target }),
-          };
-          if (edit.from === edit.to) return;
           const shape = {
-            ...geometry(edit.id),
+            ...geometry(selectedRoute.id),
             [gesture.mode]: anchor(target, point),
           };
-          if (edit.from === active.from && edit.to === active.to)
+          if (target === (start ? selectedRoute.from : selectedRoute.to)) {
             storeGeometry(shape);
-          else save.mutate({ base: team, edit, shape });
+          } else if (active) {
+            const edit = {
+              ...active,
+              ...(start ? { from: target } : { to: target }),
+            };
+            if (edit.from !== edit.to) save.mutate({ base: team, edit, shape });
+          }
         }
       }}
       onPointerCancel={() => {
@@ -549,10 +592,18 @@ export function WorkspaceTeamBuilder({
           isNonImeKey(event, "Escape") &&
           (linkSource || selectedId || linkDragRef.current)
         ) {
+          suppressLinkClick.current = Boolean(linkDragRef.current);
           select(null);
           setLinkSource(null);
           linkDragRef.current = null;
           setLinkDrag(null);
+          event.stopPropagation();
+        } else if (
+          expanded &&
+          !event.defaultPrevented &&
+          isNonImeKey(event, "Escape")
+        ) {
+          setExpanded(false);
           event.stopPropagation();
         }
       }}
@@ -568,14 +619,11 @@ export function WorkspaceTeamBuilder({
           </p>
         </div>
         <div className="workspace-team-controls">
-          <button
-            type="button"
-            className="workspace-outline"
-            onClick={() => onEdit()}
-          >
-            {ru ? "Параллельно до " : "Parallel up to "}
-            {team.limits.maxConcurrentExecutions}
-          </button>
+          <WorkspaceTeamConcurrency
+            team={team}
+            ru={ru}
+            disabled={save.isPending || convert.isPending}
+          />
           {conversion && (
             <details key={team.id + ":" + team.revision}>
               <summary>{ru ? "Подготовить граф" : "Prepare graph"}</summary>
@@ -595,53 +643,77 @@ export function WorkspaceTeamBuilder({
               </button>
             </details>
           )}
-          <span title={graphOnly ? unavailable : undefined}>
-            <button
-              type="button"
-              className="workspace-primary"
-              disabled={graphOnly}
-              onClick={() => setTaskDraftOpen(true)}
-            >
-              <Icon name="Play" className="size-4" />
-              {graphOnly
+
+          <button
+            type="button"
+            className="workspace-primary"
+            disabled={busyLive}
+            onClick={() => act("play")}
+          >
+            <Icon
+              name={demo?.mode === "running" ? "Pause" : "Play"}
+              className="size-4"
+            />
+            {demoDone
+              ? ru
+                ? "Повторить демо"
+                : "Replay demo"
+              : demo?.mode === "running"
                 ? ru
-                  ? "Запустить"
-                  : "Run"
-                : ru
-                  ? "Подготовить запуск"
-                  : "Prepare run"}
-            </button>
-          </span>
+                  ? "Пауза"
+                  : "Pause"
+                : demo?.mode === "paused"
+                  ? ru
+                    ? "Продолжить демо"
+                    : "Resume demo"
+                  : ru
+                    ? "Запустить демо"
+                    : "Run demo"}
+          </button>
           <button
             type="button"
             className="workspace-outline"
-            disabled
-            title={unavailable}
+            disabled={busyLive || !!demoDone}
+            title={
+              ru
+                ? "Один шаг демо без вызова моделей"
+                : "One demo step without model calls"
+            }
+            onClick={() => act("step")}
           >
             {ru ? "Шаг" : "Step"}
           </button>
           <button
             type="button"
             className="workspace-outline"
-            disabled
-            title={unavailable}
+            disabled={!demo}
+            title={ru ? "Только задачи демо" : "Demo tasks only"}
+            onClick={() => act("reset")}
           >
             {ru ? "Сбросить задачи" : "Reset tasks"}
           </button>
           <button
             type="button"
             className="workspace-outline workspace-round"
-            disabled={!activity.stopRequest}
-            onClick={activity.stopRequest}
+            disabled={demo ? demo.mode === "idle" : !activity.stopRequest}
+            onClick={demo ? () => act("stop") : activity.stopRequest}
             aria-label={
-              ru ? "Остановить выбранный запуск" : "Stop selected run"
+              demo
+                ? ru
+                  ? "Остановить демо"
+                  : "Stop demo"
+                : ru
+                  ? "Остановить выбранный запуск"
+                  : "Stop selected run"
             }
             aria-description={
-              activity.stopRequest
-                ? activity.selected?.displayTitle
-                : ru
-                  ? "Выберите диалог с активным запросом команды"
-                  : "Choose a conversation with a running team request"
+              demo
+                ? undefined
+                : activity.stopRequest
+                  ? activity.selected?.displayTitle
+                  : ru
+                    ? "Выберите диалог с активным запросом команды"
+                    : "Choose a conversation with a running team request"
             }
           >
             <Icon name="Square" className="size-4" />
@@ -691,12 +763,53 @@ export function WorkspaceTeamBuilder({
           </button>
         ))}
         <span>
-          {activity.request
-            ? (ru ? "запрос: " : "request: ") + activity.request.status
-            : ru
-              ? "нет данных выполнения"
-              : "execution unavailable"}
+          {demo
+            ? demoDone
+              ? ru
+                ? "демо завершено"
+                : "demo finished"
+              : demo.mode === "running"
+                ? ru
+                  ? "демо запущено"
+                  : "demo running"
+                : demo.mode === "manual"
+                  ? ru
+                    ? "пошаговое демо"
+                    : "manual demo"
+                  : demo.mode === "idle"
+                    ? ru
+                      ? "демо не запущено"
+                      : "demo idle"
+                    : ru
+                      ? "демо на паузе"
+                      : "demo paused"
+            : activity.request
+              ? (ru ? "запрос: " : "request: ") + activity.request.status
+              : ru
+                ? "нет данных выполнения"
+                : "execution unavailable"}
         </span>
+        <div
+          className="workspace-team-prepare"
+          title={graphOnly ? unavailable : undefined}
+        >
+          <button
+            type="button"
+            className="workspace-outline"
+            disabled={graphOnly || !!demo}
+            aria-description={graphOnly ? unavailable : undefined}
+            onClick={() => setTaskDraftOpen("task")}
+          >
+            <Icon name="Play" className="size-4" />
+            {graphOnly
+              ? ru
+                ? "Запустить"
+                : "Run"
+              : ru
+                ? "К запуску"
+                : "Prepare run"}
+          </button>
+        </div>
       </div>
       {tab === "builder" ? (
         <div
@@ -718,9 +831,7 @@ export function WorkspaceTeamBuilder({
               </button>
               <small title={unavailable}>
                 {graphOnly
-                  ? ru
-                    ? "Черновик · запуск со стрелками недоступен"
-                    : "Draft · graph execution unavailable"
+                  ? unavailable
                   : controller
                     ? ru
                       ? "Граф доступен в чате"
@@ -784,6 +895,19 @@ export function WorkspaceTeamBuilder({
                       </marker>
                     </defs>
                     {routes.map((link) => {
+                      const routeLength = link.route.points.reduce(
+                        (length, point, index, points) => {
+                          const previous = points[index - 1];
+                          return previous
+                            ? length +
+                                Math.hypot(
+                                  point.x - previous.x,
+                                  point.y - previous.y,
+                                )
+                            : length;
+                        },
+                        0,
+                      );
                       return (
                         <g key={link.id} data-selected={link.id === selectedId}>
                           <path
@@ -803,7 +927,9 @@ export function WorkspaceTeamBuilder({
                                 ?.name
                             }
                             onClick={() =>
-                              editableLinks ? select(link.id) : onEdit()
+                              editableLinks
+                                ? select(link.id)
+                                : onEdit(undefined, false, true)
                             }
                             onKeyDown={(event) => {
                               if (
@@ -811,7 +937,9 @@ export function WorkspaceTeamBuilder({
                                 isNonImeKey(event, " ")
                               ) {
                                 event.preventDefault();
-                                editableLinks ? select(link.id) : onEdit();
+                                editableLinks
+                                  ? select(link.id)
+                                  : onEdit(undefined, false, true);
                               }
                             }}
                           />
@@ -827,11 +955,41 @@ export function WorkspaceTeamBuilder({
                           >
                             <title>{link.trigger}</title>
                           </path>
+                          {demo?.tasks.map((task, i) =>
+                            task.trail.at(-1) === link.id &&
+                            (demo.mode !== "idle" || demoDone) ? (
+                              <WorkspaceTeamMotion
+                                key={
+                                  "demo-" +
+                                  demo.round +
+                                  "-" +
+                                  i +
+                                  "-" +
+                                  task.attempt
+                                }
+                                item={{
+                                  diagnostic:
+                                    task.status === "failed"
+                                      ? "failed"
+                                      : task.status === "completed"
+                                        ? "settled"
+                                        : task.status === "queued"
+                                          ? "queued"
+                                          : "native-running",
+                                }}
+                                path={link.route.path}
+                                routeLength={routeLength}
+                                scale={scale}
+                                paused={demo.mode === "paused"}
+                              />
+                            ) : null,
+                          )}
                           {routedTasks(
                             live,
                             team.revision,
                             link.id,
                             link.to,
+                            link.from,
                           ).map((item) => (
                             <WorkspaceTeamMotion
                               key={JSON.stringify([
@@ -843,19 +1001,7 @@ export function WorkspaceTeamBuilder({
                               ])}
                               item={item}
                               path={link.route.path}
-                              routeLength={link.route.points.reduce(
-                                (length, point, index, points) => {
-                                  const previous = points[index - 1];
-                                  return previous
-                                    ? length +
-                                        Math.hypot(
-                                          point.x - previous.x,
-                                          point.y - previous.y,
-                                        )
-                                    : length;
-                                },
-                                0,
-                              )}
+                              routeLength={routeLength}
                               scale={scale}
                               paused={live?.request.status === "paused"}
                             />
@@ -869,14 +1015,15 @@ export function WorkspaceTeamBuilder({
                         d={previewPath(linkDrag)}
                         fill="none"
                         stroke="currentColor"
-                        strokeDasharray="5 4"
+                        strokeWidth={1.5}
+                        strokeDasharray="4 4"
                       />
                     )}
                   </svg>
-                  {active &&
+                  {selectedRoute &&
                     editableLinks &&
                     routes
-                      .filter((l) => l.id === active.id)
+                      .filter((l) => l.id === selectedRoute.id)
                       .map((l) =>
                         (["start", "end", "via"] as const).map((mode) => {
                           const point = mode === "via" ? l.route.bend : l[mode];
@@ -903,7 +1050,9 @@ export function WorkspaceTeamBuilder({
                               onPointerDown={(e) =>
                                 beginLinkDrag(
                                   e,
-                                  mode === "start" ? active.from : active.to,
+                                  mode === "start"
+                                    ? selectedRoute.from
+                                    : selectedRoute.to,
                                   mode,
                                 )
                               }
@@ -911,7 +1060,7 @@ export function WorkspaceTeamBuilder({
                                 if (mode !== "via") return;
                                 if (e.key === "Delete") {
                                   storeGeometry({
-                                    ...geometry(active.id),
+                                    ...geometry(selectedRoute.id),
                                     via: undefined,
                                   });
                                   return;
@@ -956,7 +1105,7 @@ export function WorkspaceTeamBuilder({
                                   )
                                 )
                                   storeGeometry({
-                                    ...geometry(active.id),
+                                    ...geometry(selectedRoute.id),
                                     via,
                                   });
                               }}
@@ -969,9 +1118,47 @@ export function WorkspaceTeamBuilder({
                     <article
                       key={role.id}
                       className="workspace-role-node"
+                      data-linkable={editableLinks && !save.isPending}
                       data-entry-role={role.id === team.entryRoleId}
                       data-team-role-id={role.id}
+                      onPointerLeave={(event) =>
+                        event.currentTarget.removeAttribute("data-anchor-side")
+                      }
+                      onPointerMove={(event) => {
+                        const card = event.currentTarget;
+                        const rect = obstacles[index]!;
+                        const box = card.getBoundingClientRect();
+                        const point = projectAnchor(
+                          {
+                            x: rect.left + (event.clientX - box.left) / scale,
+                            y: rect.top + (event.clientY - box.top) / scale,
+                          },
+                          rect,
+                        );
+                        if (
+                          !editableLinks ||
+                          save.isPending ||
+                          event.buttons ||
+                          !point ||
+                          point.distance * scale > 8 ||
+                          (event.target instanceof Element &&
+                            event.target.closest("button"))
+                        ) {
+                          card.removeAttribute("data-anchor-side");
+                          return;
+                        }
+                        card.dataset.anchorSide = point.side;
+                        card.style.setProperty(
+                          "--anchor-offset",
+                          point.offset * 100 + "%",
+                        );
+                        card.style.setProperty(
+                          "--anchor-size",
+                          24 / scale + "px",
+                        );
+                      }}
                       onPointerDownCapture={(event) => {
+                        event.currentTarget.removeAttribute("data-anchor-side");
                         if (
                           event.target instanceof Element &&
                           event.target.closest("button")
@@ -1198,17 +1385,18 @@ export function WorkspaceTeamBuilder({
                           ⋯
                         </button>
                       </div>
-                      <RoleActivity page={live} roleId={role.id} />
-                      <div className="workspace-role-state">
-                        {statusLabel(
-                          live?.items.find(
-                            (i) =>
-                              i.generationCurrent && i.task.roleId === role.id,
-                          )?.task.status ??
-                            (live ? "waiting" : ru ? "нет данных" : "no data"),
-                          ru,
-                        )}
-                      </div>
+                      <RoleActivity demo={demo} page={live} roleId={role.id} />
+                      <RoleState
+                        status={
+                          demo
+                            ? ([...demo.tasks]
+                                .reverse()
+                                .find((t) => t.role === role.id)?.status ??
+                              "waiting")
+                            : roleActivityStatus(live, role.id)
+                        }
+                        ru={ru}
+                      />
                       <div className="workspace-node-meta">
                         <div>
                           <span>{ru ? "Модель" : "Model"}</span>
@@ -1257,7 +1445,7 @@ export function WorkspaceTeamBuilder({
                   type="button"
                   className="workspace-outline"
                   aria-label={ru ? "Уменьшить" : "Zoom out"}
-                  onClick={() => setZoom(Math.max(0.2, scale - 0.1))}
+                  onClick={() => adjustZoom(-0.1)}
                 >
                   −
                 </button>
@@ -1276,7 +1464,7 @@ export function WorkspaceTeamBuilder({
                   type="button"
                   className="workspace-outline"
                   aria-label={ru ? "Увеличить" : "Zoom in"}
-                  onClick={() => setZoom(Math.min(2, scale + 0.1))}
+                  onClick={() => adjustZoom(0.1)}
                 >
                   +
                 </button>
@@ -1284,6 +1472,7 @@ export function WorkspaceTeamBuilder({
                   type="button"
                   className="workspace-outline"
                   aria-label={ru ? "Развернуть конструктор" : "Expand builder"}
+                  aria-pressed={expanded}
                   onClick={() => setExpanded((value) => !value)}
                 >
                   <Icon
@@ -1310,12 +1499,60 @@ export function WorkspaceTeamBuilder({
                 >
                   {ru ? "Упорядочить" : "Arrange"}
                 </button>
-                {save.isError && (
-                  <span role="alert">
+                {failedEdit && (
+                  <span role="alert" className="workspace-link-error">
                     {ru
-                      ? "Связь не сохранена. Проверьте направление и версию команды."
-                      : "Connection not saved. Check direction and team revision."}
-                    <button type="button" onClick={() => save.reset()}>
+                      ? "Не удалось подтвердить сохранение связи."
+                      : "Could not confirm the connection was saved."}
+                    <span>
+                      {
+                        failedEdit.base.roles.find(
+                          (role) => role.id === failedEdit.edit.from,
+                        )?.name
+                      }{" "}
+                      →{" "}
+                      {
+                        failedEdit.base.roles.find(
+                          (role) => role.id === failedEdit.edit.to,
+                        )?.name
+                      }{" "}
+                      ·{" "}
+                      {failedEdit.edit.remove
+                        ? ru
+                          ? "удалить"
+                          : "remove"
+                        : failedEdit.edit.trigger === "failure"
+                          ? ru
+                            ? "при ошибке"
+                            : "on failure"
+                          : ru
+                            ? "после успеха"
+                            : "on success"}
+                    </span>
+                    {retryAllowed ? (
+                      <button
+                        className="workspace-outline"
+                        type="button"
+                        onClick={() =>
+                          save.mutate({ ...failedEdit, base: team })
+                        }
+                      >
+                        {ru ? "Повторить сохранение" : "Retry save"}
+                      </button>
+                    ) : (
+                      <span>
+                        {ru
+                          ? "Граф изменился. Проверьте актуальные связи."
+                          : "Graph changed. Check the current connections."}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={
+                        ru ? "Скрыть ошибку связи" : "Dismiss connection error"
+                      }
+                      onClick={() => save.reset()}
+                    >
                       ×
                     </button>
                   </span>
@@ -1392,19 +1629,41 @@ export function WorkspaceTeamBuilder({
               </div>
             </div>
           </div>
-          <WorkspaceTeamQueue
-            state={activity}
-            ru={ru}
-            onNewTask={() => setTaskDraftOpen(true)}
-          />
+          {demo ? (
+            <DemoTasks
+              simulation={simulation}
+              mode="builder"
+              team={team}
+              ru={ru}
+            />
+          ) : (
+            <WorkspaceTeamQueue
+              state={activity}
+              ru={ru}
+              onNewTask={() => setTaskDraftOpen("task")}
+            />
+          )}
         </div>
       ) : tab !== "memory" ? (
-        <WorkspaceTeamRequestTab
-          state={activity}
-          ru={ru}
-          tab={tab}
-          onNewTask={() => setTaskDraftOpen(true)}
-        />
+        demo ? (
+          <DemoTasks simulation={simulation} mode={tab} team={team} ru={ru} />
+        ) : (
+          <WorkspaceTeamRequestTab
+            state={activity}
+            ru={ru}
+            tab={tab}
+            onRetry={
+              !graphOnly &&
+              activity.request?.definitionRevision === team.revision
+                ? (draft) => {
+                    setRetryDraft(draft);
+                    setTaskDraftOpen("task");
+                  }
+                : undefined
+            }
+            onNewTask={setTaskDraftOpen}
+          />
+        )
       ) : null}
       <div hidden={tab !== "memory"}>
         <WorkspaceTeamMemory
@@ -1430,9 +1689,14 @@ export function WorkspaceTeamBuilder({
       ) : null}
       {taskDraftOpen ? (
         <WorkspaceTeamTaskDraft
+          mode={taskDraftOpen}
           team={team}
           ru={ru}
-          onClose={() => setTaskDraftOpen(false)}
+          retryDraft={retryDraft}
+          onClose={() => {
+            setTaskDraftOpen(false);
+            setRetryDraft(undefined);
+          }}
         />
       ) : null}
       <PersistentResponsiveDrawerShell
@@ -1474,5 +1738,25 @@ export function WorkspaceTeamBuilder({
         </div>
       </PersistentResponsiveDrawerShell>
     </section>
+  );
+}
+
+function RoleState({ status, ru }: { status: string | null; ru: boolean }) {
+  const label =
+    status === null
+      ? ru
+        ? "нет данных"
+        : "no data"
+      : ru && status === "paused"
+        ? "на паузе"
+        : ru && status === "running"
+          ? "работает"
+          : ru && status === "stopping"
+            ? "останавливается"
+            : statusLabel(status, ru);
+  return (
+    <div className="workspace-role-state" data-status={status}>
+      {label}
+    </div>
   );
 }

@@ -14,15 +14,32 @@ import {
   agentTeamDestinationQueryKey,
 } from "./query-keys";
 
-export function useProjectAgentTeams(projectId: string | null | undefined) {
+export function useProjectAgentTeams(
+  projectId: string | null | undefined,
+  summaries = false,
+) {
   const enabled = projectId != null && projectId !== PERSONAL_PROJECT_ID;
   useProjectDetailRealtimeSubscription(projectId ?? undefined, { enabled });
   return useQuery(
     queryOptions({
-      queryKey: projectAgentTeamsQueryKey(projectId ?? ""),
+      queryKey: summaries
+        ? [...projectAgentTeamsQueryKey(projectId ?? ""), "summaries"]
+        : projectAgentTeamsQueryKey(projectId ?? ""),
       enabled,
       queryFn: ({ signal }) =>
-        sdk.experimental_agentTeams.list({ projectId: projectId!, signal }),
+        sdk.experimental_agentTeams.list({
+          projectId: projectId!,
+          signal,
+          ...(summaries ? { summaries: true } : {}),
+        }),
+      refetchInterval: summaries
+        ? (query) =>
+            query.state.data?.summaries?.some(
+              (row) => row.status === "accepted" || row.status === "running",
+            )
+              ? 5000
+              : false
+        : false,
     }),
   );
 }

@@ -19,6 +19,9 @@ type Target = {
   generation: string;
   label: string;
 };
+function targetKey(target: Target) {
+  return JSON.stringify([target.hostId, target.instanceId, target.generation]);
+}
 export function WebProviderSetup(props: {
   hostId: string | null;
   hostConnected: boolean;
@@ -63,6 +66,7 @@ function WebProfileSetup({
   const [logout, setLogout] = useState<{ id: string; revision: number } | null>(
     null,
   );
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loaded, setLoaded] = useState(false),
     [refresh, setRefresh] = useState(0);
   const alive = useRef(false),
@@ -84,15 +88,22 @@ function WebProfileSetup({
       ([data, native, catalog]) => {
         if (stopped) return;
         setCatalog(catalog);
-        setProfiles(data.profiles);
-        setWindows(native.instances.filter((x) => x.hostId === hostId));
+        setProfiles(
+          data.profiles.filter((profile) => profile.hostId === hostId),
+        );
+        const available = native.instances.filter((x) => x.hostId === hostId);
+        setWindows(available);
+        setWindowId((id) =>
+          available.some((x) => targetKey(x) === id) ? id : "",
+        );
+        setLoadFailed(false);
         setLoaded(true);
       },
-      (failure) => {
+      () => {
         if (!stopped) {
-          setError(
-            failure instanceof Error ? failure.message : String(failure),
-          );
+          setLoadFailed(true);
+          setWindows([]);
+          setWindowId("");
           setLoaded(true);
         }
       },
@@ -124,22 +135,35 @@ function WebProfileSetup({
     revision?: number,
   ) =>
     perform(async () => {
-      const selected = windows.find((x) => x.instanceId === windowId);
+      const selected = windows.find((x) => targetKey(x) === windowId);
       await sdk.experimental_webConnections.action({
         profileId: profile.id,
         expectedRevision: revision ?? profile.revision,
         operation,
-        target: selected
-          ? {
-              hostId: selected.hostId,
-              instanceId: selected.instanceId,
-              generation: selected.generation,
-            }
-          : null,
+        target:
+          selected && operation === "login"
+            ? {
+                hostId: selected.hostId,
+                instanceId: selected.instanceId,
+                generation: selected.generation,
+              }
+            : null,
       });
       if (alive.current) setLogout(null);
     });
-  const enabled = hostId !== null && hostConnected && loaded && !busy;
+  const enabled =
+    hostId !== null && hostConnected && loaded && !loadFailed && !busy;
+  const notice = loadFailed
+    ? ru
+      ? "Не удалось загрузить профили и окна входа. Проверьте подключение к машине и повторите попытку."
+      : "Could not load profiles and sign-in windows. Check the machine connection and try again."
+    : error;
+  const retry = () => {
+    setError("");
+    setLoaded(false);
+    setLoadFailed(false);
+    setRefresh((x) => x + 1);
+  };
   const state = (value: WebProfile["state"]) =>
     ru
       ? {
@@ -339,12 +363,43 @@ function WebProfileSetup({
             {ru ? "Вход на сайт" : "Website sign-in"}
           </li>
         </ol>
-        {provider?.route === "unsupported" ? (
+        {provider?.route === "blocked" ? (
+          <p role="status">
+            {ru
+              ? "Чат в IDE недоступен. Проверьте, включён ли WEB-провайдер."
+              : "Chat unavailable. Check that the WEB provider is enabled."}
+          </p>
+        ) : provider?.route === "unsupported" ? (
           <p className="workspace-web-connect-capability">
             {ru
               ? "Вход на сайт доступен. Чат с этой моделью в IDE пока не поддерживается."
               : "Website sign-in is available. Model chat in the IDE is not supported yet."}
           </p>
+        ) : null}
+        {!active && existing.length > 0 ? (
+          <ul className="workspace-web-connect-existing">
+            {existing.map((profile) => (
+              <li key={profile.id}>
+                <strong>{profile.label}</strong>
+                <p className="text-sm text-muted-foreground">
+                  {state(profile.state)}
+                </p>
+                {profileControls(profile)}
+                {profile.state === "unverified" &&
+                provider?.route === "experimental" ? (
+                  <p className="text-sm text-muted-foreground">
+                    {ru
+                      ? "В диалоге выберите " +
+                        provider.label +
+                        ", откройте «+» → WEB и подключите этот профиль. Перед отправкой IDE проверит доступность чата."
+                      : "Choose " +
+                        provider.label +
+                        " in a thread, open + → WEB and connect this profile. Chat availability is checked before sending."}
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
         ) : null}
         {active ? (
           <div className="workspace-web-connect-account">
@@ -384,7 +439,13 @@ function WebProfileSetup({
         >
           {!active ? (
             <label className="workspace-web-connect-name">
-              <span>{ru ? "Название аккаунта" : "Account profile name"}</span>
+              <span>
+                {ru
+                  ? existing.length
+                    ? "Название нового аккаунта"
+                    : "Название аккаунта"
+                  : "Account profile name"}
+              </span>
               <Input
                 value={name}
                 maxLength={100}
@@ -400,14 +461,17 @@ function WebProfileSetup({
           ) : null}
           <details
             className="workspace-web-connect-target"
-            open={hostId === null || (!!active && !windowId)}
+            open={
+              hostId === null ||
+              (!windowId && (!!active || existing.length > 0))
+            }
           >
             <summary>
-                <Icon name="ComputerTerminal01" className="size-4" />
+              <Icon name="ComputerTerminal01" className="size-4" />
               <span>
                 {ru ? "Где открыть вход" : "Where to sign in"}
                 <small>
-                  {windows.find((window) => window.instanceId === windowId)
+                  {windows.find((window) => targetKey(window) === windowId)
                     ?.label ??
                     hostLabel ??
                     (ru ? "Выберите машину" : "Choose a machine")}
@@ -422,7 +486,7 @@ function WebProfileSetup({
                 <OptionPicker
                   label={ru ? "Окно AI IDE" : "AI IDE window"}
                   value={windowId}
-                  disabled={!enabled}
+                  disabled={!enabled || windows.length === 0}
                   onChange={setWindowId}
                   className="workspace-form-select"
                   contentClassName="workspace-form-menu"
@@ -434,7 +498,7 @@ function WebProfileSetup({
                         : "Choose a window explicitly",
                     },
                     ...windows.map((window) => ({
-                      value: window.instanceId,
+                      value: targetKey(window),
                       label: window.label,
                     })),
                   ]}
@@ -452,10 +516,16 @@ function WebProfileSetup({
             <p role="status" className="text-sm text-muted-foreground">
               {ru ? "Загрузка…" : "Loading…"}
             </p>
+          ) : !loadFailed && windows.length === 0 ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {ru
+                ? "Нет доступных окон для входа. На выбранной машине откройте AI IDE и нажмите «Обновить состояние». Создать профиль можно сейчас."
+                : "No sign-in windows are available. Open AI IDE on the selected machine and choose Refresh WEB. You can still create a profile now."}
+            </p>
           ) : null}
-          {error ? (
+          {notice ? (
             <p role="alert" className="text-sm text-destructive">
-              {error}
+              {notice}
             </p>
           ) : null}
           {!active ? (
@@ -493,7 +563,7 @@ function WebProfileSetup({
               : "Enter passwords and codes on the website. Each account has a separate session."}
           </span>
         </p>
-        {existing.length > 0 ? (
+        {active && existing.length > 0 ? (
           <details className="workspace-web-connect-existing">
             <summary>
               {ru ? "Другие аккаунты" : "Other accounts"}
@@ -518,11 +588,17 @@ function WebProfileSetup({
           variant="ghost"
           size="sm"
           className="workspace-web-connect-refresh"
-          disabled={busy || !hostConnected}
-          onClick={() => setRefresh((value) => value + 1)}
+          disabled={busy || !hostConnected || !loaded}
+          onClick={retry}
         >
           <Icon name="ArrowReloadHorizontal" className="size-4" />
-          {ru ? "Обновить состояние" : "Refresh WEB"}
+          {loadFailed
+            ? ru
+              ? "Повторить"
+              : "Retry"
+            : ru
+              ? "Обновить состояние"
+              : "Refresh WEB"}
         </Button>
       </section>
     );
@@ -590,8 +666,8 @@ function WebProfileSetup({
                         ? "Работа с моделями пока недоступна."
                         : "Model execution is not available yet."
                       : ru
-                        ? "Для работы с моделями нужен отдельный профиль DeepSeek."
-                        : "Model execution requires a private DeepSeek profile."}
+                        ? "Для чата нужен отдельный профиль и ручной вход на сайт."
+                        : "Chat requires a private profile and manual sign-in."}
                 </span>
               </button>
             ))}
@@ -624,7 +700,7 @@ function WebProfileSetup({
               label: ru ? "Выберите окно явно" : "Choose a window explicitly",
             },
             ...windows.map((window) => ({
-              value: window.instanceId,
+              value: targetKey(window),
               label: window.label,
             })),
           ]}
@@ -672,13 +748,13 @@ function WebProfileSetup({
         type="button"
         variant="outline"
         disabled={busy || !hostConnected}
-        onClick={() => setRefresh((x) => x + 1)}
+        onClick={retry}
       >
         {ru ? "Обновить WEB" : "Refresh WEB"}
       </Button>
-      {error ? (
+      {notice ? (
         <p role="alert" className="break-words text-sm text-destructive">
-          {error}
+          {notice}
         </p>
       ) : null}
       <ul className="space-y-4">

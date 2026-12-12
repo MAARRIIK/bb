@@ -23,6 +23,7 @@ export function WorkspaceAutomationOverview({
   entries,
   error,
   onRetry,
+  onEditTeam,
   onOpenDetail,
   onEnabledChange,
   onRunNow,
@@ -34,6 +35,7 @@ export function WorkspaceAutomationOverview({
   entries: AutomationsOverviewResponse["automations"] | null;
   error: string | null;
   onRetry: () => void;
+  onEditTeam?: (target: AutomationResponse) => void;
   onOpenDetail: (route: Route, options?: { editing?: boolean }) => void;
   onEnabledChange: (enabled: boolean, route: Route) => Promise<void>;
   onRunNow: (route: Route) => Promise<void>;
@@ -106,6 +108,7 @@ export function WorkspaceAutomationOverview({
               projectName={project.name}
               assignedTeamName={assignedTeamNames.get(automation.id)}
               ru={ru}
+              onEditTeam={onEditTeam}
               onOpenDetail={onOpenDetail}
               onEnabledChange={onEnabledChange}
               onRunNow={onRunNow}
@@ -136,6 +139,7 @@ function WorkspaceAutomationRow({
   projectName,
   assignedTeamName,
   ru,
+  onEditTeam,
   onOpenDetail,
   onEnabledChange,
   onRunNow,
@@ -144,6 +148,7 @@ function WorkspaceAutomationRow({
   projectName: string;
   assignedTeamName: string | undefined;
   ru: boolean;
+  onEditTeam?: (target: AutomationResponse) => void;
   onOpenDetail: (route: Route, options?: { editing?: boolean }) => void;
   onEnabledChange: (enabled: boolean, route: Route) => Promise<void>;
   onRunNow: (route: Route) => Promise<void>;
@@ -155,19 +160,29 @@ function WorkspaceAutomationRow({
     automationId: automation.id,
   };
   const errorMessage = automationErrorMessage(automation);
-  const locked = !oneShotLifecycleAllowsToggle(
-    getOneShotLifecycle({
-      enabled: automation.enabled,
-      trigger: automation.trigger,
-      runCount: automation.runCount,
-      lastRunStatus: automation.lastRunStatus,
-    }),
-  );
+  const locked =
+    automation.trigger.triggerType === "manual" ||
+    !oneShotLifecycleAllowsToggle(
+      getOneShotLifecycle({
+        enabled: automation.enabled,
+        trigger: automation.trigger,
+        runCount: automation.runCount,
+        lastRunStatus: automation.lastRunStatus,
+      }),
+    );
   return (
     <article className="automation-workspace-row">
       <Icon name="DateTime" className="size-5" />
       <div>
-        <h2>{automation.name}</h2>
+        <h2>
+          <button
+            className="text-left hover:underline"
+            type="button"
+            onClick={() => onOpenDetail(route)}
+          >
+            {automation.name}
+          </button>
+        </h2>
         <p>
           {formatAutomationTrigger(automation.trigger, ru ? "ru" : "en")} ·{" "}
           {automation.execution.mode === "agent" && automation.execution.team
@@ -185,11 +200,15 @@ function WorkspaceAutomationRow({
         checked={automation.enabled && !locked}
         disabled={locked || togglePending}
         disabledReason={
-          locked
+          automation.trigger.triggerType === "manual"
             ? ru
-              ? "Однократное задание уже завершено или срок пропущен. Измените расписание."
-              : "One-time task completed or expired. Edit its schedule."
-            : undefined
+              ? "Для включения задайте расписание."
+              : "Set a schedule to enable."
+            : locked
+              ? ru
+                ? "Однократное задание уже завершено или срок пропущен. Измените расписание."
+                : "One-time task completed or expired. Edit its schedule."
+              : undefined
         }
         label={(ru ? "Включить " : "Enable ") + automation.name}
         onCheckedChange={(enabled) => {
@@ -213,7 +232,14 @@ function WorkspaceAutomationRow({
       <button
         type="button"
         className="automation-workspace-plain"
-        onClick={() => onOpenDetail(route, { editing: true })}
+        onClick={() =>
+          onEditTeam &&
+          automation.execution.mode === "agent" &&
+          automation.execution.team &&
+          automation.trigger.triggerType !== "once"
+            ? onEditTeam(automation)
+            : onOpenDetail(route, { editing: true })
+        }
       >
         {ru ? "Изменить" : "Edit"}
       </button>

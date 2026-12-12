@@ -1,3 +1,4 @@
+import { modelMenuProviderId } from "./subscription-profiles";
 import type { UiPreferenceValue } from "@bb/domain";
 import { createSyncedPreferenceAtom } from "./ui-preferences/synced-preference-atom";
 
@@ -12,9 +13,10 @@ export function arrangeModelMenu<Option extends { value: string }>(
   providerId: string,
   selectedModel: string,
 ): Option[] {
+  const menuId = modelMenuProviderId(providerId);
   const entries = new Map(
     preferences
-      .filter((entry) => entry.providerId === providerId)
+      .filter((entry) => entry.providerId === menuId)
       .map((entry) => [entry.modelId, entry]),
   );
   const visible = options.filter(
@@ -34,11 +36,12 @@ export function changeModelMenu(
   modelId: string,
   patch: Partial<Pick<MenuPreferences[number], "visible" | "favorite">>,
 ): MenuPreferences {
+  const menuId = modelMenuProviderId(providerId);
   const existing = preferences.find(
-    (entry) => entry.providerId === providerId && entry.modelId === modelId,
+    (entry) => entry.providerId === menuId && entry.modelId === modelId,
   );
   const next = {
-    providerId,
+    providerId: menuId,
     modelId,
     visible: true,
     favorite: false,
@@ -46,7 +49,7 @@ export function changeModelMenu(
     ...patch,
   };
   const rest = preferences.filter(
-    (entry) => entry.providerId !== providerId || entry.modelId !== modelId,
+    (entry) => entry.providerId !== menuId || entry.modelId !== modelId,
   );
   return next.visible && !next.favorite ? rest : [...rest.slice(-9999), next];
 }

@@ -1,3 +1,8 @@
+import {
+  modelMenuProviderId,
+  subscriptions,
+} from "@/lib/subscription-profiles";
+import { workspaceProviderProfiles } from "@/components/pickers/workspace-provider-profiles";
 import { useState, useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -73,6 +78,7 @@ export function WorkspaceModels({ ru }: { ru: boolean }) {
       { replace: true },
     );
   const [settings, setSettings] = useState(false);
+  const settingsScroll = useRef<HTMLDivElement>(null);
   const [webSettings, setWebSettings] = useState(false);
   const [webProvider, setWebProvider] = useState<WebProviderId>("deepseek-web");
   const requestedWebProvider =
@@ -108,6 +114,49 @@ export function WorkspaceModels({ ru }: { ru: boolean }) {
   const selected = providers.data?.find(
     (provider) => provider.id === selectedId,
   );
+  const [remembered, setRemembered] = useState(readLastProfiles);
+  const explicitProfile =
+    chosenProvider === selected?.id ? chosenProvider : null;
+  const familyId = Object.values(subscriptions).find(
+    ({ id }) => explicitProfile && id === modelMenuProviderId(explicitProfile),
+  )?.id;
+  if (
+    familyId &&
+    explicitProfile &&
+    remembered.get(familyId) !== explicitProfile
+  )
+    setRemembered(new Map(remembered).set(familyId, explicitProfile));
+  useEffect(() => {
+    if (!explicitProfile || !familyId) return;
+    try {
+      sessionStorage.setItem(
+        "bb.workspace.models.profile." + familyId,
+        explicitProfile,
+      );
+    } catch {}
+  }, [explicitProfile, familyId]);
+  const { tabs, accounts } = workspaceProviderProfiles(
+    directory.connections.map((provider) => ({
+      value: provider.id,
+      label: provider.displayName,
+    })),
+    selectedId ?? "",
+    ru,
+    selectedId ?? "",
+    remembered,
+  );
+  const connections = tabs.flatMap((tab) => {
+    const row = directory.connections.find(
+      (provider) => provider.id === tab.value,
+    );
+    return row ? [{ ...row, displayName: tab.label }] : [];
+  });
+  const selectedLabel = selected
+    ? workspaceProviderLabel(
+        connections.find((p) => p.id === selected.id)?.displayName ??
+          selected.displayName,
+      )
+    : "";
   const selectedPlugin = catalog.data?.find(
     (entry) => entry.id === selected?.id && entry.pluginEnabled,
   )?.pluginId;
@@ -136,7 +185,10 @@ export function WorkspaceModels({ ru }: { ru: boolean }) {
             type="button"
             className="workspace-icon-button"
             aria-label={ru ? "Настройки провайдеров" : "Provider settings"}
-            onClick={() => setSettings(true)}
+            onClick={() => {
+              if (settingsScroll.current) settingsScroll.current.scrollTop = 0;
+              setSettings(true);
+            }}
           >
             <Icon name="Settings" className="size-5" />
           </button>
@@ -148,13 +200,18 @@ export function WorkspaceModels({ ru }: { ru: boolean }) {
           aria-label={ru ? "Провайдеры" : "Providers"}
         >
           <div className="workspace-cap">
-            {ru ? "Провайдеры" : "Providers"} · {providers.data?.length ?? "—"}
+            {ru ? "Провайдеры" : "Providers"} ·{" "}
+            {providers.data
+              ? providers.data.length -
+                directory.connections.length +
+                connections.length
+              : "—"}
           </div>
           <div className="workspace-provider-family">
             <div className="workspace-provider-family-label">
               {ru ? "Подключения" : "Connections"}
             </div>
-            {directory.connections.map((provider) => (
+            {connections.map((provider) => (
               <ProviderDirectoryItem
                 key={provider.id}
                 provider={provider}
@@ -236,11 +293,25 @@ export function WorkspaceModels({ ru }: { ru: boolean }) {
           </div>
         </nav>
         <div className="workspace-provider-content">
+          {providers.isRefetchError && providers.data && (
+            <div role="alert" className="workspace-model-note">
+              {ru
+                ? "Не удалось обновить список провайдеров. Показаны последние данные."
+                : "Could not refresh providers. Showing the last available list."}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void providers.refetch()}
+              >
+                {ru ? "Повторить" : "Retry"}
+              </Button>
+            </div>
+          )}
           {providers.isPending ? (
             <p role="status">
               {ru ? "Загрузка провайдеров…" : "Loading providers…"}
             </p>
-          ) : providers.isError ? (
+          ) : providers.isError && !providers.data ? (
             <div role="alert">
               <p>
                 {ru
@@ -348,9 +419,31 @@ export function WorkspaceModels({ ru }: { ru: boolean }) {
                   </button>
                 </div>
               </header>
+              {accounts.length > 0 && (
+                <div
+                  className="flex flex-wrap items-center gap-2"
+                  role="group"
+                  aria-label={ru ? "Аккаунт провайдера" : "Provider account"}
+                >
+                  <span className="workspace-model-note">
+                    {ru ? "Аккаунт" : "Account"}
+                  </span>
+                  {accounts.map((account) => (
+                    <button
+                      type="button"
+                      className="workspace-outline aria-pressed:bg-state-active"
+                      key={account.value}
+                      aria-pressed={account.value === selected.id}
+                      onClick={() => setChosenProvider(account.value)}
+                    >
+                      {account.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <ProviderAccountsSettings
                 actionRef={accountActions}
-                providerLabel={workspaceProviderLabel(selected.displayName)}
+                providerLabel={selectedLabel}
                 key={selected.id}
                 workspace
                 disabled={config.data === undefined}
@@ -480,6 +573,7 @@ export function WorkspaceModels({ ru }: { ru: boolean }) {
           </Button>
         </header>
         <div
+          ref={settingsScroll}
           className="workspace-provider-settings-scroll space-y-6"
           role="region"
           tabIndex={0}
@@ -489,6 +583,7 @@ export function WorkspaceModels({ ru }: { ru: boolean }) {
         >
           <div className="space-y-4" ref={setAccountSettingsTarget} />
           <ProvidersSettingsSection
+            collapsible
             disabled={config.data === undefined}
             generalSettings={config.data?.generalSettings ?? defaultAppSettings}
             onGeneralSettingsChange={(patch) => update.mutateAsync(patch)}
@@ -569,4 +664,15 @@ function ProviderDirectoryItem({
       </span>
     </button>
   );
+}
+
+function readLastProfiles() {
+  const saved = new Map<string, string>();
+  try {
+    for (const { id } of Object.values(subscriptions)) {
+      const value = sessionStorage.getItem("bb.workspace.models.profile." + id);
+      if (value) saved.set(id, value);
+    }
+  } catch {}
+  return saved;
 }

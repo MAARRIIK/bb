@@ -578,6 +578,7 @@ export function queuedMessageGroupingEnvelopeMatches(
 ): boolean {
   return (
     firstQueuedMessage !== null &&
+    !firstQueuedMessage.autoStrategy && !queuedMessage.autoStrategy &&
     queuedMessage.targetKind === firstQueuedMessage.targetKind &&
     queuedMessage.routeHash === firstQueuedMessage.routeHash &&
     queuedMessage.clientLanguage === firstQueuedMessage.clientLanguage &&
@@ -1097,6 +1098,8 @@ export function createQueuedThreadMessageInTransaction(
       recheckAt: input.recheckAt ?? null,
       systemNotice:
         input.systemNotice === null ? null : JSON.stringify(input.systemNotice),
+      autoTaskClass:input.payload.kind==="inline"?input.payload.modelSelection?.taskClass??null:null,
+      autoStrategy:input.payload.kind==="inline"?input.payload.modelSelection?.mode==="once"?"once":input.payload.modelSelection?.strategy??null:null,
       payloadKind: input.payload.kind,
       clientLanguage: input.payload.clientLanguage ?? null,
       retryOfTurnRequestId:

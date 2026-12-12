@@ -824,6 +824,15 @@ it.each([false, true])(
           maxAgeMs: 0,
           providerIds: ["codex"],
           resourceRefs: [{ pluginId: "pool/plugin", resourceId: "raw:A" }],
+          expectedTargets: [
+            {
+              machineId: "source:pool",
+              pluginId: "pool/plugin",
+              resourceId: "raw:A",
+              providerId: "codex",
+              accountKey: "issuer:A",
+            },
+          ],
         },
       ]);
       if (failure)

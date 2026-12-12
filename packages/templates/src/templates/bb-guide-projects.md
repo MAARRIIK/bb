@@ -29,13 +29,14 @@ binds --root to that machine. Omitting the selector preserves the existing
 local CLI machine fallback (normally the server machine).
 
 bb project team destination <threadId> Read the effective chat destination
-bb project team list <projectId> Read definitions and current binding
+bb project team list <projectId> [--summaries] [--controller-route] Read definitions and current binding. The controller route reports the attached graph ID and revision only if the chat compiler accepts its structure and all roles have bindings. It is null otherwise. The server checks host, permissions and account availability again at dispatch. Optional summaries include status, task counts and the latest request and thread IDs for the latest request per team in visible, non-archived project threads.
 bb project team show <projectId> <teamId> Read one definition
 bb project team archive <projectId> <teamId> --team-revision <revision>
                                   Archive an unused team; detach it first
 bb project team save <projectId> --client-file <path>
 JSON request: { definition, expectedRevision }; null creates revision 1.
 Updates require the current expectedRevision and definition.revision + 1.
+Optional assignment { attached, expectedRevision } changes the project binding in the same transaction. Use its binding revision or null for a missing binding. Detach only the saved team.
 bb project team attach <projectId> <teamId>
 --team-revision <revision> Exact definition revision to attach
 --binding-revision <revision-or-none> Current binding revision; none if absent

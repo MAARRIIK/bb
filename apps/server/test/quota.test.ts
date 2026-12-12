@@ -168,6 +168,20 @@ it("uses the actual usage aggregator over HTTP SDK, pins account identity before
     const inventory = await sdk.experimental_quota.inventory();
     expect(reads).toBe(0);
     expect(refreshes).toBe(0);
+    const warm = await sdk.experimental_quota.inventory({
+      cachedObservations: true,
+    });
+    expect(warm.snapshots[0].windows[0]).toMatchObject({
+      kind: "five-hour",
+      usedPercent: 100,
+      utilizationObservedAt: now,
+    });
+    expect(reads).toBe(1);
+    expect(refreshes).toBe(0);
+    const live = await sdk.experimental_quota.inventory({ live: true });
+    expect(live.snapshots[0].windows[0].usedPercent).toBe(100);
+    expect(reads).toBe(1);
+    expect(refreshes).toBe(0);
     const target = inventory.snapshots[0].target;
     expect(target).toEqual({
       machineId: "source:" + source.id,
@@ -181,7 +195,7 @@ it("uses the actual usage aggregator over HTTP SDK, pins account identity before
       refresh: true,
     });
     expect(refreshes).toBe(1);
-    expect(reads).toBe(1);
+    expect(reads).toBe(2);
     expect(snapshot.windows[0]).toMatchObject({
       kind: "five-hour",
       usedPercent: 100,

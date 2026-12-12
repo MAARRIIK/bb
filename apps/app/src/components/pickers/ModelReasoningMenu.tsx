@@ -1,5 +1,6 @@
 import {
   Fragment,
+  useState,
   useEffect,
   useRef,
   type ReactNode,
@@ -7,6 +8,7 @@ import {
   type Ref,
 } from "react";
 import type { SystemExecutionOptionsModelLoadError } from "@bb/server-contract";
+import { AutoRow, AutoSettings, AutoStrategyRow } from "./CodexAutoMenu";
 import { workspaceReasoningLabel } from "@/lib/reasoning-labels";
 import {
   DEFAULT_SERVICE_TIER,
@@ -57,7 +59,10 @@ const MENU_ROW_FOCUS_VISIBLE_CLASS =
 const REASONING_PLACEHOLDER_KEYS = ["low", "medium", "high"] as const;
 
 export interface ModelReasoningMenuProps {
+  autoControl?: import("./codex-auto-control").CodexAutoControl;
   workspace?: boolean;
+  workspaceProfilePicker?: ReactNode;
+  existingThread?: boolean;
   showWorkspaceAccount?: boolean;
   workspaceAccountTarget?: Ref<HTMLDivElement>;
   listRef: RefObject<HTMLDivElement | null>;
@@ -73,6 +78,7 @@ export interface ModelReasoningMenuProps {
   modelLoadFailed: boolean;
   navRows: readonly ModelNavRow[];
   highlightedIndex: number;
+  autoMatches?: boolean;
   isSearching: boolean;
   showMoreModels: boolean;
   onToggleMoreModels: () => void;
@@ -97,7 +103,10 @@ export interface ModelReasoningMenuProps {
 }
 
 export function ModelReasoningMenu({
+  autoControl,
   workspace = false,
+  workspaceProfilePicker,
+  existingThread = false,
   showWorkspaceAccount = false,
   workspaceAccountTarget,
   listRef,
@@ -113,6 +122,7 @@ export function ModelReasoningMenu({
   modelLoadFailed,
   navRows,
   highlightedIndex,
+  autoMatches,
   isSearching,
   showMoreModels,
   onToggleMoreModels,
@@ -142,6 +152,17 @@ export function ModelReasoningMenu({
     workspaceReasoningLabel(option.value, option.label, ru);
   const isCompactViewport = useIsCompactViewport();
   const brandPrefix = provider?.brandPrefix;
+  const [settings, setSettings] = useState(false);
+  const showSettings = () => setSettings(true);
+  if (settings && autoControl)
+    return (
+      <AutoSettings
+        control={autoControl}
+        ru={ru}
+        back={() => setSettings(false)}
+      />
+    );
+  const auto = !!autoControl?.strategy;
   const singleServiceTier =
     serviceTierOptions.length === 1 ? serviceTierOptions[0] : undefined;
   const singleServiceTierText = singleServiceTier
@@ -174,6 +195,9 @@ export function ModelReasoningMenu({
           {isShowingModelError ? null : (
             <MenuSectionLabel>{copy("Model", "Модель")}</MenuSectionLabel>
           )}
+          {autoControl && (autoMatches ?? !isSearching) && (
+            <AutoRow control={autoControl} ru={ru} settings={showSettings} />
+          )}
           {modelIsLoading ? (
             <PickerLoadingRows
               label="Loading models"
@@ -194,7 +218,7 @@ export function ModelReasoningMenu({
                       onOpenedByChange={onMoreModelsOpenedByChange}
                       activeBrandPrefix={brandPrefix}
                       isPreviewing={isPreviewing}
-                      modelValue={modelValue}
+                      modelValue={auto ? "" : modelValue}
                       options={moreModelOptions}
                       onSelect={onModelSelect}
                     />
@@ -220,21 +244,28 @@ export function ModelReasoningMenu({
                     isActive={active}
                     label={stripModelBrandPrefix(option.label, brandPrefix)}
                     qualifier={option.routeProviderId}
-                    selected={!isPreviewing && option.value === modelValue}
+                    selected={
+                      !auto && !isPreviewing && option.value === modelValue
+                    }
                     disabled={selectionBlocked || option.disabled === true}
                     disabledReason={option.disabledReason}
                     onClick={() => onModelSelect(option.value)}
                   />
                 );
               })}
-              {isSearching && navRows.length === 0 ? (
+              {isSearching &&
+              !(autoControl && autoMatches) &&
+              navRows.length === 0 ? (
                 <div
                   className={cn(
                     "px-2 text-xs text-muted-foreground",
                     "py-[0.3125rem] max-md:pointer-coarse:py-2",
                   )}
                 >
-                  No models match your search
+                  {copy(
+                    "No models match your search",
+                    "Нет моделей. Проверьте фильтр и настройки.",
+                  )}
                 </div>
               ) : null}
             </>
@@ -262,9 +293,9 @@ export function ModelReasoningMenu({
                     : { installUrl: provider.installUrl })}
                 />
               ) : modelLoadFailed ? (
-                "Could not load models."
+                copy("Could not load models.", "Не удалось загрузить модели.")
               ) : (
-                "No models available"
+                copy("No models available", "Нет доступных моделей")
               )}
             </div>
           )}
@@ -273,25 +304,42 @@ export function ModelReasoningMenu({
         {showWorkspaceAccount ? (
           <div data-workspace-picker-account="">
             <span>{copy("Account", "Аккаунт")}</span>
-            {workspaceAccountTarget ? (
+            {workspaceProfilePicker ? (
+              <div>{workspaceProfilePicker}</div>
+            ) : workspaceAccountTarget ? (
               <div ref={workspaceAccountTarget} />
             ) : (
               <div>
                 <button
                   type="button"
                   disabled
-                  aria-label={copy(
-                    "Account information unavailable",
-                    "Сведения об аккаунте недоступны",
-                  )}
+                  title={
+                    existingThread
+                      ? copy(
+                          "Choose an account in a new conversation",
+                          "Выберите аккаунт в новом диалоге",
+                        )
+                      : undefined
+                  }
                 >
-                  —
+                  {existingThread
+                    ? copy("Switch in a new chat", "Смена в новом диалоге")
+                    : copy(
+                        "Account information unavailable",
+                        "Нет данных об аккаунте",
+                      )}
                 </button>
               </div>
             )}
           </div>
         ) : null}
-        {showReasoningSection ? (
+        {autoControl?.strategy ? (
+          <AutoStrategyRow
+            control={autoControl}
+            ru={ru}
+            settings={showSettings}
+          />
+        ) : showReasoningSection ? (
           <>
             <div className="shrink-0 border-t border-border" />
             <div data-model-reasoning="" className="shrink-0 px-2 py-2.5">
@@ -366,7 +414,7 @@ export function ModelReasoningMenu({
           </>
         ) : null}
 
-        {singleServiceTier ? (
+        {auto ? null : singleServiceTier ? (
           <>
             <div className="shrink-0 border-t border-border" />
             <div data-model-service-tier="" className="shrink-0 p-1">
@@ -399,11 +447,11 @@ export function ModelReasoningMenu({
             <div className="shrink-0 border-t border-border" />
             <div className="shrink-0 px-2 py-2.5">
               <MenuSectionLabel className="mb-2 px-1 py-0">
-                Speed
+                {copy("Speed", "Скорость")}
               </MenuSectionLabel>
               <ToggleGroup
                 type="single"
-                aria-label="Speed"
+                aria-label={copy("Speed", "Скорость")}
                 value={selectedServiceTier}
                 onValueChange={(value) => {
                   if (
@@ -416,7 +464,10 @@ export function ModelReasoningMenu({
                 className="flex flex-wrap gap-1"
               >
                 {[
-                  { id: DEFAULT_SERVICE_TIER, label: "Default" },
+                  {
+                    id: DEFAULT_SERVICE_TIER,
+                    label: copy("Default", "Обычная"),
+                  },
                   ...serviceTierOptions,
                 ].map((option: ProviderOptionDescriptor) => (
                   <ToggleGroupItem

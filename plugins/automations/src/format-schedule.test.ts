@@ -235,6 +235,18 @@ describe("one-shot automation lifecycle", () => {
     expect(oneShotLifecycleAllowsToggle("paused")).toBe(true);
   });
 
+  it("allows resuming a one-shot moved into the future after an earlier occurrence", () => {
+    expect(
+      getOneShotLifecycle({
+        enabled: false,
+        trigger: { triggerType: "once", runAt: NOW + 1000 },
+        runCount: 1,
+        lastRunStatus: "succeeded",
+        now: NOW,
+      }),
+    ).toBe("paused");
+  });
+
   it("locks a paused run once its deadline has expired", () => {
     const trigger = { triggerType: "once" as const, runAt: NOW - 1 };
     const lifecycle = getOneShotLifecycle({

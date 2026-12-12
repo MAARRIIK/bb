@@ -70,6 +70,8 @@ import { runtimeErrorLogFields } from "../lib/error-log-fields.js";
 import { recordAcceptedPromptHistoryEntry } from "../prompt-history.js";
 
 interface RequestThreadProvisionArgs {
+  autoTaskClass?: import("@bb/domain").AutoDecision["taskClass"];
+  autoStrategy?: import("@bb/domain").AutoStrategy;
   mutationClaim?: ProviderThreadMessageMutationClaim;
   author: DispatchAuthor;
   environmentIntent: ThreadProvisionEnvironmentIntent;
@@ -332,6 +334,8 @@ export function requestThreadProvision(
       ...(args.retryOf !== undefined ? { retryOf: args.retryOf } : {}),
       input: args.input,
       clientLanguage: args.clientLanguage,
+      autoTaskClass: args.autoTaskClass,
+      autoStrategy: args.autoStrategy,
       execution: args.execution,
       initiator,
       originPluginId: args.originPluginId,

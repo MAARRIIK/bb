@@ -1,10 +1,22 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import type {
   ProviderAccountRegistryScope,
   ProviderAccountRegistryReadScope,
 } from "@bb/server-contract";
 import { providerAccountRegistryResponseSchema } from "@bb/server-contract";
 import { sdk } from "@/lib/sdk";
+
+export function useWorkspaceQuota(enabled = true) {
+  return useQuery({
+    queryKey: ["workspace-quota-inventory"],
+    queryFn: () => sdk.experimental_quota.inventory({ live: true }),
+    enabled,
+    retry: false,
+    refetchOnWindowFocus: "always",
+    refetchInterval: 120_000,
+    refetchIntervalInBackground: false,
+  });
+}
 
 export type ProviderAccountScope = ProviderAccountRegistryScope & {
   providerId: string;
@@ -26,7 +38,13 @@ export function useProviderAccountRegistry(
   scope: ProviderAccountReadScope | null,
   retainWorkspace: boolean | "directory" = false,
 ) {
-  return useQuery({
+  return useQuery(providerAccountRegistryOptions(scope, retainWorkspace));
+}
+export function providerAccountRegistryOptions(
+  scope: ProviderAccountReadScope | null,
+  retainWorkspace: boolean | "directory" = false,
+) {
+  return queryOptions({
     queryKey: providerAccountRegistryQueryKey(scope),
     queryFn: async ({ signal }) => {
       if (scope === null) throw new Error("Select an account workspace first");

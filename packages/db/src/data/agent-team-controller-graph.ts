@@ -1469,6 +1469,7 @@ function threadQuiescent(
   threadId: string,
   admittedQueueId?: string,
   terminalFailureInputId?: string,
+  confirmedStoppedFailure = false,
 ): boolean {
   const thread = getThread(db, threadId);
   return (
@@ -1476,7 +1477,8 @@ function threadQuiescent(
     (["idle", "pending"].includes(thread.status) ||
       (thread.status === "error" &&
         terminalFailureInputId !== undefined &&
-        exactFailedManagedInput(db, threadId, terminalFailureInputId))) &&
+        (exactFailedManagedInput(db, threadId, terminalFailureInputId) ||
+          (confirmedStoppedFailure && thread.deletedAt === null && thread.archivedAt === null)))) &&
     db
       .select({ id: queuedThreadMessages.id })
       .from(queuedThreadMessages)
@@ -4405,12 +4407,12 @@ export function reconcileAgentTeamControllerRawBranchStopInTransaction(
   if (stop.state === "settled") return false;
   const cancellation = listReadyCancellationsForTasks(tx, [args.taskId], context.scope.requestGeneration)
     .find((receipt) => receipt.executionId === execution.id && receipt.taskGeneration === execution.taskGeneration);
-  if (execution.stopRequestedAt === null || !["succeeded", "failed", "cancelled"].includes(run.state) ||
-    !threadQuiescent(tx, execution.threadId, undefined, input.id)) return false;
+  if (execution.stopRequestedAt === null || !["succeeded", "failed", "cancelled"].includes(run.state)) return false;
   const notAdmitted = authority.lease.admission === null && cancellation?.delivery.kind === "not-admitted";
   if (!notAdmitted && (execution.stopSettledAt === null || execution.stopSettledAt < execution.stopRequestedAt ||
     execution.stopOutcome === null || execution.stopProviderId !== run.providerId ||
     execution.stopProviderSessionId !== run.providerSessionId)) return false;
+  let confirmedStoppedFailure = false;
   if (!notAdmitted) {
     if (run.turnId === null) {
       const dispatch = tx.select().from(threadRunDispatches).where(and(
@@ -4427,8 +4429,14 @@ export function reconcileAgentTeamControllerRawBranchStopInTransaction(
       try { value = JSON.parse(completed.data); } catch { return false; }
       const terminal = z.object({ status: z.enum(["completed", "interrupted", "failed"]) }).safeParse(value);
       if (!terminal.success) return false;
+      const thread = getThread(tx, execution.threadId);
+      confirmedStoppedFailure = terminal.data.status === "failed" && run.state === "cancelled" &&
+        execution.stopOutcome === "runtime-ack" &&
+        thread !== null && thread.providerId === run.providerId &&
+        thread.providerSessionId === run.providerSessionId;
     }
   }
+  if (!threadQuiescent(tx, execution.threadId, undefined, input.id, confirmedStoppedFailure)) return false;
   if (token.state !== "reserved")
     throw new AgentTeamStateError("conflict", "Raw branch Stop lost its unconsumed review token");
   const nextState = parseAgentTeamFanoutScopeState({ ...state, revision: state.revision + 1,

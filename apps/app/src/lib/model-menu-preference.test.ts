@@ -47,3 +47,18 @@ it("updates the provider/model pair without affecting another provider and remov
     }),
   ).toEqual(initial);
 });
+
+it("shares visibility across Antigravity profiles without sharing the catalog", () => {
+  const prefs = changeModelMenu([], "acp-agy-isolated-personal", "shared", {
+    visible: false,
+  });
+  expect(prefs[0]?.providerId).toBe("acp-antigravity-acp");
+  const options = [{ value: "shared" }, { value: "work-only" }];
+  expect(arrangeModelMenu(options, prefs, "acp-agy-isolated-work", "")).toEqual(
+    [{ value: "work-only" }],
+  );
+  expect(arrangeModelMenu(options, prefs, "acp-antigravity-acp", "")).toEqual([
+    { value: "work-only" },
+  ]);
+  expect(arrangeModelMenu(options, prefs, "other", "")).toEqual(options);
+});

@@ -34,7 +34,6 @@ import {
   EXCHANGE_TOOL,
   MODEL_ID,
   WEB_PROTOCOL,
-  TEXT_PROTOCOL,
   WORKSPACE_ACTIONS_OPTION,
   type ExchangeReplyMode,
   exchangeInputSchema,
@@ -68,9 +67,10 @@ const sessions = new Map<string, Session>();
 const pending = new Map<string, Pending>();
 const providerThreadIdSchema = z
   .string()
-  .startsWith("deepseek_")
+  // Keep the original IDs valid for conversations created before the rename.
+  .regex(/^(?:web|deepseek)_/)
   .refine(
-    (value) => z.uuid().safeParse(value.slice("deepseek_".length)).success,
+    (value) => z.uuid().safeParse(value.slice(value.indexOf("_") + 1)).success,
   );
 const requestSchema = z.object({
   jsonrpc: z.literal("2.0"),
@@ -99,7 +99,9 @@ function reportSessionMode(session: Session) {
       extensionKind: "bb/session-options",
       payload: {
         options: [
-          { ...WORKSPACE_ACTIONS_OPTION, value: session.workspaceActions },
+          session.tools.has(EXECUTE_TOOL)
+            ? { ...WORKSPACE_ACTIONS_OPTION, value: session.workspaceActions }
+            : { ...WORKSPACE_ACTIONS_OPTION, value: false, fixed: true },
         ],
       },
     },
@@ -182,11 +184,12 @@ function callTool(turn: Turn, tool: string, args: Record<string, unknown>) {
 function exchange(turn: Turn, value: string) {
   if (++turn.rounds > 20)
     throw new Error(
-      "DeepSeek website reached the limit of 20 exchange rounds. Review the completed actions before continuing.",
+      "Website reached the limit of 20 exchange rounds. Review the completed actions before continuing.",
     );
   const input = exchangeInputSchema.parse({
     turnKey: turn.key,
     text: value,
+    offerConnection: turn.rounds === 1,
     replyMode: turn.replyMode,
   });
   callTool(turn, EXCHANGE_TOOL, input);
@@ -212,7 +215,10 @@ function begin(
     key: randomUUID(),
     rounds: 0,
     actionIds: new Set(),
-    replyMode: workspaceActions === false ? "text" : "workspace",
+    replyMode:
+      workspaceActions === false || !session.tools.has(EXECUTE_TOOL)
+        ? "text"
+        : "workspace",
   };
   session.active = turn;
   emit(session, [
@@ -224,7 +230,7 @@ function begin(
   try {
     if (input.some((item) => item.type !== "text"))
       throw new Error(
-        "DeepSeek website currently accepts text input only; attachments were not sent.",
+        "Website currently accepts text input only; attachments were not sent.",
       );
     const prompt = input
       .filter(
@@ -235,11 +241,9 @@ function begin(
       .join("\n");
     exchange(
       turn,
-      (turn.replyMode === "text" ? TEXT_PROTOCOL : WEB_PROTOCOL) +
-        "\n\nBB INSTRUCTIONS:\n" +
-        instructions +
-        "\n\nUSER REQUEST:\n" +
-        prompt,
+      turn.replyMode === "text"
+        ? prompt
+        : WEB_PROTOCOL + "\n\nBB INSTRUCTIONS:\n" + instructions + "\n\nUSER REQUEST:\n" + prompt,
     );
   } catch (error) {
     finish(
@@ -305,8 +309,16 @@ function handleResponse(message: unknown) {
     const output: unknown = JSON.parse(decoded.content);
     if (call.tool === EXCHANGE_TOOL) {
       const result = exchangeOutputSchema.parse(output);
-      if (result.status === "blocked")
-        throw new Error(`DeepSeek website blocked: ${result.reason}`);
+      if (result.status === "blocked") {
+        if (
+          result.diagnostic?.code === "cancelled" &&
+          result.diagnostic.sendOutcome === "not_sent"
+        ) {
+          finish(call.turn, "interrupted");
+          return;
+        }
+        throw new Error(`Website blocked: ${result.reason}`);
+      }
       const reply = result.reply;
       if (call.turn.replyMode === "text" && reply.kind !== "final")
         throw new Error("Workspace actions are unavailable in text-only mode.");
@@ -367,8 +379,7 @@ async function handleRequest(
           id: MODEL_ID,
           model: MODEL_ID,
           displayName: "Website current model",
-          description:
-            "Uses the model currently selected on the DeepSeek website.",
+          description: "Uses the model currently selected on the website.",
           supportedReasoningEfforts: [
             { reasoningEffort: "medium", description: "Website settings" },
           ],
@@ -387,7 +398,7 @@ async function handleRequest(
       );
     const session: Session = {
       threadId: value.threadId,
-      providerThreadId: `deepseek_${randomUUID()}`,
+      providerThreadId: `web_${randomUUID()}`,
       workspaceActions: resolveWorkspaceActions(
         true,
         value.options.sessionOptions?.[WORKSPACE_ACTIONS_OPTION.id],
@@ -438,7 +449,7 @@ async function handleRequest(
     let session = sessions.get(value.threadId);
     if (session?.active != null)
       throw new Error(
-        "The DeepSeek website turn is still active; stop it before resuming.",
+        "The website turn is still active; stop it before resuming.",
       );
     if (
       !providerThreadIdSchema.safeParse(value.providerThreadId).success ||
@@ -448,7 +459,7 @@ async function handleRequest(
       io.sendError(
         id,
         BRIDGE_JSON_RPC_ERRORS.SESSION_NOT_RESTORABLE,
-        "The DeepSeek website session identity is invalid or conflicts with the active session.",
+        "The website session identity is invalid or conflicts with the active session.",
       );
       return;
     }
@@ -462,7 +473,7 @@ async function handleRequest(
           );
     if (session !== undefined && session.modePath !== modePath)
       throw new Error(
-        "DeepSeek session mode storage changed; release the session before reconnecting.",
+        "Website session mode storage changed; release the session before reconnecting.",
       );
     const workspaceActions = resolveWorkspaceActions(
       session?.workspaceActions ??
@@ -508,13 +519,13 @@ async function handleRequest(
       session.providerThreadId !== value.providerThreadId
     )
       throw new Error(
-        "No matching DeepSeek website session; start or resume the thread first.",
+        "No matching website session; start or resume the thread first.",
       );
     if (session.active !== null)
-      throw new Error("The DeepSeek website turn is still active.");
+      throw new Error("The website turn is still active.");
     if (value.options.model !== undefined && value.options.model !== MODEL_ID)
       throw new Error(
-        "DeepSeek website exposes only website-current; choose the actual model on the website.",
+        "Website exposes only website-current; choose the actual model on the website.",
       );
     const workspaceActions = resolveWorkspaceActions(
       session.workspaceActions,

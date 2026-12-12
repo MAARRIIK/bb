@@ -569,7 +569,12 @@ export const publicApiRoutes = {
     inventory: defineRoute({
       path: "/quota/inventory",
       method: "post",
-      request: jsonRequest<{}, Record<string, never>>(z.object({}).strict()),
+      request: jsonRequest<{}, { cachedObservations?: boolean; live?: boolean }>(
+        z.strictObject({
+          cachedObservations: z.boolean().optional(),
+          live: z.boolean().optional(),
+        }).refine((input) => !(input.live && input.cachedObservations)),
+      ),
       response: jsonResponse<QuotaInventory>(),
     }),
     read: defineRoute({
@@ -690,7 +695,10 @@ export const publicApiRoutes = {
     list: defineRoute({
       path: "/projects/:id/agent-teams",
       method: "get",
-      request: noRequest<PathProjectId>(),
+      request: noRequest<{
+        param: { id: string };
+        query: { summaries?: string };
+      }>(),
       response: jsonResponse<ProjectAgentTeamsResponse>(),
     }),
     get: defineRoute({

@@ -628,23 +628,6 @@
 [data-workspace-compose-header] > div {
   gap: 6px;
 }
-[data-workspace-compose-header] button {
-  min-height: 28px;
-  height: 28px;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 400;
-  line-height: normal;
-  color: var(--muted-foreground);
-}
-[data-workspace-compose-header] button svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 1.5;
-}
 [data-task-context-layout] [data-task-context] {
   background: color-mix(in srgb, var(--canvas) 93.4%, var(--ink));
   border-radius: 12px;
@@ -784,11 +767,13 @@
   align-items: center;
   gap: 6px;
 }
+[data-workspace-compose-header] button,
 .workspace-thread-actions > button {
-  height: 28px;
+  height: 29px;
   min-height: 28px;
-  padding: 5px 8px;
-  gap: 5px;
+  width: auto;
+  padding: 6px 10px;
+  gap: 6px;
   border: 1px solid var(--border);
   border-radius: 20px;
   background: transparent;
@@ -797,10 +782,38 @@
   font-weight: 400;
   line-height: normal;
 }
+[data-workspace-compose-header] button svg,
 .workspace-thread-actions > button svg {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   stroke-width: 1.5;
+}
+@media (max-width: 1200px) {
+  [data-workspace-compose-header] button,
+  .workspace-thread-actions > button {
+    font-size: 0;
+  }
+}
+@media (max-width: 1180px) {
+  [data-workspace-compose-header] button,
+  .workspace-thread-actions > button {
+    height: 28px;
+    padding: 5px 8px;
+  }
+}
+@media (max-width: 700px) {
+  [data-workspace-compose-header] > div,
+  .workspace-thread-actions {
+    gap: 3px;
+  }
+}
+.dark
+  :is([data-task-context-layout], [data-workspace-follow-up])
+  [data-promptbox-action-row]
+  :is([data-workspace-mode-control], [data-workspace-skills-control]):not(
+    :hover
+  ):not([data-state="open"]) {
+  background: #242429;
 }
 [data-workspace-follow-up] [data-promptbox]:not([data-promptbox-compact]) {
   min-height: 133px;
@@ -839,12 +852,6 @@
 @media (max-width: 800px) {
   .workspace-thread-header {
     padding-inline: 15px;
-  }
-  .workspace-thread-actions > button {
-    width: 28px;
-    padding: 5px;
-    font-size: 0;
-    gap: 0;
   }
 }
 
@@ -944,12 +951,6 @@
   [data-workspace-compose-header] > div {
     flex-shrink: 0;
     flex-wrap: nowrap;
-  }
-  [data-workspace-compose-header] button {
-    width: 28px;
-    gap: 0;
-    padding: 5px;
-    font-size: 0;
   }
   [data-task-context-layout]
     [data-promptbox]:not([data-promptbox-compact])

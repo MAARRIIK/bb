@@ -1,3 +1,4 @@
+import { summarizeAuto } from "./codex-auto-policy.js";
 import { applyQueuedTaskServerEventInTransaction } from "./queued-task-dependencies.js";
 import {
   appendStoredThreadEventsInTransaction,
@@ -87,6 +88,8 @@ interface ClientTurnRequestedEventArgs {
    */
   retryOf?: TurnRequestRetryMarker;
   environmentId: string | null;
+  autoTaskClass?: import("@bb/domain").AutoDecision["taskClass"];
+  autoStrategy?: import("@bb/domain").AutoStrategy;
   execution: ResolvedThreadExecutionOptions;
   initiator: ThreadTurnInitiator;
   input: PromptInput[];
@@ -233,6 +236,16 @@ function buildClientTurnRequestedEventData(
       ? { inputGroups: args.inputGroups }
       : {}),
     target: args.target,
+    ...(args.autoStrategy
+      ? {
+          autoDecision: summarizeAuto(
+            args.autoStrategy,
+            args.input,
+            args.execution,
+            args.autoTaskClass,
+          ),
+        }
+      : {}),
     execution: args.execution,
   };
 }

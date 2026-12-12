@@ -1,6 +1,9 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, desc, sql, count } from "drizzle-orm";
 import {
   AgentTeamStateError,
+  agentTeamRequests,
+  agentTeamTasks,
+  threads,
   agentTeams,
   getAgentTeam,
   projectAgentTeamBindings,
@@ -11,7 +14,7 @@ import {
   setProjectAgentTeam,
   type DbConnection,
 } from "@bb/db";
-import { agentTeamDefinitionSchema } from "@bb/domain";
+import { agentTeamDefinitionSchema, isAgentTeamControllerGraphDefinition, supportsTeamChatDefinition } from "@bb/domain";
 import type {
   SaveAgentTeamRequest,
   ArchiveAgentTeamRequest,
@@ -36,27 +39,78 @@ function configurationOperation<T>(operation: () => T): T {
   }
 }
 
+function latestTeamSummaries(db: DbConnection, projectId: string) {
+  const ranked = db
+    .select({
+      id: agentTeamRequests.id,
+      originThreadId: agentTeamRequests.originThreadId,
+      teamId: agentTeamRequests.teamId,
+      status: agentTeamRequests.status,
+      rank: sql<number>`row_number() over (partition by ${agentTeamRequests.teamId} order by ${desc(agentTeamRequests.createdAt)}, ${desc(agentTeamRequests.id)})`.as(
+        "request_rank",
+      ),
+    })
+    .from(agentTeamRequests)
+    .innerJoin(threads, eq(threads.id, agentTeamRequests.originThreadId))
+    .innerJoin(agentTeams, eq(agentTeams.id, agentTeamRequests.teamId))
+    .where(
+      and(
+        eq(agentTeamRequests.projectId, projectId),
+        eq(threads.projectId, projectId),
+        eq(agentTeams.projectId, projectId),
+        isNull(agentTeams.archivedAt),
+        eq(threads.visibility, "visible"),
+        isNull(threads.deletedAt),
+        isNull(threads.archivedAt),
+      ),
+    )
+    .as("ranked");
+  return db
+    .select({
+      teamId: ranked.teamId,
+      latest: { requestId: ranked.id, threadId: ranked.originThreadId },
+      status: ranked.status,
+      total: count(agentTeamTasks.id),
+      completed:
+        sql<number>`count(case when ${agentTeamTasks.status} = 'completed' then 1 end)`.mapWith(
+          Number,
+        ),
+    })
+    .from(ranked)
+    .leftJoin(agentTeamTasks, eq(agentTeamTasks.requestId, ranked.id))
+    .where(eq(ranked.rank, 1))
+    .groupBy(ranked.teamId, ranked.status, ranked.id, ranked.originThreadId)
+    .orderBy(ranked.teamId)
+    .all();
+}
+
 export function readProjectAgentTeams(
   db: DbConnection,
   projectId: string,
+  summaries = false,
+  controllerRoute = false,
 ): ProjectAgentTeamsResponse {
   requirePublicStandardProject(db, projectId);
-  return {
-    teams: db
+  const teams = db
       .select()
       .from(agentTeams)
       .where(
         and(eq(agentTeams.projectId, projectId), isNull(agentTeams.archivedAt)),
       )
-      .orderBy(agentTeams.id)
+      .orderBy(...(summaries ? [agentTeams.createdAt, agentTeams.id] : [agentTeams.id]))
       .all()
-      .map((row) => agentTeamDefinitionSchema.parse(row.definition)),
-    binding:
-      db
+      .map((row) => agentTeamDefinitionSchema.parse(row.definition));
+  const binding = db
         .select()
         .from(projectAgentTeamBindings)
         .where(eq(projectAgentTeamBindings.projectId, projectId))
-        .get() ?? null,
+        .get() ?? null;
+  const attached = controllerRoute ? teams.find(team=>team.id===binding?.teamId) : undefined;
+  return {
+    teams, binding,
+    ...(summaries ? { summaries: latestTeamSummaries(db, projectId) } : {}),
+    ...(controllerRoute ? {controllerRoute: attached && isAgentTeamControllerGraphDefinition(attached) && supportsTeamChatDefinition(attached)
+      ? { teamId: attached.id, revision: attached.revision } : null} : {}),
   };
 }
 
@@ -124,8 +178,25 @@ export function saveProjectAgentTeam(
         "A selected team role account is unavailable",
       );
   }
-  return configurationOperation(
-    () => saveAgentTeamDefinition(db, args).definition,
+  const assignment = args.assignment;
+  if (!assignment)
+    return configurationOperation(() => saveAgentTeamDefinition(db, args).definition);
+  return configurationOperation(() =>
+    db.transaction(() => {
+      if (!assignment.attached) {
+        const current = db.select().from(projectAgentTeamBindings)
+          .where(eq(projectAgentTeamBindings.projectId, projectId)).get();
+        if (current?.teamId !== args.definition.id)
+          throw new AgentTeamStateError("conflict", "Project team changed");
+      }
+      const saved = saveAgentTeamDefinition(db, args).definition;
+      configureProjectAgentTeam(db, projectId, {
+        teamId: assignment.attached ? saved.id : null,
+        expectedRevision: assignment.expectedRevision,
+        expectedTeamRevision: assignment.attached ? saved.revision : null,
+      });
+      return saved;
+    }, { behavior: "immediate" }),
   );
 }
 

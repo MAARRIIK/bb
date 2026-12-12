@@ -762,6 +762,16 @@ function ThreadDetailViewInternal(
     environmentId: threadTabEnvironmentId,
     actions: threadFixedTabs.actions,
   });
+  const filesAction = pluginPanelActions.find(
+    (action) =>
+      action.pluginId === "files-editor" &&
+      action.id === "plugin-action:files-editor:files",
+  );
+  const filesVisible =
+    isSecondaryPanelOpen &&
+    activeFixedSecondaryTab?.kind === "plugin-panel" &&
+    activeFixedSecondaryTab.pluginId === "files-editor" &&
+    activeFixedSecondaryTab.actionId === "files";
   const openThreadInfo = useCallback(
     () =>
       panel.openTab({
@@ -1462,21 +1472,10 @@ function ThreadDetailViewInternal(
               <Button
                 type="button"
                 variant="ghost"
-                disabled={
-                  !pluginPanelActions.some(
-                    (action) =>
-                      action.pluginId === "files-editor" &&
-                      action.id === "plugin-action:files-editor:files",
-                  )
-                }
+                aria-pressed={filesVisible}
+                disabled={!filesAction && !filesVisible}
                 onClick={() =>
-                  pluginPanelActions
-                    .find(
-                      (action) =>
-                        action.pluginId === "files-editor" &&
-                        action.id === "plugin-action:files-editor:files",
-                    )
-                    ?.onSelect()
+                  filesVisible ? panel.close() : filesAction?.onSelect()
                 }
               >
                 <Icon name="Folder" />

@@ -167,11 +167,8 @@ it("distinguishes all four website entries from actual adapter routing without s
   for (const name of ["Claude Web", "Kimi Web", "Qwen Web"])
     expect(screen.getAllByText(name).length).toBeGreaterThan(0);
   expect(
-    screen.getAllByText("Model execution is not available yet."),
-  ).toHaveLength(3);
-  expect(
-    screen.getByText(/Model execution requires a private DeepSeek profile/),
-  ).toBeTruthy();
+    screen.getAllByText("Chat requires a private profile and manual sign-in."),
+  ).toHaveLength(4);
   expect(
     screen.getByRole("button", { name: "AI IDE window" }).textContent,
   ).toContain("Choose a window explicitly");
@@ -269,7 +266,7 @@ it("pins explicit login and cancellation to the selected host/window and observe
     profileId: current.id,
     expectedRevision: 4,
     operation: "cancel",
-    target: { hostId: "host", instanceId: "window", generation: "generation" },
+    target: null,
   });
   expect(
     screen.queryByRole("button", { name: "Finish manual sign-in" }),
@@ -351,3 +348,117 @@ it("shows native status failure without retrying login or changing profiles", as
     ).toBe(false),
   );
 });
+
+it("blocks profile creation after a failed window lookup and retries only the read", async () => {
+  mocks.instances.mockRejectedValueOnce(new Error("HTTP 502: internal detail"));
+  render(
+    <WebProviderSetup hostId="host" hostConnected providerId="kimi-web" />,
+  );
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "Could not load profiles",
+  );
+  expect(screen.queryByText(/HTTP 502/)).toBeNull();
+  const field = screen.getByRole("textbox", { name: "Account profile name" });
+  expect(field.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(field.hasAttribute("disabled")).toBe(false));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(mocks.action).not.toHaveBeenCalled();
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it("requires a fresh selection if the same window restarts", async () => {
+  show();
+  await screen.findByText("Account A · DeepSeek Web");
+  const picker = screen.getByRole("button", { name: "AI IDE window" });
+  fireEvent.keyDown(picker, { key: "Enter" });
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Laptop window" }),
+  );
+  expect(picker.textContent).toContain("Laptop window");
+  mocks.instances.mockResolvedValueOnce({
+    instances: [{ ...target, generation: "reopened" }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh WEB" }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "AI IDE window" }).textContent,
+    ).toContain("Choose a window explicitly"),
+  );
+  expect(mocks.action).not.toHaveBeenCalled();
+});
+
+it("explains an empty window list and keeps the draft until a target is explicitly selected", async () => {
+  mocks.instances.mockResolvedValueOnce({ instances: [] });
+  render(
+    <WebProviderSetup hostId="host" hostConnected providerId="kimi-web" />,
+  );
+  expect(
+    await screen.findByText(/No sign-in windows are available/),
+  ).toBeTruthy();
+  const field = screen.getByRole("textbox", { name: "Account profile name" });
+  fireEvent.change(field, { target: { value: "work" } });
+  const refresh = screen.getByRole("button", { name: "Refresh WEB" });
+  const create = screen.getByRole("button", { name: "Create private profile" });
+  expect(create.hasAttribute("disabled")).toBe(false);
+  fireEvent.click(refresh);
+  expect(create.hasAttribute("disabled")).toBe(true);
+  await waitFor(() =>
+    expect(screen.queryByText(/No sign-in windows are available/)).toBeNull(),
+  );
+  await waitFor(() => expect(create.hasAttribute("disabled")).toBe(false));
+  expect((field as HTMLInputElement).value).toBe("work");
+  expect(screen.getByText("Choose a window explicitly")).toBeTruthy();
+  expect(mocks.create).not.toHaveBeenCalled();
+  expect(mocks.action).not.toHaveBeenCalled();
+});
+
+it.each(webProviderCatalog)(
+  "opens the existing $label profile and finishes only its own manual login",
+  async ({ id }) => {
+    let current = profile({ providerId: id, label: "Primary" });
+    mocks.profiles.mockImplementation(async () => ({ profiles: [current] }));
+    mocks.action.mockImplementation(async (input) => {
+      current = {
+        ...current,
+        revision: current.revision + 1,
+        state: input.operation === "login" ? "manual-login" : "unverified",
+        target,
+      };
+      return current;
+    });
+    render(<WebProviderSetup hostId="host" hostConnected providerId={id} />);
+    await screen.findByText("Primary");
+    const button = screen.getByRole("button", { name: "Start manual sign-in" });
+    expect(button.hasAttribute("disabled")).toBe(true);
+    fireEvent.keyDown(screen.getByRole("button", { name: "AI IDE window" }), {
+      key: "Enter",
+    });
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Laptop window" }),
+    );
+    expect(mocks.action).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Finish manual sign-in" }),
+    );
+    await screen.findByText(/Chat availability is checked/);
+    expect(mocks.action).toHaveBeenNthCalledWith(1, {
+      profileId: current.id,
+      expectedRevision: 3,
+      operation: "login",
+      target: {
+        hostId: "host",
+        instanceId: "window",
+        generation: "generation",
+      },
+    });
+    expect(mocks.action).toHaveBeenNthCalledWith(2, {
+      profileId: current.id,
+      expectedRevision: 4,
+      operation: "finish",
+      target: null,
+    });
+    expect(mocks.create).not.toHaveBeenCalled();
+  },
+);

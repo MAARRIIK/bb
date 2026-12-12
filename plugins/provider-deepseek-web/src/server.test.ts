@@ -5,6 +5,7 @@ import {
   createFakePluginHost,
   makeThreadResponse,
 } from "@get-bb/plugin-sdk/testing";
+import { bindingSchema } from "./contracts.js";
 import plugin from "../server.js";
 import { experimental_createBridgeJsonRpcTestHarness as createBridgeHarness } from "@get-bb/plugin-sdk/provider-bridge/testing";
 import { handleLine } from "./bridge.js";
@@ -55,6 +56,8 @@ async function setup(
   }) => unknown | Promise<unknown>,
 ) {
   let providerId = "deepseek-web";
+  let profileProvider = "deepseek-web";
+  let answerUrl = "https://chat.deepseek.com/a/chat/s/preserved";
   let target = {
     id: "env-workspace",
     hostId: "host-workspace",
@@ -89,7 +92,7 @@ async function setup(
             {
               id: profileId,
               hostId: "host-workspace",
-              providerId: "deepseek-web",
+              providerId: profileProvider,
               label: "Account A",
               revision: 1,
               storageGeneration: profileRef.storageGeneration,
@@ -194,7 +197,7 @@ async function setup(
               text: JSON.stringify({
                 status: "reply",
                 reply: browserReply,
-                conversationUrl: "https://chat.deepseek.com/a/chat/s/preserved",
+                conversationUrl: answerUrl,
               }),
             };
           }
@@ -212,6 +215,10 @@ async function setup(
       change: Partial<{ id: string; hostId: string; path: string }>,
     ) {
       target = { ...target, ...change };
+    },
+    useWebsite(id: string, url: string) {
+      providerId = profileProvider = id;
+      answerUrl = url;
     },
     setProvider(value: string) {
       providerId = value;
@@ -292,6 +299,121 @@ async function connect(
 }
 
 describe("DeepSeek Web server policy", () => {
+  it("offers a new route after switching sites and only releases the confirmed binding", async () => {
+    const host = await setup();
+    const old = bindingSchema.parse(await connect(host));
+    host.useWebsite("claude-web", "https://claude.ai/chat/one");
+    const result = host.harness.callRpc("exchange", {
+      threadId,
+      turnKey,
+      text: "test",
+      replyMode: "text",
+      offerConnection: true,
+    });
+    const request = await pendingApproval(host);
+    expect(await host.harness.callRpc("status", { threadId })).toMatchObject({
+      binding: null,
+      recovery: {
+        reason: "provider_changed",
+        routeBindingId: old.routeBindingId,
+      },
+    });
+    await expect(
+      host.harness.callRpc("disconnect", {
+        threadId,
+        expectedRouteBindingId: turnKey,
+      }),
+    ).rejects.toThrow(/changed/);
+    await expect(
+      host.harness.callRpc("disconnect", { threadId }),
+    ).rejects.toThrow();
+    await host.harness.callRpc("disconnect", {
+      threadId,
+      expectedRouteBindingId: old.routeBindingId,
+    });
+    const next = bindingSchema.parse(await connect(host));
+    expect(next.providerId).toBe("claude-web");
+    expect(host.browserRuns()).toBe(0);
+    host.harness.submitInteraction(request.id, {
+      routeBindingId: next.routeBindingId,
+    });
+    expect(await result).toMatchObject({ status: "reply" });
+    expect(host.browserRuns()).toBe(1);
+  });
+  it("offers explicit local detachment after a move without touching the old host", async () => {
+    const host = await setup();
+    const old = bindingSchema.parse(await connect(host));
+    const detach = { threadId, expectedRouteBindingId: old.routeBindingId, forgetMovedHost: true };
+    await expect(host.harness.callRpc("disconnect", detach)).rejects.toThrow(/changed/);
+    host.setWorkspace({ hostId: "different-host" });
+    const result = host.harness.callRpc("exchange", {
+      threadId, turnKey, text: "test", offerConnection: true,
+    });
+    const request = await pendingApproval(host);
+    expect(await host.harness.callRpc("status", { threadId })).toMatchObject({
+      binding: null, recovery: { target: null, reason: "host_changed", routeBindingId: old.routeBindingId },
+    });
+    await expect(host.harness.callRpc("disconnect", { ...detach, expectedRouteBindingId: turnKey })).rejects.toThrow(/changed/);
+    await expect(host.harness.callRpc("disconnect", { threadId })).rejects.toThrow(/another workspace/);
+    await host.harness.callRpc("disconnect", detach);
+    expect(await host.harness.callRpc("status", { threadId })).toMatchObject({ binding: null, recovery: null });
+    host.harness.cancelInteraction(request.id);
+    expect(await result).toMatchObject({ status: "blocked" });
+    expect(host.browserRuns()).toBe(0);
+    expect(host.browserSessions()).toHaveLength(1);
+  });
+  it("holds a stopped browser turn until explicit recovery and supports cancellation", async () => {
+    const host = await setup();
+    await connect(host);
+    host.setBrowserList(
+      host.browserSessions().map((s) => ({ ...s, state: "stopped" as const })),
+    );
+    const result = host.harness.callRpc("exchange", {
+      threadId,
+      turnKey,
+      text: "test",
+      offerConnection: true,
+    });
+    const request = await pendingApproval(host);
+    host.harness.cancelInteraction(request.id);
+    expect(await result).toMatchObject({ status: "blocked" });
+    expect(host.browserRuns()).toBe(0);
+  });
+  it.each(["send", "cancel", "mismatch"])(
+    "holds a first turn for explicit browser setup: %s",
+    async (mode) => {
+      const host = await setup();
+      const input = {
+        threadId,
+        turnKey,
+        text: "First message",
+        offerConnection: true,
+      };
+      const result = host.harness.callRpc("exchange", input);
+      const request = await pendingApproval(host);
+      expect(request.rendererId).toBe("connect-before-send");
+      expect(host.browserRuns()).toBe(0);
+      expect(
+        host.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+      ).toEqual([]);
+      if (mode === "cancel") host.harness.cancelInteraction(request.id);
+      else {
+        const bound = (await connect(host)) as { routeBindingId: string };
+        host.harness.submitInteraction(request.id, {
+          routeBindingId: mode === "send" ? bound.routeBindingId : turnKey,
+        });
+      }
+      expect(await result).toMatchObject({
+        status: mode === "send" ? "reply" : "blocked",
+      });
+      if (mode === "send")
+        expect(await host.harness.callRpc("exchange", input)).toMatchObject({
+          status: "reply",
+        });
+      expect(host.browserRuns()).toBe(mode === "send" ? 1 : 0);
+    },
+  );
+
   it("requires explicit connection before the first exchange and then preserves the chosen conversation", async () => {
     const host = await setup();
     expect(await host.harness.callRpc("status", { threadId })).toEqual({
@@ -2725,7 +2847,7 @@ describe("connected WEB provider delivery", () => {
       options,
       dynamicTools: [
         {
-          name: "deepseek_web_exchange",
+          name: "web_exchange",
           description: "exchange",
           inputSchema: { type: "object", properties: {} },
         },
@@ -2799,7 +2921,7 @@ describe("connected WEB provider delivery", () => {
       const { call } = started;
       expect(call.params.arguments).toMatchObject({
         replyMode: "text",
-        text: expect.stringContaining("Follow explicit project rules."),
+        text: "Return a long formatted answer.",
       });
       const result = z
         .string()
@@ -2826,7 +2948,7 @@ describe("connected WEB provider delivery", () => {
       });
       expect(JSON.parse(result)).toEqual(replay);
       expect(host.browserRuns()).toBe(1);
-      expect(host.browserScripts()[0]).toContain(
+      expect(host.browserScripts()[0]).not.toContain(
         "Follow explicit project rules.",
       );
       expect(host.browserScripts()[0]).toContain(
@@ -3190,5 +3312,58 @@ describe("private WEB profile fencing", () => {
       status: "blocked",
       reason: expect.stringMatching(/private WEB profile/),
     });
+  });
+});
+
+describe("shared WEB provider routing", () => {
+  it.each([
+    ["kimi-web", "https://www.kimi.com", "/chat/one"],
+    ["qwen-web", "https://chat.qwen.ai", "/c/one"],
+    ["claude-web", "https://claude.ai/new", "/chat/one"],
+  ])(
+    "pins %s to the matching private profile and conversation",
+    async (id, start, path) => {
+      const h = await setup();
+      h.setProvider(id);
+      expect(await h.harness.callRpc("profiles", { threadId })).toEqual([]);
+      await expect(connect(h)).rejects.toThrow(/profile/);
+      const url = new URL(path, start).href;
+      h.useWebsite(id, url);
+      expect(await h.harness.callRpc("website", { threadId })).toBe(id);
+      expect(await connect(h)).toMatchObject({
+        providerId: id,
+        profile: { profileId },
+      });
+      expect(
+        h.harness.sdk.callsTo("experimental_desktopBrowsers.createTab"),
+      ).toMatchObject([[{ url: start, webProfileId: profileId }]]);
+      const input = { threadId, turnKey, text: "test" };
+      expect(await h.harness.callRpc("exchange", input)).toMatchObject({
+        status: "blocked",
+      });
+      expect(h.browserRuns()).toBe(0);
+      expect(
+        await h.harness.callRpc("exchange", { ...input, replyMode: "text" }),
+      ).toMatchObject({ status: "reply" });
+      expect(h.browserScripts()[0]).toContain(new URL(start).origin);
+      h.setProvider("deepseek-web");
+      expect(
+        await h.harness.callRpc("exchange", { ...input, replyMode: "text" }),
+      ).toMatchObject({ status: "blocked" });
+      expect(h.browserRuns()).toBe(1);
+    },
+  );
+  it("rejects a reply from another website", async () => {
+    const h = await setup();
+    h.useWebsite("kimi-web", "https://chat.qwen.ai/c/wrong");
+    await connect(h);
+    expect(
+      await h.harness.callRpc("exchange", {
+        threadId,
+        turnKey,
+        text: "test",
+        replyMode: "text",
+      }),
+    ).toMatchObject({ status: "blocked" });
   });
 });

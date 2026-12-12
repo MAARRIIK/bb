@@ -1,3 +1,9 @@
+import type { AutoDecision } from "@bb/domain";
+import {
+  autoAction,
+  codexAutoUiEnabled,
+  useCodexAuto,
+} from "@/components/pickers/codex-auto-control";
 import { useInterfaceTranslation } from "@/lib/interface-language";
 import { useAgentTeamDestination } from "@/hooks/queries/agent-team-queries";
 import { createCoreComposerActions } from "@/lib/plugin-composer-handle";
@@ -528,7 +534,7 @@ export function ThreadDetailPromptArea({
   thread,
 }: ThreadDetailPromptAreaProps) {
   const navigate = useImmediateRouteNavigate();
-  const { t } = useInterfaceTranslation();
+  const { t, language: autoLanguage } = useInterfaceTranslation();
   const destinationQuery = useAgentTeamDestination(thread.id, thread.projectId);
   const destination = destinationQuery.data;
   const teamMode =
@@ -1363,11 +1369,87 @@ export function ThreadDetailPromptArea({
       runtimeDisplayStatus,
       submitModeKind: submitMode.kind,
     });
-  const followUpExecutionSelection = useMemo<FollowUpExecutionSelection>(() => {
-    if (teamMode || !hasConcreteDefaultExecutionOptions) {
-      return null;
+  const autoControl = useCodexAuto(
+    thread.projectId,
+    thread.id,
+    codexAutoUiEnabled && !teamMode &&
+      selectedProviderId === "codex" &&
+      thread.providerId === "codex",
+  );
+  const [oneShot, setOneShot] = useState<{
+    threadId: string;
+    decision: AutoDecision;
+  } | null>(null);
+  const once =
+    autoControl && oneShot?.threadId === thread.id ? oneShot.decision : null;
+  const applyAutoAction = useEffectEvent((event: Event) => {
+    const detail = (
+      event as CustomEvent<{
+        threadId: string;
+        decision: AutoDecision;
+        once: boolean;
+      }>
+    ).detail;
+    if (!autoControl || detail?.threadId !== thread.id) return;
+    const { decision } = detail;
+    if (
+      ![...modelOptions, ...(moreModelOptions ?? [])].some(
+        (option) => option.value === decision.model,
+      )
+    ) {
+      setBottomAttachmentError(
+        autoLanguage === "ru"
+          ? "Модель недоступна в этом чате."
+          : "Model unavailable in this chat.",
+      );
+      return;
     }
+    if (detail.once) {
+      setOneShot(detail);
+      return;
+    }
+    setOneShot(null);
+    autoControl.choose();
+    handleModelChange(decision.model);
+    setReasoningLevel(decision.reasoningLevel);
+    setServiceTier(DEFAULT_SERVICE_TIER);
+  });
+  useEffect(() => {
+    const listener = (e: Event) => applyAutoAction(e);
+    window.addEventListener(autoAction, listener);
+    return () => window.removeEventListener(autoAction, listener);
+  }, []);
+  const followUpExecutionSelection = useMemo<FollowUpExecutionSelection>(() => {
+    if (teamMode) return null;
+    if (!hasConcreteDefaultExecutionOptions) {
+      return autoControl?.strategy
+        ? { modelSelection: { mode: "auto", strategy: autoControl.strategy } }
+        : null;
+    }
+    if (once)
+      return {
+        modelSelection: { mode: "once" },
+        model: once.model,
+        reasoningLevel: once.reasoningLevel,
+        supportsServiceTier: true,
+        serviceTier: DEFAULT_SERVICE_TIER,
+        permissionMode,
+        executionInputSources: {
+          ...executionInputSources,
+          model: "explicit",
+          reasoningLevel: "explicit",
+          serviceTier: "explicit",
+        },
+      };
     return {
+      ...(autoControl?.strategy
+        ? {
+            modelSelection: {
+              mode: "auto" as const,
+              strategy: autoControl.strategy,
+            },
+          }
+        : {}),
       model: effectiveSelectedModel,
       supportsServiceTier,
       serviceTier,
@@ -1376,6 +1458,8 @@ export function ThreadDetailPromptArea({
       executionInputSources,
     };
   }, [
+    autoControl,
+    once,
     effectiveSelectedModel,
     executionInputSources,
     hasConcreteDefaultExecutionOptions,
@@ -1522,6 +1606,10 @@ export function ThreadDetailPromptArea({
                 ...pluginSubmissionFields,
               }),
             );
+            if (request.modelSelection?.mode === "once")
+              setOneShot((current) =>
+                current?.decision === once ? null : current,
+              );
             if (!isQueuingMessage) {
               setFullHistoryThreadId(null);
             }
@@ -1544,6 +1632,7 @@ export function ThreadDetailPromptArea({
       teamMode,
       t,
       followUpExecutionSelection,
+      once,
       isDefaultExecutionOptionsLoading,
       isHandoffSelection,
       promptDraft,
@@ -1589,6 +1678,8 @@ export function ThreadDetailPromptArea({
           await runWhileFollowUpShortcutSending(
             setIsFollowUpShortcutSending,
             async () => {
+              const isOneShot =
+                shortcutRequest.request.modelSelection?.mode === "once";
               try {
                 await sendPromptDraft(promptDraft, submittedDraft, async () =>
                   sendMessage.mutateAsync(
@@ -1599,6 +1690,10 @@ export function ThreadDetailPromptArea({
                     }),
                   ),
                 );
+                if (isOneShot)
+                  setOneShot((current) =>
+                    current?.decision === once ? null : current,
+                  );
               } catch (nextError) {
                 throw reportMutationError({
                   error: nextError,
@@ -1637,6 +1732,7 @@ export function ThreadDetailPromptArea({
       canSubmitModifierShortcut,
       identifyRequest,
       followUpExecutionSelection,
+      once,
       promptDraft,
       queuedMessagesRef,
       sendMessage,
@@ -1794,6 +1890,7 @@ export function ThreadDetailPromptArea({
         hasMultiple: hasMultipleProviders,
       },
       model: {
+        autoControl,
         active: effectiveSelectedModel
           ? { model: effectiveSelectedModel }
           : null,
@@ -1867,6 +1964,7 @@ export function ThreadDetailPromptArea({
       reasoningLevel,
       reasoningOptions,
       isLoadingReasoning,
+      autoControl,
       selectedModel,
       selectedProviderId,
       serviceTier,
@@ -1911,6 +2009,7 @@ export function ThreadDetailPromptArea({
       },
       model: {
         ...compactExecutionConfig.model,
+        autoControl: undefined,
         active: { model: inlineEditingQueuedMessage.model },
         selected: inlineEditingQueuedMessage.model,
         onChange: (model: string) =>
@@ -2421,6 +2520,22 @@ export function ThreadDetailPromptArea({
           isExpanded={isChildThreadsExpanded}
           onExpandedChange={setIsChildThreadsExpanded}
         />
+        {once && (
+          <div
+            className="flex items-center justify-between gap-2 p-2 text-xs"
+            role="status"
+          >
+            {autoLanguage === "ru" ? "На один запрос" : "Next request"} ·{" "}
+            {once.model} · {once.reasoningLevel} · Standard
+            <button
+              type="button"
+              className="rounded-full border border-border px-2 py-1"
+              onClick={() => setOneShot(null)}
+            >
+              {autoLanguage === "ru" ? "Отменить" : "Cancel"}
+            </button>
+          </div>
+        )}
         <ThreadPromptContextBanner
           key={contextBannerKey}
           archivedSection={
@@ -2501,6 +2616,8 @@ export function ThreadDetailPromptArea({
       queueExpanded,
       setQueueExpanded,
       childThreadsBannerKey,
+      once,
+      autoLanguage,
       contextBannerKey,
       isChildThreadsExpanded,
       environmentHostId,

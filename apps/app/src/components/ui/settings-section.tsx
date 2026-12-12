@@ -1,8 +1,16 @@
-import { forwardRef, type HTMLAttributes, type ReactNode } from "react";
+import { Icon } from "@bb/shared-ui/icon";
+import {
+  forwardRef,
+  useId,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+} from "react";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { useInterfaceTranslation } from "@/lib/interface-language";
 
 interface SettingsSectionProps {
+  collapsible?: boolean;
   action?: ReactNode;
   actionPlacement?: "inline" | "responsive";
   banner?: ReactNode;
@@ -15,6 +23,7 @@ interface SettingsSectionProps {
 export function SettingsSection({
   action,
   actionPlacement = "responsive",
+  collapsible = false,
   banner,
   children,
   description,
@@ -22,6 +31,10 @@ export function SettingsSection({
   bodyClassName,
 }: SettingsSectionProps) {
   const { t } = useInterfaceTranslation();
+  const bodyId = useId();
+  const [collapsed, setCollapsed] = useState(false);
+  const expanded = !collapsible || !collapsed;
+  const heading = typeof title === "string" ? t(title) : title;
   return (
     <section
       data-settings-anchor={typeof title === "string" ? title : undefined}
@@ -41,13 +54,37 @@ export function SettingsSection({
               : "@min-[36rem]/settings:items-center",
         )}
       >
-        <div className="min-w-0">
+        <div className={collapsible ? "min-w-0 flex-1" : "min-w-0"}>
           <div className="flex min-w-0 items-center gap-1.5">
-            <h2 className="min-w-0 text-sm font-semibold text-foreground">
-              {typeof title === "string" ? t(title) : title}
+            <h2
+              className={cn(
+                "min-w-0 text-sm font-semibold text-foreground",
+                collapsible && "flex-1",
+              )}
+            >
+              {collapsible ? (
+                <button
+                  type="button"
+                  className="flex items-center justify-between w-full text-left min-h-8 rounded-md hover:bg-muted/50"
+                  aria-controls={bodyId}
+                  aria-expanded={expanded}
+                  onClick={() => setCollapsed((v) => !v)}
+                >
+                  {heading}
+                  <Icon
+                    name="ChevronDown"
+                    className={cn(
+                      "size-4 transition-transform motion-reduce:transition-none",
+                      !expanded && "-rotate-90",
+                    )}
+                  />
+                </button>
+              ) : (
+                heading
+              )}
             </h2>
           </div>
-          {description ? (
+          {expanded && description ? (
             <p className="mt-0.5 text-xs leading-snug text-subtle-foreground/75">
               {t(description)}
             </p>
@@ -55,12 +92,14 @@ export function SettingsSection({
         </div>
         {action ? <div className="shrink-0 self-start">{action}</div> : null}
       </div>
-      {banner}
+      {expanded && banner}
       <div
         className={cn(
           "rounded-lg border border-border bg-card px-4 py-3.5",
           bodyClassName,
         )}
+        id={collapsible ? bodyId : undefined}
+        hidden={!expanded}
         data-settings-card=""
       >
         {children}

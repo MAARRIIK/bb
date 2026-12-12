@@ -1071,6 +1071,54 @@ describe("automations server plugin harness", () => {
     await harness.dispose();
   });
 
+  it("disarms scheduled work on conversion to manual and refuses to resume without a schedule", async () => {
+    const { harness } = await bootAutomationsPlugin();
+    const created = await createAgentAutomation(harness, {
+      trigger: { triggerType: "schedule", cron: "0 9 * * *", timezone: "UTC" },
+    });
+    expect(created.nextRunAt).toEqual(expect.any(Number));
+    const route = { projectId: PROJECT_ID, automationId: created.id };
+    const result = await harness.runCli([
+      "update",
+      created.id,
+      "--project",
+      PROJECT_ID,
+      "--manual",
+      "--json",
+    ]);
+    expect(result.exitCode).toBe(0);
+    const manual = {
+      trigger: { triggerType: "manual" },
+      enabled: false,
+      nextRunAt: null,
+    };
+    expect(await harness.callRpc("automations_get", route)).toMatchObject(
+      manual,
+    );
+    await expect(harness.callRpc("automations_resume", route)).rejects.toThrow(
+      /requires a schedule/,
+    );
+    expect(await harness.callRpc("automations_get", route)).toMatchObject(
+      manual,
+    );
+    expect(await listRuns(harness, created.id)).toEqual([]);
+  });
+  it("stores manual work without a future run even when enabled was requested", async () => {
+    const { harness } = await bootAutomationsPlugin();
+    const row = await harness.callRpc("automations_create", {
+      projectId: PROJECT_ID,
+      name: "Manual only",
+      enabled: true,
+      trigger: { triggerType: "manual" },
+      execution: agentExecution(),
+      origin: "app",
+    });
+    expect(row).toMatchObject({
+      enabled: false,
+      nextRunAt: null,
+      trigger: { triggerType: "manual" },
+    });
+  });
   it("updates agent execution in place through the CLI without resetting omitted fields", async () => {
     const { harness } = await bootAutomationsPlugin();
     const created = await createAgentAutomation(harness, {

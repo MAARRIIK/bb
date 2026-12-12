@@ -1,3 +1,4 @@
+import { saveChatAuto } from "@/components/pickers/codex-auto-control";
 import { AppPanelTabsPublisher } from "@/lib/app-panel-tabs";
 import { WorkspaceHeaderActions } from "./WorkspaceHelperButton";
 import { useInterfaceTranslation } from "@/lib/interface-language";
@@ -420,11 +421,19 @@ export function RootComposeView() {
         teamDestination: _teamDestination,
         ...requestFields
       } = request;
+      const {
+        model: _model,
+        reasoningLevel: _level,
+        serviceTier: _tier,
+        ...common
+      } = requestFields;
       const thread = await createThread.mutateAsync({
-        ...requestFields,
+        ...(requestFields.modelSelection ? common : requestFields),
         ...placement,
         ...(sendAt === undefined ? {} : { sendAt }),
       });
+      if (request.modelSelection)
+        saveChatAuto(thread.id, request.modelSelection.strategy);
       setLastCreatedThreadId(thread.id);
       setPlacement(DEFAULT_THREAD_CREATION_PLACEMENT);
       if (navigateToThreadAfterCreate) {
@@ -1113,13 +1122,15 @@ function RootComposeSurface({
     openCompactDrawer();
     return true;
   });
+  const quickOpenVisible =
+    isSecondaryPanelOpen && activeFixedSecondaryTab?.kind === "new-tab";
+  const toggleQuickOpen = () => {
+    if (quickOpenVisible) panel.close();
+    else handleOpenNewTab();
+  };
   useAppCommandHandler("file.quickOpen", () => {
     if (!isFocusedPane) return false;
-    if (isSecondaryPanelOpen && activeFixedSecondaryTab?.kind === "new-tab") {
-      panel.close();
-    } else {
-      handleOpenNewTab();
-    }
+    toggleQuickOpen();
     return true;
   });
   const handleToggleSecondaryPanel = useCallback(() => {
@@ -1488,7 +1499,8 @@ function RootComposeSurface({
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={handleOpenNewTab}
+                          aria-pressed={quickOpenVisible}
+                          onClick={toggleQuickOpen}
                         >
                           <Icon name="Folder" className="size-4" />
                           {t("Files")}

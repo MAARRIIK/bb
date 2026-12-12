@@ -255,6 +255,14 @@ describe("resolveNewThreadSubmitDisabledReason", () => {
     submissionEnvironmentUnavailable: false,
   } satisfies ResolveNewThreadSubmitDisabledReasonArgs;
 
+  it("allows the main Codex agent to use Auto without a manual model", () => {
+    const auto = { ...readyState, selectedThreadModel: "", autoEnabled: true };
+    expect(resolveNewThreadBlocker(auto)).toBeNull();
+    expect(resolveNewThreadBlocker({ ...auto, selectedProviderId: "claude-code" })?.reason).toBe("model_selection");
+    expect(resolveNewThreadBlocker({ ...auto, isLoadingModels: true })).not.toBeNull();
+    expect(resolveNewThreadBlocker({ ...auto, submissionEnvironmentUnavailable: true })?.reason).toBe("project_setup");
+  });
+
   it("blocks the send while the selected environment needs setting up", () => {
     expect(
       resolveNewThreadSubmitDisabledReason({

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   evaluateQuotaWindow,
   type QuotaWindow,
@@ -17,6 +18,13 @@ export function QuotaPeriodReading({
   available: boolean;
   ru: boolean;
 }) {
+  if (snapshot && snapshot.refreshError !== null) {
+    return (
+      <span className="workspace-usage-unknown">
+        {ru ? "Ошибка обновления" : "Refresh failed"}
+      </span>
+    );
+  }
   const seconds = period === "five-hour" ? 18000 : 604800;
   const matches =
     snapshot?.windows.filter(
@@ -26,15 +34,34 @@ export function QuotaPeriodReading({
           item.durationSeconds === seconds),
     ) ?? [];
   const shared = matches.filter((item) => item.model === null);
-  if (shared.length === 1 && snapshot?.status === "observed")
+  if (matches.length && snapshot?.status === "observed") {
+    const breakdown =
+      shared.length > 1
+        ? matches
+        : matches.filter((item) => item.model !== null);
     return (
-      <QuotaWindowReading
-        window={shared[0]}
-        now={now}
-        available={available}
-        ru={ru}
-      />
+      <>
+        {shared.length === 1 && (
+          <QuotaWindowReading
+            window={shared[0]}
+            now={now}
+            available={available}
+            ru={ru}
+          />
+        )}
+        {breakdown.length > 0 && (
+          <QuotaBreakdown
+            key={JSON.stringify([snapshot.target, period])}
+            windows={breakdown}
+            now={now}
+            available={available}
+            ru={ru}
+            multiple={shared.length > 1}
+          />
+        )}
+      </>
     );
+  }
   const reason =
     snapshot?.status === "unsupported"
       ? ru
@@ -48,18 +75,54 @@ export function QuotaPeriodReading({
           ? ru
             ? "Нет данных"
             : "No data"
-          : shared.length > 1
-            ? ru
-              ? "Несколько лимитов"
-              : "Multiple limits"
-            : matches.length
-              ? ru
-                ? "По моделям"
-                : "Per model"
-              : ru
-                ? "Период не указан"
-                : "Period not reported";
+          : ru
+            ? "Период не указан"
+            : "Period not reported";
   return <span className="workspace-usage-unknown">{reason}</span>;
+}
+
+function QuotaBreakdown({
+  windows,
+  multiple,
+  now,
+  available,
+  ru,
+}: {
+  windows: QuotaWindow[];
+  multiple: boolean;
+  now: number;
+  available: boolean;
+  ru: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
+      <summary className="cursor-pointer">
+        {multiple
+          ? ru
+            ? "Несколько лимитов"
+            : "Multiple limits"
+          : ru
+            ? "По моделям"
+            : "Per model"}
+      </summary>
+      {expanded &&
+        windows.map((item) => (
+          <div
+            key={JSON.stringify([item.id, item.model])}
+            className="mt-2 break-words"
+          >
+            <small>{item.model ?? item.id}</small>
+            <QuotaWindowReading
+              window={item}
+              now={now}
+              available={available}
+              ru={ru}
+            />
+          </div>
+        ))}
+    </details>
+  );
 }
 
 export function QuotaWindowReading({
@@ -138,5 +201,13 @@ export function selectCurrentCliQuota(
       snapshot.target.machineId === hostId &&
       snapshot.target.providerId === providerId,
   );
-  return matches.length === 1 ? matches[0] : undefined;
+  if (providerId !== "codex" && providerId !== "claude-code")
+    return matches.length === 1 ? matches[0] : undefined;
+  const native = matches.filter(
+    ({ target }) =>
+      target.pluginId === "provider-" + providerId &&
+      (target.resourceId === JSON.stringify([hostId, providerId]) ||
+        target.resourceId === "native-cli"),
+  );
+  return native.length === 1 ? native[0] : undefined;
 }

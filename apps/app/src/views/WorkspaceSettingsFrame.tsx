@@ -1,3 +1,4 @@
+import { useSidebar } from "@/components/ui/sidebar.js";
 import { useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { Button } from "@bb/shared-ui/button";
@@ -23,6 +24,8 @@ export function WorkspaceSettingsFrame({
   const { t, language } = useInterfaceTranslation();
   const ru = language === "ru";
   const navigation = useResolvedSidebarNavigation();
+  const { open: sidebarOpen, isCompactViewport } = useSidebar();
+  const inlineNavigation = sidebarOpen && !isCompactViewport;
   const settings = useSettingsNavState();
   const location = useLocation();
   const workspace =
@@ -35,7 +38,10 @@ export function WorkspaceSettingsFrame({
   if (navigationState.key !== location.key)
     setNavigationState({ key: location.key, open: false });
   const open =
-    workspace && navigationState.key === location.key && navigationState.open;
+    workspace &&
+    !inlineNavigation &&
+    navigationState.key === location.key &&
+    navigationState.open;
   const { isContentRealized } = useResponsiveDrawerRealization({ open });
   const section = settings.activePluginId
     ? settings.pluginEntries.find(
@@ -73,17 +79,19 @@ export function WorkspaceSettingsFrame({
                   : "Appearance, behavior and IDE data."}
             </p>
           </div>
-          <Button
-            type="button"
-            className="workspace-outline"
-            variant="outline"
-            onClick={() =>
-              setNavigationState({ key: location.key, open: true })
-            }
-          >
-            <Icon name="Search" className="size-4" />
-            {ru ? "Разделы и поиск" : "Sections and search"}
-          </Button>
+          {!inlineNavigation && (
+            <Button
+              type="button"
+              className="workspace-outline"
+              variant="outline"
+              onClick={() =>
+                setNavigationState({ key: location.key, open: true })
+              }
+            >
+              <Icon name="Search" className="size-4" />
+              {ru ? "Разделы и поиск" : "Sections and search"}
+            </Button>
+          )}
         </header>
         <div data-workspace-settings-content="" data-flush={flush || undefined}>
           {children}
@@ -113,7 +121,7 @@ export function WorkspaceSettingsFrame({
               <Icon name="X" />
             </Button>
           </header>
-          {isContentRealized ? (
+          {isContentRealized && !inlineNavigation ? (
             <SettingsSidebar
               embedded
               backTo={null}

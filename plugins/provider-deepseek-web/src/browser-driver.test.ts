@@ -705,3 +705,254 @@ describe("DeepSeek reply text boundaries", () => {
     },
   );
 });
+
+describe("shared WEB chat driver", () => {
+  const cases = [
+    [
+      "deepseek-web",
+      "https://chat.deepseek.com/",
+      "/a/chat/s/test",
+      "<textarea id='chat-input'></textarea>",
+      "<button aria-label='Send'></button>",
+      ".ds-assistant-message-main-content",
+    ],
+    [
+      "claude-web",
+      "https://claude.ai/new",
+      "/chat/test",
+      "<div class='ProseMirror' contenteditable='true'></div>",
+      "<button data-testid='send-button'></button>",
+      ".font-claude-response",
+    ],
+    [
+      "kimi-web",
+      "https://www.kimi.com/",
+      "/chat/test",
+      "<div class='chat-input-editor' contenteditable='true'></div>",
+      "<div class='send-button-container'><i class='send-icon'></i></div>",
+      ".segment-assistant .markdown",
+    ],
+    [
+      "qwen-web",
+      "https://chat.qwen.ai/",
+      "/c/test",
+      "<textarea class='message-input-textarea'></textarea>",
+      "<div class='message-input-right-button-send'></div>",
+      ".chat-message-assistant .markdown-body",
+    ],
+  ] as const;
+  it.each(cases)(
+    "blocks guest mode and foreign tabs for %s",
+    async (id, url, _path, editor, send) => {
+      const guest = fixture({
+        url,
+        body: editor + send + "<button>登录</button>",
+      });
+      expect(
+        await guest.run(buildExchangeScript("x", null, "text", id)),
+      ).toMatchObject({
+        status: "blocked",
+        diagnostic: { code: "login_required", sendOutcome: "not_sent" },
+      });
+      expect(guest.drafts).toEqual([]);
+      const other = fixture({
+        url: "https://example.org/",
+        body: editor + send,
+      });
+      expect(await other.run(buildInspectScript(id))).toMatchObject({
+        status: "layout_changed",
+      });
+    },
+  );
+  const scenarios = [
+    ...cases.map((row) => [...row, "standard"] as const),
+    [...cases[1], "paragraphs"],
+    [...cases[1], "deferred"],
+    [...cases[1], "paste-attachment"],
+    [...cases[3], "ignored-click"],
+    [...cases[3], "delayed-send"],
+    [...cases[3], "copy-marker"],
+    [...cases[1], "truncated"],
+    [...cases[3], "hidden-send"],
+    [...cases[3], "stop-transition"],
+    [...cases[3], "unfinished"],
+  ] as const;
+  it.each(scenarios)(
+    "checks submission and completion for %s case %#",
+    async (id, url, path, editor, send, originalAnswer, scenario) => {
+      const rich = scenario === "paragraphs" || scenario === "truncated" || scenario === "deferred";
+      const message = rich ? "First line\n\nТретья строка" : "hello";
+      const hidden =
+        scenario === "copy-marker" ||
+        scenario === "hidden-send" ||
+        scenario === "unfinished" ||
+        scenario === "stop-transition";
+      const answer = scenario === "copy-marker"
+        ? ".qwen-chat-message-assistant .markdown"
+        : hidden
+        ? ".qwen-chat-message-assistant .qwen-markdown"
+        : originalAnswer;
+      const dom = new JSDOM(editor + send, { url, runScripts: "outside-only" });
+      try {
+        const context = dom.getInternalVMContext();
+        runInContext(
+          `
+ HTMLElement.prototype.getBoundingClientRect=()=>({width:200,height:45});
+ Object.defineProperty(HTMLElement.prototype,"isContentEditable",{get(){return this.hasAttribute("contenteditable")}});
+ document.execCommand=(command,_,text)=>{if(command!=="insertText")throw Error("unexpected command");document.activeElement.textContent=text;};
+ `,
+          context,
+        );
+        const doc = dom.window.document;
+        const input = doc.body.firstElementChild!;
+        if (scenario === "paste-attachment") {
+          runInContext(`
+            class DataTransfer { setData() {} }
+            class ClipboardEvent extends Event {}
+          `, context);
+          input.addEventListener("paste", (event) => {
+            event.preventDefault();
+            input.textContent = "\uFFFC";
+          });
+        }
+        const deferred: Element[] = [];
+        if (rich) {
+          runInContext(
+            `
+            class DataTransfer {
+              setData(type, text) { this.text = text; }
+              getData() { return this.text; }
+            }
+            class ClipboardEvent extends Event {
+              constructor(type, options) { super(type, options); this.clipboardData = options.clipboardData; }
+            }
+            document.execCommand = () => { throw Error("must not insert twice"); };
+          `,
+            context,
+          );
+          input.addEventListener("paste", (event) => {
+            event.preventDefault();
+            const text = (event as ClipboardEvent).clipboardData!.getData(
+              "text/plain",
+            );
+            for (const line of (scenario === "truncated"
+              ? text.slice(0, -1)
+              : text
+            ).split("\n")) {
+              const p = doc.createElement("p");
+              if (line) p.textContent = line;
+              else {
+                const br = doc.createElement("br");
+                br.className = "ProseMirror-trailingBreak";
+                p.append(br);
+              }
+              if (scenario === "deferred") deferred.push(p);
+              else input.append(p);
+            }
+          });
+        }
+        const sent: string[] = [];
+        let tick = 0;
+        const submit = doc.body.lastElementChild!;
+        if (scenario === "delayed-send") submit.setAttribute("aria-disabled", "true");
+        submit.addEventListener("click", () => {
+          if (hidden) submit.remove();
+          if (scenario === "stop-transition") {
+            const stop = doc.createElement("button");
+            stop.className = "message-input-right-button-stop";
+            doc.body.append(stop);
+          }
+          sent.push(
+            rich
+              ? Array.from(input.children, (el) => el.textContent).join("\n")
+              : "value" in input
+                ? String(input.value)
+                : (input.textContent ?? ""),
+          );
+          if (scenario === "ignored-click") return;
+          if ("value" in input) input.value = "";
+          else input.textContent = "";
+          dom.reconfigure({ url: new URL(path, url).href });
+          const user = doc.createElement("div");
+          user.setAttribute("data-role", "user");
+          user.textContent = message;
+          doc.body.append(user);
+          let parent = doc.body;
+          for (const part of answer.split(" ")) {
+            const el = doc.createElement("div");
+            el.className = part.slice(1);
+            parent.append(el);
+            parent = el;
+          }
+          parent.textContent = "part";
+        });
+        context.Date = class extends Date {
+          static override now() {
+            return tick;
+          }
+        };
+        context.setTimeout = (cb: () => void) => {
+          if (deferred.length) input.append(...deferred.splice(0));
+          if (scenario === "delayed-send") submit.removeAttribute("aria-disabled");
+          tick += 250;
+          const reply = doc.querySelector(answer);
+          if (reply && tick >= (hidden ? 1750 : 500)) {
+            doc.querySelector(".message-input-right-button-stop")?.remove();
+            reply.textContent = "complete";
+            if (scenario === "copy-marker" && !doc.querySelector("[data-testid=copy-message]")) {
+              const copy = doc.createElement("button");
+              copy.setAttribute("data-testid", "copy-message");
+              reply.parentElement!.append(copy);
+            }
+            if (scenario === "hidden-send")
+              reply.parentElement!.setAttribute("data-status", "finished");
+          }
+          cb();
+        };
+        context.browser = {
+          listPages: async () => [{ id: "only" }],
+          getPage: async () => ({
+            evaluate: async (op: () => unknown, ...args: unknown[]) =>
+              runInContext(
+                `(${op.toString()})(...${JSON.stringify(args)})`,
+                context,
+              ),
+          }),
+        };
+        const result = JSON.parse(
+          await runInContext(
+            buildExchangeScript(message, null, "text", id),
+            context,
+          ),
+        );
+        expect(sent).toEqual(scenario === "truncated" ? [] : [message]);
+        if (scenario === "ignored-click") {
+          expect(result).toMatchObject({
+            status: "blocked",
+            diagnostic: { sendOutcome: "unknown", automaticRetry: false },
+          });
+          expect(result.reason).toMatch(/submission unconfirmed/);
+          expect(result.reason).not.toContain(message);
+          expect(tick).toBeLessThan(10000);
+          return;
+        }
+        if (scenario === "truncated" || scenario === "unfinished") {
+          expect(result.status).toBe("blocked");
+          expect(result.diagnostic.sendOutcome).toBe(scenario === "truncated" ? "not_sent" : "unknown");
+          expect(result.reason).not.toContain(message);
+          expect(result.reason).toMatch(
+            scenario === "truncated" ? /complete draft/ : /Timed out/,
+          );
+          return;
+        }
+        expect(result).toMatchObject({
+          status: "reply",
+          reply: { kind: "final", text: "complete" },
+          conversationUrl: new URL(path, url).href,
+        });
+      } finally {
+        dom.window.close();
+      }
+    },
+  );
+});

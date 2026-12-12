@@ -1,3 +1,4 @@
+import { siteId } from "./sites.js";
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import {
@@ -27,7 +28,7 @@ export const bindingSchema = z
   .object({
     ...legacyBindingFields,
     version: z.literal(3),
-    providerId: z.literal("deepseek-web"),
+    providerId: siteId,
     routeBindingId: z.uuid(),
     profile: z
       .object({
@@ -42,7 +43,14 @@ export const bindingSchema = z
 export const recoverySchema = z
   .object({
     target: browserTargetSchema.nullable(),
-    reason: z.enum(["legacy_manual_reconnect", "unsupported_binding"]),
+    routeBindingId: z.uuid().optional(),
+    reason: z.enum([
+      "provider_changed",
+      "host_changed",
+      "profile_changed",
+      "legacy_manual_reconnect",
+      "unsupported_binding",
+    ]),
   })
   .strict();
 export const threadInput = z.object({ threadId: z.string().min(1) }).strict();
@@ -86,6 +94,7 @@ export const executionStatusSchema = z.discriminatedUnion("state", [
   z.object({ requestId: z.uuid(), state: z.literal("cancelled") }).strict(),
 ]);
 export const rpcContract = defineRpcContract({
+  website: { input: threadInput, output: siteId },
   profiles: {
     input: threadInput,
     output: z.array(
@@ -114,7 +123,13 @@ export const rpcContract = defineRpcContract({
       recovery: recoverySchema.nullable(),
     }),
   },
-  disconnect: { input: threadInput, output: z.null() },
+  disconnect: {
+    input: threadInput.extend({
+      expectedRouteBindingId: z.uuid().optional(),
+      forgetMovedHost: z.literal(true).optional(),
+    }),
+    output: z.null(),
+  },
   exchange: {
     input: threadInput.extend(exchangeInputSchema.shape),
     output: exchangeOutputSchema,

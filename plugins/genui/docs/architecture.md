@@ -4,23 +4,15 @@ The internals behind [the README](../README.md): how agents learn the language, 
 
 ## From instructions to a rendered block
 
-1. Sessions whose replies a person reads get four instruction sections from
+1. Sessions whose replies a person reads get three instruction sections from
    `instructions.ts`. Threads spawned by another agent get none, and neither
    do threads run by plugins other than side chat (for example workflows),
    except the subthreads `bb genui ask` opens to try a prompt.
-   - `UI_REFERENCE` (the syntax; the Layout, Content, Data and Project
-     signatures, generated from the catalog; when to write ```app) rides on
-     the optional `check_ui` tool's instructions, and `UI_REFERENCE_MORE`
-     (Inputs, Widgets, Media, Dev, Manage, the icon names) on the optional
-     `ui_examples` tool's. BB places tool sections first.
-   - `CODE_WORK_INSTRUCTIONS` (`bb.agents.contributeInstructions`) comes
-     next: for each kind of engineering or management output, the command
-     that saves it and the component that shows it, with examples, and the
-     Evidence group's signatures (the reference sections are full). Replies
-     after a task are where models fall back to pasted output and markdown
-     tables. A contribution only gets the thread id, so it goes to the
-     threads `configure` last chose; BB resolves `configure` first within a
-     session's resolution.
+   - `UI_QUICK_REFERENCE` on check_ui supplies syntax and common signatures.
+     The ui_examples tool returns individual component examples by name.
+     Request ["reference"] for the complete catalog and icons.
+   - `CODE_WORK_SUMMARY` supplies file handling rules and report choices.
+     Request ["code-work"] for commands and report formats.
    - `AGENT_INSTRUCTIONS` (`bb.agents.configure`) comes last, closest to the
      conversation. It says what the user wants shown (anything better seen
      or used than read) and that a markdown table, numbered steps, pasted
@@ -39,14 +31,7 @@ The internals behind [the README](../README.md): how agents learn the language, 
      swaps the Map example for a line saying so.
    BB refuses a tool whose instructions pass 4,096 characters (the plugin
    then fails to reload) and truncates the other sections there;
-   `instructions.test.ts` fails the build past that and compiles every
-   example. The four sections and the two tools cost 6,432 input tokens
-   per session (measured against a session without them); about 42% is the
-   component signatures, 42% the guidance. Formats a component can Load are
-   listed once, in the code-work section, not again in its summary. BB's
-   acp provider sends the instructions again, with every other plugin's,
-   each time it starts a new agent process for the thread, and earlier
-   copies stay in the context until it is compacted.
+   `instructions.test.ts` checks those limits and on-demand lookup.
 2. The agent writes the UI inline in its reply, so a UI costs no extra model
    call:
    - ```ui blocks use the spec language, whose components are listed in

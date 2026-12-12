@@ -1,3 +1,4 @@
+import { autoDecisionSchema } from "@bb/domain";
 import { z } from "zod";
 import {
   agentTeamChatRequestedEventDataSchema,
@@ -107,6 +108,7 @@ export const timelineConversationTurnRequestStatusValues = [
   "rejected",
 ] as const;
 export const timelineConversationTurnRequestSchema = z.object({
+  autoDecision: autoDecisionSchema.optional(),
   isGrouped: z.boolean(),
   kind: z.enum(timelineConversationTurnRequestKindValues),
   status: z.enum(timelineConversationTurnRequestStatusValues),

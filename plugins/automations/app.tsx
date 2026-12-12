@@ -32,6 +32,7 @@ import type {
 } from "./src/rpc-types";
 import { WorkspaceAutomationOverview } from "./workspace-overview";
 import { AutomationCreateDialog } from "./workspace-create";
+import { attachedAutomationTeam } from "./lib/assigned-team";
 import { AutomationDetailView, automationIconName } from "./detail-view";
 import {
   AutomationOverviewView,
@@ -453,8 +454,11 @@ function useMutations() {
     resume: (route: DetailRoute) => call("automations_resume", route),
     run: (route: DetailRoute) => call("automations_run", route),
     delete: (route: DetailRoute) => call("automations_delete", route),
-    update: (route: DetailRoute, agent: AgentExecutionUpdate) =>
-      rpc.call("automations_update", { ...route, agent }),
+    update: (
+      route: DetailRoute,
+      agent: AgentExecutionUpdate,
+      expectedUpdatedAt: number,
+    ) => rpc.call("automations_update", { ...route, agent, expectedUpdatedAt }),
   };
 }
 
@@ -473,16 +477,24 @@ function DeleteAutomationDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const ru = experimental_useInterfaceLanguage() === "ru";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         {open ? (
           <>
             <DialogHeader>
-              <DialogTitle>Delete automation?</DialogTitle>
+              <DialogTitle>
+                {ru ? "Удалить автоматизацию?" : "Delete automation?"}
+              </DialogTitle>
               <DialogDescription>
-                &ldquo;{name}&rdquo; and its run history will be permanently
-                removed.
+                {ru
+                  ? "«" +
+                    name +
+                    "» и история запусков будут удалены без возможности восстановления."
+                  : "“" +
+                    name +
+                    "” and its run history will be permanently removed."}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -492,7 +504,7 @@ function DeleteAutomationDialog({
                 disabled={pending}
                 onClick={onCancel}
               >
-                Cancel
+                {ru ? "Отмена" : "Cancel"}
               </Button>
               <Button
                 type="button"
@@ -500,7 +512,7 @@ function DeleteAutomationDialog({
                 disabled={pending}
                 onClick={onConfirm}
               >
-                Delete
+                {ru ? "Удалить" : "Delete"}
               </Button>
             </DialogFooter>
           </>
@@ -541,7 +553,11 @@ function OverviewView({
       queries: teamProjects.map((projectId) => ({
         queryKey: ["automation-create-teams", projectId],
         queryFn: async ({ signal }: { signal: AbortSignal }) =>
-          sdk.experimental_agentTeams.list({ projectId, signal }),
+          sdk.experimental_agentTeams.list({
+            projectId,
+            signal,
+            controllerRoute: true,
+          }),
         enabled: activeMode === "installed",
         retry: false,
       })),
@@ -559,28 +575,75 @@ function OverviewView({
     const assigned = automation.execution.team;
     const query = teamQueries[teamProjects.indexOf(project.id)];
     const team = query?.isSuccess
-      ? query.data.teams.find(
-          (row) =>
-            row.projectId === project.id &&
-            row.id === assigned.teamId &&
-            row.revision === assigned.revision,
-        )
+      ? attachedAutomationTeam(query.data, project.id)
       : undefined;
-    if (team) assignedTeamNames.set(automation.id, team.name);
+    if (
+      team &&
+      team.id === assigned.teamId &&
+      team.revision === assigned.revision
+    )
+      assignedTeamNames.set(automation.id, team.name);
   });
   const [createSession, setCreateSession] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
-  const openCreate = () => {
+  const [editing, setEditing] = useState<AutomationResponse>();
+  const openCreate = (target?: AutomationResponse) => {
+    setEditing(target);
     setCreateSession((value) => value + 1);
     setCreateOpen(true);
   };
   const loadCreateTeams = useCallback(
     async (projectId: string, signal: AbortSignal) =>
-      sdk.experimental_agentTeams.list({ projectId, signal }),
+      sdk.experimental_agentTeams.list({
+        projectId,
+        signal,
+        controllerRoute: true,
+      }),
     [sdk],
   );
   const createAutomation = async (input: CreateAutomationInput) => {
-    await rpc.call("automations_create", input);
+    if (editing) {
+      if (
+        input.execution.mode !== "agent" ||
+        !input.execution.team ||
+        editing.execution.mode !== "agent" ||
+        !editing.execution.team ||
+        editing.projectId !== input.projectId
+      )
+        throw new Error("Invalid team automation");
+      const previous = editing.execution.team;
+      const next = input.execution;
+      const changed =
+        previous.teamId !== input.execution.team.teamId ||
+        previous.revision !== input.execution.team.revision;
+      const sameSchedule =
+        editing.trigger.triggerType === input.trigger.triggerType &&
+        (editing.trigger.triggerType === "manual" ||
+          (editing.trigger.triggerType === "schedule" &&
+            input.trigger.triggerType === "schedule" &&
+            editing.trigger.cron === input.trigger.cron &&
+            editing.trigger.timezone === input.trigger.timezone));
+      await rpc.call("automations_update", {
+        projectId: editing.projectId,
+        automationId: editing.id,
+        expectedUpdatedAt: editing.updatedAt,
+        name: input.name,
+        ...(sameSchedule ? {} : { trigger: input.trigger }),
+        agent: {
+          prompt: next.prompt,
+          ...(changed
+            ? {
+                team: next.team,
+                providerId: next.providerId,
+                model: next.model,
+                reasoningLevel: next.reasoningLevel,
+                permissionMode: next.permissionMode,
+                serviceTier: null,
+              }
+            : {}),
+        },
+      });
+    } else await rpc.call("automations_create", input);
     refetch();
   };
   const mutations = useMutations();
@@ -657,7 +720,8 @@ function OverviewView({
           onOpenDetail={onOpenDetail}
           onEnabledChange={changeEnabled}
           onRunNow={runNow}
-          onCreate={openCreate}
+          onCreate={() => openCreate()}
+          onEditTeam={openCreate}
           assignedTeamNames={assignedTeamNames}
           onModeChange={onModeChange}
         />
@@ -678,6 +742,18 @@ function OverviewView({
       <AutomationCreateDialog
         key={createSession}
         open={createOpen}
+        editing={editing}
+        onDelete={
+          editing
+            ? () => {
+                setCreateOpen(false);
+                requestDelete(
+                  { projectId: editing.projectId, automationId: editing.id },
+                  editing.name,
+                );
+              }
+            : undefined
+        }
         onClose={() => setCreateOpen(false)}
         projects={projects.filter((project) => !project.isPersonal)}
         loadTeams={loadCreateTeams}
@@ -718,10 +794,10 @@ function DetailView({
   useEffect(() => {
     let alive = true;
     void sdk.experimental_agentTeams
-      .list({ projectId: route.projectId })
+      .list({ projectId: route.projectId, controllerRoute: true })
       .then((value) => {
         if (!alive) return;
-        const team = value.teams.find((t) => t.id === value.binding?.teamId);
+        const team = attachedAutomationTeam(value, route.projectId);
         setAssignedTeamOption(
           team
             ? { teamId: team.id, revision: team.revision, name: team.name }
@@ -792,20 +868,29 @@ function DetailView({
 
   const updateAgent = useCallback(
     async (agent: AgentExecutionUpdate) => {
+      if (!automation || !("updatedAt" in automation)) return;
       setActionPending(true);
       try {
-        await mutations.update(route, agent);
+        const updated = await mutations.update(
+          route,
+          agent,
+          automation.updatedAt,
+        );
+        automationQueryClient.setQueryData(
+          ["automation", route.projectId, route.automationId],
+          updated,
+        );
         toast.success("Automation updated");
-        setEditingRequested(false);
+        if (agent.prompt !== undefined) setEditingRequested(false);
         refetch();
       } catch (rpcError: unknown) {
-        toast.error(`Failed to update automation: ${errorText(rpcError)}`);
+        refetch();
         throw rpcError;
       } finally {
         setActionPending(false);
       }
     },
-    [mutations, refetch, route],
+    [automation, mutations, refetch, route],
   );
 
   const confirmDelete = useCallback(() => {
@@ -824,7 +909,7 @@ function DetailView({
       .finally(() => setDeleting(false));
   }, [mutations, route, onBack]);
 
-  if (error !== null) {
+  if (error !== null && automation === null) {
     return (
       <ResourceListState
         state="error"
@@ -916,7 +1001,19 @@ function DetailView({
       onRunNow={() => runAction("run")}
       onDelete={() => setDeleteOpen(true)}
       onOpenThread={openThread}
-      footer={deleteDialog}
+      footer={
+        <>
+          {error !== null ? (
+            <div role="alert">
+              <p>Couldn’t refresh automation. {error}</p>
+              <Button variant="outline" onClick={refetch}>
+                Retry
+              </Button>
+            </div>
+          ) : null}
+          {deleteDialog}
+        </>
+      }
     />
   );
 }
@@ -974,6 +1071,7 @@ function AutomationsPanel({ subPath }: PluginNavPanelProps) {
     return (
       <AutomationsPageFrame fill={false}>
         <DetailView
+          key={subPath}
           route={parsedRoute.route}
           initialEditing={parsedRoute.editing}
           onBack={backToList}

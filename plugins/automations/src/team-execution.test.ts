@@ -23,7 +23,7 @@ const clean: Array<() => void> = [];
 afterEach(() => {
   while (clean.length) clean.pop()?.();
 });
-function fixture() {
+function fixture(once = false, graphRevision?: number) {
   const directory = mkdtempSync(join(tmpdir(), "automation-team-")),
     path = join(directory, "plugin.sqlite");
   let db = new Database(path);
@@ -46,11 +46,13 @@ function fixture() {
     projectId: "project-a",
     name: "Team scheduled work",
     enabled: true,
-    trigger: {
-      triggerType: "schedule",
-      cron: "* * * * *",
-      timezone: "America/New_York",
-    },
+    trigger: once
+      ? { triggerType: "once", runAt: 1000 }
+      : {
+          triggerType: "schedule",
+          cron: "* * * * *",
+          timezone: "America/New_York",
+        },
     runMode: "agent",
     execution,
     origin: "human",
@@ -60,7 +62,7 @@ function fixture() {
   const claim = claimAutomationScheduledRun(db, {
     automationId: automation.id,
     expectedNextRunAt: 1000,
-    newNextRunAt: 61000,
+    newNextRunAt: once ? null : 61000,
     now: 1000,
   });
   if (!claim.advanced) throw new Error("Missing occurrence");
@@ -74,7 +76,7 @@ function fixture() {
     log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
     sdk: {
       experimental_agentTeams: {
-        async list() {
+        async list(options) {
           if (disableDuringRead)
             setAutomationEnabled(db, {
               projectId: automation.projectId,
@@ -84,8 +86,36 @@ function fixture() {
               lastError: null,
             });
           return {
-            teams: teamPresent ? [{ id: "team-a", revision: 1 }] : [],
-            binding: { teamId: teamPresent ? "team-a" : "other" },
+            ...(graphRevision && options.controllerRoute
+              ? {
+                  controllerRoute: {
+                    teamId: "team-a",
+                    revision: graphRevision,
+                  },
+                }
+              : {}),
+            teams: teamPresent
+              ? [
+                  {
+                    id: "team-a",
+                    revision: 1,
+                    projectId: "project-a",
+                    edges: [],
+                    ...(graphRevision
+                      ? {
+                          execution: {
+                            mode: "graph-v1",
+                            graph: { version: 2 },
+                          },
+                        }
+                      : {}),
+                  },
+                ]
+              : [],
+            binding: {
+              projectId: "project-a",
+              teamId: teamPresent ? "team-a" : "other",
+            },
           };
         },
       },
@@ -125,7 +155,7 @@ function fixture() {
     get db() {
       return db;
     },
-    automation,
+    automation: claim.automation,
     execution,
     run: claim.run,
     bb,
@@ -140,53 +170,83 @@ function fixture() {
     },
   };
 }
-it("one scheduled occurrence reuses the same team revision and message IDs after accepted response loss and SQLite reopen", async () => {
-  const f = fixture(),
-    failure = vi.fn();
+it("dispatches a claimed one-shot team occurrence once despite its automatic disarm", async () => {
+  const f = fixture(true);
+  f.setLost(false);
+  const failure = vi.fn();
+  expect(getAutomation(f.db, f.automation.id)?.enabled).toBe(false);
   await executeAgentRun(f.bb, f.db, {
     automation: f.automation,
     run: f.run,
     execution: f.execution,
     onFailure: failure,
   });
-  expect(f.accepted.size).toBe(1);
   expect(failure).not.toHaveBeenCalled();
-  expect(getAutomationTeamDispatch(f.db, f.run.id)).not.toBeNull();
-  expect(
-    listAutomationRuns(f.db, { automationId: f.automation.id, limit: 10 })[0]
-      .threadId,
-  ).toBeNull();
+  expect(f.requests).toHaveLength(1);
   f.reopen();
-  f.setLost(false);
-  f.setTeam(false);
-  await reconcileRunningAutomationRuns(f.bb, f.db, new Set([f.run.id]));
-  expect(f.accepted.size).toBe(1);
-  expect(f.requests).toHaveLength(2);
-  expect(f.requests[0]).toEqual(f.requests[1]);
-  expect(f.requests[0].expectedProjectTeam).toEqual({
-    teamId: "team-a",
-    revision: 1,
-  });
-  expect(
-    listAutomationRuns(f.db, { automationId: f.automation.id, limit: 10 })[0]
-      .threadId,
-  ).toBe("thread-once");
+  expect(getAutomation(f.db, f.automation.id)?.nextRunAt).toBeNull();
   expect(
     claimAutomationScheduledRun(f.db, {
       automationId: f.automation.id,
       expectedNextRunAt: 1000,
-      newNextRunAt: 61000,
+      newNextRunAt: null,
       now: 2000,
     }).advanced,
   ).toBe(false);
 });
-it.each(["removed", "disabled"] as const)(
+it.each([undefined, 1])(
+  "one scheduled occurrence reuses the same team revision and message IDs after accepted response loss and SQLite reopen (%s)",
+  async (graphRevision) => {
+    const f = fixture(false, graphRevision),
+      failure = vi.fn();
+    await executeAgentRun(f.bb, f.db, {
+      automation: f.automation,
+      run: f.run,
+      execution: f.execution,
+      onFailure: failure,
+    });
+    expect(f.accepted.size).toBe(1);
+    expect(failure).not.toHaveBeenCalled();
+    expect(getAutomationTeamDispatch(f.db, f.run.id)).not.toBeNull();
+    expect(
+      listAutomationRuns(f.db, { automationId: f.automation.id, limit: 10 })[0]
+        .threadId,
+    ).toBeNull();
+    f.reopen();
+    f.setLost(false);
+    f.setTeam(false);
+    await reconcileRunningAutomationRuns(f.bb, f.db, new Set([f.run.id]));
+    expect(f.accepted.size).toBe(1);
+    expect(f.requests).toHaveLength(2);
+    expect(f.requests[0]).toEqual(f.requests[1]);
+    expect(f.requests[0].expectedProjectTeam).toEqual({
+      teamId: "team-a",
+      revision: 1,
+    });
+    expect(
+      listAutomationRuns(f.db, { automationId: f.automation.id, limit: 10 })[0]
+        .threadId,
+    ).toBe("thread-once");
+    expect(
+      claimAutomationScheduledRun(f.db, {
+        automationId: f.automation.id,
+        expectedNextRunAt: 1000,
+        newNextRunAt: 61000,
+        now: 2000,
+      }).advanced,
+    ).toBe(false);
+  },
+);
+it.each(["removed", "disabled", "disabled once", "stale controller"] as const)(
   "a %s assigned team configuration never falls back to normal agent spawn",
   async (kind) => {
-    const f = fixture();
+    const f = fixture(
+      kind === "disabled once",
+      kind === "stale controller" ? 2 : undefined,
+    );
     f.setLost(false);
     if (kind === "removed") f.setTeam(false);
-    else f.disableDuringRead();
+    else if (kind !== "stale controller") f.disableDuringRead();
     const failure = vi.fn();
     await executeAgentRun(f.bb, f.db, {
       automation: f.automation,

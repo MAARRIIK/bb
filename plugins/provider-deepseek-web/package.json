@@ -3,14 +3,14 @@
   "version": "0.1.1",
   "private": true,
   "type": "module",
-  "description": "Experimental DeepSeek website agent with manual browser sign-in.",
+  "description": "DeepSeek, Claude, Kimi and Qwen website chats with manual sign-in.",
   "engines": {
     "bb": ">=0.50",
     "bbPluginSdk": ">=0.6.180"
   },
   "bb": {
-    "name": "DeepSeek Web (experimental)",
-    "description": "Experimental DeepSeek website agent with manual browser sign-in.",
+    "name": "Web chat (experimental)",
+    "description": "DeepSeek, Claude, Kimi and Qwen website chats with manual sign-in.",
     "branding": {
       "icon": "Globe"
     },
@@ -25,6 +25,21 @@
         "kind": "agent",
         "id": "deepseek-web",
         "displayName": "DeepSeek Web"
+      },
+      {
+        "kind": "agent",
+        "id": "claude-web",
+        "displayName": "Claude Web"
+      },
+      {
+        "kind": "agent",
+        "id": "kimi-web",
+        "displayName": "Kimi Web"
+      },
+      {
+        "kind": "agent",
+        "id": "qwen-web",
+        "displayName": "Qwen Web"
       }
     ]
   },

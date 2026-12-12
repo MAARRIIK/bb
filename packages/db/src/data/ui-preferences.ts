@@ -12,6 +12,15 @@ export type ReplaceUiPreferenceResult =
   | { outcome: "updated"; revision: number }
   | { outcome: "conflict"; revision: number };
 
+export function readStoredModelMenu(db: DbConnection) {
+  const key = "experimental_modelMenu";
+  return (
+    db.select({ valueJson: uiPreferences.valueJson })
+      .from(uiPreferences)
+      .where(eq(uiPreferences.key, key))
+      .get()?.valueJson ?? getStoredUiPreferenceDefault(db, key)
+  );
+}
 export function listStoredUiPreferences(
   db: DbConnection,
 ): StoredUiPreference[] {

@@ -197,7 +197,7 @@ function getRail(): HTMLElement {
 }
 
 describe("AppLayoutSidebar", () => {
-  it("keeps workspace navigation on settings routes and retains native resource sidebars", () => {
+  it("shows the BB settings sidebar in the expanded workspace and retains native resource sidebars", () => {
     setPluginSlotRegistrations(
       "tailgrids-ide",
       makePluginRegistrationSet({
@@ -226,8 +226,8 @@ describe("AppLayoutSidebar", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Change route without closing" }),
     );
-    expect(getAppSidebarBody().hidden).toBe(false);
-    expect(screen.queryByTestId("settings-sidebar-body")).toBeNull();
+    expect(getAppSidebarBody().hidden).toBe(true);
+    expect(screen.getByTestId("settings-sidebar-body")).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "Navigate to plugins" }),
     );

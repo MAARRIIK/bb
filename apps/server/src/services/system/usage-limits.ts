@@ -44,6 +44,19 @@ function providerUsageCache(deps: AppDeps) {
   return cache;
 }
 
+export function cachedCodexUsage(
+  deps: Pick<AppDeps, "db" | "providerRegistry" | "pluginHostArtifacts">,
+  hostId: string,
+) {
+  const cache = usageCaches.get(deps.db);
+  if (!cache) return null;
+  const bridge = resolveBridgeLaunchForProviderId(deps, "codex");
+  if (!bridge) return null;
+  const result = cache.peek(
+    `${hostId} codex ${deps.providerRegistry.getRegistrationRevision()} ${JSON.stringify(bridge)}`,
+  );
+  return result?.supported ? result.usage : null;
+}
 export async function getProviderUsageLimits(
   deps: AppDeps,
   query: SystemUsageLimitsQuery,

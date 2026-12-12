@@ -409,7 +409,7 @@ describe("Automation detail recipe", () => {
     expect(
       (screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement)
         .disabled,
-    ).toBe(true);
+    ).toBe(false);
     fireEvent.click(reopenedSavePrompt);
     expect(updateAgent).toHaveBeenCalledWith({
       prompt: "Summarize the last two days.",
@@ -425,6 +425,44 @@ describe("Automation detail recipe", () => {
     expect(
       screen.queryByRole("textbox", { name: "Automation prompt" }),
     ).toBeNull();
+  });
+
+  it("keeps a failed draft, blocks stale saves and discards it only on cancel", async () => {
+    const update = vi.fn(async () => {
+      throw new Error("Offline");
+    });
+    const detail = (prompt: string, editing = true) => (
+      <AutomationDetailView
+        automation={{
+          ...REUSE_ENVIRONMENT_AUTOMATION,
+          execution: { ...REUSE_ENVIRONMENT_EXECUTION, prompt },
+        }}
+        projectLabel="Test project"
+        runsState={NO_RUNS}
+        actionPending={false}
+        editing={editing}
+        onUpdateAgent={update}
+        onToggle={() => {}}
+        onEdit={() => {}}
+        onRunNow={() => {}}
+        onDelete={() => {}}
+        onOpenThread={() => {}}
+      />
+    );
+    const view = render(detail("Original"));
+    fireEvent.change(screen.getByLabelText("Automation prompt"), {
+      target: { value: "Draft" },
+    });
+    fireEvent.click(screen.getByText("Save Prompt"));
+    expect(await screen.findByText("Offline")).toBeTruthy();
+    view.rerender(detail("Changed elsewhere"));
+    expect(screen.getByDisplayValue("Draft")).toBeTruthy();
+    expect(screen.getByText("Save Prompt").matches(":disabled")).toBe(true);
+    expect(update).toHaveBeenCalledOnce();
+    view.rerender(detail("Changed elsewhere", false));
+    view.rerender(detail("Changed elsewhere"));
+    expect(screen.getByDisplayValue("Changed elsewhere")).toBeTruthy();
+    expect(screen.queryByText("Offline")).toBeNull();
   });
 
   it("uses the standard editor to complete an automation with a missing prompt", () => {

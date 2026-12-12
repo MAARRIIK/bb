@@ -195,3 +195,39 @@
   line-height: 1.15;
   letter-spacing: -0.8px;
 }
+
+.tg-workspace .tg-tools-items {
+  isolation: isolate;
+}
+.tg-workspace .tg-nav-item {
+  position: relative;
+  line-height: normal;
+}
+.tg-workspace .tg-nav-item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  z-index: -1;
+  background: var(--sidebar-accent);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.dark .tg-workspace .tg-nav-item[aria-current="page"]::before {
+  background: #333;
+  border-color: #747474;
+}
+.dark .tg-workspace .tg-nav-item:not(:disabled) {
+  color: #c7c6c8;
+}
+.dark .tg-workspace .tg-nav-item:not(:disabled):not([aria-current]):hover {
+  color: #f1f0f1;
+  background: #303030;
+}
+.dark .tg-workspace .tg-nav-item:not(:disabled)[aria-current="page"] {
+  color: #f1f1f2;
+}
+.tg-workspace .tg-tools-items .tg-nav-item[aria-current="page"] {
+  border-color: transparent;
+  background: transparent;
+}

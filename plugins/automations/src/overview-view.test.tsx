@@ -8,7 +8,11 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { installTestPluginRuntime } from "@get-bb/plugin-sdk/testing/app";
+import {
+  installTestPluginRuntime,
+  loadPluginApp,
+  renderSlot,
+} from "@get-bb/plugin-sdk/testing/app";
 import { AutomationOverviewView } from "../overview-view.js";
 import { WorkspaceAutomationOverview } from "../workspace-overview.js";
 import type {
@@ -95,6 +99,68 @@ it("keeps workspace run, edit and pause actions on the same project/automation i
     editing: true,
   });
   expect(onEnabledChange).toHaveBeenCalledExactlyOnceWith(false, route);
+});
+
+it("sends the displayed revision on save and preserves a draft across a failed refresh", async () => {
+  const app = await loadPluginApp(() => import("../app"));
+  const { automation } = INSTALLED_AUTOMATIONS[0]!;
+  if ("problem" in automation || automation.execution.mode !== "agent")
+    throw new Error("Missing agent fixture");
+  const edited = {
+    ...automation,
+    updatedAt: automation.updatedAt + 1,
+    execution: { ...automation.execution, prompt: "Updated" },
+  };
+  const get = vi
+    .fn(async (): Promise<AutomationResponse> => edited)
+    .mockResolvedValueOnce(automation)
+    .mockRejectedValueOnce(new Error("Offline refresh"));
+  const update = vi
+    .fn(async () => edited)
+    .mockRejectedValueOnce(new Error("Offline save"));
+  const slot = renderSlot(
+    app.navPanels[0]!,
+    { subPath: "proj_1/auto_1/edit" },
+    {
+      rpc: {
+        automations_get: get,
+        automations_overview: () => ({ automations: INSTALLED_AUTOMATIONS }),
+        automations_runs: () => ({ runs: [], nextCursor: null }),
+        automations_update: update,
+      },
+      sdk: {
+        experimental_agentTeams: {
+          list: async () => ({ teams: [], binding: null }),
+        },
+      },
+    },
+  );
+  fireEvent.change(await screen.findByLabelText("Automation prompt"), {
+    target: { value: "Updated" },
+  });
+  fireEvent.click(screen.getByText("Save Prompt"));
+  await screen.findByText("Offline save");
+  await screen.findByText(/Offline refresh/);
+  expect(screen.getByDisplayValue("Updated")).toBeTruthy();
+  fireEvent.click(screen.getByText("Save Prompt"));
+  expect(await screen.findByLabelText("Saved prompt")).toBeTruthy();
+  expect(
+    slot.inspection.rpcCalls
+      .filter(({ method }) => method === "automations_update")
+      .map(({ input }) => input),
+  ).toEqual(
+    Array(2).fill(
+      expect.objectContaining({
+        projectId: automation.projectId,
+        automationId: automation.id,
+        expectedUpdatedAt: automation.updatedAt,
+        agent: expect.objectContaining({ prompt: "Updated" }),
+      }),
+    ),
+  );
+  expect(
+    slot.inspection.rpcCalls.some(({ method }) => method === "automations_run"),
+  ).toBe(false);
 });
 
 describe("AutomationOverviewView", () => {

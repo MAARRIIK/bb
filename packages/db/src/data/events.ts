@@ -5375,6 +5375,13 @@ function listStoredTurnRequestEventRowsByType(
   `);
 }
 
+export function getLatestSessionTurnStart(db: DbQueryConnection,threadId:string): StoredTurnRequestEventRow|null {
+  return listStoredTurnRequestEventRowsByType(db,{
+    filter:sql`${currentProviderSessionPredicate(sql`candidate`)} AND json_extract(candidate.data, '$.target.kind') IN ('thread-start','new-turn')`,
+    limit:1,order:"newest",threadId
+  })[0]??null;
+}
+
 export function getLastStoredTurnRequestEvent(
   db: DbQueryConnection,
   threadId: string,

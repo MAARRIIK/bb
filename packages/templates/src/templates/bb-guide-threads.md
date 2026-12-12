@@ -38,6 +38,13 @@ Spawning:
     --account-binding <id>         Explicit captured account ref; root threads otherwise use the machine/provider account default
     --current-account             Explicitly bypass the account registry default; conflicts with --account-binding
     --model <model>                Model override
+    --auto-strategy <strategy>     Codex only. Choose economy, balanced or quality for this request.
+                                   Also available on bb thread tell. Omit manual model, reasoning and
+                                   speed options. Auto uses Standard and keeps the selected account.
+                                   A same-project CLI child of an active Codex Auto turn can inherit
+                                   its strategy when no model, reasoning, speed, session or account
+                                   override is supplied. The child task determines its own model.
+                                   An explicit model takes precedence over implicit inheritance.
     --reasoning-level <level>      Reasoning level id the model lists: low, medium, high, xhigh, max, or a provider-specific id
     --environment <id-or-path>     Attach to an existing environment (ID or workspace path)
     --new-environment <kind>       Create a fresh personal workspace or managed worktree

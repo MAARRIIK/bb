@@ -390,6 +390,15 @@ it("refreshes only the clicked settings quota account and retains sibling state"
       maxAgeMs: 0,
       providerIds: ["codex"],
       resourceRefs: [{ pluginId: "pool/plugin", resourceId: "raw:A" }],
+      expectedTargets: [
+        {
+          machineId: "source:pool",
+          pluginId: "pool/plugin",
+          resourceId: "raw:A",
+          providerId: "codex",
+          accountKey: "issuer:A",
+        },
+      ],
     },
   ]);
   expect(

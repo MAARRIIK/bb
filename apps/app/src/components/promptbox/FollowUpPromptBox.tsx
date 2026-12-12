@@ -837,7 +837,7 @@ function FollowUpPromptBoxWithComposer({
               <span data-workspace-permission-control="">
                 {permissionControl}
               </span>
-              <WorkspaceModelControl accountControl={null}>
+              <WorkspaceModelControl accountControl={null} existingThread>
                 {executionControls}
                 {sessionOptionsControl}
               </WorkspaceModelControl>

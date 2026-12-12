@@ -1,3 +1,4 @@
+import type { UsageRequest } from "./server.js";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   createFakePluginHost,
@@ -244,6 +245,8 @@ type ExactRef = { pluginId: string; resourceId: string };
 async function targetFixture(
   options: {
     v2?: boolean;
+    legacyAccountKey?: string;
+    unattributed?: boolean;
     refreshSupported?: boolean;
     refreshFails?: boolean;
   } = {},
@@ -255,7 +258,7 @@ async function targetFixture(
         {
           ...observation().resource,
           id: "account-A",
-          accountKey: "openai:chatgpt:issuer-A",
+          accountKey: options.unattributed ? null : "openai:chatgpt:issuer-A",
         },
         {
           ...observation().resource,
@@ -346,6 +349,7 @@ async function targetFixture(
           throw new Error("raw-sensitive-source-error");
         return {
           accountKey:
+            options.legacyAccountKey ??
             listed.find((resource) => resource.id === input.resourceId)
               ?.accountKey ?? null,
           observedAt: 3000,
@@ -424,6 +428,7 @@ async function targetFixture(
       machineIds?: string[] | null;
       providerIds?: string[];
       resourceRefs?: ExactRef[];
+      expectedTargets?: UsageRequest["expectedTargets"];
       maxAgeMs?: number;
     } = {},
   ) => {
@@ -1027,4 +1032,66 @@ it("lists without collecting and rejects a changed pinned account before quota r
  const target={machineId:"source:pool",pluginId:"pool",resourceId:"account-A",providerId:"codex",accountKey:"openai:chatgpt:wrong-account"};
  await expect(f.readRequest({force:true,resourceRefs:[{pluginId:"pool",resourceId:"account-A"}],expectedTargets:[target]})).rejects.toThrow("changed before refresh");
  expect(f.calls.every(c=>c.method===usageListMethod)).toBe(true);
+});
+
+it("rejects a partial pinned selection before reading either account", async () => {
+  const f = await targetFixture();
+  const target = {
+    machineId: "source:pool",
+    pluginId: "pool",
+    resourceId: "account-A",
+    providerId: "codex",
+    accountKey: "openai:chatgpt:issuer-A",
+  };
+  await expect(
+    f.read({
+      resourceRefs: [
+        { pluginId: "pool", resourceId: "account-A" },
+        { pluginId: "pool", resourceId: "account-B" },
+      ],
+      expectedTargets: [target],
+    }),
+  ).rejects.toThrow("changed before refresh");
+  expect(f.effects).toEqual([]);
+});
+
+it("never displays a legacy measurement for a different listed account", async () => {
+  const f = await targetFixture({ v2: false, legacyAccountKey: "issuer:other" });
+  const result = await f.read({
+    resourceRefs: [{ pluginId: "pool", resourceId: "account-A" }],
+  });
+  expect(selectedProvider(result)).toMatchObject({
+    resourceIdentity: { accountKey: "openai:chatgpt:issuer-A" },
+    usage: { status: "error" },
+  });
+  expect(JSON.stringify(result)).not.toContain("issuer:other");
+});
+
+it("keeps unattributed observations readable without offering account refresh", async () => {
+  const f = await targetFixture({ unattributed: true });
+  const result = await f.read({
+    force: true,
+    resourceRefs: [{ pluginId: "pool", resourceId: "account-A" }],
+  });
+  expect(f.effects.map((effect) => effect.method)).toEqual([
+    usageObservationMethod,
+  ]);
+  expect(selectedProvider(result)).toMatchObject({
+    refreshSupported: false,
+    quotaObservation: { resource: { accountKey: null } },
+  });
+});
+
+it("reads cached v2 observations without legacy collection even with an explicit target and force", async () => {
+  const f = await fixture();
+  const result = await f.readRequest({
+    cachedObservations: true,
+    providerIds: [],
+    force: true,
+    resourceRefs: [{ pluginId: "pool", resourceId: "account-A" }],
+  });
+  expect(result).toMatchObject({
+    machines: [{ providers: [{ quotaObservation: observation() }] }],
+  });
+  expect(f.calls.some((call) => call.method === usageFetchMethod)).toBe(false);
 });

@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import {
+  act,
+  renderHook,
   cleanup,
   fireEvent,
   render,
@@ -13,6 +15,12 @@ import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 import { ModelReasoningPicker } from "./ModelReasoningPicker";
 import { ModelReasoningMenu } from "./ModelReasoningMenuSplit";
 import { WorkspaceModelControl } from "./WorkspaceModelControl";
+import {
+  codexAutoUiEnabled,
+  useCodexAuto,
+  saveChatAuto,
+} from "./codex-auto-control";
+import { AutoDecisionDetails } from "./AutoDecisionDetails";
 import { OptionPicker } from "./OptionPicker";
 
 vi.mock("@/lib/sdk", () => ({
@@ -32,34 +40,84 @@ vi.mock("@/lib/interface-language", async (original) => ({
 afterEach(cleanup);
 await ModelReasoningMenu.preload();
 
-function show(locked = false, compact = false) {
+function show(
+  locked = false,
+  compact = false,
+  profile = "",
+  existingThread = false,
+  autoControl?: import("./codex-auto-control").CodexAutoControl,
+) {
   const changeModel = vi.fn(),
     changeProvider = vi.fn(),
     changeReasoning = vi.fn(),
+    changeAgentOption = vi.fn(),
     changeAccount = vi.fn();
   const { wrapper } = createQueryClientTestHarness();
   render(
     <MemoryRouter>
       <CompactViewportOverrideProvider isCompactViewport={compact}>
         <WorkspaceModelControl
+          existingThread={existingThread}
           accountControl={
-            <OptionPicker
-              label="Account"
-              value="binding:work"
-              options={[
-                { value: "binding:work", label: "Рабочий аккаунт" },
-                { value: "binding:backup", label: "Резервный аккаунт" },
-              ]}
-              onChange={changeAccount}
-            />
+            profile === "claude-code" || existingThread ? null : (
+              <OptionPicker
+                label="Account"
+                value="binding:work"
+                options={[
+                  { value: "binding:work", label: "Рабочий аккаунт" },
+                  { value: "binding:backup", label: "Резервный аккаунт" },
+                ]}
+                onChange={changeAccount}
+              />
+            )
           }
         >
           <ModelReasoningPicker
+            autoControl={autoControl}
             providerOptions={[
               { value: "codex", label: "Codex", brandPrefix: "GPT-" },
+              { value: "claude-code", label: "Claude Code" },
+              ...(profile
+                ? [
+                    {
+                      value: "acp-antigravity-acp",
+                      label: "Google Antigravity",
+                    },
+                    {
+                      value: "acp-agy-isolated-personal",
+                      label: "Antigravity · personal",
+                    },
+                    {
+                      value: "acp-agy-isolated-work",
+                      label: "Antigravity · work",
+                    },
+                  ]
+                : []),
               { value: "deepseek-web", label: "DeepSeek Web (experimental)" },
             ]}
-            selectedProviderId="codex"
+            agentSections={
+              profile === "claude-code"
+                ? [
+                    {
+                      id: "claudeLocalProfile",
+                      label: "Claude Code · CLI",
+                      category: null,
+                      description: null,
+                      appliesOnNextTurn: false,
+                      selectedLabel: "work",
+                      items: ["default", "work", "second"].map((value) => ({
+                        value,
+                        label: value,
+                        key: value,
+                        description: null,
+                        selected: value === "work",
+                      })),
+                    },
+                  ]
+                : []
+            }
+            onAgentOptionChange={changeAgentOption}
+            selectedProviderId={profile || "codex"}
             onSelectedProviderChange={locked ? undefined : changeProvider}
             hasMultipleProviders
             modelValue="gpt-6.1-sol"
@@ -85,21 +143,103 @@ function show(locked = false, compact = false) {
     </MemoryRouter>,
     { wrapper },
   );
-  return { changeModel, changeProvider, changeReasoning, changeAccount };
+  return {
+    changeModel,
+    changeProvider,
+    changeReasoning,
+    changeAccount,
+    changeAgentOption,
+  };
 }
 const open = () =>
   fireEvent.click(
     screen.getByRole("button", { name: "Provider, model and reasoning" }),
   );
 
+it("pauses saved Auto choices without deleting them", () => {
+  saveChatAuto("paused", "quality");
+  const view = renderHook(() =>
+    useCodexAuto("project", "paused", codexAutoUiEnabled),
+  );
+  expect(view.result.current).toBeUndefined();
+  view.unmount();
+  expect(localStorage.getItem("bb.auto.v1.chat.paused")).toBe("quality");
+  saveChatAuto("paused", undefined);
+});
+
+it("keeps project defaults separate from chat and manual choices", () => {
+  const draft = renderHook(() => useCodexAuto("project-test", undefined, true));
+  act(() => draft.result.current!.setProject("balanced"));
+  expect(draft.result.current?.strategy).toBe("balanced");
+  act(() => draft.result.current!.choose());
+  expect(draft.result.current?.strategy).toBeUndefined();
+  act(() => draft.result.current!.resetDraft());
+  expect(draft.result.current?.strategy).toBe("balanced");
+  const useChat = () => useCodexAuto("project-test", "chat-test", true);
+  const active = renderHook(useChat);
+  expect(active.result.current?.strategy).toBeUndefined();
+  act(() => active.result.current!.choose("quality"));
+  active.unmount();
+  const reopened = renderHook(useChat);
+  expect(reopened.result.current?.strategy).toBe("quality");
+  act(() => {
+    saveChatAuto("chat-test", undefined);
+    draft.result.current!.setProject();
+  });
+  expect(reopened.result.current?.strategy).toBeUndefined();
+});
+it("explains the dispatched model and fallback", () => {
+  render(
+    <AutoDecisionDetails
+      threadId="test"
+      decision={{
+        strategy: "balanced",
+        taskClass: "feature",
+        policyVersion: 1,
+        model: "gpt-6.1-sol",
+        reasoningLevel: "medium",
+        fallback: true,
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByText(/Auto → 6.1 Sol/));
+  expect(screen.getByText(/Основная модель или глубина/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "На один запрос" })).toBeTruthy();
+});
+it("selects Auto and offers three strategies without changing the account", async () => {
+  const choose = vi.fn();
+  const { changeModel, changeAccount } = show(false, false, "", false, {
+    choose,
+    resetDraft: vi.fn(),
+    project: undefined,
+    strategy: undefined,
+    setProject: vi.fn(),
+  });
+  open();
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Auto Основной агент/ }),
+  );
+  expect(choose).toHaveBeenCalledWith("balanced");
+  fireEvent.click(screen.getByRole("button", { name: "Настройки Auto" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: /Максимальное качество/ }),
+  );
+  expect(choose).toHaveBeenCalledWith("quality");
+  expect(changeModel).not.toHaveBeenCalled();
+  expect(changeAccount).not.toHaveBeenCalled();
+});
 it("returns focus to the workspace model trigger after dismissing the compact drawer", async () => {
   show(false, true);
-  const trigger = screen.getByRole("button", { name: "Provider, model and reasoning" });
+  const trigger = screen.getByRole("button", {
+    name: "Provider, model and reasoning",
+  });
   fireEvent.click(trigger);
   const search = await screen.findByRole("combobox", { name: "Найти модель" });
   search.focus();
   fireEvent.keyDown(search, { key: "Escape" });
-  await waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("false"));
+  await waitFor(() =>
+    expect(trigger.getAttribute("aria-expanded")).toBe("false"),
+  );
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
@@ -191,4 +331,94 @@ it("keeps the native account menu usable inside the model picker", async () => {
   fireEvent.click(option);
   expect(changeAccount).toHaveBeenLastCalledWith("binding:backup");
   expect(screen.getAllByRole("button", { name: "Account" })).toHaveLength(1);
+});
+
+it("keeps a single Antigravity tab and routes the chosen profile to its own provider", async () => {
+  const { changeProvider, changeAccount } = show(
+    false,
+    false,
+    "acp-agy-isolated-personal",
+  );
+  open();
+  const tab = await screen.findByRole("button", { name: "Antigravity" });
+  expect(tab.getAttribute("aria-pressed")).toBe("true");
+  expect(
+    screen.queryByRole("button", { name: "Antigravity · work" }),
+  ).toBeNull();
+  const account = screen.getByRole("button", { name: "Аккаунт" });
+  expect(account.textContent).toContain("personal");
+  fireEvent.pointerDown(account, {
+    button: 0,
+    pointerType: "mouse",
+    ctrlKey: false,
+  });
+  fireEvent.click(await screen.findByText("work"));
+  expect(changeProvider).toHaveBeenCalledWith("acp-agy-isolated-work");
+  expect(changeAccount).not.toHaveBeenCalled();
+});
+it("does not bypass provider locks through the profile selector", async () => {
+  show(true, false, "acp-agy-isolated-work");
+  open();
+  expect(
+    (
+      (await screen.findByRole("button", {
+        name: "Аккаунт",
+      })) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+});
+
+it("returns to the native Google account without switching another provider", async () => {
+  const { changeProvider } = show(false, false, "acp-agy-isolated-work");
+  open();
+  const trigger = await screen.findByRole("button", { name: "Аккаунт" });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  const cli = await screen.findByRole("menuitem", { name: "Текущий CLI" });
+  fireEvent.click(cli);
+  expect(changeProvider).toHaveBeenCalledExactlyOnceWith("acp-antigravity-acp");
+});
+
+it("routes the Claude account through session options without changing provider", async () => {
+  const { changeProvider, changeAgentOption } = show(
+    false,
+    false,
+    "claude-code",
+  );
+  open();
+  const trigger = await screen.findByRole("button", { name: "Аккаунт" });
+  expect(trigger.textContent).toContain("work");
+  expect(screen.queryByText("Claude Code · CLI")).toBeNull();
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "second" }));
+  expect(changeAgentOption).toHaveBeenCalledExactlyOnceWith(
+    "claudeLocalProfile",
+    "second",
+  );
+  expect(changeProvider).not.toHaveBeenCalled();
+});
+it("locks the Claude profile during follow-up turns", async () => {
+  show(false, false, "claude-code", true);
+  open();
+  const trigger = await screen.findByRole("button", { name: "Аккаунт" });
+  expect(trigger.textContent).toContain("work");
+  expect((trigger as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("explains the existing chat account restriction and localizes an empty search", async () => {
+  const { changeModel, changeAccount } = show(false, false, "", true);
+  open();
+  const search = await screen.findByRole("combobox", { name: "Найти модель" });
+  expect(
+    (
+      await screen.findByRole("button", { name: "Смена в новом диалоге" })
+    ).hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.change(search, { target: { value: "zznotamodel" } });
+  expect(
+    await screen.findByText("Нет моделей. Проверьте фильтр и настройки."),
+  ).toBeTruthy();
+  expect(changeAccount).not.toHaveBeenCalled();
+  expect(changeModel).not.toHaveBeenCalled();
 });

@@ -420,7 +420,7 @@ function useSentMessageEditing({
           operationId: session.operationId,
           expectedRequestSequence: session.target.expectedRequestSequence,
           input: target.input,
-          ...(execution
+          ...(execution && "model" in execution
             ? {
                 model: execution.model,
                 permissionMode: execution.permissionMode,

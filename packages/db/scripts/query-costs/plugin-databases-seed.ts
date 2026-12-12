@@ -51,6 +51,7 @@ export interface AccountPoolSeed {
 export interface AutomationsSeed {
   projectId: string;
   automationId: string;
+  automationUpdatedAt: number;
   idleAutomation: { id: string; projectId: string; nextRunAt: number };
   runningRunId: string;
   runningRunThreadId: string;
@@ -168,6 +169,7 @@ export function seedAutomations(
   const runCount = scaled(AUTOMATION_RUNS, scale);
   const runsPerAutomation = Math.max(1, Math.floor(runCount / automationCount));
   const automationIds: string[] = [];
+  let automationUpdatedAt = 0;
   const insertRun = client.prepare(
     `INSERT INTO automation_runs (
        id, automation_id, run_mode, thread_id, status, trigger, skip_reason,
@@ -188,7 +190,7 @@ export function seedAutomations(
       const once = index % 5 === 4;
       const id = `auto_${index.toString().padStart(6, "0")}`;
       automationIds.push(id);
-      createAutomation(client, {
+      const created = createAutomation(client, {
         id,
         projectId: automationProjectId(index),
         name: `Nightly ${index}`,
@@ -220,6 +222,7 @@ export function seedAutomations(
         nextRunAt:
           now + (index % 3 === 0 ? -MINUTE_MS : (index + 1) * MINUTE_MS),
       });
+      if (index === 0) automationUpdatedAt = created.updatedAt;
       for (let run = 0; run < runsPerAutomation; run += 1) {
         const runIndex = index * runsPerAutomation + run;
         const newest = run === runsPerAutomation - 1;
@@ -318,6 +321,7 @@ export function seedAutomations(
   return {
     projectId: automationProjectId(0),
     automationId,
+    automationUpdatedAt,
     idleAutomation: {
       id: idleId,
       projectId: idle.projectId,

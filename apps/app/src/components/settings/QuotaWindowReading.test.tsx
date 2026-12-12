@@ -9,7 +9,7 @@ import {
 } from "./QuotaWindowReading";
 
 afterEach(cleanup);
-it("keeps per-model windows out of the account total and recognizes a duration-only week", () => {
+it("keeps per-model windows out of the account total and recognizes a duration-only week", async () => {
   const source = snapshot();
   const week = source.windows[0]!;
   const model = { ...week, model: "one", usedPercent: 7 };
@@ -25,6 +25,9 @@ it("keeps per-model windows out of the account total and recognizes a duration-o
   const view = render(show([model]));
   expect(screen.getByText("По моделям")).toBeTruthy();
   expect(screen.queryByText(/93%/)).toBeNull();
+  screen.getByText("По моделям").click();
+  expect(await screen.findByText("≈ 93%")).toBeTruthy();
+  expect(screen.getByText("one")).toBeTruthy();
   view.rerender(show([model, { ...week, kind: "unknown" }]));
   expect(screen.getByText("≈ 6%")).toBeTruthy();
   view.rerender(show([week, { ...week, id: "another" }]));
@@ -73,6 +76,19 @@ function snapshot(machineId = "host-a", providerId = "codex") {
 
 it("reads only one native source for the selected machine and provider", () => {
   const wanted = snapshot();
+  const profile = {
+    ...wanted,
+    target: { ...wanted.target, resourceId: "work" },
+  };
+  const cli = {
+    ...wanted,
+    target: {
+      ...wanted.target,
+      resourceId: JSON.stringify(["host-a", "codex"]),
+    },
+  };
+  expect(selectCurrentCliQuota([profile], "host-a", "codex")).toBeUndefined();
+  expect(selectCurrentCliQuota([profile, cli], "host-a", "codex")).toBe(cli);
   expect(
     selectCurrentCliQuota(
       [snapshot("other-host"), snapshot("host-a", "other-provider"), wanted],
@@ -114,4 +130,19 @@ it("withholds old or unavailable amounts instead of attaching them to a current 
   );
   expect(screen.queryByText("≈ 6%")).toBeNull();
   expect(screen.getByText("Данные устарели")).toBeTruthy();
+});
+
+it("never presents a failed refresh as a fresh current CLI quota", () => {
+  render(
+    <QuotaPeriodReading
+      snapshot={{ ...snapshot(), refreshError: "provider failure" }}
+      period="weekly"
+      now={Date.now()}
+      available
+      ru
+    />,
+  );
+  expect(screen.queryByText(/6%/)).toBeNull();
+  expect(screen.getByText("Ошибка обновления")).toBeTruthy();
+  expect(screen.queryByText(/provider failure/)).toBeNull();
 });
