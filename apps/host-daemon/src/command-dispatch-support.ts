@@ -125,6 +125,7 @@ export interface CommandDispatchOptions {
     contributedEnv: readonly HostDaemonContributedEnvEntry[];
   }) => Promise<ProviderHealthResult>;
   providerUsage: (args: {
+    profileBinding?: ProviderAccountBindingSnapshot;
     providerId: string;
     bridgeLaunch: AgentRuntimeBridgeLaunch;
     cwd?: string;

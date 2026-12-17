@@ -31,7 +31,12 @@ import {
 } from "../lib/entity-lookup.js";
 import { expectedFallbackErrorLogFields } from "../lib/error-log-fields.js";
 import { isSuspendedHostUnavailableError } from "../lib/lifecycle-api-errors.js";
-import { projectCheckoutPathOnHost } from "../projects/project-workspace.js";
+import { getStoredProviderModelCatalog } from "@bb/db";
+import { parseStoredModels } from "../providers/provider-model-catalog-store.js";
+import {
+  providerCatalogDirectory,
+  projectCheckoutPathOnHost,
+} from "../projects/project-workspace.js";
 import {
   createProviderListingBudget,
   type ProviderListingBudget,
@@ -557,7 +562,12 @@ async function resolveExecutionOptions(
       query.environmentId === undefined ? query.hostId : undefined;
     const placementCwd =
       placementHostId !== undefined && query.projectId !== undefined
-        ? projectCheckoutPathOnHost(deps, query.projectId, placementHostId)
+        ? providerCatalogDirectory(
+            deps,
+            query.projectId!,
+            placementHostId,
+            query.providerId,
+          )
         : undefined;
     if (query.environmentId === undefined && !placementCwd)
       throw new ApiError(
@@ -565,9 +575,12 @@ async function resolveExecutionOptions(
         "account_binding_placement_unavailable",
         "The selected account needs a known project workspace on this machine",
       );
-    const result =
+    const cacheMenu =
+      query.providerId === "codex" && query.preferCached !== "false";
+    let result =
       query.environmentId !== undefined
         ? await requestBoundProviderModels(deps, {
+            cacheMenu,
             environmentId: query.environmentId,
             providerId: query.providerId,
             bindingId: query.accountBindingId,
@@ -577,6 +590,7 @@ async function resolveExecutionOptions(
               : { selectedModel: query.selectedModel }),
           })
         : await requestBoundProviderModelsForPlacement(deps, {
+            cacheMenu,
             hostId: placementHostId!,
             projectId: query.projectId!,
             cwd: placementCwd!,
@@ -588,8 +602,12 @@ async function resolveExecutionOptions(
           });
     if (
       placementHostId !== undefined &&
-      projectCheckoutPathOnHost(deps, query.projectId!, placementHostId) !==
-        placementCwd
+      providerCatalogDirectory(
+        deps,
+        query.projectId!,
+        placementHostId,
+        query.providerId,
+      ) !== placementCwd
     )
       throw new ApiError(
         409,
@@ -600,8 +618,36 @@ async function resolveExecutionOptions(
       query.environmentId !== undefined
         ? requireEnvironment(deps.db, query.environmentId).hostId
         : placementHostId!;
+    const menu = onlyProviderId === null && query.providerId === "codex";
+    const providers = menu
+      ? includeRequestedRegisteredProvider(
+          deps,
+          await listSystemProviderInfosForHost(deps, hostId),
+          "codex",
+        )
+      : [provider];
+    if (menu) {
+      const stored = getStoredProviderModelCatalog(deps.db, {
+        hostId,
+        providerId: "codex",
+        scopeKey: "",
+      });
+      const primary = stored ? parseStoredModels(stored.modelsJson) : null;
+      if (primary?.length) {
+        const ids = new Map(primary.map((model, i) => [model.model, i]));
+        result = {
+          ...result,
+          models: result.models
+            .filter((m) => ids.has(m.model))
+            .sort((a, b) => ids.get(a.model)! - ids.get(b.model)!),
+          selectedOnlyModels: result.selectedOnlyModels.filter((m) =>
+            ids.has(m.model),
+          ),
+        };
+      }
+    }
     return {
-      providers: [provider],
+      providers,
       permissionCeiling: getHostPermissionCeiling(deps, hostId),
       models: result.models,
       selectedOnlyModels: result.selectedOnlyModels,

@@ -1,5 +1,5 @@
 import { threadExecutionKindValues } from "@bb/domain";
-import type { WebProfile } from "@bb/domain";
+import type { ProviderAccountBindingSnapshot, WebProfile } from "@bb/domain";
 import { agentTeamChatLaunches } from "./agent-team-chat-launch-schema.js";
 import { agentTeamTaskResults } from "./agent-team-schema.js";
 import {
@@ -1636,6 +1636,28 @@ export const threadPruningWork = sqliteTable(
   ],
 );
 
+export const codexPendingProfileNames = sqliteTable(
+  "codex_pending_profile_names",
+  {
+    host: text("host").notNull(),
+    profile: text("profile").notNull(),
+    name: text("name").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.host, t.profile] })],
+);
+export const codexQueueAccounts = sqliteTable("codex_queue_accounts", {
+  messageId: text("message_id")
+    .primaryKey()
+    .references(() => queuedThreadMessages.id, { onDelete: "cascade" }),
+  target: text("target", { mode: "json" })
+    .$type<{
+      hostId: string;
+      environmentId: string;
+      to: string | null;
+      revision: number | null;
+    }>()
+    .notNull(),
+});
 export const threadProviderTransitions = sqliteTable(
   "thread_provider_transitions",
   {
@@ -1661,7 +1683,15 @@ export const threadProviderTransitions = sqliteTable(
     targetProviderSessionId: text("target_provider_session_id").notNull(),
     targetProviderThreadId: text("target_provider_thread_id"),
     execution: text("execution", { mode: "json" })
-      .$type<ResolvedThreadExecutionOptions>()
+      .$type<
+        ResolvedThreadExecutionOptions & {
+          codexTransfer?: {
+            before: ProviderAccountBindingSnapshot | null;
+            after: ProviderAccountBindingSnapshot | null;
+            queueId?: string;
+          };
+        }
+      >()
       .notNull(),
     contextText: text("context_text").notNull(),
     contextThroughSequence: integer("context_through_sequence").notNull(),

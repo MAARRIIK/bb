@@ -51,14 +51,14 @@ log({kind:'launch',pid:process.pid,home:process.env.CODEX_HOME});
 const interval=setInterval(()=>{if(started&&cfg().exit)process.exit(7);if(started&&cfg().complete&&!done){done=true;fs.writeFileSync(path.join(process.env.CODEX_HOME,'auth.json'),'FAKE-NATIVE-AUTH');send({method:'account/login/completed',params:{loginId:'login',success:true}});}},10);
 rl.createInterface({input:process.stdin}).on('line',line=>{
  const {id,method}=JSON.parse(line);log({kind:'request',method});if(id===undefined)return;
- if(method==='initialize')return result(id,{userAgent:'codex/0.174.0'});
- if(method==='config/read')return result(id,{config:{cli_auth_credentials_store:'file',forced_login_method:'chatgpt',model_provider:'openai',chatgpt_base_url:'https://chatgpt.com/backend-api',model_providers:{openai:{base_url:'https://chatgpt.com/backend-api/codex',wire_api:'responses',requires_openai_auth:true}}}});
+ if(method==='initialize')return result(id,{userAgent:'bb-profile-sign-in/0.178.0 (Linux; x86_64) unknown (bb-profile-sign-in; 1)'});
+ if(method==='config/read')return result(id,{config:{cli_auth_credentials_store:'file',forced_login_method:'chatgpt',model_provider:'openai',chatgpt_base_url:'https://chatgpt.com/backend-api',openai_base_url:'https://chatgpt.com/backend-api/codex',model_providers:{}}});
  if(method==='configRequirements/read')return result(id,{requirements:null});
  if(method==='account/login/start'){
   started=true;
   if(cfg().noise){process.stderr.write(cfg().secret+'\n');process.stdout.write(cfg().secret+' fragment\n');send({id:900000,result:{userCode:cfg().code}});}
   if(cfg().error)return send({id,error:{message:cfg().secret,data:{verificationUrl:'https://secret.invalid/'+cfg().secret}}});
-  const reply=()=>result(id,{type:'chatgptDeviceCode',loginId:'login',verificationUrl:'https://auth.openai.com/codex/device',userCode:cfg().code});
+  const reply=()=>result(id,{type:'chatgpt',loginId:'login',authUrl:'https://auth.openai.com/oauth/authorize?client_id=app_EMoamEEZ73f0CkXaXp7hrann&response_type=code&code_challenge_method=S256&state=state_for_testing_123&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback'});
   if(cfg().holdStart){const timer=setInterval(()=>{if(!cfg().holdStart){clearInterval(timer);reply();}},10);}else reply();return;
  }
  if(method==='account/login/cancel')return result(id,{status:'canceled'});
@@ -318,7 +318,12 @@ it("runs the actual auth worker/provider bridge for three private profiles and r
       z
         .object({
           state: z.literal("waiting"),
-          prompt: z.object({ userCode: z.literal(CODE) }),
+          prompt: z.object({
+            kind: z.literal("browser"),
+            verificationUrl: z.literal(
+              "https://auth.openai.com/oauth/authorize?client_id=app_EMoamEEZ73f0CkXaXp7hrann&response_type=code&code_challenge_method=S256&state=state_for_testing_123&code_challenge=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback",
+            ),
+          }),
         })
         .parse(first.result).state,
     ).toBe("waiting");

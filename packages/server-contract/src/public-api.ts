@@ -52,6 +52,7 @@ import type { AgentTeamActivity, AgentTeamDefinition } from "@bb/domain";
 import {
   providerAccountBindingScopeSchema,
   providerAccountProfilesScopeSchema,
+  providerAccountProfileCreateSchema,
   type ProviderAccountProfilesScope,
   providerAccountBindingCaptureRequestSchema,
   providerAccountProfileRevokeRequestSchema,
@@ -569,11 +570,16 @@ export const publicApiRoutes = {
     inventory: defineRoute({
       path: "/quota/inventory",
       method: "post",
-      request: jsonRequest<{}, { cachedObservations?: boolean; live?: boolean }>(
-        z.strictObject({
-          cachedObservations: z.boolean().optional(),
-          live: z.boolean().optional(),
-        }).refine((input) => !(input.live && input.cachedObservations)),
+      request: jsonRequest<
+        {},
+        { cachedObservations?: boolean; live?: boolean }
+      >(
+        z
+          .strictObject({
+            cachedObservations: z.boolean().optional(),
+            live: z.boolean().optional(),
+          })
+          .refine((input) => !(input.live && input.cachedObservations)),
       ),
       response: jsonResponse<QuotaInventory>(),
     }),
@@ -2574,9 +2580,10 @@ export const publicApiRoutes = {
     providerAccountProfileCreate: defineRoute({
       path: "/system/providers/:id/account-profiles",
       method: "post",
-      request: jsonRequest<PathId, ProviderAccountProfilesScope>(
-        providerAccountProfilesScopeSchema,
-      ),
+      request: jsonRequest<
+        PathId,
+        ProviderAccountProfilesScope & { displayName?: string }
+      >(providerAccountProfileCreateSchema),
       response: jsonResponse<ProviderAccountProfileCreateResponse>(),
     }),
     providerAccountProfileLogout: defineRoute({

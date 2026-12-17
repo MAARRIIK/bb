@@ -1,3 +1,4 @@
+import { resolveCodexChoice } from "./codex-account.js";
 import { readFile, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import type { Command } from "commander";
@@ -13,6 +14,7 @@ import { requireTextInput } from "../../text-input.js";
 import { requireThreadIdOrSelf } from "../helpers.js";
 
 interface PreviewOptions {
+  codexAccount?: string;
   self?: boolean;
   json?: boolean;
   provider: string;
@@ -39,6 +41,10 @@ export function registerProviderSwitchCommands(
       "Build the exact context packet for review without sending a user request to the target model",
     )
     .requiredOption("--provider <id>", "Target agent provider")
+    .option(
+      "--codex-account <ref>",
+      "Registered Codex account reference or current",
+    )
     .requiredOption("--model <id>", "Target model from that provider's catalog")
     .option(
       "--permission-mode <mode>",
@@ -82,6 +88,18 @@ export function registerProviderSwitchCommands(
                 inlineLabel: "summary",
               });
         const request = providerSwitchPreviewRequestSchema.parse({
+          ...(opts.codexAccount === undefined
+            ? {}
+            : {
+                codexAccount: (
+                  await resolveCodexChoice(
+                    createCliBbSdk(getUrl()),
+                    threadId,
+                    opts.codexAccount,
+                    opts.provider,
+                  )
+                ).codexAccount,
+              }),
           providerId: opts.provider,
           model: opts.model,
           permissionMode: opts.permissionMode,

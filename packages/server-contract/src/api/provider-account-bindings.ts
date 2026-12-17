@@ -70,7 +70,12 @@ export const providerAccountBindingCaptureRequestSchema = z
         message: "Registered account capture requires an expected host",
       });
   });
+export const providerAccountProfileCreateSchema =
+  providerAccountProfilesScopeSchema.extend({
+    displayName: providerAccountDisplayNameSchema.optional(),
+  });
 export const providerAccountProfileInfoSchema = z.strictObject({
+  displayName: providerAccountDisplayNameSchema.optional(),
   profileId: providerAccountProfileIdSchema,
   state: z.enum(["registered", "unavailable", "revoking", "revoked"]),
 });
@@ -160,10 +165,16 @@ export const providerAccountRegistryPolicySchema = z
         ])
         .nullable(),
     }),
-    profileUsage: z.strictObject({
-      supported: z.literal(false),
-      scope: z.literal("machine_provider_only"),
-    }),
+    profileUsage: z.discriminatedUnion("supported", [
+      z.strictObject({
+        supported: z.literal(false),
+        scope: z.literal("machine_provider_only"),
+      }),
+      z.strictObject({
+        supported: z.literal(true),
+        scope: z.literal("verified_profile"),
+      }),
+    ]),
     logout: z.strictObject({ supported: z.boolean() }),
   })
   .superRefine((value, context) => {
@@ -175,7 +186,8 @@ export const providerAccountRegistryPolicySchema = z
           !value.host.compatible ||
           value.signIn.platformSupported !== true ||
           !value.signIn.providerSupported)) ||
-      (value.logout.supported && !value.signIn.publicStartEnabled)
+      ((value.logout.supported || value.profileUsage.supported) &&
+        !value.signIn.publicStartEnabled)
     )
       context.addIssue({
         code: "custom",

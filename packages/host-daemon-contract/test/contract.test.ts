@@ -859,6 +859,8 @@ const INTENTIONAL_OPTIONAL_HOST_DAEMON_FIELDS: Record<string, string> = {
     "provider.list_models may omit cwd when only user-level provider configuration applies.",
   "hostDaemonOnlineRpcCommandSchema.query":
     "host.list_files may omit a search string to list files without filtering.",
+  "hostDaemonOnlineRpcCommandSchema.profileBinding":
+    "Only verified Codex profile usage includes an account binding. Ambient requests retain their existing account scope.",
   "hostDaemonOnlineRpcCommandSchema.path":
     "host.browse_directory may omit path to list the host's home directory, which a remote caller cannot resolve.",
   "hostDaemonOnlineRpcCommandSchema.ref":
@@ -1214,13 +1216,14 @@ describe("host-daemon command schemas", () => {
   });
 
   it("uses the current host-daemon protocol version", () => {
-    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(296);
+    expect(HOST_DAEMON_PROTOCOL_VERSION).toBe(297);
     expect(contract.isCompatibleHostDaemonProtocolVersion(291)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(292)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(293)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(294)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(295)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(296)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(296)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(297)).toBe(true);
     expect(HOST_ARTIFACT_MAX_BYTES).toBe(256 * 1024 * 1024);
   });
 
@@ -1313,7 +1316,8 @@ describe("host-daemon command schemas", () => {
     expect(contract.isCompatibleHostDaemonProtocolVersion(293)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(294)).toBe(false);
     expect(contract.isCompatibleHostDaemonProtocolVersion(295)).toBe(false);
-    expect(contract.isCompatibleHostDaemonProtocolVersion(296)).toBe(true);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(296)).toBe(false);
+    expect(contract.isCompatibleHostDaemonProtocolVersion(297)).toBe(true);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(247)).toBe(false);
     expect(contract.hostDaemonSupportsDesktopBrokerProof(248)).toBe(true);
   });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  providerCurrentAccountIdentitySchema,
   providerAccountBindingSnapshotSchema,
   providerAccountProfileIdSchema,
   providerAccountProfileSelectorSchema,
@@ -187,6 +188,7 @@ export const providerUsageSchema = z.discriminatedUnion("status", [
       status: z.literal("ok"),
       accountEmail: z.string().email().nullable(),
       planLabel: z.string().min(1).nullable(),
+      observedAt: z.number().int().positive().nullish(),
       windows: z.array(providerUsageWindowSchema),
     })
     .passthrough(),
@@ -222,6 +224,7 @@ export const providerUsageResultSchema = z.discriminatedUnion("supported", [
   z
     .object({
       supported: z.literal(true),
+      accountIdentity: providerCurrentAccountIdentitySchema.optional(),
       usage: providerUsageSchema,
     })
     .passthrough(),

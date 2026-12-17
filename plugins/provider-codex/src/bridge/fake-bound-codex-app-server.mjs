@@ -27,21 +27,8 @@ const config = {
         forced_chatgpt_workspace_id: JSON.parse(
           overrides.get("forced_chatgpt_workspace_id"),
         ),
-        model_providers: {
-          openai: {
-            name: "OpenAI",
-            base_url: "https://chatgpt.com/backend-api/codex",
-            wire_api: "responses",
-            requires_openai_auth: true,
-            env_key: null,
-            model_catalog_url: null,
-            http_headers: null,
-            env_http_headers: {},
-            request_max_retries: null,
-            stream_max_retries: null,
-            supports_websockets: false,
-          },
-        },
+        openai_base_url: JSON.parse(overrides.get("openai_base_url")),
+        model_providers: {},
         ...(script.pinnedConfig ?? {}),
       }
     : {}),

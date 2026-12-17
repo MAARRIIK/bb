@@ -50,60 +50,22 @@ export class CodexProfileSignInError extends Error {
   }
 }
 const startResponse = z.object({
-  type: z.literal("chatgptDeviceCode"),
+  type: z.literal("chatgpt"),
   loginId: z.string().min(1).max(256),
-  verificationUrl: z.string().min(1).max(2048),
-  userCode: z.string().min(1).max(128),
+  authUrl: z.string().min(1).max(2048),
 });
 const completion = z.object({
   loginId: z.string().min(1).max(256),
   success: z.boolean(),
 });
-const benignProviderFields = new Set([
-  "name",
-  "wire_api",
-  "requires_openai_auth",
-  "request_max_retries",
-  "stream_max_retries",
-  "stream_idle_timeout_ms",
-  "websocket_connect_timeout_ms",
-  "supports_websockets",
-  "supports_standalone_web_search",
-  "capabilities",
-]);
-const absentProviderFields = new Set([
-  "model_catalog_url",
-  "env_key",
-  "env_key_instructions",
-  "experimental_bearer_token",
-  "auth",
-  "gateway_oauth",
-  "aws",
-  "project_id",
-  "location",
-  "credential_file",
-  "query_params",
-  "http_headers",
-  "env_http_headers",
-]);
-const providerConfig = z
-  .object({
-    base_url: z.literal(ENDPOINT),
-    wire_api: z.literal("responses"),
-    requires_openai_auth: z.literal(true),
-    env_key: z.null().optional(),
-    model_catalog_url: z.null().optional(),
-    http_headers: z.record(z.string(), z.unknown()).nullable().optional(),
-    env_http_headers: z.record(z.string(), z.unknown()).nullable().optional(),
-  })
-  .passthrough();
 const effectiveConfig = z.object({
   config: z.object({
     cli_auth_credentials_store: z.literal("file"),
     forced_login_method: z.literal("chatgpt"),
     model_provider: z.literal("openai"),
     chatgpt_base_url: z.literal(BASE),
-    model_providers: z.object({ openai: providerConfig }),
+    openai_base_url: z.literal(ENDPOINT),
+    model_providers: z.strictObject({}),
   }),
 });
 const requirements = z.object({
@@ -185,9 +147,7 @@ export function createCodexProfileSignInNativeFactory(trusted: {
     "-c",
     'chatgpt_base_url="' + BASE + '"',
     "-c",
-    'model_providers.openai={name="OpenAI",base_url="' +
-      ENDPOINT +
-      '",wire_api="responses",requires_openai_auth=true}',
+    'openai_base_url="' + ENDPOINT + '"',
   ];
   return Object.freeze({
     create(
@@ -227,7 +187,7 @@ export interface CodexProfileSignInView {
   state: State;
   quiescent: boolean;
   reason?: Reason;
-  prompt?: { kind: "device-code"; verificationUrl: string; userCode: string };
+  prompt?: { kind: "browser"; verificationUrl: string };
 }
 function deferred() {
   let resolve!: () => void;
@@ -480,7 +440,11 @@ export class CodexProfileSignInManager {
         },
         z.object({ userAgent: z.string() }),
       );
-      if (initialized.userAgent !== "codex/0.174.0")
+      if (
+        !/^(?:codex|bb-profile-sign-in)\/0\.(?:174|178)\.0(?: |$)/u.test(
+          initialized.userAgent,
+        )
+      )
         throw new CodexProfileSignInError("unsupported");
       await this.guard(run);
       run.child.notify("initialized");
@@ -494,25 +458,6 @@ export class CodexProfileSignInManager {
         ),
       );
       if (!cfg.success) throw new CodexProfileSignInError("unsupported");
-      const headers = cfg.data.config.model_providers.openai;
-      for (const [key, value] of Object.entries(headers)) {
-        if (key === "base_url" || benignProviderFields.has(key)) continue;
-        if (
-          !absentProviderFields.has(key) ||
-          (value != null &&
-            !(
-              typeof value === "object" &&
-              !Array.isArray(value) &&
-              Object.keys(value).length === 0
-            ))
-        )
-          throw new CodexProfileSignInError("unsupported");
-      }
-      if (
-        Object.keys(headers.http_headers ?? {}).length ||
-        Object.keys(headers.env_http_headers ?? {}).length
-      )
-        throw new CodexProfileSignInError("unsupported");
       const parsedPolicy = requirements.safeParse(
         await this.request(run, "configRequirements/read", null, z.unknown()),
       );
@@ -547,7 +492,7 @@ export class CodexProfileSignInManager {
       const parsedResponse = startResponse.safeParse(
         await run.child.request({
           method: "account/login/start",
-          params: { type: "chatgptDeviceCode" },
+          params: { type: "chatgpt" },
           resultSchema: z.unknown(),
           timeoutMs: REQUEST_TIMEOUT_MS,
         }),
@@ -557,7 +502,7 @@ export class CodexProfileSignInManager {
       const response = parsedResponse.data;
       run.loginId = response.loginId;
       await this.guard(run);
-      const url = new URL(response.verificationUrl);
+      const url = new URL(response.authUrl);
       if (
         url.protocol !== "https:" ||
         url.username ||
@@ -576,9 +521,8 @@ export class CodexProfileSignInManager {
         );
       } else {
         run.prompt = {
-          kind: "device-code",
-          verificationUrl: response.verificationUrl,
-          userCode: response.userCode,
+          kind: "browser",
+          verificationUrl: response.authUrl,
         };
         run.state = "waiting";
         run.ready.resolve();

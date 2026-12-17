@@ -1,3 +1,4 @@
+import { queueAssignment } from "./codex-accounts.js";
 import { randomUUID } from "node:crypto";
 import {
   getProviderTransition,
@@ -86,17 +87,29 @@ export async function switchQueuedMessageProvider(
       "The conversation became busy before its queued task could switch providers",
       true,
     );
-  if (thread.providerId === lead.providerId) return thread;
+  const assignment = queueAssignment(deps.db, thread, args.claimed);
+  if (thread.providerId === lead.providerId && !assignment?.needsSwitch)
+    return thread;
   const preview = await previewProviderSwitch(deps, {
+    ...(assignment ? { queueId: lead.id } : {}),
     threadId: thread.id,
     request: {
       providerId: lead.providerId,
+      ...(assignment
+        ? {
+            codexAccount: {
+              from: assignment.from,
+              to: assignment.pin.to,
+              revision: assignment.pin.revision,
+            },
+          }
+        : {}),
       model: lead.model,
       permissionMode: lead.permissionMode,
       reasoningLevel: lead.reasoningLevel,
       serviceTier: lead.serviceTier,
       context: { mode: "recent-messages" },
-      contextTokenBudget: 8192,
+      contextTokenBudget: assignment ? 32768 : 8192,
       contextWindowTokens: null,
     },
   });
@@ -104,6 +117,7 @@ export async function switchQueuedMessageProvider(
     previous === null && operationId !== null ? operationId : randomUUID();
   requireClaim(nextId);
   const receipt = await commitProviderSwitch(deps, {
+    ...(assignment ? { queueId: lead.id } : {}),
     threadId: thread.id,
     request: { operationId: nextId, preview },
   });

@@ -21,7 +21,10 @@ import type {
   CodexAppServerConnection,
   CodexAppServerRequestResponder,
 } from "./app-server-connection.js";
-import { readObservedCodexAccountIdentity } from "./account-identity.js";
+import {
+  CodexAccountIdentityError,
+  readObservedCodexAccountIdentity,
+} from "./account-identity.js";
 
 import {
   CodexAccountProfileError,
@@ -209,7 +212,7 @@ export function codexBoundLaunchArguments(expected?: { id: string }) {
           "-c",
           `chatgpt_base_url=${JSON.stringify(BACKEND)}`,
           "-c",
-          `model_providers={openai={name="OpenAI",base_url=${JSON.stringify(ENDPOINT)},requires_openai_auth=true,wire_api="responses"}}`,
+          `openai_base_url=${JSON.stringify(ENDPOINT)}`,
         ]
       : []),
   ];
@@ -235,7 +238,10 @@ async function request<T>(
       method,
       params,
       resultSchema: schema,
-      timeoutMs: TIMEOUT_MS,
+      timeoutMs:
+        method === "account/login/start" || method === "getAuthStatus"
+          ? 10_000
+          : TIMEOUT_MS,
     });
   } catch {
     throw new CodexBoundAccountError("request_failed");
@@ -255,7 +261,8 @@ export async function validateCodexNativeConfiguration(
   );
   if (
     (config.model_provider ?? "openai") !== "openai" ||
-    (config.chatgpt_base_url ?? BACKEND) !== BACKEND
+    ((config.chatgpt_base_url ?? BACKEND) !== BACKEND &&
+      config.chatgpt_base_url !== BACKEND + "/")
   )
     throw new CodexBoundAccountError("unsupported_transport");
   const providers = z
@@ -264,79 +271,23 @@ export async function validateCodexNativeConfiguration(
     .safeParse(config.model_providers);
   if (!providers.success)
     throw new CodexBoundAccountError("unsupported_transport");
-  const openai = providers.data?.openai;
-  if (openai !== undefined) {
-    const parsed = z.record(z.string(), z.unknown()).safeParse(openai);
-    if (!parsed.success)
-      throw new CodexBoundAccountError("unsupported_transport");
-    const benign = new Set([
-      "name",
-      "wire_api",
-      "requires_openai_auth",
-      "request_max_retries",
-      "stream_max_retries",
-      "stream_idle_timeout_ms",
-      "websocket_connect_timeout_ms",
-      "supports_websockets",
-      "supports_standalone_web_search",
-      "capabilities",
-    ]);
-    const absentRouting = new Set([
-      "model_catalog_url",
-      "env_key",
-      "env_key_instructions",
-      "experimental_bearer_token",
-      "auth",
-      "gateway_oauth",
-      "aws",
-      "project_id",
-      "location",
-      "credential_file",
-      "query_params",
-      "http_headers",
-      "env_http_headers",
-    ]);
-    for (const [name, value] of Object.entries(parsed.data)) {
-      if (name === "base_url") {
-        if (value != null && value !== (expected ? ENDPOINT : undefined))
-          throw new CodexBoundAccountError("unsupported_transport");
-      } else if (absentRouting.has(name)) {
-        if (
-          value != null &&
-          !(
-            typeof value === "object" &&
-            !Array.isArray(value) &&
-            Object.keys(value).length === 0
-          )
-        )
-          throw new CodexBoundAccountError("unsupported_transport");
-      } else if (!benign.has(name))
-        throw new CodexBoundAccountError("unsupported_transport");
-    }
-    if (parsed.data.wire_api != null && parsed.data.wire_api !== "responses")
-      throw new CodexBoundAccountError("unsupported_transport");
-    if (
-      parsed.data.requires_openai_auth != null &&
-      parsed.data.requires_openai_auth !== true
-    )
-      throw new CodexBoundAccountError("unsupported_transport");
-  }
+  if (
+    providers.data?.openai !== undefined ||
+    (config.openai_base_url != null && config.openai_base_url !== ENDPOINT)
+  )
+    throw new CodexBoundAccountError("unsupported_transport");
   if (expected) {
-    const provider = z
-      .object({
-        base_url: z.literal(ENDPOINT),
-        wire_api: z.literal("responses"),
-        requires_openai_auth: z.literal(true),
-      })
-      .safeParse(openai);
     if (
+      config.model_provider !== "openai" ||
+      config.chatgpt_base_url !== BACKEND ||
+      config.openai_base_url !== ENDPOINT ||
+      providers.data === undefined ||
       config.cli_auth_credentials_store !== "ephemeral" ||
       config.forced_login_method !== "chatgpt" ||
       !(
         config.forced_chatgpt_workspace_id === expected.id ||
         isDeepStrictEqual(config.forced_chatgpt_workspace_id, [expected.id])
-      ) ||
-      !provider.success
+      )
     )
       throw new CodexBoundAccountError("unsupported_transport");
   }
@@ -370,6 +321,11 @@ type FrozenCandidate = Readonly<
 export class FrozenCodexAccount {
   #candidate: FrozenCandidate | null;
   #identity: CurrentIdentity;
+  #verifiedUsage: { reading: unknown; at: number } | null = null;
+  get verifiedUsage() {
+    this.requireCurrent();
+    return this.#verifiedUsage;
+  }
   #refreshing = false;
   #installed = false;
   #proved = false;
@@ -502,7 +458,7 @@ export class FrozenCodexAccount {
         externalAuthStatus,
       );
       await this.assertProfileCurrent();
-      await readObservedCodexAccountIdentity(connection, {
+      const observed = await readObservedCodexAccountIdentity(connection, {
         cliVersion,
         expected: {
           accountId: this.#identity.account.id,
@@ -520,7 +476,13 @@ export class FrozenCodexAccount {
       await assertRegisteredProfile(this.prepared, this.#identity.account);
       this.requireCurrent();
       this.#proved = true;
+      this.#verifiedUsage = { reading: observed.rateLimits, at: Date.now() };
     } catch (error) {
+      if (
+        error instanceof CodexAccountIdentityError &&
+        error.code === "request_failed"
+      )
+        throw new CodexBoundAccountError("request_failed");
       if (error instanceof CodexBoundAccountError) throw error;
       throw new CodexBoundAccountError("identity_mismatch");
     }

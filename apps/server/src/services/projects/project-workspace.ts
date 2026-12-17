@@ -1,3 +1,6 @@
+import { join } from "node:path";
+import { PERSONAL_PROJECT_ID } from "@bb/domain";
+import { isServerMachineHost } from "../hosts/primary-host.js";
 import { getProjectSourceByHost } from "@bb/db";
 import type { ProjectWorkspaceRoutingQuery } from "@bb/server-contract";
 import type { AppDeps } from "../../types.js";
@@ -44,6 +47,22 @@ function resolveProjectSourceOnHost(
   return { hostId: source.hostId, path: source.path };
 }
 
+export function providerCatalogDirectory(
+  deps: Pick<AppDeps, "config" | "db">,
+  projectId: string,
+  hostId: string,
+  providerId: string,
+) {
+  const source = projectCheckoutPathOnHost(deps, projectId, hostId);
+  if (
+    source ||
+    providerId !== "codex" ||
+    projectId !== PERSONAL_PROJECT_ID ||
+    !isServerMachineHost(deps, hostId)
+  )
+    return source;
+  return join(deps.config.dataDir, "provider-maintenance-workspace");
+}
 export function projectCheckoutPathOnHost(
   deps: Pick<AppDeps, "db">,
   projectId: string,

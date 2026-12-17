@@ -217,7 +217,7 @@ async function resolveCatalogLaunch(args: {
   return { bridgeLaunch, contributedEnv, fingerprint };
 }
 
-function parseStoredModels(json: string): AvailableModel[] | null {
+export function parseStoredModels(json: string): AvailableModel[] | null {
   try {
     const parsed = storedModelListSchema.safeParse(JSON.parse(json));
     return parsed.success ? parsed.data : null;

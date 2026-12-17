@@ -357,6 +357,31 @@ export function bindProviderThreadMessageMutationThreadInTransaction(
     .get();
 }
 
+export function releaseFailedCatalogReservation(
+  tx: DbTransaction,
+  claim: ProviderThreadMessageMutationClaim,
+) {
+  const m = threadMessageMutations;
+  return (
+    tx
+      .delete(m)
+      .where(
+        and(
+          eq(m.scopeKey, claim.scopeKey),
+          eq(m.clientMutationId, claim.clientMutationId),
+          eq(m.reservationClaimToken, claim.claimToken),
+          eq(m.reservationState, "reserved"),
+          eq(m.targetKind, "provider"),
+          eq(m.operation, "create"),
+          isNull(m.nativeRequestId),
+          isNull(m.queuedMessageId),
+          isNull(m.teamIntentId),
+          sql`NOT EXISTS (SELECT 1 FROM threads WHERE threads.id = ${m.threadId})`,
+        ),
+      )
+      .run().changes === 1
+  );
+}
 export function markProviderThreadMessageMutationUncertainInTransaction(
   tx: DbTransaction,
   args: {

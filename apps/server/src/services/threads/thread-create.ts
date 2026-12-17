@@ -17,6 +17,7 @@ import {
   assertProviderThreadMessageMutationClaimInTransaction,
   bindProviderThreadMessageMutationThreadInTransaction,
   getPublicThreadMessageMutationReplay,
+  releaseFailedCatalogReservation,
   markProviderThreadMessageMutationUncertainInTransaction,
   reserveProviderThreadMessageMutationInTransaction,
   type PublicThreadMessageMutationIdentity,
@@ -64,7 +65,10 @@ import {
   resolveProjectExecutionDefaultsForCreate,
 } from "./project-execution-defaults.js";
 import { resolvePromptAttachmentReferences } from "../projects/attachments.js";
-import { projectCheckoutPathOnHost } from "../projects/project-workspace.js";
+import {
+  providerCatalogDirectory,
+  projectCheckoutPathOnHost,
+} from "../projects/project-workspace.js";
 import {
   appendPluginMentionContext,
   captureUserMessageSentTelemetry,
@@ -1294,7 +1298,12 @@ async function createThreadFromRequestImpl(
     resolvedCatalogCwd ??
     (requestedAccountBindingId === null || childHostId === null
       ? undefined
-      : projectCheckoutPathOnHost(deps, request.projectId, childHostId));
+      : providerCatalogDirectory(
+          deps,
+          request.projectId,
+          childHostId,
+          providerId,
+        ));
   const accountBinding = resolveCreateAccountBinding(deps, {
     bindingId: requestedAccountBindingId,
     hostId: childHostId,
@@ -1322,6 +1331,7 @@ async function createThreadFromRequestImpl(
     accountBinding === null
       ? null
       : await requestBoundProviderModelsForPlacement(deps, {
+          cacheMenu: providerId === "codex",
           hostId: accountBinding.hostId,
           projectId: request.projectId,
           cwd: modelCatalogCwd!,
@@ -1625,6 +1635,14 @@ export async function createThreadFromRequest(
     if (failedClaim !== undefined)
       deps.db.transaction(
         (tx) =>
+          (rawRequestInput.providerId === "codex" &&
+            error instanceof ApiError &&
+            [
+              "account_models_unavailable",
+              "model_catalog_unavailable",
+              "account_binding_placement_unavailable",
+            ].includes(error.body.code) &&
+            releaseFailedCatalogReservation(tx, failedClaim)) ||
           markProviderThreadMessageMutationUncertainInTransaction(tx, {
             claim: failedClaim,
             reason: "failed",

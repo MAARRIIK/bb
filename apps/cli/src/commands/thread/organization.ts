@@ -1,3 +1,4 @@
+import { resolveCodexChoice } from "./codex-account.js";
 import { outputJson, printJsonResult } from "../../command-result.js";
 import { Command } from "commander";
 import { updateThreadTabsRequestSchema } from "@bb/server-contract";
@@ -70,6 +71,7 @@ interface QueueListOptions extends JsonOptions {
 }
 
 interface QueueCreateOptions extends JsonOptions, ClientMessageIdentityOptions {
+  codexAccount?: string;
   dependsOn?: string[];
   provider?: string;
   providerSwitchPolicy?: string;
@@ -397,6 +399,10 @@ export function registerOrganizationCommands(
     );
   queue
     .command("create <threadId> [message]")
+    .option(
+      "--codex-account <ref>",
+      "Pin a registered Codex account or current, transferring recent messages at dispatch",
+    )
     .description("Create a queued message with text and attachments")
     .option(
       "--depends-on <messageId>",
@@ -469,7 +475,30 @@ export function registerOrganizationCommands(
               (await sdk.threads.get({ threadId })).projectId,
             sdk,
           });
+          if (
+            opts.codexAccount !== undefined &&
+            (!opts.model ||
+              !opts.permissionMode ||
+              (opts.providerSwitchPolicy &&
+                opts.providerSwitchPolicy !== "recent-messages"))
+          )
+            throw Error(
+              "--codex-account requires --model, --permission-mode and recent-messages policy",
+            );
           const result = await sdk.threads.queuedMessages.create({
+            ...(opts.codexAccount === undefined
+              ? {}
+              : {
+                  codexQueue: (
+                    await resolveCodexChoice(
+                      sdk,
+                      threadId,
+                      opts.codexAccount,
+                      opts.provider,
+                    )
+                  ).codexQueue,
+                  providerSwitchPolicy: "recent-messages" as const,
+                }),
             threadId,
             ...identity,
             ...((opts.dependsOn?.length ?? 0) > 0

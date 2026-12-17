@@ -1,3 +1,4 @@
+import { providerAccountRefSchema } from "@bb/domain";
 import { z } from "zod";
 import {
   autoSelectionSchema,
@@ -506,8 +507,15 @@ export type RetryTurnResponse = z.infer<typeof retryTurnResponseSchema>;
 export const sendQueuedMessageModeSchema = z.enum(["auto", "steer"]);
 export type SendQueuedMessageMode = z.infer<typeof sendQueuedMessageModeSchema>;
 
+export const codexQueueTargetSchema = z.strictObject({
+  to: providerAccountRefSchema.nullable(),
+  revision: z.number().int().positive().nullable(),
+  hostId: z.string().min(1).max(256),
+  environmentId: z.string().min(1).max(256),
+});
 export const createQueuedMessageRequestSchema = z
   .object({
+    codexQueue: codexQueueTargetSchema.optional(),
     ...threadMessageIdentityFields,
     input: z.array(promptInputSchema).min(1),
     clientLanguage: resolvedInterfaceLanguageSchema.nullable().optional(),
@@ -880,6 +888,7 @@ export type UpdateThreadPluginMetadataRequest = z.infer<
 >;
 
 export const threadWithIncludesResponseSchema = threadResponseSchema.extend({
+  codexBindingRef: providerAccountRefSchema.nullable().optional(),
   environment: environmentSchema.nullable().optional(),
   host: hostSchema.nullable().optional(),
   environmentHostName: z.string().nullable().optional(),

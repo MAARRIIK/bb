@@ -1,3 +1,4 @@
+import { pinQueueAccount, queueAccount } from "./codex-accounts.js";
 import { dispatchClaimedAgentTeamChatGroup } from "../teams/agent-team-chat-dispatch.js";
 import {
   acceptProjectTeamChatInput,
@@ -147,6 +148,8 @@ export function createAutomaticQueuedMessageGroupEligibility(
         case "team-capacity":
           return member.recheckAt !== null && member.recheckAt <= args.now;
         case "thread-busy":
+          if (member.providerId === "codex" && queueAccount(deps.db, member.id))
+            return ["idle", "error"].includes(args.thread.status);
           return (
             args.thread.status === "idle" ||
             args.thread.status === "pending" ||
@@ -297,7 +300,7 @@ async function createQueuedMessageForCurrentProvider(
       "Provider assignments require explicit execution options without inherited input sources",
     );
   const execution =
-    providerId === thread.providerId
+    providerId === thread.providerId && !payload.codexQueue
       ? await buildExecutionOptions(deps, payload, { threadId: thread.id })
       : await resolveAssignedExecution(deps, {
           thread,
@@ -362,6 +365,8 @@ async function createQueuedMessageForCurrentProvider(
           systemNotice: null,
           deliveryMode: "queue",
         });
+        if (payload.codexQueue)
+          pinQueueAccount(tx, currentThread, queuedMessage, payload.codexQueue);
         if (mutationClaim !== undefined)
           commitProviderThreadMessageMutationInTransaction(tx, {
             claim: mutationClaim,
@@ -384,6 +389,7 @@ async function createQueuedMessageForCurrentProvider(
     });
   }
   if (
+    (payload.codexQueue && ["idle", "error"].includes(currentThread.status)) ||
     (currentThread.status === "idle" && hasProviderSession) ||
     isActiveTurnMainRunIdle(deps, currentThread)
   ) {
@@ -433,6 +439,19 @@ export async function resolveQueuedMessageExecutionChange(
   ) {
     return null;
   }
+  const pinnedAccount =
+    row.providerId === "codex" ? queueAccount(deps.db, row.id) : null;
+  if (
+    pinnedAccount &&
+    ((request.providerId ?? row.providerId) !== "codex" ||
+      (request.providerSwitchPolicy ?? row.providerSwitchPolicy) !==
+        "recent-messages")
+  )
+    throw new ApiError(
+      409,
+      "invalid_request",
+      "У этого сообщения уже выбран аккаунт Codex.",
+    );
   if (
     row.autoStrategy &&
     ((request.providerId !== undefined &&
@@ -483,14 +502,16 @@ export async function resolveQueuedMessageExecutionChange(
       };
   const resolved = !changesParameters
     ? current
-    : providerId === args.thread.providerId && !reassigning
+    : providerId === args.thread.providerId && !reassigning && !pinnedAccount
       ? await buildExecutionOptions(deps, selected, {
           threadId: args.thread.id,
         })
       : await resolveAssignedExecution(deps, {
           thread: args.thread,
           providerId,
-          request: selected,
+          request: pinnedAccount
+            ? { ...selected, codexQueue: pinnedAccount }
+            : selected,
         });
   requireProviderTransitionSettled(deps.db, args.thread.id);
   requireCurrentProviderSession(
@@ -519,7 +540,8 @@ async function resolveAssignedExecution(
   args: {
     thread: Thread;
     providerId: string;
-    request: ResolveQueuedMessageExecutionChangeArgs["request"];
+    request: ResolveQueuedMessageExecutionChangeArgs["request"] &
+      Pick<CreateQueuedMessageRequest, "codexQueue">;
   },
 ) {
   if (!args.request.model || args.request.permissionMode === undefined)
@@ -542,6 +564,15 @@ async function resolveAssignedExecution(
     environment,
     request: {
       providerId: args.providerId,
+      ...(args.request.codexQueue
+        ? {
+            codexAccount: {
+              from: null,
+              to: args.request.codexQueue.to,
+              revision: args.request.codexQueue.revision,
+            },
+          }
+        : {}),
       model: args.request.model,
       permissionMode: args.request.permissionMode,
       reasoningLevel: args.request.reasoningLevel ?? null,
@@ -806,9 +837,11 @@ function describeCoreWait(waitingOn: QueuedMessageWaitingOn | null): string {
     case "team-busy":
       return "the team is processing the previous request";
     case "team-capacity":
-      return waitingOn.scope === "workspace" ? "another executor owns this workspace" : waitingOn.scope === "team"
-        ? "the team execution limit is occupied"
-        : "the parent task's concurrent child limit is occupied";
+      return waitingOn.scope === "workspace"
+        ? "another executor owns this workspace"
+        : waitingOn.scope === "team"
+          ? "the team execution limit is occupied"
+          : "the parent task's concurrent child limit is occupied";
     case "dependency":
       return `task ${waitingOn.queuedMessageId} has not succeeded (${waitingOn.status})`;
     case "provisioning":

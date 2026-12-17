@@ -28,7 +28,7 @@ export const JSON_SHAPE_BY_COMMAND_PATH: Readonly<Record<string, string>> = {
   "provider account capture":
     "{binding: {bindingId, hostId, providerId, revision, profileKind, profileId, createdAt, revokedAt}, created}",
   "provider account registry list":
-    "{hostId, providerId, defaultAccountRef, capabilities, policy: {requiredHostDaemonProtocolVersion, host: {connected, compatible, platform}, signIn: {providerSupported, platformSupported, publicStartEnabled: false, startBlocker}, profileUsage: {supported: false, scope: machine_provider_only}, logout: {supported: false}}, entries}",
+    "{hostId, providerId, defaultAccountRef, capabilities, policy: {requiredHostDaemonProtocolVersion, host: {connected, compatible, platform}, signIn: {providerSupported, platformSupported, publicStartEnabled, startBlocker}, profileUsage: {supported, scope: verified_profile | machine_provider_only}, logout: {supported}}, entries}",
   "provider models":
     "[{id, model, displayName, supportedReasoningEfforts, defaultReasoningEffort, supportedServiceTiers?, isDefault}]    (bare array)",
   "environment list":

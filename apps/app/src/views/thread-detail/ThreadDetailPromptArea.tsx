@@ -1,3 +1,5 @@
+import { submitFollowUp } from "./CodexChatAccount";
+import { useCreateThreadQueuedMessage } from "@/hooks/mutations/thread-runtime-mutations";
 import type { AutoDecision } from "@bb/domain";
 import {
   autoAction,
@@ -638,6 +640,7 @@ export function ThreadDetailPromptArea({
   const unarchiveThread = useUnarchiveThread();
   const restoreThreadEnvironment = useRestoreThreadEnvironment();
   const createThread = useCreateThread();
+  const { mutateAsync: queueForAccount } = useCreateThreadQueuedMessage();
   const projectName = useProjectDisplayName(
     thread.projectId === PERSONAL_PROJECT_ID ? undefined : thread.projectId,
   );
@@ -1372,7 +1375,8 @@ export function ThreadDetailPromptArea({
   const autoControl = useCodexAuto(
     thread.projectId,
     thread.id,
-    codexAutoUiEnabled && !teamMode &&
+    codexAutoUiEnabled &&
+      !teamMode &&
       selectedProviderId === "codex" &&
       thread.providerId === "codex",
   );
@@ -1519,6 +1523,7 @@ export function ThreadDetailPromptArea({
     [
       createThread,
       identifyRequest,
+      queueForAccount,
       effectiveSelectedModel,
       handoffSeed,
       navigate,
@@ -1599,12 +1604,11 @@ export function ThreadDetailPromptArea({
             execution: followUpExecutionSelection,
           });
           if (request) {
-            await sendMessage.mutateAsync(
-              await identifyRequest({
-                ...request,
-                ...sendAtFields,
-                ...pluginSubmissionFields,
-              }),
+            await submitFollowUp(
+              { ...request, ...sendAtFields, ...pluginSubmissionFields },
+              identifyRequest,
+              sendMessage,
+              queueForAccount,
             );
             if (request.modelSelection?.mode === "once")
               setOneShot((current) =>
@@ -1627,6 +1631,7 @@ export function ThreadDetailPromptArea({
       compactFirst,
       createHandoffThread,
       identifyRequest,
+      queueForAccount,
       effectiveSelectedModel,
       destinationBlocked,
       teamMode,
@@ -1682,12 +1687,15 @@ export function ThreadDetailPromptArea({
                 shortcutRequest.request.modelSelection?.mode === "once";
               try {
                 await sendPromptDraft(promptDraft, submittedDraft, async () =>
-                  sendMessage.mutateAsync(
-                    await identifyRequest({
+                  submitFollowUp(
+                    {
                       ...shortcutRequest.request,
                       ...sendAtFields,
                       ...pluginSubmissionFields,
-                    }),
+                    },
+                    identifyRequest,
+                    sendMessage,
+                    queueForAccount,
                   ),
                 );
                 if (isOneShot)
@@ -1731,6 +1739,7 @@ export function ThreadDetailPromptArea({
     [
       canSubmitModifierShortcut,
       identifyRequest,
+      queueForAccount,
       followUpExecutionSelection,
       once,
       promptDraft,

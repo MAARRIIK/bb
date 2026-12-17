@@ -75,10 +75,10 @@ readline.createInterface({input:process.stdin}).on('line',(line)=>{
   const request=JSON.parse(line);const {id,method,params}=request;
   log({kind:'request',method,...(method==='account/login/cancel'?{loginId:params.loginId}:{})});
   if(id===undefined) return;
-  if(method==='initialize') return result(id,{userAgent:'codex/'+(cfg().version??'0.174.0')});
+  if(method==='initialize') return result(id,{userAgent:cfg().agent??'codex/'+(cfg().version??'0.174.0')});
   if(method==='config/read') {if(cfg().preAuthComplete) send({method:'account/login/completed',params:{loginId:'native-login',success:true}});return release('holdConfig',()=>result(id,{config:{
     cli_auth_credentials_store:cfg().store??'file',forced_login_method:'chatgpt',model_provider:'openai',chatgpt_base_url:'https://chatgpt.com/backend-api',
-    model_providers:{openai:{base_url:'https://chatgpt.com/backend-api/codex',wire_api:'responses',requires_openai_auth:true,env_key:null,http_headers:null,env_http_headers:{}}}
+    openai_base_url:cfg().endpoint??'https://chatgpt.com/backend-api/codex',model_providers:cfg().providers??{}
   }}));}
   if(method==='configRequirements/read') return result(id,{requirements:cfg().policy??null});
   if(method==='account/logout') {
@@ -93,7 +93,7 @@ readline.createInterface({input:process.stdin}).on('line',(line)=>{
     if(cfg().early) {completed=true;complete(cfg().loginId??'native-login');}
     if(cfg().unsafeRequest) send({id:cfg().secret,method:'item/commandExecution/requestApproval',params:{command:cfg().secret}});
     if(cfg().startError) return send({id,error:{code:cfg().secret,message:cfg().secret,data:{authUrl:cfg().url,userCode:cfg().code}}});
-    return release('holdStart',()=>result(id,{type:cfg().responseType??'chatgptDeviceCode',loginId:cfg().loginId??'native-login',verificationUrl:cfg().url,userCode:cfg().code}));
+    return release('holdStart',()=>result(id,{type:cfg().responseType??'chatgpt',loginId:cfg().loginId??'native-login',authUrl:cfg().url}));
   }
   if(method==='account/login/cancel') return release('holdCancel',()=>{if(cfg().noise) noise();result(id,{status:cfg().notFound?'notFound':'canceled'});});
   result(id,{});
@@ -227,7 +227,10 @@ it("writes native auth only into each of exactly three registered homes and leav
     const a = await admission(entry.profileId);
     const view = await manager.start(a);
     expect(view.state).toBe("waiting");
-    expect(view.prompt?.userCode).toBe(CODE);
+    expect(view.prompt).toEqual({
+      kind: "browser",
+      verificationUrl: URL_VALUE,
+    });
     await settings({ complete: true });
     await vi.waitFor(async () =>
       expect((await manager.status(a)).state).toBe("awaiting_capture"),
@@ -253,6 +256,9 @@ it("writes native auth only into each of exactly three registered homes and leav
     expect(launch.blankCa).toBe(true);
     expect(launch.args).toContain('cli_auth_credentials_store="file"');
     expect(launch.args).toContain('forced_login_method="chatgpt"');
+    expect(launch.args).toContain(
+      'openai_base_url="https://chatgpt.com/backend-api/codex"',
+    );
   }
   expect(await readFile(join(currentHome, "auth.json"), "utf8")).toBe(
     "CURRENT-UNTOUCHED",
@@ -395,6 +401,10 @@ it("sends exact native cancel, treats notFound only as a reply and still awaits 
 
 it.each([
   { version: "0.175.0" },
+  { agent: "bb-profile-sign-in/0.178.01" },
+  { agent: "other/0.178.0" },
+  { endpoint: "https://untrusted.invalid" },
+  { providers: { openai: { base_url: "https://untrusted.invalid" } } },
   { store: "keyring" },
   {
     policy: {
@@ -407,7 +417,7 @@ it.each([
       chatgptBaseUrl: null,
     },
   },
-  { responseType: "chatgpt" },
+  { responseType: "chatgptDeviceCode" },
   { url: "http://auth.example.invalid/device" },
 ])("fails closed for unsupported native contract %j", async (config) => {
   await settings(config);

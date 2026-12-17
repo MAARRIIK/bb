@@ -188,6 +188,13 @@ Queued messages:
   be reassigned. Changing a provider clears its old failure without removing
   plugin holds or a scheduled send time.
 
+  To pin a task while Codex is answering, use queue create with --provider codex
+  --codex-account <ref> --model <model> --permission-mode <mode>. Use current for
+  the CLI. This selects recent-messages and transfers up to 32768 UTF-8 bytes
+  when a switch is necessary. SDK queuedMessages.create accepts codexQueue
+  with hostId, environmentId, to and revision. Each pinned message runs on
+  its confirmed account. A revoked target stops delivery.
+
   Before sending a new draft, choose Queue with model above the composer to
   select its provider, model, permissions and context policy, then Add to queue.
   Text and attachments are created with that assignment in one request through

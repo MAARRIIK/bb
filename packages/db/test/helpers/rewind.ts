@@ -738,6 +738,8 @@ export function ordinaryTablesAtMigration(db: DbConnection, lastIndex: number) {
 }
 export function dropQuotaAndWebSchemaInTransaction(tx: DbTransaction) {
   const tables = [
+    "codex_queue_accounts",
+    "codex_pending_profile_names",
     "quota_reset_client_requests",
     "quota_reset_dispatches",
     "quota_auto_policies",
@@ -758,4 +760,21 @@ export function dropQuotaAndWebSchemaInTransaction(tx: DbTransaction) {
   }
   for (const table of tables)
     tx.run(sql`DROP TABLE IF EXISTS ${sql.identifier(table)}`);
+  for (const name of ["auto_strategy", "auto_task_class"]) {
+    if (
+      !tx.get(
+        sql`SELECT 1 FROM pragma_table_info('queued_thread_messages') WHERE name=${name}`,
+      )
+    )
+      continue;
+    if (
+      tx.get(
+        sql`SELECT 1 FROM queued_thread_messages WHERE ${sql.identifier(name)} IS NOT NULL LIMIT 1`,
+      )
+    )
+      throw Error("Cannot rewind populated queue assignments");
+    tx.run(
+      sql`ALTER TABLE queued_thread_messages DROP COLUMN ${sql.identifier(name)}`,
+    );
+  }
 }

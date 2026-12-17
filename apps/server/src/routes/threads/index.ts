@@ -11,9 +11,10 @@ export function registerThreadRoutes(
   app: Hono,
   deps: AppDeps,
   plugins: { resolveRpcCaller: ResolvePluginRpcCaller },
+  ownerAuth: { requireOwner(context: import("hono").Context): Promise<void> },
 ): void {
   registerThreadBaseRoutes(app, deps);
-  registerThreadActionRoutes(app, deps, plugins);
+  registerThreadActionRoutes(app, deps, plugins, ownerAuth);
   registerThreadDataRoutes(app, deps);
   registerThreadInteractionRoutes(app, deps);
   registerThreadTabRoutes(app, deps);

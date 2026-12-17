@@ -421,6 +421,7 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
     fields: [
       "createThreadRequestSchema.sectionId",
       "createThreadRequestSchema.pinned",
+      "createThreadRequestSchema.modelSelection",
       "createThreadRequestSchema.model",
       "createThreadRequestSchema.parentThreadId",
       "createThreadRequestSchema.providerId",
@@ -437,8 +438,18 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "Follow-up and queued messages may omit execution fields so the thread's current/default execution settings are reused. Omitted queue providerSwitchPolicy uses manual switching; recent context transfer requires explicit consent. Omitted queued task dependencies mean independent work; the server records [] at the create boundary.",
+      "Follow-up and queued messages may omit execution fields so the thread's current/default execution settings are reused. Only explicitly assigned Codex messages pin an account. Auto decisions and selection metadata apply only to auto-routed turns. Omitted queue providerSwitchPolicy uses manual switching; recent context transfer requires explicit consent. Omitted queued task dependencies mean independent work; the server records [] at the create boundary.",
     fields: [
+      "createQueuedMessageRequestSchema.codexQueue",
+      "sendMessageRequestSchema.modelSelection",
+      "sendMessageRequestSchema.modelSelection.strategy",
+      "sendMessageRequestSchema.modelSelection.taskClass",
+      "sendQueuedMessageResponseSchema.queuedMessage.payload.modelSelection",
+      "sendQueuedMessageResponseSchema.queuedMessage.payload.modelSelection.strategy",
+      "sendQueuedMessageResponseSchema.queuedMessage.payload.modelSelection.taskClass",
+      "threadTimelineResponseSchema.pendingSteers.turnRequest.autoDecision",
+      "threadTimelineResponseSchema.rows.turnRequest.autoDecision",
+      "threadTimelineResponseSchema.timelinePage.olderRowUpdates.turnRequest.autoDecision",
       "createQueuedMessageRequestSchema.dependsOnQueuedMessageIds",
       "createQueuedMessageRequestSchema.providerSwitchPolicy",
       "createQueuedMessageRequestSchema.model",

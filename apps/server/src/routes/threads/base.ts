@@ -1,3 +1,4 @@
+import { getThreadProviderAccountBinding } from "@bb/db";
 import { assertThreadIsNotAgentTeamGraphControl } from "../../services/teams/agent-team-thread-ownership.js";
 import { operationComplete } from "../../services/lib/operation-response.js";
 import { requestClientLanguage } from "../client-language.js";
@@ -133,6 +134,10 @@ function buildThreadResponse(
 
   if (args.includes.has("environment")) {
     response.environment = environment;
+    if (args.thread.providerId === "codex")
+      response.codexBindingRef =
+        getThreadProviderAccountBinding(deps.db, args.thread.id)?.bindingId ??
+        null;
   }
   if (args.includes.has("host")) {
     response.host = environment

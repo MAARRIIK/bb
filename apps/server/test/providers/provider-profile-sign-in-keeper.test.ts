@@ -242,7 +242,7 @@ it("leaves a normal pending native admission out of the recovery page", async ()
     const f = fixture(harness);
     const result = await f.service.start(f.args);
     expect(result.state).toBe("waiting");
-    expect(result.prompt?.userCode).toBe(canary);
+    expect(result.prompt).toMatchObject({ kind: "device-code", userCode: canary });
     expect(harness.db.$client.serialize().includes(Buffer.from(canary))).toBe(false);
     const page = await f.service.recoverPage({ afterRunId: null, limit: 128 });
     expect(page.count).toBe(0);

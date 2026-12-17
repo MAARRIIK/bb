@@ -1,3 +1,4 @@
+import { CodexChatAccount } from "@/views/thread-detail/CodexChatAccount";
 import { flushSync } from "react-dom";
 import { WorkspaceModelControl } from "@/components/pickers/WorkspaceModelControl";
 import { useInterfaceTranslation } from "@/lib/interface-language";
@@ -837,7 +838,25 @@ function FollowUpPromptBoxWithComposer({
               <span data-workspace-permission-control="">
                 {permissionControl}
               </span>
-              <WorkspaceModelControl accountControl={null} existingThread>
+              <WorkspaceModelControl
+                accountControl={
+                  execution.provider.selectedId === "codex" &&
+                  execution.providerSwitch &&
+                  execution.handoff?.sourceProviderId === "codex" &&
+                  !execution.handoff.active &&
+                  typeof collapseResetKey === "string" &&
+                  collapseResetKey &&
+                  !execution.teamDestination ? (
+                    <CodexChatAccount
+                      key={collapseResetKey}
+                      threadId={collapseResetKey}
+                      execution={execution}
+                      permission={permission}
+                    />
+                  ) : null
+                }
+                existingThread
+              >
                 {executionControls}
                 {sessionOptionsControl}
               </WorkspaceModelControl>

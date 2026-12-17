@@ -30,6 +30,7 @@ import {
   providerAccountBindings,
   providerAccountProfileRevocations,
   threadProviderAccountBindings,
+  codexPendingProfileNames,
   threads,
 } from "../schema.js";
 
@@ -431,6 +432,61 @@ export function updateProviderAccountRegistryInTransaction(
     )).run();
 }
 
+export function saveCodexProfileName(
+  db: DbQueryConnection,
+  host: string,
+  profile: string,
+  name: string,
+) {
+  db.insert(codexPendingProfileNames)
+    .values({
+      host,
+      profile,
+      name: providerAccountDisplayNameSchema.parse(name),
+    })
+    .run();
+}
+export function listCodexProfileNames(db: DbQueryConnection, host: string) {
+  const t = codexPendingProfileNames;
+  return new Map(
+    db
+      .select()
+      .from(t)
+      .where(eq(t.host, host))
+      .all()
+      .map((row) => [row.profile, row.name]),
+  );
+}
+function applyProfileName(
+  tx: DbTransaction,
+  binding: typeof providerAccountBindings.$inferSelect,
+) {
+  if (
+    binding.providerId !== "codex" ||
+    binding.identity.profile.kind !== "registered"
+  )
+    return binding;
+  const t = codexPendingProfileNames;
+  const pending = tx
+    .delete(t)
+    .where(
+      and(
+        eq(t.host, binding.hostId),
+        eq(t.profile, binding.identity.profile.profileId),
+      ),
+    )
+    .returning()
+    .get();
+  if (!pending || binding.displayName !== null) return binding;
+  updateProviderAccountRegistryInTransaction(tx, {
+    hostId: binding.hostId,
+    providerId: "codex",
+    operation: "rename",
+    accountRef: binding.id,
+    displayName: pending.name,
+  });
+  return { ...binding, displayName: pending.name };
+}
 export function captureProviderAccountBindingInTransaction(
   tx: DbTransaction,
   args: {
@@ -508,7 +564,7 @@ export function captureProviderAccountBindingInTransaction(
           "Registered account profile identity cannot be replaced",
         );
       completeAuthCapture(previous.id);
-      return { binding: previous, created: false };
+      return { binding: applyProfileName(tx, previous), created: false };
     }
   }
   const inserted = tx
@@ -557,7 +613,10 @@ export function captureProviderAccountBindingInTransaction(
       "Account identity collision",
     );
   completeAuthCapture(binding.id);
-  return { binding, created: inserted !== undefined };
+  return {
+    binding: applyProfileName(tx, binding),
+    created: inserted !== undefined,
+  };
 }
 export function getProviderAccountBindingSnapshot(
   db: DbQueryConnection,

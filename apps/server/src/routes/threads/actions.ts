@@ -1,4 +1,10 @@
-import { stopAgentTeamControllerThread, stopAgentTeamExecutionThread } from "../../services/teams/agent-team-stop.js";
+import { Context } from "hono";
+import { assertProviderThreadExecution } from "../../services/threads/thread-execution-guard.js";
+import { getAttachedProjectChatTeam } from "../../services/teams/agent-team-chat-entry.js";
+import {
+  stopAgentTeamControllerThread,
+  stopAgentTeamExecutionThread,
+} from "../../services/teams/agent-team-stop.js";
 import {
   assertAgentTeamControlHasExecution,
   assertThreadIsNotAgentTeamGraphControl,
@@ -242,11 +248,17 @@ export function registerThreadActionRoutes(
   app: Hono,
   deps: AppDeps,
   plugins: { resolveRpcCaller: ResolvePluginRpcCaller },
+  ownerAuth: { requireOwner(context: import("hono").Context): Promise<void> },
 ): void {
   const { get, post, patch, del } = typedRoutes<PublicApiSchema>(app, {
     onValidationError: (msg) => new ApiError(400, "invalid_request", msg),
   });
   const routes = publicApiRoutes.threads;
+  const requireAccountOwner = (context: unknown) => {
+    if (!(context instanceof Context))
+      throw new ApiError(403, "forbidden", "Owner required");
+    return ownerAuth.requireOwner(context);
+  };
 
   post(routes.send, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
@@ -288,6 +300,22 @@ export function registerThreadActionRoutes(
 
   post(routes.createQueuedMessage, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    if (payload.codexQueue) {
+      await requireAccountOwner(context);
+      assertProviderThreadExecution(deps.db, thread.id);
+      if (
+        payload.providerId !== "codex" ||
+        payload.providerSwitchPolicy !== "recent-messages" ||
+        payload.senderThreadId !== undefined ||
+        payload.executionInputSources !== undefined ||
+        getAttachedProjectChatTeam(deps.db, thread.projectId) !== null
+      )
+        throw new ApiError(
+          409,
+          "invalid_request",
+          "Аккаунт можно выбрать только для обычного сообщения Codex.",
+        );
+    }
     const queuedMessage = await createQueuedMessageForThread(deps, {
       payload: {
         ...payload,
@@ -628,6 +656,7 @@ export function registerThreadActionRoutes(
   });
 
   post(routes.providerSwitchPreview, async (context, request) => {
+    if (request.codexAccount) await requireAccountOwner(context);
     const thread = requirePublicThread(deps.db, context.req.param("id"));
     assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     return context.json(
@@ -635,6 +664,8 @@ export function registerThreadActionRoutes(
     );
   });
   post(routes.providerSwitchCommit, async (context, request) => {
+    if (request.preview.request.codexAccount)
+      await requireAccountOwner(context);
     const thread = requirePublicThread(deps.db, context.req.param("id"));
     assertThreadIsNotAgentTeamGraphControl(deps.db, thread.id);
     return context.json(

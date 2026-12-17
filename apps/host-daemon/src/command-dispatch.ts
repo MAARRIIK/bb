@@ -978,6 +978,9 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
   },
   "provider.usage": async (command, options) =>
     options.providerUsage({
+      ...(command.profileBinding
+        ? { profileBinding: command.profileBinding }
+        : {}),
       providerId: command.providerId,
       bridgeLaunch: await resolveRuntimeBridgeLaunch(
         command.bridgeLaunch,

@@ -3977,16 +3977,29 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         resultSchema: quotaNativeAnswerSchema,
       });
     },
-    async providerUsage({ providerId, bridgeLaunch, cwd }) {
+    async providerUsage({ providerId, bridgeLaunch, cwd, profileBinding }) {
+      if (
+        profileBinding &&
+        (providerId !== "codex" ||
+          profileBinding.providerId !== providerId ||
+          profileBinding.identity.profile.kind !== "registered")
+      )
+        throw Error("Invalid profile");
       await runtime.ensureProvider({ providerId, bridgeLaunch });
       const proc = providerProcesses.requireProviderProcess({
         processKey: resolveProviderProcessKey({ bridgeLaunch, providerId }),
         providerId,
       });
-      const plan = buildProviderCommandPlan(proc, {
-        type: "provider/usage",
-        ...(cwd !== undefined ? { cwd } : {}),
-      });
+      const plan = profileBinding
+        ? {
+            kind: "request" as const,
+            method: "provider/account/usage",
+            params: { providerId, accountBinding: profileBinding },
+          }
+        : buildProviderCommandPlan(proc, {
+            type: "provider/usage",
+            ...(cwd !== undefined ? { cwd } : {}),
+          });
       if (plan.kind === "noop") {
         return { supported: false };
       }

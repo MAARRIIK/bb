@@ -19,7 +19,10 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { ProviderAccountRegistryResponse } from "@bb/server-contract";
+import {
+  providerProfileSignInResponseSchema,
+  type ProviderAccountRegistryResponse,
+} from "@bb/server-contract";
 import { Button } from "@bb/shared-ui/button";
 import { Input } from "@bb/shared-ui/input";
 import { OptionPicker } from "@/components/pickers/OptionPicker";
@@ -529,7 +532,9 @@ export function AccountWorkspace({
   const hasCurrentConnection =
     workspace &&
     registry.isSuccess &&
-    registry.data.entries.length === 0 &&
+    (registry.data.entries.length === 0 ||
+      (scope.providerId === "codex" &&
+        !registry.data.entries.some((e) => e.profileKind === "current"))) &&
     !webProviderCatalog.some((entry) => entry.id === scope.providerId);
   const connectionLabel =
     isolated ??
@@ -654,7 +659,7 @@ export function AccountWorkspace({
     remember,
     run,
     observe,
-  } = useProviderSignInRecovery(scope);
+  } = useProviderSignInRecovery(scope, profiles.data);
   const [revokeTarget, setRevokeTarget] = useState<string | null>(null);
   const action = useMutation({
     mutationFn: async (operation: () => Promise<void>) => {
@@ -858,7 +863,32 @@ export function AccountWorkspace({
         </Button>
       </div>
     );
-  const data = registry.data;
+  const data =
+    scope.providerId === "codex"
+      ? {
+          ...registry.data,
+          entries: registry.data.entries.filter(
+            (e) =>
+              e.profileKind !== "registered" ||
+              (!e.requiresSignIn &&
+                e.revokedAt === null &&
+                !(
+                  run?.state === "logged_out" && run.profileId === e.profileId
+                )),
+          ),
+        }
+      : registry.data;
+  const visibleProfiles = (profiles.data?.profiles ?? []).filter(
+    (p) =>
+      scope.providerId !== "codex" ||
+      (p.state !== "revoked" &&
+        !(run?.state === "logged_out" && run.profileId === p.profileId)),
+  );
+  const connected = (id: string) =>
+    scope.providerId === "codex" &&
+    data.entries.some(
+      (e) => e.profileId === id && e.removedAt === null && !e.requiresSignIn,
+    );
   const showModels = () => {
     setCurrentSettingsOpen(false);
     modelsElement.current?.scrollIntoView?.({
@@ -1429,6 +1459,9 @@ export function AccountWorkspace({
                         await sdk.providers.experimental_accountProfiles.create(
                           {
                             ...scope,
+                            ...(scope.providerId === "codex"
+                              ? { displayName: connectName.trim() }
+                              : {}),
                           },
                         );
                       if (
@@ -1642,13 +1675,13 @@ export function AccountWorkspace({
         </p>
       ) : null}
       <div data-workspace-profile-auth={workspace || undefined}>
-        {workspace && (profiles.data?.profiles.length ?? 0) > 0 ? (
+        {workspace && visibleProfiles.length > 0 ? (
           <h3 className="text-sm font-semibold">
             {ru ? "Входы профилей" : "Profile sign-ins"}
           </h3>
         ) : null}
         <ul className="divide-y divide-border">
-          {(profiles.data?.profiles ?? []).map((profile) => (
+          {visibleProfiles.map((profile) => (
             <li
               key={profile.profileId}
               className="flex flex-wrap items-center gap-2 py-3"
@@ -1663,91 +1696,101 @@ export function AccountWorkspace({
                   (startRequest?.profileId === profile.profileId
                     ? startRequest.displayName
                     : undefined) ??
+                  profile.displayName ??
                   (ru ? "Новый аккаунт" : "New account")}
               </span>
               <span className="text-xs text-muted-foreground">
-                {ru
-                  ? {
-                      registered: "Создан",
-                      unavailable: "Недоступен",
-                      revoking: "Отзыв выполняется",
-                      revoked: "Доступ отозван",
-                    }[profile.state]
-                  : profile.state}
+                {connected(profile.profileId)
+                  ? ru
+                    ? "Подключён"
+                    : "Connected"
+                  : ru
+                    ? {
+                        registered: "Создан",
+                        unavailable: "Недоступен",
+                        revoking: "Отзыв выполняется",
+                        revoked: "Доступ отозван",
+                      }[profile.state]
+                    : profile.state}
               </span>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={
-                  busy ||
-                  !data.policy.signIn.publicStartEnabled ||
-                  profile.state !== "registered" ||
-                  (run === null && startRequest?.runId !== undefined) ||
-                  (run !== null &&
-                    ![
-                      "captured",
-                      "logged_out",
-                      "failed",
-                      "cancelled",
-                      "expired",
-                    ].includes(run.state))
-                }
-                onClick={() => {
-                  const selected =
-                    startRequest?.profileId === profile.profileId &&
-                    startRequest.operation === undefined &&
-                    run === null
-                      ? startRequest
-                      : {
-                          profileId: profile.profileId,
-                          clientRequestId: crypto.randomUUID(),
-                        };
-                  remember(selected);
-                  change(async () => {
-                    const next =
-                      await sdk.providers.experimental_accountProfiles.signIn.start(
-                        {
+              {!connected(profile.profileId) && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      busy ||
+                      !data.policy.signIn.publicStartEnabled ||
+                      profile.state !== "registered" ||
+                      (run === null && startRequest?.runId !== undefined) ||
+                      (run !== null &&
+                        ![
+                          "captured",
+                          "logged_out",
+                          "failed",
+                          "cancelled",
+                          "expired",
+                        ].includes(run.state))
+                    }
+                    onClick={() => {
+                      const selected =
+                        startRequest?.profileId === profile.profileId &&
+                        startRequest.operation === undefined &&
+                        run === null
+                          ? startRequest
+                          : {
+                              profileId: profile.profileId,
+                              clientRequestId: crypto.randomUUID(),
+                            };
+                      remember(selected);
+                      change(async () => {
+                        const next =
+                          await sdk.providers.experimental_accountProfiles.signIn.start(
+                            {
+                              environmentId: scope.environmentId,
+                              expectedHostId: scope.expectedHostId,
+                              ...selected,
+                            },
+                          );
+                        observe(next, selected);
+                      });
+                    }}
+                  >
+                    {ru ? "Войти" : "Sign in"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={
+                      busy ||
+                      profile.state !== "registered" ||
+                      !data.policy.host.compatible
+                    }
+                    onClick={() =>
+                      change(async () => {
+                        await sdk.providers.captureCurrentAccount({
                           environmentId: scope.environmentId,
+                          providerId: scope.providerId,
                           expectedHostId: scope.expectedHostId,
-                          ...selected,
-                        },
-                      );
-                    observe(next, selected);
-                  });
-                }}
-              >
-                {ru ? "Войти" : "Sign in"}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={
-                  busy ||
-                  profile.state !== "registered" ||
-                  !data.policy.host.compatible
-                }
-                onClick={() =>
-                  change(async () => {
-                    await sdk.providers.captureCurrentAccount({
-                      environmentId: scope.environmentId,
-                      providerId: scope.providerId,
-                      expectedHostId: scope.expectedHostId,
-                      accountProfile: {
-                        kind: "registered",
-                        profileId: profile.profileId,
-                      },
-                    });
-                  })
-                }
-              >
-                {ru ? "Подтвердить аккаунт" : "Capture account"}
-              </Button>
+                          accountProfile: {
+                            kind: "registered",
+                            profileId: profile.profileId,
+                          },
+                        });
+                      })
+                    }
+                  >
+                    {ru ? "Подтвердить аккаунт" : "Capture account"}
+                  </Button>
+                </>
+              )}
               <Button
                 size="sm"
                 variant="ghost"
                 disabled={
                   !data.policy.logout.supported ||
                   busy ||
+                  profile.state !== "registered" ||
                   (run !== null &&
                     ![
                       "captured",
@@ -1755,31 +1798,70 @@ export function AccountWorkspace({
                       "failed",
                       "cancelled",
                       "expired",
-                    ].includes(run.state)) ||
+                    ].includes(run.state) &&
+                    !(
+                      scope.providerId === "codex" &&
+                      run.state === "waiting" &&
+                      run.profileId === profile.profileId &&
+                      startRequest?.runId === run.runId &&
+                      startRequest.profileId === profile.profileId &&
+                      run.operation === undefined
+                    )) ||
                   (run === null && startRequest?.runId !== undefined)
                 }
-                onClick={() => {
-                  const selected =
-                    startRequest?.profileId === profile.profileId &&
-                    startRequest.operation === "logout" &&
-                    run === null
-                      ? startRequest
-                      : {
-                          profileId: profile.profileId,
-                          clientRequestId: crypto.randomUUID(),
-                          operation: "logout" as const,
-                        };
-                  remember(selected);
+                onClick={() =>
                   change(async () => {
-                    const next =
-                      await sdk.providers.experimental_accountProfiles.logout({
-                        ...scope,
-                        profileId: profile.profileId,
-                        clientRequestId: selected.clientRequestId,
+                    const api = sdk.providers.experimental_accountProfiles;
+                    if (run?.state === "waiting") {
+                      if (
+                        run.profileId !== profile.profileId ||
+                        run.runId !== startRequest?.runId ||
+                        run.operation !== undefined
+                      )
+                        return;
+                      const cancelled = await api.signIn.cancel({
+                        runId: run.runId,
                       });
-                    observe(next, selected);
-                  });
-                }}
+                      observe(cancelled, startRequest);
+                      if (
+                        !["cancelled", "expired", "failed"].includes(
+                          cancelled.state,
+                        )
+                      )
+                        return;
+                    }
+                    const req =
+                      startRequest?.profileId === profile.profileId &&
+                      startRequest.operation === "logout" &&
+                      run === null
+                        ? startRequest
+                        : {
+                            profileId: profile.profileId,
+                            clientRequestId: crypto.randomUUID(),
+                            operation: "logout" as const,
+                          };
+                    remember(req);
+                    let out = await api.logout({
+                      ...scope,
+                      profileId: profile.profileId,
+                      clientRequestId: req.clientRequestId,
+                    });
+                    observe(out, req);
+                    const selected = { ...req, runId: out.runId };
+                    for (
+                      let attempt = 0;
+                      attempt < 10 &&
+                      ["starting", "closing"].includes(out.state);
+                      attempt++
+                    ) {
+                      await new Promise((resolve) => setTimeout(resolve, 500));
+                      out = await api.signIn.continue({
+                        runId: selected.runId,
+                      });
+                      observe(out, selected);
+                    }
+                  })
+                }
               >
                 {ru ? "Выйти" : "Log out"}
               </Button>
@@ -2007,7 +2089,8 @@ function AuthRunControls({
                 : "Sign-in: "}
             {ru ? labels[run.state] : run.state}
           </p>
-          {run.prompt ? (
+          {run.prompt &&
+          providerProfileSignInResponseSchema.safeParse(run).success ? (
             <div className="space-y-2">
               <a
                 className="underline"
@@ -2015,11 +2098,19 @@ function AuthRunControls({
                 target="_blank"
                 rel="noreferrer"
               >
-                {ru ? "Открыть страницу входа" : "Open sign-in page"}
+                {run.prompt.kind === "browser"
+                  ? ru
+                    ? "Войти через браузер"
+                    : "Sign in with browser"
+                  : ru
+                    ? "Открыть страницу входа"
+                    : "Open sign-in page"}
               </a>
-              <p>
-                <code>{run.prompt.userCode}</code>
-              </p>
+              {run.prompt.kind === "device-code" ? (
+                <p>
+                  <code>{run.prompt.userCode}</code>
+                </p>
+              ) : null}
             </div>
           ) : null}
           <div className="flex flex-wrap gap-2">
@@ -2117,7 +2208,10 @@ function AccountRegistryRow({
   if (!workspace) return <li className="py-3">{children}</li>;
   const name =
     entry.displayName ??
-    entry.profileId ??
+    (entry.providerId === "codex" && entry.profileId
+      ? (ru ? "Профиль · " : "Profile · ") +
+        entry.profileId.replace(/^profile_/, "").slice(0, 8)
+      : entry.profileId) ??
     (ru ? "Текущий аккаунт" : "Current account");
   const state =
     entry.revokedAt !== null

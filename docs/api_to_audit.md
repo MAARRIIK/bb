@@ -6175,3 +6175,7 @@ explicit merge choice when a draft exists. Public graph execution remains off.
 `PluginHomepageSectionRegistration.experimental_placement` selects before-composer or after-composer. Absence preserves after-composer. RootComposeSecondaryContent uses this registration through PluginHomepageSections on compact and desktop, sharing the existing composer and draft identity. TailGrids Welcome is the first caller before the composer; other sections remain after it.
 
 Stabilization: navigation contract tests cover allowlisted pages, active state and tab targets; homepage tests cover placement and preserving the composer across layout changes; source browser QA must cover desktop/compact keyboard flows and data-backed pages. Installed and user visual acceptance are separate gates. Plugin Guide: sidebar-navigation and homepage-section.
+
+## internal_DO_NOT_USE_safeCodexBrowserUrl
+
+Only the bundled Codex sign-in bridge uses this OAuth URL validator. The wire prompt uses the same allowlist for the authorization endpoint, PKCE parameters and loopback redirect. Keep private until another provider needs a validated browser flow.

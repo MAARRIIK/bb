@@ -1712,6 +1712,7 @@ export type ProviderUsageResponse = z.infer<typeof providerUsageResponseSchema>;
 const providerUsageCommandSchema = z
   .object({
     type: z.literal("provider.usage"),
+    profileBinding: providerAccountBindingSnapshotSchema.optional(),
     providerId: z.string().min(1),
     bridgeLaunch: hostDaemonBridgeLaunchSchema,
   })

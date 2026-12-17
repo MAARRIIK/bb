@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  providerAccountRefSchema,
   permissionModeSchema,
   reasoningLevelSchema,
   resolvedThreadExecutionOptionsSchema,
@@ -20,6 +21,13 @@ const contextSourceSchema = z.discriminatedUnion("mode", [
 
 export const providerSwitchPreviewRequestSchema = z
   .object({
+    codexAccount: z
+      .strictObject({
+        from: providerAccountRefSchema.nullable(),
+        to: providerAccountRefSchema.nullable(),
+        revision: z.number().int().positive().nullable(),
+      })
+      .optional(),
     providerId: z.string().min(1).max(256),
     model: z.string().min(1).max(512),
     permissionMode: permissionModeSchema,

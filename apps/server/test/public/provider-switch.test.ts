@@ -1,3 +1,20 @@
+import {
+  captureProviderAccountBindingInTransaction,
+  getThreadProviderAccountBinding,
+  saveCodexProfileName,
+  listCodexProfileNames,
+} from "@bb/db";
+import { registerHostRpcResponder } from "../helpers/host-rpc.js";
+import { requireRegistration } from "../helpers/provider-model-catalogs.js";
+import {
+  queueAccount,
+  queueAssignment,
+} from "../../src/services/threads/codex-accounts.js";
+import { codexProfileQuotaReader } from "../../src/services/system/codex-profile-quota.js";
+import { sendNextQueuedMessageIfPresent } from "../../src/services/threads/queued-messages.js";
+import { moveThreadStatus } from "../helpers/thread-status.js";
+import { seedThreadFixture } from "../helpers/seed.js";
+import { getQueuedThreadMessage } from "@bb/db";
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import { describe, expect, it } from "vitest";
@@ -547,3 +564,227 @@ describe.each(["service", "http", "sdk"] as const)(
     });
   },
 );
+
+function accountFixture(harness: TestAppHarness, active = false) {
+  const { thread, host, session, environment } = active
+    ? seedThreadFixture(harness, {
+        thread: { providerId: "codex", status: "active" },
+      })
+    : fixture(harness);
+  const provider = requireRegistration(harness, "codex");
+  provider.info.maintenance.experimental_currentAccount = true;
+  provider.info.maintenance.experimental_accountProfiles = true;
+  const profileId = "profile_11111111-1111-4111-8111-111111111111";
+  saveCodexProfileName(harness.db, host.id, profileId, "Codex 2");
+  const binding = harness.db.transaction((tx) =>
+    captureProviderAccountBindingInTransaction(tx, {
+      hostId: host.id,
+      providerId: "codex",
+      identity: {
+        evidenceVersion: 1,
+        routeMode: "nativeDirect",
+        assurance: "ephemeral-auth-owner-v1",
+        profile: { kind: "registered", profileId, fingerprint: "a".repeat(64) },
+        account: { id: "workspace", userId: "user" },
+      },
+    }),
+  ).binding;
+  const sdk = createBbSdk({
+    transport: createHttpTransport({
+      baseUrl: "http://localhost",
+      runtime: "node",
+      fetch: async (input, init) => harness.app.fetch(new Request(input, init)),
+    }),
+  });
+  const models = () =>
+    registerHostRpcResponder(harness, {
+      hostId: host.id,
+      sessionId: session.id,
+      restoreCommandCaptureAfterResponse: true,
+      handle: ({ command }) => {
+        if (
+          command.type !== "provider.list_models" ||
+          command.accountBinding?.bindingId !== binding.id
+        )
+          throw Error("Wrong profile");
+        return {
+          ok: true,
+          result: {
+            accountIdentity: binding.identity,
+            models: [
+              availableModelFixture({
+                model: REQUEST.model,
+                reasoningLevels: ["medium"],
+                isDefault: true,
+              }),
+            ],
+            selectedOnlyModels: [],
+          },
+        };
+      },
+    });
+  const pin = {
+    hostId: host.id,
+    environmentId: environment.id,
+    to: binding.id,
+    revision: binding.revision,
+  };
+  return { thread, host, session, environment, binding, sdk, models, pin };
+}
+it("persists the selected Codex name and commits a verified profile in the same conversation", async () => {
+  await withTestHarness(async (h) => {
+    const { thread, host, binding, models, sdk } = accountFixture(h);
+    expect(binding.displayName).toBe("Codex 2");
+    expect(listCodexProfileNames(h.db, host.id).size).toBe(0);
+    const api = sdk.threads.experimental_providerSwitch;
+    const threadId = thread.id;
+    models();
+    const preview = await api.preview({
+      ...REQUEST,
+      threadId,
+      providerId: "codex",
+      codexAccount: { from: null, to: binding.id, revision: binding.revision },
+    });
+    expect(getThreadProviderAccountBinding(h.db, threadId)).toBeNull();
+    const operationId = randomUUID();
+    const commit = api.commit({ threadId, operationId, preview });
+    await Promise.all([
+      confirmSwitch(h),
+      expect(commit).resolves.toMatchObject({ phase: "completed" }),
+    ]);
+    expect(getThreadProviderAccountBinding(h.db, threadId)?.bindingId).toBe(
+      binding.id,
+    );
+    expect(
+      await sdk.threads.get({ threadId, include: "environment" }),
+    ).toMatchObject({ codexBindingRef: binding.id });
+    await expect(
+      api.commit({ threadId, operationId, preview }),
+    ).resolves.toMatchObject({ phase: "completed" });
+  });
+});
+it("does not retarget an active session when pinning later messages to two different accounts", async () => {
+  await withTestHarness(async (h) => {
+    const { thread, models, sdk, pin } = accountFixture(h, true);
+    models();
+    const enqueue = (
+      target:
+        | typeof pin
+        | { hostId: string; environmentId: string; to: null; revision: null },
+    ) =>
+      sdk.threads.queuedMessages.create({
+        threadId: thread.id,
+        providerId: "codex",
+        model: REQUEST.model,
+        permissionMode: "accept-edits",
+        providerSwitchPolicy: "recent-messages",
+        input: [{ type: "text", text: "queued", mentions: [] }],
+        clientMessageId: randomUUID(),
+        clientMutationId: randomUUID(),
+        codexQueue: target,
+      });
+    const first = await enqueue(pin);
+    const second = await enqueue({ ...pin, to: null, revision: null });
+    expect(queueAccount(h.db, first.id)).toEqual(pin);
+    expect(queueAccount(h.db, second.id)?.to).toBeNull();
+    expect(getThreadProviderAccountBinding(h.db, thread.id)).toBeNull();
+    expect(getThread(h.db, thread.id)?.status).toBe("active");
+    const rows = [first, second].map((r) =>
+      getQueuedThreadMessage(h.db, r.id)!,
+    );
+    expect(() => queueAssignment(h.db, thread, rows)).toThrow();
+    expect(queueAssignment(h.db, thread, [rows[0]!])?.needsSwitch).toBe(true);
+    expect(queueAssignment(h.db, thread, [rows[1]!])?.needsSwitch).toBe(false);
+  });
+});
+it("dispatches the next message on its own Codex account after a failed turn", async () => {
+  await withTestHarness(async (h) => {
+    const { thread, models, sdk, pin } = accountFixture(h);
+    const threadId = thread.id;
+    expect(
+      moveThreadStatus(h.deps, { threadId, move: "run.started" }).applied,
+    ).toBe(true);
+    models();
+    const msg = await sdk.threads.queuedMessages.create({
+      threadId,
+      providerId: "codex",
+      model: REQUEST.model,
+      permissionMode: "accept-edits",
+      providerSwitchPolicy: "recent-messages",
+      input: [{ type: "text", text: "continue", mentions: [] }],
+      clientMessageId: randomUUID(),
+      clientMutationId: randomUUID(),
+      codexQueue: pin,
+    });
+    expect(getThreadProviderAccountBinding(h.db, threadId)).toBeNull();
+    expect(
+      moveThreadStatus(h.deps, { threadId, move: "run.failed" }).applied,
+    ).toBe(true);
+    const sending = sendNextQueuedMessageIfPresent(h.deps, { threadId });
+    await Promise.all([expect(sending).resolves.toBe(true), confirmSwitch(h)]);
+    expect(getThreadProviderAccountBinding(h.db, threadId)?.bindingId).toBe(
+      pin.to,
+    );
+    expect(getQueuedThreadMessage(h.db, msg.id)).toBeNull();
+    const submit = await waitForQueuedCommand(
+      h,
+      ({ command }) => command.type === "turn.submit",
+    );
+    expect(submit.command).toMatchObject({
+      accountBinding: { bindingId: pin.to },
+    });
+  });
+});
+it("never displays a different owner's limits on the pinned profile", async () => {
+  await withTestHarness(async (h) => {
+    const { host, session, binding } = accountFixture(h);
+    let mismatch = true;
+    registerHostRpcResponder(h, {
+      hostId: host.id,
+      sessionId: session.id,
+      handle: ({ command }) => {
+        if (
+          command.type !== "provider.usage" ||
+          command.profileBinding?.bindingId !== binding.id
+        )
+          throw Error("Wrong profile");
+        return {
+          ok: true,
+          result: {
+            supported: true,
+            accountIdentity: mismatch
+              ? {
+                  ...binding.identity,
+                  account: { id: "other", userId: "other" },
+                }
+              : binding.identity,
+            usage: {
+              status: "ok",
+              observedAt: Date.now(),
+              accountEmail: null,
+              planLabel: null,
+              windows: [
+                {
+                  label: "weekly",
+                  kind: "weekly",
+                  durationSeconds: 604800,
+                  usedPercent: 36,
+                  resetsAt: null,
+                },
+              ],
+            },
+          },
+        };
+      },
+    });
+    const read = codexProfileQuotaReader(h.deps);
+    expect(await read(new AbortController().signal)).toEqual([]);
+    mismatch = false;
+    expect(await read(new AbortController().signal)).toMatchObject([
+      {
+        link: { accountRef: binding.id },
+        snapshot: { windows: [{ kind: "weekly", usedPercent: 36 }] },
+      },
+    ]);
+  });
+});

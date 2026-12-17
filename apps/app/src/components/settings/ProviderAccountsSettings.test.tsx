@@ -305,6 +305,7 @@ it.each([
   },
 );
 it("shows profile sign-in beside workspace profiles without requiring the settings portal and keeps source login guards", async () => {
+  state = { ...state, entries: [] };
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -421,7 +422,7 @@ it("retries named account sign-in without recreating the profile or changing its
   );
   expect(
     sdk.providers.experimental_accountProfiles.create,
-  ).toHaveBeenCalledExactlyOnceWith(scope);
+  ).toHaveBeenCalledExactlyOnceWith({ ...scope, displayName: "Рабочий" });
   const calls = vi.mocked(
     sdk.providers.experimental_accountProfiles.signIn.start,
   ).mock.calls;
@@ -983,6 +984,13 @@ it("keeps exact-run status and cancellation available when the original workspac
   ).not.toHaveBeenCalled();
 });
 it("pins metadata and profile creation to the selected host and keeps source-disabled login/logout unavailable", async () => {
+  state = {
+    ...state,
+    entries: state.entries.map((e) => ({
+      ...e,
+      profileId: "profile_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    })),
+  };
   mount();
   await screen.findByDisplayValue("Alpha");
   const login = await screen.findByRole("button", { name: "Войти" });
@@ -1125,6 +1133,7 @@ it("retries an explicit native logout with the same request ID after a lost resp
     });
   mount();
   const logout = await screen.findByRole("button", { name: "Выйти" });
+  expect(screen.queryByRole("button", { name: "Войти" })).toBeNull();
   fireEvent.click(logout);
   await screen.findByRole("alert");
   expect(document.body.textContent).not.toContain("RESPONSE-LOST-CANARY");
@@ -1139,6 +1148,9 @@ it("retries an explicit native logout with the same request ID after a lost resp
     sdk.providers.experimental_accountProfiles.logout,
   ).mock.calls;
   expect(first?.[0]).toEqual(second?.[0]);
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Выйти" })).toBeNull(),
+  );
   expect(first?.[0]).toMatchObject({
     ...scope,
     profileId,

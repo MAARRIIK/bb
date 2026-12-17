@@ -124,6 +124,7 @@ export interface ExperimentalProviderAccountProfilesArea {
   ): Promise<ProviderAccountProfilesListResponse>;
   create(
     args: ProviderAccountProfilesScope & {
+      displayName?: string;
       providerId: string;
       signal?: AbortSignal;
     },

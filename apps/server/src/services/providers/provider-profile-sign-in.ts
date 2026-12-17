@@ -481,11 +481,7 @@ export function createProviderProfileSignInService(
         view.state === "waiting" &&
         view.prompt !== undefined
       )
-        response.prompt = {
-          kind: "device-code",
-          verificationUrl: view.prompt.verificationUrl,
-          userCode: view.prompt.userCode,
-        };
+        response.prompt = view.prompt;
       return response;
     } catch {
       if (

@@ -492,7 +492,7 @@ export function createCodexAppServerConnection(
             (typeof params !== "object" ||
               params === null ||
               !("type" in params) ||
-              params.type !== "chatgptDeviceCode" ||
+              params.type !== "chatgpt" ||
               Object.keys(params).length !== 1)))
       )
         return Promise.reject(new Error("Codex auth request unsupported"));

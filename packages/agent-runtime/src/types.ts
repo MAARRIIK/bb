@@ -460,7 +460,11 @@ export interface AgentRuntime {
 
   providerHealth(args: ProviderMaintenanceArgs): Promise<ProviderHealthResult>;
 
-  providerUsage(args: ProviderUsageArgs): Promise<ProviderUsageResult>;
+  providerUsage(
+    args: ProviderUsageArgs & {
+      profileBinding?: ProviderAccountBindingSnapshot;
+    },
+  ): Promise<ProviderUsageResult>;
   providerQuotaReset?(args: {
     providerId: string;
     request: QuotaNativeRequest;

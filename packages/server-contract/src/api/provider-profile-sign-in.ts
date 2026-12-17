@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { providerProfileSignInDevicePromptSchema } from "@bb/provider-bridge-protocol";
+import { providerProfileSignInPromptSchema } from "@bb/provider-bridge-protocol";
 import { providerAccountProfileIdSchema } from "@bb/domain";
 
 const token = z.string().regex(/^[A-Za-z0-9_-]{1,256}$/u);
@@ -60,7 +60,7 @@ export const providerProfileSignInResponseSchema = z
       ])
       .nullable(),
     capturedBindingId: token.nullable(),
-    prompt: providerProfileSignInDevicePromptSchema.optional(),
+    prompt: providerProfileSignInPromptSchema.optional(),
   })
   .superRefine((value, context) => {
     if (

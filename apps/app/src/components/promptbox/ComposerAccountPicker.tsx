@@ -25,7 +25,12 @@ export function ComposerAccountPicker({
       </Button>
     );
   if (!account.applicable) return null;
-  const entries = account.data?.entries ?? [];
+  const entries = (account.data?.entries ?? []).filter(
+    (e) =>
+      account.data?.providerId !== "codex" ||
+      e.profileKind !== "registered" ||
+      (e.removedAt === null && e.revokedAt === null && !e.requiresSignIn),
+  );
   const options = [
     { value: "default", label: ru ? "По умолчанию" : "Default account" },
     {

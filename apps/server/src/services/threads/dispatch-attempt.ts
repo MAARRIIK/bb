@@ -1,3 +1,4 @@
+import { queueAssignment } from "./codex-accounts.js";
 import { projectAgentTeamChatThreadStatus } from "../teams/agent-team-chat-status.js";
 import {
   assertProviderThreadMessageMutationClaimInTransaction,
@@ -548,7 +549,13 @@ async function runDispatchAttempt(
     automaticProviderSwitch && args.source.kind === "drain"
       ? args.source.claimed[0]!.providerId!
       : thread.providerId;
-  const changingProvider = assignedProviderId !== providerSource.providerId;
+  const assignment =
+    args.source.kind === "drain"
+      ? queueAssignment(deps.db, thread, args.source.claimed)
+      : null;
+  const changingProvider =
+    assignedProviderId !== providerSource.providerId ||
+    !!assignment?.needsSwitch;
   if (args.source.kind === "drain" && !automaticProviderSwitch) {
     requireQueuedMessageProviderSession(providerSource, args.source.claimed);
   }
@@ -870,15 +877,21 @@ async function runDispatchAttempt(
     reattemptThread: null,
   };
 
-  const postCommitLaunch: { value: (() => void | Promise<void>) | null } = { value: null };
+  const postCommitLaunch: { value: (() => void | Promise<void>) | null } = {
+    value: null,
+  };
   const lockReadyCommit =
     managed !== null &&
-    ["controller-fanout-v1", "controller-regions-v1"].includes(getAgentTeamGraphScopeByRequest(deps.db, {
-      requestId: managed.request.id,
-      requestGeneration: managed.execution.requestGeneration,
-    })?.compilerVersion ?? "");
+    ["controller-fanout-v1", "controller-regions-v1"].includes(
+      getAgentTeamGraphScopeByRequest(deps.db, {
+        requestId: managed.request.id,
+        requestGeneration: managed.execution.requestGeneration,
+      })?.compilerVersion ?? "",
+    );
 
-  const dispatchReadyThread = async (deferLaunch = false): Promise<
+  const dispatchReadyThread = async (
+    deferLaunch = false,
+  ): Promise<
     DispatchAttemptOutcome | { kind: "thread-changed"; thread: Thread | null }
   > => {
     markTurnTraceSpan("dispatch.checkpoint.done");
@@ -886,9 +899,13 @@ async function runDispatchAttempt(
     let messageSequence: number | null;
     try {
       messageSequence = await sendThreadMessage(deps, {
-        ...(deferLaunch ? { deferLaunch: (launch: () => void | Promise<void>) => {
-          postCommitLaunch.value = launch;
-        } } : {}),
+        ...(deferLaunch
+          ? {
+              deferLaunch: (launch: () => void | Promise<void>) => {
+                postCommitLaunch.value = launch;
+              },
+            }
+          : {}),
         ...(args.mutationClaim === undefined
           ? {}
           : { mutationClaim: args.mutationClaim }),
@@ -1173,6 +1190,7 @@ async function runDispatchAttempt(
       automaticProviderSwitch &&
       claimed !== null &&
       (changingProvider ||
+        assignment ||
         claimed.some((row) => row.providerSwitchOperationId !== null))
     ) {
       thread = await switchQueuedMessageProvider(deps, {
@@ -1357,6 +1375,12 @@ function consumeClaimedRows(
     if (thread === null)
       throw new ApiError(404, "thread_not_found", "Thread not found");
     requireQueuedMessageProviderSession(thread, claimed);
+    if (queueAssignment(tx, thread, claimed)?.needsSwitch)
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "Аккаунт сообщения не совпадает с текущей сессией.",
+      );
     requireQueuedTaskDependenciesSucceeded(tx, { threadId, claimed });
     if (respectManualStopPause && isThreadQueueAutoSendPaused(tx, threadId)) {
       throw createQueuedMessageAutoSendPausedError();

@@ -932,7 +932,7 @@ export function createApp(
   registerIdeToolRoutes(publicApi, deps);
   registerTerminalRoutes(publicApi, deps);
   registerEnvironmentRoutes(publicApi, deps, pluginService);
-  registerThreadRoutes(publicApi, deps, pluginService);
+  registerThreadRoutes(publicApi, deps, pluginService, ownerAuth);
   registerQueueRoutes(publicApi, deps);
   registerSystemRoutes(publicApi, deps, pluginService);
   registerProviderAccountBindingRoutes(publicApi, deps, {

@@ -124,7 +124,10 @@ export function readProviderAccountRegistry(
         publicStartEnabled: startBlocker === null,
         startBlocker,
       },
-      profileUsage: { supported: false, scope: "machine_provider_only" },
+      profileUsage:
+        startBlocker === null
+          ? { supported: true, scope: "verified_profile" }
+          : { supported: false, scope: "machine_provider_only" },
       logout: { supported: startBlocker === null },
     },
     defaultAccountRef: getDefaultProviderAccountRef(deps.db, scope),

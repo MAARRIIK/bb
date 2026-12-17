@@ -13,6 +13,7 @@ Lifecycle:
 
   bb thread provider preview [id]          Review a provider switch in the same chat and workspace
     --provider <id> --model <id>           Target from bb provider list/models
+    --codex-account <ref>                  Use a registered Codex account reference or current for the CLI
     --permission-mode <mode>              accept-edits (default), auto, or full; never silently escalated
     --reasoning-level <level>             Omitted uses the target model default
     --service-tier <tier>                 default unless explicitly selected
@@ -29,6 +30,12 @@ Lifecycle:
   bb thread provider recover [id] --operation-id <uuid>
                                            Reconcile an interrupted switch with the executor
     --self --json                         Supported by switch, status and recover
+
+  For an idle personal Codex chat, select an account in the model menu and
+  confirm once. This starts a fresh provider session in the same workspace.
+  The SDK preview accepts codexAccount with from, to and revision. Use null
+  for the CLI reference and revision. The server verifies both ends again at
+  commit. Use the queue when a response is still running.
 
   Review the exact text before switching. It is partial context: hidden input,
   reasoning, tool results and attachment contents are excluded. Recognized

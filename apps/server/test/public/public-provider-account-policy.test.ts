@@ -80,7 +80,10 @@ describe("account registry UI policy", () => {
             publicStartEnabled: blocker === null,
             startBlocker: blocker,
           },
-          profileUsage: { supported: false, scope: "machine_provider_only" },
+          profileUsage:
+            blocker === null
+              ? { supported: true, scope: "verified_profile" }
+              : { supported: false, scope: "machine_provider_only" },
           logout: { supported: blocker === null },
         });
         expect(f.rpc.requests).toHaveLength(0);

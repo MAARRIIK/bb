@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { planAccountTransfer } from "./codex-accounts.js";
 import { assertProviderThreadExecution } from "./thread-execution-guard.js";
 import { createHash } from "node:crypto";
 import {
@@ -37,9 +39,16 @@ function fingerprint(
     .digest("hex");
 }
 
-function switchableThread(deps: Deps, threadId: string) {
+function switchableThread(
+  deps: Deps,
+  threadId: string,
+  request: ProviderSwitchPreviewRequest,
+) {
   assertProviderThreadExecution(deps.db, threadId);
-  if (getThreadProviderAccountBinding(deps.db, threadId) !== null)
+  if (
+    !request.codexAccount &&
+    getThreadProviderAccountBinding(deps.db, threadId) !== null
+  )
     throw new ApiError(
       409,
       "account_binding_immutable",
@@ -79,15 +88,43 @@ function switchableThread(deps: Deps, threadId: string) {
 
 export async function previewProviderSwitch(
   deps: Deps,
-  args: { threadId: string; request: ProviderSwitchPreviewRequest },
+  args: {
+    threadId: string;
+    queueId?: string;
+    request: ProviderSwitchPreviewRequest;
+  },
 ): Promise<ProviderSwitchPreview> {
-  const initial = switchableThread(deps, args.threadId);
+  const initial = switchableThread(deps, args.threadId, args.request);
+  const plan = planAccountTransfer(
+    deps.db,
+    args.threadId,
+    initial.environment,
+    args.request,
+    args.queueId,
+  );
   const { request } = args;
   const { execution, model } = await resolveProviderTargetExecution(deps, {
     environment: initial.environment,
     request,
   });
-  const { thread, environment } = switchableThread(deps, args.threadId);
+  const { thread, environment } = switchableThread(
+    deps,
+    args.threadId,
+    args.request,
+  );
+  if (
+    !isDeepStrictEqual(
+      plan,
+      planAccountTransfer(
+        deps.db,
+        args.threadId,
+        environment,
+        args.request,
+        args.queueId,
+      ),
+    )
+  )
+    throw new ApiError(409, "invalid_request", "Профиль изменился.");
   if (
     thread.providerId !== initial.thread.providerId ||
     thread.providerSessionId !== initial.thread.providerSessionId ||
@@ -198,9 +235,16 @@ export function getProviderSwitch(
 
 export async function commitProviderSwitch(
   deps: Deps,
-  args: { threadId: string; request: ProviderSwitchCommitRequest },
+  args: {
+    threadId: string;
+    queueId?: string;
+    request: ProviderSwitchCommitRequest;
+  },
 ): Promise<ProviderSwitchReceipt> {
-  if (getThreadProviderAccountBinding(deps.db, args.threadId) !== null)
+  if (
+    !args.request.preview.request.codexAccount &&
+    getThreadProviderAccountBinding(deps.db, args.threadId) !== null
+  )
     throw new ApiError(
       409,
       "account_binding_immutable",
@@ -214,10 +258,25 @@ export async function commitProviderSwitch(
       "invalid_request",
       "The provider switch preview does not match this request",
     );
-  if (getProviderTransition(deps.db, operationId) === null) {
+  const prior = getProviderTransition(deps.db, operationId);
+  if (prior && preview.request.codexAccount) {
+    if (
+      prior.fingerprint !== expected ||
+      prior.threadId !== args.threadId ||
+      !prior.execution.codexTransfer
+    )
+      throw new ApiError(
+        409,
+        "invalid_request",
+        "Повторный запрос не совпадает.",
+      );
+    return receipt(prior);
+  }
+  if (!prior) {
     const current = await previewProviderSwitch(deps, {
       threadId: args.threadId,
       request: preview.request,
+      ...(args.queueId ? { queueId: args.queueId } : {}),
     });
     if (current.fingerprint !== expected)
       throw new ApiError(
@@ -241,7 +300,18 @@ export async function commitProviderSwitch(
       sourceReasoningLevelOverride: preview.source.reasoningLevelOverride,
       targetProviderId: preview.request.providerId,
       targetProviderSessionId: `ps_${operationId}`,
-      execution: preview.execution,
+      execution: preview.request.codexAccount
+        ? {
+            ...preview.execution,
+            codexTransfer: planAccountTransfer(
+              deps.db,
+              args.threadId,
+              { id: preview.environmentId, hostId: preview.hostId },
+              preview.request,
+              args.queueId,
+            )!,
+          }
+        : preview.execution,
       contextText: preview.context.text,
       contextThroughSequence: preview.context.throughSequence,
       contextTokenBudget: preview.context.tokenBudget,

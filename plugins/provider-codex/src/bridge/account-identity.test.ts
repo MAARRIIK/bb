@@ -64,7 +64,7 @@ describe("observed Codex account identity", () => {
       {
         method: "account/rateLimits/read",
         params: { supportsLunaReserve: false, excludeResetCreditDetails: true },
-        timeoutMs: 2000,
+        timeoutMs: 12000,
       },
       {
         method: "account/read",

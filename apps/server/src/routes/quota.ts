@@ -1,3 +1,4 @@
+import { codexProfileQuotaReader } from "../services/system/codex-profile-quota.js";
 import { quotaResetStateSchema } from "@bb/server-contract";
 import { createQuotaControls } from "../services/system/quota-controls.js";
 import type { Hono } from "hono";
@@ -26,6 +27,7 @@ export function registerQuotaRoutes(
   plugins: PluginService,
 ) {
   const controls = createQuotaControls(deps);
+  const profileQuota = codexProfileQuotaReader(deps);
   const routes = publicApiRoutes.quota,
     reader = createQuotaReader(plugins);
   const { post } = typedRoutes<PublicApiSchema>(app, {
@@ -73,6 +75,10 @@ export function registerQuotaRoutes(
     ),
   );
   post(routes.inventory, async (c, input) => {
+    const liveProfiles =
+      input.live && !input.cachedObservations
+        ? profileQuota(c.req.raw.signal).catch(() => [])
+        : Promise.resolve([]);
     const inventory = await reader.inventory(
       c.req.raw.signal,
       input.cachedObservations,
@@ -81,12 +87,19 @@ export function registerQuotaRoutes(
     const profileLinks = quotaProfileLinks(inventory.snapshots, (hostId) => {
       const scope = { hostId, providerId: "codex" };
       return {
-        entries: listProviderAccountRegistry(deps.db, scope),
+        entries: listProviderAccountRegistry(deps.db, scope).filter(
+          (entry) => entry.identity.profile.kind !== "registered",
+        ),
         signedOut: new Set(
           listProviderAccountSignedOutProfileIds(deps.db, scope),
         ),
       };
     });
+    for (const { snapshot, link } of await liveProfiles) {
+      inventory.snapshots.push(snapshot);
+      profileLinks.push(link);
+      inventory.availability = "ready";
+    }
     return c.json(
       profileLinks.length ? { ...inventory, profileLinks } : inventory,
     );

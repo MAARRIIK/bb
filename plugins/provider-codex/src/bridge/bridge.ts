@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { profileUsageWindows } from "./profile-usage.js";
+import { experimental_providerAccountBindingSnapshotSchema as profileBindingSchema } from "@get-bb/plugin-sdk/provider-bridge";
 import { createLiveQuotaResetHandler } from "./live-quota-reset.js";
 import { internal_DO_NOT_USE_quotaNativeRequestSchema } from "@get-bb/plugin-sdk/provider-bridge";
 import { maxConcurrentSubagentsSchema } from "../subagent-limits.js";
@@ -201,6 +203,13 @@ const codexBridgeCommandSchema = z.discriminatedUnion("method", [
   z.object({
     method: z.literal("provider/health"),
     params: providerMaintenanceParamsSchema,
+  }),
+  z.object({
+    method: z.literal("provider/account/usage"),
+    params: z.strictObject({
+      providerId: z.literal("codex"),
+      accountBinding: profileBindingSchema,
+    }),
   }),
   z.object({
     method: z.literal("provider/usage"),
@@ -2162,9 +2171,12 @@ async function withAccountChild<T>(
   };
   if (signal?.aborted) abort();
   signal?.addEventListener("abort", abort, { once: true });
-  const deadline = setTimeout(() => {
-    void connection.kill();
-  }, 7500);
+  const deadline = setTimeout(
+    () => {
+      void connection.kill();
+    },
+    account ? 24_000 : 7500,
+  );
   deadline.unref?.();
   try {
     await initializeChild(connection);
@@ -3629,6 +3641,58 @@ async function handleRequest(
     case "provider/quota/reset":
       sendResult(request.id, await handleQuotaReset(request.params));
       break;
+    case "provider/account/usage": {
+      try {
+        const binding = request.params.accountBinding;
+        if (
+          binding.providerId !== "codex" ||
+          binding.identity.profile.kind !== "registered"
+        )
+          throw new CodexBoundAccountError("identity_mismatch");
+        const account = await captureFrozenAccount(
+          undefined,
+          process.cwd(),
+          binding,
+          undefined,
+          { kind: "registered", profileId: binding.identity.profile.profileId },
+        );
+        try {
+          const result = await withAccountChild(
+            account.prepared,
+            async () => {
+              const measurement = account.verifiedUsage;
+              if (
+                !measurement ||
+                !isDeepStrictEqual(account.identity, binding.identity)
+              )
+                throw new CodexBoundAccountError("identity_mismatch");
+              return {
+                supported: true,
+                accountIdentity: account.identity,
+                usage: {
+                  status: "ok",
+                  accountEmail: null,
+                  planLabel: null,
+                  windows: profileUsageWindows(measurement.reading),
+                  observedAt: measurement.at,
+                },
+              };
+            },
+            account,
+          );
+          sendResult(request.id, result);
+        } finally {
+          account.close();
+        }
+      } catch {
+        sendError(
+          request.id,
+          BRIDGE_JSON_RPC_ERRORS.BRIDGE_ERROR,
+          "Profile quota unavailable",
+        );
+      }
+      break;
+    }
     case "provider/usage":
       if (
         [

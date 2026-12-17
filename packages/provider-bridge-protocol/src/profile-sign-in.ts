@@ -36,29 +36,78 @@ export const providerProfileSignInReasonSchema = z.enum([
   "native_failed",
   "quiescence_unknown",
 ]);
-export const providerProfileSignInDevicePromptSchema = z.strictObject({
-  kind: z.literal("device-code"),
-  verificationUrl: z
-    .string()
-    .min(1)
-    .max(2048)
-    .refine((value) => {
-      try {
-        const url = new URL(value);
-        return (
-          url.origin === "https://auth.openai.com" &&
-          url.pathname === "/codex/device" &&
-          !url.search &&
-          !url.hash &&
-          !url.username &&
-          !url.password
-        );
-      } catch {
-        return false;
-      }
-    }),
-  userCode: z.string().min(1).max(128),
-});
+export function safeCodexBrowserUrl(value: string) {
+  try {
+    const u = new URL(value),
+      p = u.searchParams;
+    const req = {
+      client_id: "app_EMoamEEZ73f0CkXaXp7hrann",
+      response_type: "code",
+      code_challenge_method: "S256",
+    };
+    const keys = [
+      ...Object.keys(req),
+      "state",
+      "code_challenge",
+      "redirect_uri",
+      "originator",
+      "id_token_add_organizations",
+      "codex_cli_simplified_flow",
+      "scope",
+    ];
+    return (
+      u.origin === "https://auth.openai.com" &&
+      u.pathname === "/oauth/authorize" &&
+      !u.hash &&
+      !u.username &&
+      !u.password &&
+      [...p.keys()].every(
+        (k) => keys.includes(k) && p.getAll(k).length === 1,
+      ) &&
+      Object.entries(req).every(([k, v]) => p.get(k) === v) &&
+      [
+        "http://127.0.0.1:1455/auth/callback",
+        "http://127.0.0.1:1457/auth/callback",
+        "http://localhost:1455/auth/callback",
+        "http://localhost:1457/auth/callback",
+      ].includes(p.get("redirect_uri") ?? "") &&
+      /^[A-Za-z0-9_-]{43}$/.test(p.get("code_challenge") ?? "") &&
+      /^[A-Za-z0-9_-]{16,256}$/.test(p.get("state") ?? "")
+    );
+  } catch {
+    return false;
+  }
+}
+
+export const providerProfileSignInPromptSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("browser"),
+    verificationUrl: z.string().min(1).max(2048).refine(safeCodexBrowserUrl),
+  }),
+  z.strictObject({
+    kind: z.literal("device-code"),
+    verificationUrl: z
+      .string()
+      .min(1)
+      .max(2048)
+      .refine((value) => {
+        try {
+          const url = new URL(value);
+          return (
+            url.origin === "https://auth.openai.com" &&
+            url.pathname === "/codex/device" &&
+            !url.search &&
+            !url.hash &&
+            !url.username &&
+            !url.password
+          );
+        } catch {
+          return false;
+        }
+      }),
+    userCode: z.string().min(1).max(128),
+  }),
+]);
 const view = providerProfileSignInAdmissionSchema
   .pick({
     runId: true,
@@ -80,7 +129,7 @@ export const providerProfileSignInViewSchema = z
     view.extend({
       state: z.literal("waiting"),
       quiescent: z.literal(false),
-      prompt: providerProfileSignInDevicePromptSchema.optional(),
+      prompt: providerProfileSignInPromptSchema.optional(),
     }),
     view.extend({
       state: z.enum([
@@ -120,8 +169,8 @@ export type ProviderProfileSignInNativeState = z.infer<
 export type ProviderProfileSignInReason = z.infer<
   typeof providerProfileSignInReasonSchema
 >;
-export type ProviderProfileSignInDevicePrompt = z.infer<
-  typeof providerProfileSignInDevicePromptSchema
+export type ProviderProfileSignInPrompt = z.infer<
+  typeof providerProfileSignInPromptSchema
 >;
 export type ProviderProfileSignInView = z.infer<
   typeof providerProfileSignInViewSchema

@@ -54,7 +54,7 @@ function readOperationId(threadId: string): string | null {
   }
 }
 
-function storeOperationId(threadId: string, operationId: string | null) {
+export function storeOperationId(threadId: string, operationId: string | null) {
   try {
     if (operationId === null)
       window.localStorage.removeItem(operationKey(threadId));

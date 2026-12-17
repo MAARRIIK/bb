@@ -8,6 +8,7 @@ import { outputJson, reportCommandResult } from "../command-result.js";
 import { columnWidths, printBorderlessTable } from "../table.js";
 
 interface AccountOptions {
+  name?: string;
   environment: string;
   json?: boolean;
   profile?: string;
@@ -155,6 +156,10 @@ export function registerProviderAccountCommands(
     );
   profile
     .command("create <providerId>")
+    .option(
+      "--name <name>",
+      "Save the Codex profile name before browser sign-in",
+    )
     .description(
       "Create an empty isolated profile without authentication or capture",
     )
@@ -169,6 +174,7 @@ export function registerProviderAccountCommands(
         const result = await createCliBbSdk(
           getUrl(),
         ).providers.experimental_accountProfiles.create({
+          ...(opts.name === undefined ? {} : { displayName: opts.name }),
           ...(opts.expectedHost === undefined
             ? {}
             : { expectedHostId: opts.expectedHost }),
@@ -333,7 +339,8 @@ function printSignIn(
       console.log(`Profile ${operation} ${result.runId}: ${result.state}`);
       if (result.prompt !== undefined) {
         console.log(result.prompt.verificationUrl);
-        console.log(result.prompt.userCode);
+        if (result.prompt.kind === "device-code")
+          console.log(result.prompt.userCode);
       }
     },
     failure: failed

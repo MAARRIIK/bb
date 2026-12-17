@@ -25,7 +25,10 @@ function read(key: string): Reference | null {
   }
 }
 
-export function useProviderSignInRecovery(scope: ProviderAccountScope) {
+export function useProviderSignInRecovery(
+  scope: ProviderAccountScope,
+  profiles?: import("@bb/server-contract").ProviderAccountProfilesListResponse,
+) {
   const key = "bb.account.signIn." + JSON.stringify(scope);
   const [reference, setReference] = useState(() => read(key));
   const [run, setRun] = useState<ProviderProfileSignInResponse | null>(null);
@@ -36,6 +39,20 @@ export function useProviderSignInRecovery(scope: ProviderAccountScope) {
       else sessionStorage.setItem(key, JSON.stringify(next));
     } catch {}
   };
+  useEffect(() => {
+    if (
+      scope.providerId !== "codex" ||
+      profiles?.hostId !== scope.expectedHostId ||
+      profiles?.providerId !== scope.providerId
+    )
+      return;
+    const revoked = (id: string) =>
+      profiles.profiles.some(
+        (row) => row.profileId === id && row.state === "revoked",
+      );
+    if (reference && revoked(reference.profileId)) remember(null);
+    if (run && revoked(run.profileId)) setRun(null);
+  }, [profiles, scope, reference, run]);
   const observe = (
     next: ProviderProfileSignInResponse,
     selected: Reference | null = reference,

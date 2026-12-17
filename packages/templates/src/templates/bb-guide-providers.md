@@ -129,15 +129,16 @@ elsewhere. The source gate has no configuration or environment override.
 This snapshot is not a native readiness proof. Windows native auth is unsupported;
 darwin/linux/wsl implementation support does not certify installed/live execution.
 Unknown or disconnected hosts have no trusted platform. Metadata remains available
-offline. policy.logout.supported follows the same host auth gate. Profile usage is
-still unavailable: policy.profileUsage.supported is false;
-profileUsage.scope is machine_provider_only. Never enable login from adapter
-capabilities alone or label machine usage as a selected profile quota.
+offline. policy.logout.supported follows the same host auth gate. On supported Codex hosts, profileUsage.scope is verified_profile. Live quota
+reads check the registered profile, account identity and host session. Missing
+or mismatched readings leave that profile's limits blank. Other providers
+retain machine_provider_only. Pass --name to persist a Codex label at creation.
+The SDK accepts displayName in providers.experimental_accountProfiles.create.
 
 Registered account profile lifecycle
 
 bb provider account profile list <providerId> --environment <id> [--expected-host <id>] [--json]
-bb provider account profile create <providerId> --environment <id> [--expected-host <id>] [--json]
+bb provider account profile create <providerId> [--name <name>] --environment <id> [--expected-host <id>] [--json]
 bb provider account profile revoke <providerId> <profileId> --environment <id> [--expected-host <id>] [--json]
 bb provider account profile logout <providerId> <profileId> --environment <id> --expected-host <id> --client-request <id> [--json]
 bb provider account capture <providerId> --environment <id> --profile <profileId> [--expected-host <id>] [--json]
@@ -301,8 +302,7 @@ tool is registered for sign-in.
 
 Start requires an existing Codex profile without native auth, the original host and a stable
 client request ID. Reuse that ID after a lost response: replay returns the same
-run metadata and never starts another login. Status may return the device URL
-and code only in its current owner response. Terminal and --json output are
+run metadata and never starts another login. Status returns a transient browser sign-in URL to the owner. Open it on the machine running Codex and choose the intended account. Terminal and --json output are
 transient owner output; do not save them in conversations, debug traces or
 artifacts. There is no automatic polling, retry, capture or profile fallback.
 
@@ -317,7 +317,7 @@ session remains action-required and keeps its lock; a new epoch does not prove
 that the old process stopped. Revoke denies access first, cancels the exact old
 sign-in and requires its quiescence before physical profile revocation. An
 unconfirmed physical response can be retried against the original frozen host.
-Continue observes the exact existing device-code run through the same status
+Continue observes the exact existing browser sign-in run through the same status
 service. It accepts only runId, does not submit a code or start another login,
 and does not capture automatically. Failed, expired and uncertain remain explicit
 run states in SDK results; start/continue/status/cancel CLI commands preserve that
@@ -328,7 +328,7 @@ SDK: providers.experimental_accountProfiles.signIn.start/continue/status/cancel/
 and providers.experimental_accountProfiles.logout({environmentId,providerId,profileId,expectedHostId,clientRequestId}).
 Logout returns the same typed auth-run response with operation:logout. Continue,
 status and cancel accept that exact runId as well. The UI stores only the
-scope, request ID and run ID for recovery; device codes stay transient and are
+scope, request ID and run ID for recovery; browser links stay transient and are
 removed at their deadline.
 ## Private WEB profiles and manual sign-in
 

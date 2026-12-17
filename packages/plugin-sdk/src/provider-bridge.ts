@@ -481,6 +481,7 @@ export type {
 } from "@bb/domain";
 
 export {
+  safeCodexBrowserUrl as internal_DO_NOT_USE_safeCodexBrowserUrl,
   providerProfileSignInAdmissionSchema as internal_DO_NOT_USE_providerProfileSignInAdmissionSchema,
   providerProfileSignInViewSchema as internal_DO_NOT_USE_providerProfileSignInViewSchema,
 } from "@bb/provider-bridge-protocol";

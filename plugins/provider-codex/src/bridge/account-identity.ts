@@ -11,6 +11,7 @@ const accountSchema = z.object({
 const usageSchema = z.object({
   accountId: identifier,
   ordinaryUsageAllowed: z.boolean(),
+  rateLimits: z.unknown().optional(),
 });
 
 type IdentityErrorCode =
@@ -52,7 +53,7 @@ export async function readObservedCodexAccountIdentity(
         method,
         params,
         resultSchema: z.unknown(),
-        timeoutMs: 2_000,
+        timeoutMs: method === "account/rateLimits/read" ? 12_000 : 2_000,
       });
     } catch {
       throw new CodexAccountIdentityError("request_failed");
@@ -89,6 +90,7 @@ export async function readObservedCodexAccountIdentity(
     accountId: usage.accountId,
     userId: before.userId,
     ordinaryUsageAllowed: usage.ordinaryUsageAllowed,
+    ...(usage.rateLimits === undefined ? {} : { rateLimits: usage.rateLimits }),
     evidenceVersion: 1 as const,
     assurance: "backend-observed" as const,
   };

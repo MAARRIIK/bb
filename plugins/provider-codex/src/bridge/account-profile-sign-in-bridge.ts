@@ -1,3 +1,4 @@
+import { internal_DO_NOT_USE_safeCodexBrowserUrl as safeCodexBrowserUrl } from "@get-bb/plugin-sdk/provider-bridge";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
 import {
@@ -96,11 +97,7 @@ export class CodexProfileSignInBridge {
         factory,
         ...scope,
         now: () => Date.now(),
-        verifyVerificationUrl: (url) =>
-          url.origin === "https://auth.openai.com" &&
-          url.pathname === "/codex/device" &&
-          !url.search &&
-          !url.hash,
+        verifyVerificationUrl: (url) => safeCodexBrowserUrl(url.href),
       });
     })();
     return this.manager;

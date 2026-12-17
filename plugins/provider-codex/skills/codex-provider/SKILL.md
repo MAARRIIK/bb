@@ -105,3 +105,7 @@ only on threads that already use them.
 
 Use the core CLI skill for command syntax and official Codex guidance for
 upstream product behavior.
+
+## Isolated Codex profiles
+
+Use Models and accounts to add a named Codex profile. Open its browser sign-in link on the Codex host, then confirm the account. Each profile has its own credentials and verified quota readings. In a personal chat, choose an account from the model menu and confirm. While a response is running this applies to queued messages. The active turn keeps its original account. Switching starts a new native session with recent visible messages in the same BB thread. See `bb guide providers` and `bb guide thread-messaging` for owner CLI options.

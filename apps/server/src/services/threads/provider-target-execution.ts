@@ -17,6 +17,7 @@ export async function resolveProviderTargetExecution(
     request: Pick<
       ProviderSwitchPreviewRequest,
       | "providerId"
+      | "codexAccount"
       | "model"
       | "permissionMode"
       | "reasoningLevel"
@@ -32,7 +33,13 @@ export async function resolveProviderTargetExecution(
   });
   const catalog = await resolveSystemExecutionOptionsForValidation(
     deps,
-    { environmentId: args.environment.id, providerId: request.providerId },
+    {
+      environmentId: args.environment.id,
+      providerId: request.providerId,
+      ...(request.codexAccount?.to
+        ? { accountBindingId: request.codexAccount.to }
+        : {}),
+    },
     request.model,
   );
   if (catalog.modelLoadError !== null)

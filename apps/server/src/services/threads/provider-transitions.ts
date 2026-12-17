@@ -1,3 +1,4 @@
+import { checkTransfer, commitTransfer } from "./codex-accounts.js";
 import { isDeepStrictEqual } from "node:util";
 import { defineItemSweep } from "../system/item-sweep.js";
 import {
@@ -81,7 +82,12 @@ function requireTransition(
     throw new ApiError(404, "invalid_request", "Provider transition not found");
   return {
     ...row,
-    execution: resolvedThreadExecutionOptionsSchema.parse(row.execution),
+    execution: {
+      ...resolvedThreadExecutionOptionsSchema.parse(row.execution),
+      ...(row.execution.codexTransfer
+        ? { codexTransfer: row.execution.codexTransfer }
+        : {}),
+    },
   };
 }
 
@@ -112,6 +118,7 @@ function advance(
 }
 
 function requireOriginalThread(deps: TransitionDeps, row: TransitionInput) {
+  checkTransfer(deps.db, row);
   const thread = getThread(deps.db, row.threadId);
   if (!thread) throw new ApiError(404, "thread_not_found", "Thread not found");
   requireCurrentProviderSession(thread, source(row));
@@ -312,6 +319,7 @@ async function rollback(
       },
     },
     ({ tx }) => {
+      commitTransfer(tx, row, true);
       const restored = rollbackCommittedProviderTransitionInTransaction(tx, {
         id: row.id,
         expectedRevision: row.revision,
@@ -341,7 +349,7 @@ async function prepareAndCommit(
   const start = await buildThreadStartCommand(deps, {
     thread: { ...thread, providerId: row.targetProviderId },
     providerId: row.targetProviderId,
-    execution: row.execution,
+    execution: resolvedThreadExecutionOptionsSchema.parse(row.execution),
     environment,
     input: [],
     fork: null,
@@ -363,6 +371,9 @@ async function prepareAndCommit(
   const prepared = await host<"thread.session.prepare">(deps, row, {
     type: "thread.session.prepare",
     ...context,
+    ...(row.execution.codexTransfer
+      ? { accountBinding: row.execution.codexTransfer.after }
+      : {}),
     options,
     providerSessionId: row.targetProviderSessionId,
     leaseId: row.id,
@@ -399,6 +410,7 @@ async function prepareAndCommit(
         data: { providerThreadId: target(row).providerThreadId },
       },
       ({ tx }) => {
+        commitTransfer(tx, row, false);
         if (
           !commitProviderTransitionInTransaction(tx, {
             id: row.id,

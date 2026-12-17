@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ProviderProfileSignInService } from "./provider-profile-sign-in.js";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -5,7 +6,11 @@ import {
   getProviderAccountProfileRevocation,
   getLatestProviderAccountProfileAuthRun,
   getProviderAccountProfileAuthCaptureFence,
+  providerAccountProfileAuthKeeperMetadata,
   listProviderAccountProfileRevocations,
+  listProviderAccountSignedOutProfileIds,
+  saveCodexProfileName,
+  listCodexProfileNames,
   requestProviderAccountProfileRevocationInTransaction,
   acknowledgeProviderAccountProfileRevocationInTransaction,
   captureProviderAccountBindingInTransaction,
@@ -421,10 +426,28 @@ export async function listProviderAccountProfiles(
     context,
     "profiles",
   );
+  const names =
+    args.providerId === "codex"
+      ? listCodexProfileNames(deps.db, context.hostId)
+      : null;
+  const signedOut = new Set(
+    args.providerId === "codex"
+      ? listProviderAccountSignedOutProfileIds(deps.db, {
+          hostId: context.hostId,
+          providerId: args.providerId,
+        })
+      : [],
+  );
   const visible = new Map<string, ProviderAccountProfileInfo>(
     profiles.map((profile) => [
       profile.profileId,
-      { profileId: profile.profileId, state: profile.state },
+      {
+        profileId: profile.profileId,
+        state: profile.state,
+        ...(names?.has(profile.profileId)
+          ? { displayName: names.get(profile.profileId) }
+          : {}),
+      },
     ]),
   );
   for (const revocation of listProviderAccountProfileRevocations(deps.db, {
@@ -438,16 +461,21 @@ export async function listProviderAccountProfiles(
   return {
     hostId: context.hostId,
     providerId: args.providerId,
-    profiles: [...visible.values()].sort((a, b) =>
-      a.profileId.localeCompare(b.profileId),
-    ),
+    profiles: [...visible.values()]
+      .filter((p) => p.state === "revoking" || !signedOut.has(p.profileId))
+      .sort((a, b) => a.profileId.localeCompare(b.profileId)),
   };
 }
 
 export async function createProviderAccountProfile(
   deps: LoggedWorkSessionDeps,
-  args: ProviderAccountProfilesScope & { providerId: string },
+  args: ProviderAccountProfilesScope & {
+    providerId: string;
+    displayName?: string;
+  },
 ): Promise<ProviderAccountProfileCreateResponse> {
+  if (args.displayName && args.providerId !== "codex")
+    throw new ApiError(400, "invalid_request", "Expected Codex");
   const scope = { ...args, threadId: null };
   const context = requireProviderAccountBindingContext(
     deps,
@@ -487,6 +515,13 @@ export async function createProviderAccountProfile(
     context,
     "profiles",
   );
+  if (args.displayName)
+    saveCodexProfileName(
+      deps.db,
+      context.hostId,
+      result.profileId,
+      args.displayName,
+    );
   return {
     hostId: context.hostId,
     providerId: args.providerId,
@@ -581,6 +616,7 @@ export async function revokeProviderAccountProfile(
       { behavior: "immediate" },
     ),
   );
+  let expectedSessionId = requested.latest?.hostSessionId;
   if (requested.latest !== null) {
     if (requested.latest.releasedAt === null) {
       if (signIn === null)
@@ -617,13 +653,61 @@ export async function revokeProviderAccountProfile(
         "account_profile_revoke_unavailable",
         "Profile access is denied but sign-in cleanup is unconfirmed",
       );
+    if (
+      proof.phase === "cancelled" &&
+      proof.reason === "not_dispatched" &&
+      proof.dispatchClaimedAt === null &&
+      proof.releasedAt !== null &&
+      proof.capturedBindingId === null &&
+      deps.hub.getDaemonSessionIdForHost(selected.hostId) !==
+        proof.hostSessionId
+    ) {
+      const current = requireProviderAccountBindingContext(
+        deps,
+        deps.db,
+        scope,
+        "profiles",
+      );
+      const keeper = providerAccountProfileAuthKeeperMetadata(proof);
+      const attempt = keeper.attempt;
+      const session =
+        current.sessionId === null
+          ? null
+          : getSessionById(deps.db, { sessionId: current.sessionId });
+      if (
+        current.hostId !== selected.hostId ||
+        current.projectId !== proof.projectId ||
+        current.environmentId !== proof.environmentId ||
+        session === null ||
+        session.id !== current.sessionId ||
+        session.hostId !== selected.hostId ||
+        session.closedAt !== null ||
+        session.leaseExpiresAt <= Date.now() ||
+        session.credentialEnrollmentId === null ||
+        attempt === null ||
+        attempt.originalEnrollmentId !== session.credentialEnrollmentId ||
+        attempt.originalHostSessionId !== proof.hostSessionId ||
+        attempt.hostId !== selected.hostId ||
+        attempt.profileId !== selected.profileId ||
+        attempt.providerId !== selected.providerId ||
+        attempt.runId !== proof.runId ||
+        attempt.generation !== proof.generation ||
+        keeper.bindingIntent !== null ||
+        keeper.bindingAck !== null ||
+        keeper.retirementProof?.evidence.kind !== "no-created"
+      )
+        throw new ApiError(
+          409,
+          "account_profile_revoke_unavailable",
+          "Profile cleanup could not be verified on the original machine",
+        );
+      expectedSessionId = session.id;
+    }
   }
   const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);
   await callHostOnlineRpc(deps, {
     hostId: selected.hostId,
-    ...(requested.latest === null
-      ? {}
-      : { expectedSessionId: requested.latest.hostSessionId }),
+    ...(expectedSessionId === undefined ? {} : { expectedSessionId }),
     timeoutMs: 30_000,
     command: {
       type: "provider.account.profiles.revoke",
@@ -668,7 +752,11 @@ export async function revokeProviderAccountProfile(
 
 export function requestBoundProviderModels(
   deps: LoggedWorkSessionDeps,
-  args: BindingContextArgs & { bindingId: string; selectedModel?: string },
+  args: BindingContextArgs & {
+    bindingId: string;
+    cacheMenu?: boolean;
+    selectedModel?: string;
+  },
 ) {
   return requestModelsForBinding(deps, args, () =>
     requireProviderAccountBindingContext(deps, deps.db, args),
@@ -683,6 +771,7 @@ export function requestBoundProviderModelsForPlacement(
     cwd: string;
     providerId: string;
     bindingId: string;
+    cacheMenu?: boolean;
     selectedModel?: string;
   },
 ) {
@@ -734,6 +823,7 @@ async function requestModelsForBinding(
     providerId: string;
     bindingId: string;
     threadId: string | null;
+    cacheMenu?: boolean;
     selectedModel?: string;
   },
   readContext: () => {
@@ -786,38 +876,137 @@ async function requestModelsForBinding(
   } catch (error) {
     bindingStateFailure(error);
   }
-  const result = await callHostOnlineRpc(deps, {
-    hostId: context.hostId,
-    timeoutMs: 30_000,
-    command: {
-      type: "provider.list_models",
-      providerId: args.providerId,
-      cwd: context.cwd,
-      bridgeLaunch,
-      contributedEnv,
-      accountBinding: binding,
-      ...(args.selectedModel === undefined
-        ? {}
-        : { selectedModel: args.selectedModel }),
-    },
-  }).catch(() => {
-    throw new ApiError(
-      409,
-      "account_models_unavailable",
-      "The provider could not confirm the model catalog for the selected account",
-    );
-  });
+  const read = () =>
+    callHostOnlineRpc(deps, {
+      hostId: context.hostId,
+      timeoutMs: 30_000,
+      command: {
+        type: "provider.list_models",
+        providerId: args.providerId,
+        cwd: context.cwd,
+        bridgeLaunch,
+        contributedEnv,
+        accountBinding: binding,
+        ...(args.selectedModel === undefined
+          ? {}
+          : { selectedModel: args.selectedModel }),
+      },
+    }).catch(() => {
+      throw new ApiError(
+        409,
+        "account_models_unavailable",
+        "The provider could not confirm the model catalog for the selected account",
+      );
+    });
+  const profile = binding.identity.profile;
+  const session = deps.hub.getDaemonSessionIdForHost(binding.hostId);
+  const generation = () =>
+    profile.kind === "registered"
+      ? getProviderAccountProfileAuthCaptureFence(deps.db, {
+          hostId: binding.hostId,
+          providerId: binding.providerId,
+          profileId: profile.profileId,
+        }).generation
+      : null;
+  const fence = generation();
+  const key =
+    args.cacheMenu &&
+    session &&
+    profile.kind === "registered" &&
+    args.providerId === "codex"
+      ? createHash("sha256")
+          .update(
+            JSON.stringify([
+              binding,
+              fence,
+              session,
+              context,
+              args.threadId,
+              bridgeLaunch,
+              contributedEnv,
+            ]),
+          )
+          .digest("hex")
+      : null;
+  const result = key
+    ? await cachedModels(deps.db, key, async () => {
+        const value = await read().catch((error) => {
+          if (
+            !(error instanceof ApiError) ||
+            error.body.code !== "account_models_unavailable"
+          )
+            throw error;
+          recheckContext();
+          assertProviderAccountBindingCurrent(deps.db, binding);
+          if (
+            session !== deps.hub.getDaemonSessionIdForHost(binding.hostId) ||
+            generation() !== fence
+          )
+            throw error;
+          return read();
+        });
+        if (!isDeepStrictEqual(value.accountIdentity, binding.identity))
+          throw new ApiError(
+            409,
+            "account_identity_mismatch",
+            "Provider account changed",
+          );
+        return value;
+      })
+    : await read();
   recheckContext();
   try {
     assertProviderAccountBindingCurrent(deps.db, binding);
   } catch (error) {
     bindingStateFailure(error);
   }
-  if (!isDeepStrictEqual(result.accountIdentity, binding.identity))
+  if (
+    (key &&
+      (generation() !== fence ||
+        session !== deps.hub.getDaemonSessionIdForHost(binding.hostId))) ||
+    !isDeepStrictEqual(result.accountIdentity, binding.identity)
+  )
     throw new ApiError(
       409,
       "account_identity_mismatch",
       "The model catalog was not confirmed for the selected account",
     );
   return result;
+}
+
+type ModelResponse = {
+  models: import("@bb/domain").AvailableModel[];
+  selectedOnlyModels: import("@bb/domain").AvailableModel[];
+  accountIdentity?: import("@bb/domain").ProviderCurrentAccountIdentity | null;
+};
+const modelCaches = new WeakMap<
+  DbQueryConnection,
+  Map<string, { until: number; promise: Promise<ModelResponse> }>
+>();
+async function cachedModels(
+  db: DbQueryConnection,
+  key: string,
+  read: () => Promise<ModelResponse>,
+) {
+  let cache = modelCaches.get(db);
+  if (!cache) {
+    cache = new Map();
+    modelCaches.set(db, cache);
+  }
+  const now = Date.now();
+  for (const [id, v] of cache) if (v.until <= now) cache.delete(id);
+  let item = cache.get(key);
+  if (!item) {
+    while (cache.size >= 64) cache.delete(cache.keys().next().value!);
+    item = { until: now + 120000, promise: read() };
+    cache.set(key, item);
+  }
+  try {
+    const value = await item.promise;
+    if (!value.models.length && cache.get(key) === item) cache.delete(key);
+    return value;
+  } catch (error) {
+    if (cache.get(key) === item) cache.delete(key);
+    throw error;
+  }
 }
