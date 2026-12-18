@@ -1004,6 +1004,10 @@ export function ThreadDetailPromptArea({
     selection: ModelReasoningPickerSelection;
   } | null>(null);
   const [isProviderSwitchOpen, setProviderSwitchOpen] = useState(false);
+  const [oneShot, setOneShot] = useState<{
+    threadId: string;
+    decision: AutoDecision;
+  } | null>(null);
   const canQueueChatGPT =
     thread.providerId === "codex" &&
     !teamMode &&
@@ -1405,10 +1409,6 @@ export function ThreadDetailPromptArea({
       selectedProviderId === "codex" &&
       thread.providerId === "codex",
   );
-  const [oneShot, setOneShot] = useState<{
-    threadId: string;
-    decision: AutoDecision;
-  } | null>(null);
   const once =
     autoControl && oneShot?.threadId === thread.id ? oneShot.decision : null;
   const applyAutoAction = useEffectEvent((event: Event) => {
