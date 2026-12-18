@@ -348,6 +348,10 @@ async function prepareAndCommit(
   await ensureHostSessionReadyForWork(deps, { hostId: row.hostId });
   const start = await buildThreadStartCommand(deps, {
     thread: { ...thread, providerId: row.targetProviderId },
+    ...(row.targetProviderId === "chatgpt" &&
+    row.execution.codexTransfer?.before
+      ? { sourceCodexBindingId: row.execution.codexTransfer.before.bindingId }
+      : {}),
     providerId: row.targetProviderId,
     execution: resolvedThreadExecutionOptionsSchema.parse(row.execution),
     environment,

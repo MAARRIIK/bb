@@ -1,4 +1,5 @@
 import {
+  getProviderAccountBindingSnapshot,
   captureProviderAccountBindingInTransaction,
   getThreadProviderAccountBinding,
   saveCodexProfileName,
@@ -240,6 +241,8 @@ async function confirmSwitch(harness: TestAppHarness) {
   );
   if (prepare.command.type !== "thread.session.prepare")
     throw new Error("Missing preparation command");
+  if (prepare.command.providerId === "chatgpt")
+    expect(prepare.command.accountBinding).toBeNull();
   const target = {
     providerId: prepare.command.providerId,
     providerSessionId: prepare.command.providerSessionId,
@@ -786,5 +789,86 @@ it("never displays a different owner's limits on the pinned profile", async () =
         snapshot: { windows: [{ kind: "weekly", usedPercent: 36 }] },
       },
     ]);
+  });
+});
+
+it("transfers a bound Codex conversation to ChatGPT only after confirmation and preserves the profile", async () => {
+  await withTestHarness(async (h) => {
+    const { thread, host, binding, session, sdk, models } = accountFixture(h);
+    const snapshot = getProviderAccountBindingSnapshot(h.db, binding.id, {
+      hostId: host.id,
+      providerId: "codex",
+    });
+    models();
+    const first = sdk.threads.experimental_providerSwitch;
+    const selected = await first.preview({
+      ...REQUEST,
+      threadId: thread.id,
+      providerId: "codex",
+      codexAccount: { from: null, to: binding.id, revision: binding.revision },
+    });
+    const bound = first.commit({
+      threadId: thread.id,
+      operationId: randomUUID(),
+      preview: selected,
+    });
+    await Promise.all([
+      confirmSwitch(h),
+      expect(bound).resolves.toMatchObject({ phase: "completed" }),
+    ]);
+    const base = requireRegistration(h, "claude-code");
+    if (!h.deps.providerRegistry.get("chatgpt"))
+      h.deps.providerRegistry.register({
+        ...base,
+        info: { ...base.info, id: "chatgpt", displayName: "ChatGPT" },
+      });
+    registerProviderHostRpcResponder(h, {
+      hostId: host.id,
+      sessionId: session.id,
+      restoreCommandCaptureAfterResponse: true,
+      modelsByProviderId: {
+        chatgpt: {
+          models: [
+            availableModelFixture({
+              model: REQUEST.model,
+              reasoningLevels: ["medium"],
+              isDefault: true,
+            }),
+          ],
+          selectedOnlyModels: [],
+        },
+      },
+    });
+    const api = sdk.threads.experimental_providerSwitch,
+      threadId = thread.id;
+    const preview = await api.preview({
+      ...REQUEST,
+      threadId,
+      providerId: "chatgpt",
+    });
+    expect(preview.request.codexAccount).toEqual({
+      from: binding.id,
+      to: null,
+      revision: null,
+    });
+    expect(preview.context.text).toContain("Задача пользователя");
+    expect(getThreadProviderAccountBinding(h.db, threadId)).toEqual(snapshot);
+    const operationId = randomUUID();
+    const commit = api.commit({ threadId, operationId, preview });
+    await Promise.all([
+      confirmSwitch(h),
+      expect(commit).resolves.toMatchObject({ phase: "completed" }),
+    ]);
+    expect(getThread(h.db, threadId)?.providerId).toBe("chatgpt");
+    expect(getThreadProviderAccountBinding(h.db, threadId)).toBeNull();
+    expect(
+      getProviderAccountBindingSnapshot(h.db, binding.id, {
+        hostId: host.id,
+        providerId: "codex",
+      }),
+    ).toEqual(snapshot);
+    await expect(
+      api.commit({ threadId, operationId, preview }),
+    ).resolves.toMatchObject({ phase: "completed" });
   });
 });

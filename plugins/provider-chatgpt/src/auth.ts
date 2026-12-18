@@ -4,7 +4,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { chmod, lstat, mkdir, open, readFile, rename } from "node:fs/promises";
 import lockfile from "proper-lockfile";
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import {
+  createRemoteJWKSet,
+  decodeJwt,
+  jwtVerify,
+  type JWTVerifyGetKey,
+} from "jose";
 import { z } from "zod";
 
 export const issuer = "https://auth.openai.com",
@@ -156,6 +161,24 @@ export class Account {
     } finally {
       await release();
     }
+  }
+  async email() {
+    return this.guarded(async ({ session, registration }) => {
+      if (
+        !session ||
+        !registration ||
+        accountKey(session) !== accountKey(registration)
+      )
+        return undefined;
+      const claims = decodeJwt(session.idToken);
+      const email = z.email().safeParse(claims.email);
+      return claims.iss === issuer &&
+        claims.sub === session.subject &&
+        claims.email_verified === true &&
+        email.success
+        ? email.data
+        : undefined;
+    });
   }
   async snapshot() {
     return this.guarded(async (s) => ({

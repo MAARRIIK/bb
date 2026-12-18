@@ -99,6 +99,7 @@ export function ProviderModelCatalog({
   presentation = "catalog",
   currentConnection = false,
   hasCurrentConnection = false,
+  currentLabel,
   onShowAccounts,
   onShowModels,
   onShowLimitPolicy,
@@ -111,6 +112,7 @@ export function ProviderModelCatalog({
   presentation?: "catalog" | "overview" | "profiles";
   currentConnection?: boolean;
   hasCurrentConnection?: boolean;
+  currentLabel?: string;
   onShowAccounts?: () => void;
   onShowModels?: () => void;
   onShowLimitPolicy?: () => void;
@@ -167,7 +169,11 @@ export function ProviderModelCatalog({
         <button type="button" onClick={onShowAccounts}>
           <span>{ru ? "Аккаунты" : "Accounts"}</span>
           <strong>
-            {profiles.length ? (
+            {hasCurrentConnection && currentLabel ? (
+              <span className="block truncate" title={currentLabel}>
+                {currentLabel}
+              </span>
+            ) : profiles.length ? (
               <>CLI · {profiles.length + 1}</>
             ) : isolated && hasCurrentConnection ? (
               isolated.name

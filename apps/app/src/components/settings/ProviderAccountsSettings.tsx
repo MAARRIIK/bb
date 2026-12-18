@@ -536,7 +536,7 @@ export function AccountWorkspace({
       (scope.providerId === "codex" &&
         !registry.data.entries.some((e) => e.profileKind === "current"))) &&
     !webProviderCatalog.some((entry) => entry.id === scope.providerId);
-  const connectionLabel =
+  const fallbackLabel =
     isolated ??
     (scope.providerId === "openrouter"
       ? ru
@@ -569,6 +569,10 @@ export function AccountWorkspace({
           (provider) => provider.providerId === scope.providerId,
         )
       : undefined;
+  const chatGPT = scope.providerId === "chatgpt";
+  const connectionLabel = chatGPT
+    ? (currentState?.accountEmail ?? "ChatGPT")
+    : fallbackLabel;
   const currentReady =
     hasCurrentConnection &&
     !contextUnavailable &&
@@ -917,6 +921,7 @@ export function AccountWorkspace({
           unavailable={disabled || action.isPending || contextUnavailable}
           ru={ru}
           presentation="overview"
+          currentLabel={chatGPT ? connectionLabel : undefined}
           hasCurrentConnection={hasCurrentConnection}
           currentConnection={currentReady}
           onShowAccounts={() =>
@@ -1120,14 +1125,18 @@ export function AccountWorkspace({
                 <div role="cell">
                   <strong>{connectionLabel}</strong>
                   <small>
-                    {currentState?.accountEmail ??
-                      (isolated
-                        ? ru
-                          ? "Изолированный профиль"
-                          : "Isolated profile"
-                        : ru
-                          ? "Без переноса авторизации"
-                          : "Existing authentication")}
+                    {chatGPT
+                      ? ru
+                        ? "Вход через ChatGPT"
+                        : "Sign in with ChatGPT"
+                      : (currentState?.accountEmail ??
+                        (isolated
+                          ? ru
+                            ? "Изолированный профиль"
+                            : "Isolated profile"
+                          : ru
+                            ? "Без переноса авторизации"
+                            : "Existing authentication"))}
                   </small>
                 </div>
                 <div role="cell">
@@ -1603,7 +1612,13 @@ export function AccountWorkspace({
             {ru ? "Профиль" : "Profile"}
             <Input readOnly value={connectionLabel} />
           </label>
-          {isolated ? (
+          {chatGPT ? (
+            <p>
+              {ru
+                ? "Управляйте входом в настройках плагина ChatGPT."
+                : "Manage sign-in in ChatGPT plugin settings."}
+            </p>
+          ) : isolated ? (
             <ProjectAccess
               key={JSON.stringify([family, scope.expectedHostId, isolated])}
               family={family}

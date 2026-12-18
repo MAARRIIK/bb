@@ -66,6 +66,7 @@ export interface ThreadRuntimeCommandEnvironment {
 }
 
 interface ResolveThreadRuntimeCommandConfigArgs {
+  sourceCodexBindingId?: string;
   environment: ThreadRuntimeCommandEnvironment;
   model: string;
   thread: Thread;
@@ -162,12 +163,22 @@ export async function resolveThreadRuntimeCommandConfig(
   const bindingArgs = {
     threadId: args.thread.id,
     hostId: args.environment.hostId,
-    providerId: args.thread.providerId,
+    providerId: args.sourceCodexBindingId ? "codex" : args.thread.providerId,
   };
   const accountBinding = resolveThreadProviderAccountBinding(
     deps.db,
     bindingArgs,
   );
+  if (
+    args.sourceCodexBindingId &&
+    (args.thread.providerId !== "chatgpt" ||
+      accountBinding?.bindingId !== args.sourceCodexBindingId)
+  )
+    throw new ApiError(
+      409,
+      "account_binding_changed",
+      "The source Codex binding changed while preparing ChatGPT.",
+    );
   const workspacePath = requireWorkspacePath(args.environment);
   const project = getProject(deps.db, args.thread.projectId);
   if (!project) {
@@ -182,7 +193,10 @@ export async function resolveThreadRuntimeCommandConfig(
     throw new ApiError(404, "host_not_found", "Host not found");
   }
 
-  const teamPolicyContext = resolveAgentTeamPolicyContext(deps.db, args.thread.id);
+  const teamPolicyContext = resolveAgentTeamPolicyContext(
+    deps.db,
+    args.thread.id,
+  );
   const additionalWorkspaceFolders: string[] = [];
   const workspaceAgentContext = await readWorkspaceAgentContext(deps, {
     includeAgentInstructions: true,
@@ -333,9 +347,7 @@ export async function resolveThreadRuntimeCommandConfig(
       disposition === null
         ? null
         : getAgentTeamGraphScope(deps.db, disposition.scopeId);
-    if (
-      disposition !== null && scope === null
-    )
+    if (disposition !== null && scope === null)
       throw new ApiError(
         409,
         "agent_team_compiler_unavailable",
@@ -363,7 +375,7 @@ export async function resolveThreadRuntimeCommandConfig(
       "The account binding changed while preparing the conversation",
     );
   return {
-    accountBinding,
+    accountBinding: args.sourceCodexBindingId ? null : accountBinding,
     additionalWorkspaceFolders,
     contributedEnv,
     dynamicTools,

@@ -1045,7 +1045,7 @@
     {
       "id": "provider-chatgpt",
       "name": "ChatGPT",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "enabled": true,
       "source": "builtin:provider-chatgpt",
       "capability": "plugin_active",

@@ -1,16 +1,16 @@
 {
   "name": "plugin-provider-chatgpt",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Connect a ChatGPT plan through the official OpenAI browser sign-in and chat with available models.",
+  "description": "Connect with ChatGPT to read and edit project files and run commands.",
   "engines": {
     "bb": ">=0.50",
     "bbPluginSdk": ">=0.6.182"
   },
   "bb": {
     "name": "ChatGPT",
-    "description": "Connect a ChatGPT plan through the official OpenAI browser sign-in and chat with available models.",
+    "description": "Connect with ChatGPT to read and edit project files and run commands.",
     "branding": {
       "icon": "./icons/chatgpt.svg"
     },

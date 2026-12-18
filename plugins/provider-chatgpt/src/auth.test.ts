@@ -43,7 +43,11 @@ async function token(
   scope = "chatgpt.tokens.use.direct",
   expires_in = 3600,
 ) {
-  const id_token = await new SignJWT({ nonce })
+  const id_token = await new SignJWT({
+    nonce,
+    email: "account@example.org",
+    email_verified: true,
+  })
     .setProtectedHeader({ alg: "RS256" })
     .setAudience(client)
     .setIssuer(issuer)
@@ -88,9 +92,11 @@ it("binds browser sign-in to state, nonce, issued client and PKCE, then isolates
   await expect(restored.access("other")).rejects.toMatchObject({
     phase: "denied",
   });
+  expect(await restored.email()).toBe("account@example.org");
   expect((await restored.access()).bearer).toBe("test-access");
   request.mockResolvedValueOnce(new Response(null, { status: 200 }));
   expect(await restored.logout()).toBe(true);
+  expect(await restored.email()).toBeUndefined();
   expect(await readFile(join(dir, "account.json"), "utf8")).not.toContain(
     "test-refresh",
   );

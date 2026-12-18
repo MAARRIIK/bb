@@ -465,6 +465,80 @@ it("shows the workspace limit policy without creating or replacing an account", 
     sdk.providers.experimental_accountProfiles.create,
   ).not.toHaveBeenCalled();
 });
+it("shows the connected ChatGPT email and loads models without a CLI binding", async () => {
+  state = {
+    ...registry(),
+    providerId: "chatgpt",
+    entries: [],
+    capabilities: {
+      accountBinding: false,
+      isolatedProfiles: false,
+      registryMetadata: false,
+      logout: false,
+    },
+  };
+  vi.mocked(sdk.system.providerStates).mockResolvedValue({
+    providers: [
+      {
+        providerId: "chatgpt",
+        displayName: "ChatGPT",
+        status: "ready",
+        statusMessage: null,
+        accountEmail: "chat@example.org",
+        planLabel: "Existing connection",
+        installedVersion: "1",
+        minimumSupportedVersion: null,
+        canInstall: false,
+        canUpdate: false,
+        loginCommand: null,
+        localLoginCommand: null,
+        internal_DO_NOT_USE_guidedSignIn: false,
+        internal_DO_NOT_USE_setupGuidePlanLabel: null,
+      },
+    ],
+  });
+  vi.mocked(sdk.providers.models).mockResolvedValue({
+    providers: [],
+    permissionCeiling: "accept-edits",
+    models: [
+      {
+        id: "existing-model",
+        model: "existing-model",
+        displayName: "Existing model",
+        description: "",
+        supportedReasoningEfforts: [],
+        defaultReasoningEffort: "medium",
+        reasoningDiscovery: "known",
+        isDefault: true,
+      },
+    ],
+    selectedOnlyModels: [],
+    modelLoadError: null,
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <AccountWorkspace
+        scope={{ ...scope, providerId: "chatgpt" }}
+        workspace
+        disabled={false}
+      />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("button", { name: "Настройки chat@example.org" });
+  expect(screen.getAllByText("chat@example.org")).toHaveLength(2);
+  expect(screen.queryByText("Текущий CLI")).toBeNull();
+  await waitFor(() =>
+    expect(sdk.providers.models).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hostId: scope.expectedHostId,
+        providerId: "chatgpt",
+      }),
+    ),
+  );
+});
 it("shows the existing current CLI without creating a binding and reads its catalog only after explicit selection", async () => {
   state = { ...registry(), entries: [] };
   const observedAt = Date.now();

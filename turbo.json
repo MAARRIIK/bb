@@ -1730,10 +1730,17 @@
         "topo"
       ]
     },
+    "plugin-provider-chatgpt#prepare:bundled": {
+      "dependsOn": ["topo", "^build"],
+      "inputs": ["$TURBO_DEFAULT$", "!dist/**", "!.bundled-runtime/**", "$TURBO_ROOT$/packages/plugin-registry/flavors/**", "$TURBO_ROOT$/plugins/provider-deepseek-web/src/action-executor.ts", "$TURBO_ROOT$/plugins/provider-deepseek-web/src/vocabulary.ts"],
+      "outputs": [".bundled-runtime/**"]
+    },
     "plugin-provider-chatgpt#typecheck": {
       "dependsOn": ["@get-bb/plugin-sdk#build:types", "topo"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/plugins/provider-deepseek-web/src/action-executor.ts",
+        "$TURBO_ROOT$/plugins/provider-deepseek-web/src/vocabulary.ts",
         "$TURBO_ROOT$/packages/plugin-registry/flavors/**"
       ]
     },
@@ -1745,6 +1752,8 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/plugins/provider-deepseek-web/src/action-executor.ts",
+        "$TURBO_ROOT$/plugins/provider-deepseek-web/src/vocabulary.ts",
         "$TURBO_ROOT$/packages/plugin-registry/flavors/**"
       ]
     },

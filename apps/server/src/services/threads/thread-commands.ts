@@ -86,6 +86,7 @@ interface ThreadUnarchiveCommandEnvironment {
 }
 
 export interface ThreadStartCommandArgs {
+  sourceCodexBindingId?: string;
   environment: ThreadRuntimeCommandEnvironment;
   execution: ResolvedThreadExecutionOptions;
   fork: ThreadForkDescriptor | null;
@@ -328,6 +329,9 @@ export async function buildThreadStartCommand(
   const runtimeContext = await resolveThreadRuntimeCommandConfig(deps, {
     thread: args.thread,
     environment: args.environment,
+    ...(args.sourceCodexBindingId
+      ? { sourceCodexBindingId: args.sourceCodexBindingId }
+      : {}),
     model: args.execution.model,
   });
   const bridgeLaunch = requireBridgeLaunchForProviderId(deps, args.providerId);

@@ -139,7 +139,17 @@ export function planAccountTransfer(
   const a = request.codexAccount;
   if (!a) return;
   const thread = getThread(db, threadId);
-  if (!thread || request.providerId !== "codex" || a.from === a.to)
+  const leaveForChatGPT =
+    request.providerId === "chatgpt" &&
+    !queueId &&
+    a.from !== null &&
+    a.to === null &&
+    a.revision === null;
+  if (
+    !thread ||
+    (request.providerId !== "codex" && !leaveForChatGPT) ||
+    a.from === a.to
+  )
     conflict("Смена аккаунта доступна только в личном диалоге Codex.");
   const before = getThreadProviderAccountBinding(db, threadId);
   if (

@@ -50,11 +50,13 @@ export default experimental_defineHostEntry({
             return {
               phase: "connected",
               connected: true,
+              email: await account.email(),
               models: models.map((m) => m.displayName),
             };
           }
           if (!connected && phase === "connected") phase = "idle";
           return {
+            ...(connected ? { email: await account.email() } : {}),
             phase: connected ? "connected" : phase,
             connected,
             ...(phase === "waiting" && login ? { url: login.url } : {}),

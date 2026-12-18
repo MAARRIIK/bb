@@ -161,6 +161,7 @@ function command(
   text: string,
   id: string,
   signal: AbortSignal,
+  env?: NodeJS.ProcessEnv,
 ): Promise<Result> {
   aborted(signal);
   return new Promise((resolve, reject) => {
@@ -168,6 +169,7 @@ function command(
     const child = spawn(text, [], {
       cwd,
       shell: true,
+      ...(env ? { env } : {}),
       detached: grouped,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -245,6 +247,7 @@ function command(
 export async function executeWorkspaceAction(
   input: Input,
   signal: AbortSignal,
+  commandEnv?: NodeJS.ProcessEnv,
 ): Promise<Result> {
   const { cwd, action } = hostActionInputSchema.parse(input);
   aborted(signal);
@@ -260,7 +263,7 @@ export async function executeWorkspaceAction(
         throw new Error(
           "Command actions are unsupported on Windows because process-tree cancellation is not verified. File actions remain available.",
         );
-      return await command(root, action.command, action.id, signal);
+      return await command(root, action.command, action.id, signal, commandEnv);
     }
     const target = await checkedPath(
       root,

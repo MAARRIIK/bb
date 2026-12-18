@@ -94,15 +94,31 @@ export async function previewProviderSwitch(
     request: ProviderSwitchPreviewRequest;
   },
 ): Promise<ProviderSwitchPreview> {
-  const initial = switchableThread(deps, args.threadId, args.request);
+  const sourceBinding =
+    args.request.providerId === "chatgpt" &&
+    !args.queueId &&
+    !args.request.codexAccount
+      ? getThreadProviderAccountBinding(deps.db, args.threadId)
+      : null;
+  const request =
+    sourceBinding?.providerId === "codex"
+      ? {
+          ...args.request,
+          codexAccount: {
+            from: sourceBinding.bindingId,
+            to: null,
+            revision: null,
+          },
+        }
+      : args.request;
+  const initial = switchableThread(deps, args.threadId, request);
   const plan = planAccountTransfer(
     deps.db,
     args.threadId,
     initial.environment,
-    args.request,
+    request,
     args.queueId,
   );
-  const { request } = args;
   const { execution, model } = await resolveProviderTargetExecution(deps, {
     environment: initial.environment,
     request,
@@ -110,7 +126,7 @@ export async function previewProviderSwitch(
   const { thread, environment } = switchableThread(
     deps,
     args.threadId,
-    args.request,
+    request,
   );
   if (
     !isDeepStrictEqual(
@@ -119,7 +135,7 @@ export async function previewProviderSwitch(
         deps.db,
         args.threadId,
         environment,
-        args.request,
+        request,
         args.queueId,
       ),
     )

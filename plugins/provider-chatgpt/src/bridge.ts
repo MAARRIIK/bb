@@ -1,3 +1,9 @@
+import {
+  runAction,
+  workspaceRoot,
+  receiveDecision,
+  type Options,
+} from "./workspace.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,6 +21,8 @@ import {
   experimental_defineProviderBridge,
   initializeParamsSchema,
   modelListParamsSchema,
+  providerMaintenanceParamsSchema,
+  type ProviderHealthResult,
   runBridgeRequest,
   threadResumeParamsSchema,
   threadStartParamsSchema,
@@ -36,6 +44,8 @@ type Session = {
   threadId: string;
   providerThreadId: string;
   history: History;
+  cwd: string;
+  root: string;
   active?: AbortController;
 };
 const account = new Account();
@@ -78,15 +88,23 @@ function failure(e: unknown) {
 async function begin(
   session: Session,
   input: PromptInput[],
-  instructions: string,
+  options: Options,
   model: string,
   clientRequestId?: ClientTurnRequestId,
 ) {
   const abort = new AbortController();
   session.active = abort;
-  const key = { providerItemId: randomUUID() };
+  let key = { providerItemId: randomUUID() };
   const history = session.history;
   let text = "";
+  const closeText = () => {
+    if (!text) return;
+    emit(session, [
+      { kind: "item.textClose", key, channel: "agentMessage", text },
+    ]);
+    text = "";
+    key = { providerItemId: randomUUID() };
+  };
   emit(session, [
     ...(clientRequestId === undefined
       ? []
@@ -104,11 +122,11 @@ async function begin(
     ];
     const { bearer } = await account.access(history.owner);
     abort.signal.throwIfAborted();
-    await streamText(
+    const answer = await streamText(
       bearer,
       model,
       messages,
-      instructions,
+      options.instructions ?? "",
       abort.signal,
       (chunk) => {
         if (abort.signal.aborted || !chunk) return;
@@ -125,19 +143,36 @@ async function begin(
           { kind: "item.textDelta", key, channel: "agentMessage", text: chunk },
         ]);
       },
+      {
+        verify: async () => (await account.access(history.owner)).bearer,
+        execute: async (call) => {
+          closeText();
+          return runAction(call, {
+            threadId: session.threadId,
+            providerThreadId: session.providerThreadId,
+            cwd: session.cwd,
+            root: session.root,
+            options,
+            signal: abort.signal,
+            send: io.send,
+            emit: (deltas) => emit(session, deltas),
+            verify: async () => {
+              await account.access(history.owner);
+            },
+          });
+        },
+      },
     );
     abort.signal.throwIfAborted();
     const next: History = {
       ...history,
       model,
-      messages: [...messages, { role: "assistant", content: text }],
+      messages: [...messages, { role: "assistant", content: answer }],
     };
     await save(session.providerThreadId, next);
     session.history = next;
-    emit(session, [
-      { kind: "item.textClose", key, channel: "agentMessage", text },
-      { kind: "turn.boundary", status: "completed" },
-    ]);
+    closeText();
+    emit(session, [{ kind: "turn.boundary", status: "completed" }]);
   } catch (e) {
     if (text)
       emit(session, [
@@ -180,6 +215,40 @@ async function handleRequest(
         steerMode: "queue",
       },
     });
+  } else if (method === BRIDGE_REQUEST_METHODS.providerHealth) {
+    const value = providerMaintenanceParamsSchema.parse(params);
+    if (value.providerId !== "chatgpt") {
+      io.sendResult(id, { supported: false });
+      return;
+    }
+    const result: ProviderHealthResult = {
+      supported: true,
+      health: {
+        status: "unauthenticated",
+        accountEmail: null,
+        statusMessage: null,
+        planLabel: null,
+        installedVersion: null,
+        minimumSupportedVersion: null,
+        canInstall: false,
+        canUpdate: false,
+        loginCommand: null,
+      },
+    };
+    try {
+      if ((await account.snapshot()).connected) {
+        await account.access();
+        result.health.accountEmail = (await account.email()) ?? null;
+        result.health.status = "ready";
+      }
+    } catch (error) {
+      result.health.status =
+        error instanceof LoginError &&
+        ["denied", "no_plan"].includes(error.phase)
+          ? "expired"
+          : "unknown";
+    }
+    io.sendResult(id, result);
   } else if (method === BRIDGE_REQUEST_METHODS.modelList) {
     modelListParamsSchema.parse(params);
 
@@ -200,6 +269,7 @@ async function handleRequest(
       : { ...threadResumeParamsSchema.parse(params), input: undefined };
     const current = sessions.get(v.threadId);
     if (current?.active || (current && fresh)) throw new ServiceError(409);
+    const root = await workspaceRoot(v.cwd);
     const { key } = await account.access();
     const { providerThreadId } = v;
     let history: History;
@@ -228,7 +298,13 @@ async function handleRequest(
         return;
       }
     }
-    const session = { threadId: v.threadId, providerThreadId, history };
+    const session = {
+      threadId: v.threadId,
+      providerThreadId,
+      history,
+      root,
+      cwd: v.cwd,
+    };
     sessions.set(v.threadId, session);
     if (fresh) {
       io.send({
@@ -240,12 +316,7 @@ async function handleRequest(
     }
     io.sendResult(id, { providerThreadId, sessionRestorable: true });
     if (v.input?.length)
-      void begin(
-        session,
-        v.input,
-        v.options.instructions ?? "",
-        v.options.model ?? history.model,
-      );
+      void begin(session, v.input, v.options, v.options.model ?? history.model);
   } else if (method === BRIDGE_REQUEST_METHODS.turnStart) {
     const v = turnStartParamsSchema.parse(params),
       session = sessions.get(v.threadId);
@@ -259,7 +330,7 @@ async function handleRequest(
     void begin(
       session,
       v.input,
-      v.options.instructions ?? "",
+      v.options,
       v.options.model ?? session.history.model,
       v.clientRequestId,
     );
@@ -285,6 +356,7 @@ export function handleLine(line: string) {
   } catch {
     return;
   }
+  if (receiveDecision(raw)) return;
   const request = requestSchema.safeParse(raw);
   if (!request.success) return;
   runBridgeRequest({

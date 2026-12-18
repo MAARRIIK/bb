@@ -23,6 +23,7 @@ export const result = z
       .optional(),
     models: z.array(z.string()).optional(),
     connected: z.boolean(),
+    email: z.email().optional(),
   })
   .strict();
 export type Result = z.infer<typeof result>;

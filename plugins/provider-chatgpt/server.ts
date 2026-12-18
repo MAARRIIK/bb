@@ -18,7 +18,7 @@ export default function plugin(bb: BbPluginApi) {
       expiredHint: "Подключите ChatGPT заново в настройках плагина.",
       installUrl: "https://chatgpt.com/",
     },
-    maintenance: { health: false, usage: false, installation: false },
+    maintenance: { health: true, usage: false, installation: false },
     capabilities: {
       supportsServiceTier: false,
       supportsNativeUserQuestion: false,
@@ -61,14 +61,14 @@ export default function plugin(bb: BbPluginApi) {
             },
           },
           async run({ options }) {
-            const { phase, connected } = await host.call(
+            const { phase, connected, email } = await host.call(
               "connection",
               { action: "status" },
               { hostId: options.machine, timeoutMs: 35000 },
             );
             return {
               exitCode: 0,
-              stdout: JSON.stringify({ phase, connected }) + "\n",
+              stdout: JSON.stringify({ phase, connected, email }) + "\n",
             };
           },
         }),

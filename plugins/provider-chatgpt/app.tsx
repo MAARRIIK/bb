@@ -105,8 +105,8 @@ function Settings() {
       <h3 className="font-medium">ChatGPT</h3>
       <p className="text-muted-foreground">
         {ru
-          ? "Текстовый чат через план ChatGPT. Вход и история хранятся отдельно от Codex."
-          : "Text chat using your ChatGPT plan. Sign-in and history are separate from Codex."}
+          ? "ChatGPT работает с файлами проекта. В режиме «Полный доступ» команды выполняются без подтверждения."
+          : "ChatGPT can edit workspace files. Full access runs commands without confirmation."}
       </p>
       <label>
         {ru ? "Машина выполнения" : "Machine"}{" "}
@@ -122,6 +122,9 @@ function Settings() {
           ))}
         </select>
       </label>
+      {view?.connected && view.email && (
+        <strong className="break-all">{view.email}</strong>
+      )}
       <div role="status">
         {view
           ? labels[lang][view.phase]

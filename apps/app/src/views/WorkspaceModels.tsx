@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { sdk } from "@/lib/sdk";
 import {
   modelMenuProviderId,
   subscriptions,
@@ -375,13 +377,17 @@ export function WorkspaceModels({ ru }: { ru: boolean }) {
                   </h2>
                   <span>
                     {selected.available
-                      ? selected.id === "codex"
+                      ? selected.id === "chatgpt"
                         ? ru
-                          ? "Вход через Codex CLI"
-                          : "Sign in through Codex CLI"
-                        : ru
-                          ? "Подключение провайдера"
-                          : "Provider connection"
+                          ? "Вход через ChatGPT"
+                          : "Sign in with ChatGPT"
+                        : selected.id === "codex"
+                          ? ru
+                            ? "Вход через Codex CLI"
+                            : "Sign in through Codex CLI"
+                          : ru
+                            ? "Подключение провайдера"
+                            : "Provider connection"
                       : ru
                         ? "Провайдер недоступен"
                         : "Provider unavailable"}
@@ -636,33 +642,67 @@ function ProviderDirectoryItem({
       />
       <span>
         <b>{workspaceProviderLabel(provider.displayName)}</b>
-        <small
-          className="workspace-provider-count"
-          data-ready={count !== null && count > 0}
-        >
-          <i />
-          {count === 0 &&
-          /^(?:codex|claude-code|acp-.+)$/u.test(provider.id) ? (
-            "CLI"
-          ) : count === null ? (
-            "—"
-          ) : (
-            <>
-              {count}{" "}
-              {ru
-                ? new Intl.PluralRules("ru").select(count) === "one"
-                  ? "профиль"
-                  : new Intl.PluralRules("ru").select(count) === "few"
-                    ? "профиля"
-                    : "профилей"
-                : count === 1
-                  ? "profile"
-                  : "profiles"}
-            </>
-          )}
-        </small>
+        {provider.id === "chatgpt" &&
+        scope &&
+        registry.data?.policy.host.connected &&
+        registry.data.policy.host.compatible ? (
+          <ChatGPTCount hostId={scope.expectedHostId} ru={ru} />
+        ) : (
+          <small
+            className="workspace-provider-count"
+            data-ready={count !== null && count > 0}
+          >
+            <i />
+            {count === 0 &&
+            /^(?:codex|claude-code|acp-.+)$/u.test(provider.id) ? (
+              "CLI"
+            ) : count === null ? (
+              "—"
+            ) : (
+              <>
+                {count}{" "}
+                {ru
+                  ? new Intl.PluralRules("ru").select(count) === "one"
+                    ? "профиль"
+                    : new Intl.PluralRules("ru").select(count) === "few"
+                      ? "профиля"
+                      : "профилей"
+                  : count === 1
+                    ? "profile"
+                    : "profiles"}
+              </>
+            )}
+          </small>
+        )}
       </span>
     </button>
+  );
+}
+
+function ChatGPTCount({ hostId, ru }: { hostId: string; ru: boolean }) {
+  const status = useQuery({
+    queryKey: ["workspace-current-cli", hostId, "chatgpt"],
+    queryFn: ({ signal }) =>
+      sdk.system.providerStates({ hostId, providerId: "chatgpt", signal }),
+    staleTime: 60000,
+    retry: false,
+  });
+  const ready = status.data?.providers.some(
+    (p) => p.providerId === "chatgpt" && p.status === "ready",
+  );
+  return (
+    <small className="workspace-provider-count" data-ready={!!ready}>
+      <i />
+      {ready
+        ? ru
+          ? "1 профиль"
+          : "1 profile"
+        : status.isPending
+          ? "…"
+          : ru
+            ? "Требуется вход"
+            : "Sign in"}
+    </small>
   );
 }
 
