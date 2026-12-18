@@ -204,3 +204,25 @@ it("counts a ready native CLI alongside Codex 2 in the account overview", () => 
   expect(screen.getByText("Готовы к работе · 2 из 2")).toBeTruthy();
   client.clear();
 });
+
+it("shows both Codex profiles during startup without declaring the CLI ready", () => {
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <ProviderModelCatalog
+        scope={scope}
+        registry={registry("Codex 2")}
+        unavailable={false}
+        ru
+        presentation="overview"
+        hasCurrentConnection
+        currentConnection={false}
+        currentStatus="unknown"
+      />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText("2 профиля")).toBeTruthy();
+  expect(screen.getByText("Проверяем вход CLI…")).toBeTruthy();
+  expect(screen.queryByText("Готовы к работе · 2 из 2")).toBeNull();
+  client.clear();
+});

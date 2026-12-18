@@ -1,3 +1,4 @@
+import { workspaceConnectionOptions } from "@/hooks/queries/workspace-connection";
 import { hasUnlistedCodexCli } from "@/lib/provider-profile-count";
 import {
   isolatedProfile,
@@ -546,21 +547,13 @@ export function AccountWorkspace({
         ? "Текущий CLI"
         : "Current CLI");
   const currentConnection = useQuery({
-    queryKey: ["workspace-current-cli", scope.expectedHostId, scope.providerId],
-    queryFn: ({ signal }) =>
-      sdk.system.providerStates({
-        hostId: scope.expectedHostId,
-        providerId: scope.providerId,
-        signal,
-      }),
+    ...workspaceConnectionOptions(scope.expectedHostId, scope.providerId),
     enabled:
       hasCurrentConnection &&
       !disabled &&
       !contextUnavailable &&
       registry.data.policy.host.connected &&
       registry.data.policy.host.compatible,
-    retry: false,
-    staleTime: 60_000,
     gcTime: workspace ? 300_000 : 0,
   });
   const currentState =
@@ -921,6 +914,7 @@ export function AccountWorkspace({
           unavailable={disabled || action.isPending || contextUnavailable}
           ru={ru}
           presentation="overview"
+          currentStatus={currentState?.status}
           currentLabel={chatGPT ? connectionLabel : undefined}
           hasCurrentConnection={hasCurrentConnection}
           currentConnection={currentReady}

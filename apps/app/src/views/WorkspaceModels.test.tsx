@@ -1,14 +1,24 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
+import { sdk } from "@/lib/sdk";
 import { WorkspaceModels } from "./WorkspaceModels";
 const state = vi.hoisted(() => ({
   refreshFailed: false,
   codex: false,
   listed: false,
+  hostId: "host-a",
+  connected: true,
 }));
+vi.mock("@/lib/sdk", () => ({ sdk: { system: { providerStates: vi.fn() } } }));
 vi.mock("@/hooks/queries/system-queries", () => ({
   useSystemProviders: () => ({
     isError: state.refreshFailed,
@@ -46,8 +56,8 @@ vi.mock("@/hooks/queries/provider-account-queries", () => ({
           isSuccess: true,
           data: {
             providerId: "codex",
-            hostId: "host-a",
-            policy: { host: { connected: true, compatible: true } },
+            hostId: state.hostId,
+            policy: { host: { connected: state.connected, compatible: true } },
             entries: [
               {
                 profileKind: "registered",
@@ -105,7 +115,10 @@ afterEach(() => {
   state.refreshFailed = false;
   state.codex = false;
   state.listed = false;
+  state.hostId = "host-a";
+  state.connected = true;
   sessionStorage.clear();
+  localStorage.clear();
 });
 it("remembers a provider on return but respects an explicit destination", () => {
   const show = (url = "/workspace/models") =>
@@ -220,6 +233,7 @@ it("remembers a family's last account after browsing another provider, without o
 
 it.each([
   { status: "ready", listed: false, label: "2 профиля" },
+  { status: "unknown", listed: false, label: "2 профиля" },
   { status: "ready", listed: true, label: "2 профиля" },
   { status: "unauthenticated", listed: false, label: "1 профиль" },
 ])(
@@ -244,3 +258,89 @@ it.each([
     client.clear();
   },
 );
+
+it("keeps the previous native profile count across launches and scopes sign-out to the selected host", () => {
+  state.codex = true;
+  function start(hostId: string, status: string, connected = true) {
+    state.hostId = hostId;
+    state.connected = connected;
+    const client = new QueryClient();
+    client.setQueryData(["workspace-current-cli", hostId, "codex"], {
+      providers: [{ providerId: "codex", status }],
+    });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/workspace/models?provider=codex"]}>
+          <WorkspaceModels ru />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const text = screen.getByRole("button", { name: /^Codex/ }).textContent;
+    view.unmount();
+    client.clear();
+    return text;
+  }
+  expect(start("host-a", "ready")).toContain("2 профиля");
+  expect(start("host-b", "unauthenticated")).toContain("1 профиль");
+  expect(start("host-a", "unknown", false)).toContain("2 профиля");
+  expect(start("host-a", "unknown")).toContain("2 профиля");
+  expect(start("host-b", "unknown")).toContain("1 профиль");
+  expect(start("host-a", "unauthenticated")).toContain("1 профиль");
+  expect(start("host-a", "unknown")).toContain("1 профиль");
+});
+
+it("shows both profiles on the first render and checks again after an unknown startup response", async () => {
+  state.codex = true;
+  const client = new QueryClient();
+  const status = vi.mocked(sdk.system.providerStates);
+  status.mockReset();
+  const response = (value: "unknown" | "ready") => ({
+    providers: [
+      {
+        providerId: "codex",
+        displayName: "Codex",
+        status: value,
+        statusMessage: null,
+        accountEmail: null,
+        planLabel: null,
+        installedVersion: null,
+        minimumSupportedVersion: null,
+        canInstall: false,
+        canUpdate: false,
+        loginCommand: null,
+        localLoginCommand: null,
+        internal_DO_NOT_USE_guidedSignIn: false,
+        internal_DO_NOT_USE_setupGuidePlanLabel: null,
+      },
+    ],
+  });
+  status
+    .mockResolvedValueOnce(response("unknown"))
+    .mockResolvedValue(response("ready"));
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/workspace/models?provider=codex"]}>
+        <WorkspaceModels ru />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const button = screen.getByRole("button", { name: /^Codex/ });
+  expect(button.textContent).toContain("2 профиля");
+  await waitFor(() =>
+    expect(
+      client.getQueryData(["workspace-current-cli", "host-a", "codex"]),
+    ).toEqual(response("unknown")),
+  );
+  expect(button.textContent).toContain("2 профиля");
+  await waitFor(
+    () =>
+      expect(
+        client.getQueryData(["workspace-current-cli", "host-a", "codex"]),
+      ).toEqual(response("ready")),
+    { timeout: 3500 },
+  );
+  expect(button.textContent).toContain("2 профиля");
+  expect(status).toHaveBeenCalledTimes(2);
+  view.unmount();
+  client.clear();
+});

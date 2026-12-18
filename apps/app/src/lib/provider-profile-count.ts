@@ -1,4 +1,32 @@
-import type { ProviderAccountRegistryResponse } from "@bb/server-contract";
+import type {
+  ProviderAccountRegistryResponse,
+  SystemProviderState,
+} from "@bb/server-contract";
+import { withLocalStorage } from "./browser-storage";
+import { z } from "zod";
+
+const lastCount = z.object({
+  total: z.number().int().nonnegative(),
+  native: z.boolean(),
+});
+const key = (hostId: string) => "bb.codex.profile-count.v1." + hostId;
+export function previousCodexCount(hostId: string) {
+  return withLocalStorage((storage) => {
+    const raw = storage.getItem(key(hostId));
+    return raw ? lastCount.parse(JSON.parse(raw)) : null;
+  }, null);
+}
+export function rememberCodexCount(
+  hostId: string,
+  total: number,
+  native: boolean,
+) {
+  withLocalStorage(
+    (storage) =>
+      storage.setItem(key(hostId), JSON.stringify({ total, native })),
+    undefined,
+  );
+}
 
 export function hasUnlistedCodexCli(registry: ProviderAccountRegistryResponse) {
   return (
@@ -9,7 +37,7 @@ export function hasUnlistedCodexCli(registry: ProviderAccountRegistryResponse) {
 
 export function profileCounts(
   registry: ProviderAccountRegistryResponse,
-  currentReady = false,
+  status?: SystemProviderState["status"],
 ) {
   const accounts = registry.entries.filter(
     (entry) =>
@@ -21,10 +49,19 @@ export function profileCounts(
         entry.requiresSignIn
       ),
   );
-  const native = Number(currentReady && hasUnlistedCodexCli(registry));
+  const unlisted = hasUnlistedCodexCli(registry);
+  const checking = unlisted && (status === undefined || status === "unknown");
+  const readyCli = unlisted && status === "ready";
+  const native = checking
+    ? (previousCodexCount(registry.hostId)?.native ?? accounts.length > 0)
+    : readyCli;
   return {
-    total: accounts.length + native,
-    ready: accounts.filter((entry) => !entry.requiresSignIn).length + native,
+    checking,
+    native,
+    total: accounts.length + Number(native),
+    ready:
+      accounts.filter((entry) => !entry.requiresSignIn).length +
+      Number(readyCli),
   };
 }
 

@@ -1,11 +1,13 @@
 import {
   hasUnlistedCodexCli,
+  previousCodexCount,
+  rememberCodexCount,
   profileCountLabel,
   profileCounts,
 } from "@/lib/provider-profile-count";
 import type { ProviderAccountRegistryResponse } from "@bb/server-contract";
 import { useQuery } from "@tanstack/react-query";
-import { sdk } from "@/lib/sdk";
+import { workspaceConnectionOptions } from "@/hooks/queries/workspace-connection";
 import {
   modelMenuProviderId,
   subscriptions,
@@ -628,7 +630,11 @@ function ProviderDirectoryItem({
     "directory",
   );
   const data = registry.isSuccess && !registry.isError ? registry.data : null;
-  const count = data ? profileCounts(data).total : null;
+  const count = data
+    ? profileCounts(data).total
+    : provider.id === "codex" && scope && registry.isPending
+      ? (previousCodexCount(scope.expectedHostId)?.total ?? null)
+      : null;
   return (
     <button
       type="button"
@@ -645,9 +651,10 @@ function ProviderDirectoryItem({
       <span>
         <b>{workspaceProviderLabel(provider.displayName)}</b>
         {data &&
-        (provider.id === "chatgpt" || hasUnlistedCodexCli(data)) &&
-        data.policy.host.connected &&
-        data.policy.host.compatible ? (
+        (hasUnlistedCodexCli(data) ||
+          (provider.id === "chatgpt" &&
+            data.policy.host.connected &&
+            data.policy.host.compatible)) ? (
           <ConnectionCount registry={data} ru={ru} />
         ) : (
           <small
@@ -675,26 +682,29 @@ function ConnectionCount({
   ru: boolean;
 }) {
   const { hostId, providerId } = registry;
+  const enabled =
+    registry.policy.host.connected && registry.policy.host.compatible;
   const status = useQuery({
-    queryKey: ["workspace-current-cli", hostId, providerId],
-    queryFn: ({ signal }) =>
-      sdk.system.providerStates({ hostId, providerId, signal }),
-    staleTime: 60000,
-    retry: false,
+    ...workspaceConnectionOptions(hostId, providerId),
+    enabled,
   });
-  const ready =
-    !status.isError &&
-    !!status.data?.providers.some(
-      (p) => p.providerId === providerId && p.status === "ready",
-    );
-  const count =
-    providerId === "chatgpt"
-      ? Number(ready)
-      : profileCounts(registry, ready).total;
+  const health =
+    enabled && !status.isError
+      ? status.data?.providers.find((p) => p.providerId === providerId)?.status
+      : undefined;
+  const { total, ready, native, checking } = profileCounts(registry, health);
+  useEffect(() => {
+    if (providerId === "codex" && !checking)
+      rememberCodexCount(hostId, total, native);
+  }, [providerId, hostId, total, native, checking]);
+  const count = providerId === "chatgpt" ? Number(health === "ready") : total;
   return (
-    <small className="workspace-provider-count" data-ready={count > 0}>
+    <small
+      className="workspace-provider-count"
+      data-ready={providerId === "codex" ? ready > 0 : count > 0}
+    >
       <i />
-      {status.isPending
+      {status.isPending && !count
         ? "…"
         : count > 0
           ? profileCountLabel(count, ru)

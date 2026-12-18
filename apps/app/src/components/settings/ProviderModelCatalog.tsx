@@ -5,7 +5,10 @@ import {
 } from "@/lib/subscription-profiles";
 import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
-import type { ProviderAccountRegistryResponse } from "@bb/server-contract";
+import type {
+  ProviderAccountRegistryResponse,
+  SystemProviderState,
+} from "@bb/server-contract";
 import type { ProviderAccountScope } from "@/hooks/queries/provider-account-queries";
 import {
   changeModelMenu,
@@ -99,6 +102,7 @@ export function ProviderModelCatalog({
   ru,
   presentation = "catalog",
   currentConnection = false,
+  currentStatus,
   hasCurrentConnection = false,
   currentLabel,
   onShowAccounts,
@@ -112,6 +116,7 @@ export function ProviderModelCatalog({
   ru: boolean;
   presentation?: "catalog" | "overview" | "profiles";
   currentConnection?: boolean;
+  currentStatus?: SystemProviderState["status"];
   hasCurrentConnection?: boolean;
   currentLabel?: string;
   onShowAccounts?: () => void;
@@ -151,7 +156,10 @@ export function ProviderModelCatalog({
   }
   if (presentation === "overview") {
     const isolated = isolatedProfile(scope.providerId);
-    const { total, ready } = profileCounts(registry, currentConnection);
+    const { total, ready, checking } = profileCounts(
+      registry,
+      currentConnection ? "ready" : currentStatus,
+    );
     const showCodexCount = scope.providerId === "codex" && total > 0;
     const knownCatalog = enabled && models.data !== undefined;
     const visible = catalog.filter(
@@ -189,7 +197,13 @@ export function ProviderModelCatalog({
             )}
           </strong>
           <small>
-            {showCodexCount ? (
+            {showCodexCount && checking ? (
+              ru ? (
+                "Проверяем вход CLI…"
+              ) : (
+                "Checking CLI sign-in…"
+              )
+            ) : showCodexCount ? (
               ru ? (
                 "Готовы к работе · " + ready + " из " + total
               ) : (
