@@ -1,3 +1,4 @@
+import { hasUnlistedCodexCli } from "@/lib/provider-profile-count";
 import {
   isolatedProfile,
   modelMenuProviderId,
@@ -533,8 +534,7 @@ export function AccountWorkspace({
     workspace &&
     registry.isSuccess &&
     (registry.data.entries.length === 0 ||
-      (scope.providerId === "codex" &&
-        !registry.data.entries.some((e) => e.profileKind === "current"))) &&
+      hasUnlistedCodexCli(registry.data)) &&
     !webProviderCatalog.some((entry) => entry.id === scope.providerId);
   const fallbackLabel =
     isolated ??

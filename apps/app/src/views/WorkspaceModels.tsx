@@ -1,3 +1,9 @@
+import {
+  hasUnlistedCodexCli,
+  profileCountLabel,
+  profileCounts,
+} from "@/lib/provider-profile-count";
+import type { ProviderAccountRegistryResponse } from "@bb/server-contract";
 import { useQuery } from "@tanstack/react-query";
 import { sdk } from "@/lib/sdk";
 import {
@@ -236,7 +242,7 @@ export function WorkspaceModels({ ru }: { ru: boolean }) {
                   aria-hidden="true"
                 />
                 <span>
-                  <b>{workspaceProviderLabel(provider.displayName)}</b>
+                  <b>{workspaceProviderLabel(provider.displayName)}</b>{" "}
                   <small>{ru ? "Требуется настройка" : "Setup required"}</small>
                 </span>
               </Link>
@@ -621,12 +627,8 @@ function ProviderDirectoryItem({
     scope ? { ...scope, providerId: provider.id } : null,
     "directory",
   );
-  const count =
-    registry.isSuccess && !registry.isError
-      ? registry.data.entries.filter(
-          (entry) => entry.removedAt === null && entry.revokedAt === null,
-        ).length
-      : null;
+  const data = registry.isSuccess && !registry.isError ? registry.data : null;
+  const count = data ? profileCounts(data).total : null;
   return (
     <button
       type="button"
@@ -642,36 +644,22 @@ function ProviderDirectoryItem({
       />
       <span>
         <b>{workspaceProviderLabel(provider.displayName)}</b>
-        {provider.id === "chatgpt" &&
-        scope &&
-        registry.data?.policy.host.connected &&
-        registry.data.policy.host.compatible ? (
-          <ChatGPTCount hostId={scope.expectedHostId} ru={ru} />
+        {data &&
+        (provider.id === "chatgpt" || hasUnlistedCodexCli(data)) &&
+        data.policy.host.connected &&
+        data.policy.host.compatible ? (
+          <ConnectionCount registry={data} ru={ru} />
         ) : (
           <small
             className="workspace-provider-count"
             data-ready={count !== null && count > 0}
           >
             <i />
-            {count === 0 &&
-            /^(?:codex|claude-code|acp-.+)$/u.test(provider.id) ? (
-              "CLI"
-            ) : count === null ? (
-              "—"
-            ) : (
-              <>
-                {count}{" "}
-                {ru
-                  ? new Intl.PluralRules("ru").select(count) === "one"
-                    ? "профиль"
-                    : new Intl.PluralRules("ru").select(count) === "few"
-                      ? "профиля"
-                      : "профилей"
-                  : count === 1
-                    ? "profile"
-                    : "profiles"}
-              </>
-            )}
+            {count === 0 && /^(?:codex|claude-code|acp-.+)$/u.test(provider.id)
+              ? "CLI"
+              : count === null
+                ? "—"
+                : profileCountLabel(count, ru)}
           </small>
         )}
       </span>
@@ -679,29 +667,42 @@ function ProviderDirectoryItem({
   );
 }
 
-function ChatGPTCount({ hostId, ru }: { hostId: string; ru: boolean }) {
+function ConnectionCount({
+  registry,
+  ru,
+}: {
+  registry: ProviderAccountRegistryResponse;
+  ru: boolean;
+}) {
+  const { hostId, providerId } = registry;
   const status = useQuery({
-    queryKey: ["workspace-current-cli", hostId, "chatgpt"],
+    queryKey: ["workspace-current-cli", hostId, providerId],
     queryFn: ({ signal }) =>
-      sdk.system.providerStates({ hostId, providerId: "chatgpt", signal }),
+      sdk.system.providerStates({ hostId, providerId, signal }),
     staleTime: 60000,
     retry: false,
   });
-  const ready = status.data?.providers.some(
-    (p) => p.providerId === "chatgpt" && p.status === "ready",
-  );
+  const ready =
+    !status.isError &&
+    !!status.data?.providers.some(
+      (p) => p.providerId === providerId && p.status === "ready",
+    );
+  const count =
+    providerId === "chatgpt"
+      ? Number(ready)
+      : profileCounts(registry, ready).total;
   return (
-    <small className="workspace-provider-count" data-ready={!!ready}>
+    <small className="workspace-provider-count" data-ready={count > 0}>
       <i />
-      {ready
-        ? ru
-          ? "1 профиль"
-          : "1 profile"
-        : status.isPending
-          ? "…"
-          : ru
-            ? "Требуется вход"
-            : "Sign in"}
+      {status.isPending
+        ? "…"
+        : count > 0
+          ? profileCountLabel(count, ru)
+          : providerId === "codex"
+            ? "CLI"
+            : ru
+              ? "Требуется вход"
+              : "Sign in"}
     </small>
   );
 }

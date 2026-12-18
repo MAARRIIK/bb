@@ -1,3 +1,4 @@
+import { profileCountLabel, profileCounts } from "@/lib/provider-profile-count";
 import {
   isolatedProfile,
   modelMenuProviderId,
@@ -150,10 +151,8 @@ export function ProviderModelCatalog({
   }
   if (presentation === "overview") {
     const isolated = isolatedProfile(scope.providerId);
-    const accounts = registry.entries.filter(
-      (entry) => entry.removedAt === null && entry.revokedAt === null,
-    );
-    const ready = accounts.filter((entry) => !entry.requiresSignIn).length;
+    const { total, ready } = profileCounts(registry, currentConnection);
+    const showCodexCount = scope.providerId === "codex" && total > 0;
     const knownCatalog = enabled && models.data !== undefined;
     const visible = catalog.filter(
       (model) =>
@@ -169,7 +168,9 @@ export function ProviderModelCatalog({
         <button type="button" onClick={onShowAccounts}>
           <span>{ru ? "Аккаунты" : "Accounts"}</span>
           <strong>
-            {hasCurrentConnection && currentLabel ? (
+            {showCodexCount ? (
+              profileCountLabel(total, ru)
+            ) : hasCurrentConnection && currentLabel ? (
               <span className="block truncate" title={currentLabel}>
                 {currentLabel}
               </span>
@@ -184,13 +185,17 @@ export function ProviderModelCatalog({
                 "Current CLI"
               )
             ) : (
-              <>
-                {accounts.length} {ru ? "профиля" : "profiles"}
-              </>
+              <>{profileCountLabel(total, ru)}</>
             )}
           </strong>
           <small>
-            {isolated && hasCurrentConnection ? (
+            {showCodexCount ? (
+              ru ? (
+                "Готовы к работе · " + ready + " из " + total
+              ) : (
+                ready + " of " + total + " ready"
+              )
+            ) : isolated && hasCurrentConnection ? (
               ru ? (
                 "изолированный профиль"
               ) : (
@@ -204,7 +209,7 @@ export function ProviderModelCatalog({
               )
             ) : (
               <>
-                {ready} {ru ? "готовы" : "ready"} · {accounts.length - ready}{" "}
+                {ready} {ru ? "готовы" : "ready"} · {total - ready}{" "}
                 {ru ? "требуют внимания" : "need attention"}
               </>
             )}

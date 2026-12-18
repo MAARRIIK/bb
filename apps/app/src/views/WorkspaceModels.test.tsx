@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { WorkspaceModels } from "./WorkspaceModels";
-const state = vi.hoisted(() => ({ refreshFailed: false }));
+const state = vi.hoisted(() => ({
+  refreshFailed: false,
+  codex: false,
+  listed: false,
+}));
 vi.mock("@/hooks/queries/system-queries", () => ({
   useSystemProviders: () => ({
     isError: state.refreshFailed,
@@ -35,7 +40,53 @@ vi.mock("@/hooks/mutations/settings-mutations", () => ({
   useUpdateGeneralSettings: () => ({}),
 }));
 vi.mock("@/hooks/queries/provider-account-queries", () => ({
-  useProviderAccountRegistry: () => ({}),
+  useProviderAccountRegistry: () =>
+    state.codex
+      ? {
+          isSuccess: true,
+          data: {
+            providerId: "codex",
+            hostId: "host-a",
+            policy: { host: { connected: true, compatible: true } },
+            entries: [
+              {
+                profileKind: "registered",
+                removedAt: null,
+                revokedAt: null,
+                requiresSignIn: false,
+              },
+              {
+                profileKind: "registered",
+                removedAt: 1,
+                revokedAt: null,
+                requiresSignIn: false,
+              },
+              {
+                profileKind: "registered",
+                removedAt: null,
+                revokedAt: 1,
+                requiresSignIn: false,
+              },
+              {
+                profileKind: "registered",
+                removedAt: null,
+                revokedAt: null,
+                requiresSignIn: true,
+              },
+              ...(state.listed
+                ? [
+                    {
+                      profileKind: "current",
+                      removedAt: null,
+                      revokedAt: null,
+                      requiresSignIn: false,
+                    },
+                  ]
+                : []),
+            ],
+          },
+        }
+      : {},
 }));
 vi.mock("@/components/settings/ProviderAccountsSettings", () => ({
   ProviderAccountsSettings: () => null,
@@ -52,6 +103,8 @@ vi.mock("./WorkspaceProviderIcon", () => ({
 afterEach(() => {
   cleanup();
   state.refreshFailed = false;
+  state.codex = false;
+  state.listed = false;
   sessionStorage.clear();
 });
 it("remembers a provider on return but respects an explicit destination", () => {
@@ -164,3 +217,30 @@ it("remembers a family's last account after browsing another provider, without o
       .getAttribute("aria-pressed"),
   ).toBe("true");
 });
+
+it.each([
+  { status: "ready", listed: false, label: "2 профиля" },
+  { status: "ready", listed: true, label: "2 профиля" },
+  { status: "unauthenticated", listed: false, label: "1 профиль" },
+])(
+  "counts the Codex CLI once ($status, listed=$listed) and excludes disconnected profiles",
+  ({ status, listed, label }) => {
+    state.codex = true;
+    state.listed = listed;
+    const client = new QueryClient();
+    client.setQueryData(["workspace-current-cli", "host-a", "codex"], {
+      providers: [{ providerId: "codex", status }],
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/workspace/models?provider=codex"]}>
+          <WorkspaceModels ru />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByRole("button", { name: /^Codex/ }).textContent,
+    ).toContain(label);
+    client.clear();
+  },
+);

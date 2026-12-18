@@ -184,3 +184,23 @@ it("does not show a late response from the previous account", async () => {
   expect(screen.getByRole("switch", { name: "Model B в меню" })).toBeTruthy();
   client.clear();
 });
+
+it("counts a ready native CLI alongside Codex 2 in the account overview", () => {
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <ProviderModelCatalog
+        scope={scope}
+        registry={registry("Codex 2")}
+        unavailable={false}
+        ru
+        presentation="overview"
+        hasCurrentConnection
+        currentConnection
+      />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText("2 профиля")).toBeTruthy();
+  expect(screen.getByText("Готовы к работе · 2 из 2")).toBeTruthy();
+  client.clear();
+});
