@@ -1,16 +1,17 @@
 import { cp, mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { buildNodeEsmEntry } from "../../../scripts/build-utils.mjs";
+import { checkCodexCompatibility } from "./check-codex-compatibility.mjs";
 
 const workspaceRoot = resolve(import.meta.dirname, "../../..");
+const profile = resolve(workspaceRoot, "distribution/personal-profile");
+await checkCodexCompatibility(profile);
 const destination = resolve(
   import.meta.dirname,
   "../dist/personal-profile-assets",
 );
 await rm(destination, { recursive: true, force: true });
-await cp(resolve(workspaceRoot, "distribution/personal-profile"), destination, {
-  recursive: true,
-});
+await cp(profile, destination, { recursive: true });
 const helper = resolve(destination, "on-demand-mcp");
 await mkdir(helper, { recursive: true });
 await buildNodeEsmEntry({

@@ -12,7 +12,14 @@
       "outputs": []
     },
     "//#test:personal-tools": {
+      "dependsOn": ["@get-bb/plugin-sdk#build"],
       "inputs": [
+        "apps/server/scripts/check-codex-compatibility*.mjs",
+        "apps/server/package.json",
+        "plugins/provider-codex/src/bridge/account-version.ts",
+        "distribution/personal-profile/skill-catalog.json",
+        "distribution/personal-profile/inventory.json",
+        "pnpm-lock.yaml",
         "distribution/personal-profile/tools*",
         "distribution/personal-profile/cli-catalog.json"
       ],
@@ -207,9 +214,14 @@
       ]
     },
     "@bb/server#build": {
-      "dependsOn": ["bb-plugin-bb-guide#generate:api-index", "topo"],
+      "dependsOn": [
+        "bb-plugin-bb-guide#generate:api-index",
+        "@get-bb/plugin-sdk#build",
+        "topo"
+      ],
       "outputs": ["dist/**"],
       "inputs": [
+        "$TURBO_ROOT$/plugins/provider-codex/src/bridge/account-version.ts",
         "$TURBO_ROOT$/distribution/personal-profile/**",
         "$TURBO_ROOT$/tools/on-demand-mcp/**",
         "$TURBO_DEFAULT$",
@@ -1732,7 +1744,14 @@
     },
     "plugin-provider-chatgpt#prepare:bundled": {
       "dependsOn": ["topo", "^build"],
-      "inputs": ["$TURBO_DEFAULT$", "!dist/**", "!.bundled-runtime/**", "$TURBO_ROOT$/packages/plugin-registry/flavors/**", "$TURBO_ROOT$/plugins/provider-deepseek-web/src/action-executor.ts", "$TURBO_ROOT$/plugins/provider-deepseek-web/src/vocabulary.ts"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!dist/**",
+        "!.bundled-runtime/**",
+        "$TURBO_ROOT$/packages/plugin-registry/flavors/**",
+        "$TURBO_ROOT$/plugins/provider-deepseek-web/src/action-executor.ts",
+        "$TURBO_ROOT$/plugins/provider-deepseek-web/src/vocabulary.ts"
+      ],
       "outputs": [".bundled-runtime/**"]
     },
     "plugin-provider-chatgpt#typecheck": {

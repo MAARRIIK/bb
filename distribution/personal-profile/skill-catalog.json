@@ -433,7 +433,7 @@
       "delivery": {
         "kind": "native_codex_builtin",
         "package": "@openai/codex",
-        "version": "0.172.0",
+        "version": "0.179.0",
         "path": ".system/create-statusline/SKILL.md"
       }
     },
@@ -706,7 +706,7 @@
       "delivery": {
         "kind": "native_codex_builtin",
         "package": "@openai/codex",
-        "version": "0.172.0",
+        "version": "0.179.0",
         "path": ".system/review-agent/SKILL.md"
       }
     },

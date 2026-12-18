@@ -1976,7 +1976,7 @@
     "tools": [
       {
         "name": "codex",
-        "catalog_version": "0.172.0",
+        "catalog_version": "0.179.0",
         "host_path_version": "0.172.0",
         "profile_ready": false,
         "install_supported": true,

@@ -3,7 +3,7 @@
   "platforms": ["linux-x64", "darwin-arm64"],
   "tools": {
     "codex": {
-      "version": "0.172.0",
+      "version": "0.179.0",
       "kind": "npm",
       "package": "@openai/codex",
       "auth": "not_checked",
