@@ -1,3 +1,4 @@
+import { supportsAccountVersion } from "./account-version.js";
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -9,7 +10,6 @@ import {
   type ExperimentalProviderAccountCurrentParams,
   type ExperimentalProviderCurrentAccountIdentity as CurrentIdentity,
   type ExperimentalProviderAccountBindingSnapshot as AccountBinding,
-  experimental_compareVersions as compareVersions,
 } from "@get-bb/plugin-sdk/provider-bridge";
 import { resolveCodexHome } from "../codex-home.js";
 import {
@@ -219,11 +219,7 @@ export function codexBoundLaunchArguments(expected?: { id: string }) {
 }
 
 export function requireCodexBoundVersion(version: string | null) {
-  if (
-    version === null ||
-    !/^\d+\.\d+\.\d+$/u.test(version) ||
-    compareVersions(version, "0.174.0") < 0
-  )
+  if (!supportsAccountVersion(version))
     throw new CodexBoundAccountError("unsupported_version");
 }
 

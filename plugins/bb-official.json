@@ -317,6 +317,10 @@
     "category": "memory-and-context",
     "screenshots": []
   },
+  "provider-chatgpt": {
+    "category": "agents-and-providers",
+    "screenshots": []
+  },
   "provider-openrouter": {
     "category": "agents-and-providers",
     "screenshots": []

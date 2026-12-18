@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-12.1",
+  "version": "2026-12-18.1",
   "appearance": {
     "themeId": "plugin:tailgrids-ide:workspace",
     "faviconColor": "default"
@@ -649,6 +649,11 @@
     },
     {
       "id": "bb--skill-portfolio-audit",
+      "enabled": true,
+      "settings": {}
+    },
+    {
+      "id": "provider-chatgpt",
       "enabled": true,
       "settings": {}
     },

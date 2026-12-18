@@ -81,6 +81,7 @@
     "bb-plugin-ssh-fleet": "workspace:*",
     "bb-plugin-taskboard": "workspace:*",
     "bb-plugin-bb--skill-portfolio-audit": "workspace:*",
+    "plugin-provider-chatgpt": "workspace:*",
     "bb-plugin-provider-openrouter": "workspace:*"
   }
 }

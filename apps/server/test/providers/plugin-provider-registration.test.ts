@@ -42,6 +42,25 @@ function declaration(
 const NO_SETTINGS = () => ({});
 
 describe("buildPluginProviderRegistration", () => {
+  it("registers ChatGPT independently of the Codex CLI and its credentials", async () => {
+    const [declaration] =
+      await captureFirstPartyProviderDeclarations("provider-chatgpt");
+    const registration = buildPluginProviderRegistration({
+      pluginId: "provider-chatgpt",
+      declaration,
+      available: true,
+      iconHash: null,
+      readSettings: NO_SETTINGS,
+    });
+    expect(registration.info).toMatchObject({
+      id: "chatgpt",
+      pluginId: "provider-chatgpt",
+      available: true,
+      displayName: "ChatGPT",
+    });
+    expect(registration.privateEnvNames).toEqual([]);
+  });
+
   it("keeps standalone OpenRouter available with Pi disabled and carries its private policy to the daemon", async () => {
     const providerRegistry = createProviderRegistryService({
       readUserProviderPreferences: () => ({
@@ -99,7 +118,13 @@ describe("buildPluginProviderRegistration", () => {
       displayName: "My Remote Agent",
       available: true,
       logoUrl: "/api/v1/system/providers/my-remote-agent/logo",
-      maintenance: { health: true, usage: false, installation: true },
+      maintenance: {
+        health: true,
+        usage: false,
+        installation: true,
+        experimental_accountProfiles: false,
+        experimental_currentAccount: false,
+      },
       capabilities: {
         supportsThreadArchive: true,
         supportsThreadRename: true,

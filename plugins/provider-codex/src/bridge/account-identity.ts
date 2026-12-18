@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { experimental_compareVersions as compareVersions } from "@get-bb/plugin-sdk/provider-bridge";
+import { supportsAccountVersion } from "./account-version.js";
 import type { CodexAppServerConnection } from "./app-server-connection.js";
 
 const identifier = z.string().refine((value) => value.trim().length > 0);
@@ -35,11 +35,7 @@ export async function readObservedCodexAccountIdentity(
     expected?: { accountId: string; userId: string };
   },
 ) {
-  if (
-    args.cliVersion === null ||
-    !/^\d+\.\d+\.\d+$/u.test(args.cliVersion) ||
-    compareVersions(args.cliVersion, "0.174.0") < 0
-  )
+  if (!supportsAccountVersion(args.cliVersion))
     throw new CodexAccountIdentityError("unsupported_version");
 
   async function read<T>(

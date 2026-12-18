@@ -4,6 +4,7 @@ import { CORE_PLUGIN_DIRECTORIES, derivePluginId } from "../src/plugin-id.js";
 
 describe("derivePluginId", () => {
   it.each([
+    ["plugin-provider-chatgpt", "provider-chatgpt"],
     ["bb-plugin-hello", "hello"],
     ["@acme/bb-plugin-hello", "hello"],
     ["bb-plugin-npm-tools", "npm-tools"],

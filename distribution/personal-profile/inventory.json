@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_snapshot": "personal-profile/2026-12-12.1",
+  "source_snapshot": "personal-profile/2026-12-18.1",
   "plugins": [
     {
       "id": "account-pool",
@@ -746,7 +746,7 @@
     {
       "id": "provider-codex",
       "name": "Codex provider",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "enabled": true,
       "source": "builtin:provider-codex",
       "capability": "plugin_active",
@@ -1035,6 +1035,19 @@
       "version": "0.1.0",
       "enabled": true,
       "source": "builtin:workflows",
+      "capability": "plugin_active",
+      "auth_status": "not_checked",
+      "runtime_availability": "present_enabled",
+      "implementation": "host_builtin",
+      "external_auth": "not_inferred",
+      "linux_verification": "not_run"
+    },
+    {
+      "id": "provider-chatgpt",
+      "name": "ChatGPT",
+      "version": "0.1.0",
+      "enabled": true,
+      "source": "builtin:provider-chatgpt",
       "capability": "plugin_active",
       "auth_status": "not_checked",
       "runtime_availability": "present_enabled",

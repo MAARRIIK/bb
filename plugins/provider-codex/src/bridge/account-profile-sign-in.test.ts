@@ -399,8 +399,43 @@ it("sends exact native cancel, treats notFound only as a reply and still awaits 
   ).toMatchObject([{ loginId: "native-login" }]);
 });
 
+it.each(["0.174.0", "0.175.0", "0.178.0", "0.179.0", "0.180.1", "1.0.0"])(
+  "accepts compatible CLI %s after checking the effective configuration",
+  async (version) => {
+    await settings({
+      agent: "bb-profile-sign-in/" + version + " (Linux; x86_64)",
+      policy: {
+        allowedLoginMethods: ["chatgpt", "future-method"],
+        cliAuthCredentialsStore: "file",
+        modelProvider: "openai",
+        modelProviders: null,
+        chatgptBaseUrl: null,
+      },
+    });
+    const entry = await profile(),
+      a = await admission(entry.profileId);
+    expect(await manager.start(a)).toMatchObject({
+      state: "waiting",
+      prompt: { kind: "browser", verificationUrl: URL_VALUE },
+    });
+    await manager.cancel(a);
+  },
+);
+
 it.each([
-  { version: "0.175.0" },
+  { version: "0.173.99" },
+  { version: "0.179.0-beta.1" },
+  { version: "0.180.1", store: "keyring" },
+  {
+    version: "0.180.1",
+    policy: {
+      allowedLoginMethods: ["api", "future-method"],
+      cliAuthCredentialsStore: "file",
+      modelProvider: "openai",
+      modelProviders: null,
+      chatgptBaseUrl: null,
+    },
+  },
   { agent: "bb-profile-sign-in/0.178.01" },
   { agent: "other/0.178.0" },
   { endpoint: "https://untrusted.invalid" },

@@ -171,6 +171,11 @@ export const BUILTIN_PLUGINS = [
     defaultEnabled: true,
   },
   {
+    name: "provider-chatgpt",
+    pluginId: "provider-chatgpt",
+    defaultEnabled: true,
+  },
+  {
     name: "provider-openrouter",
     pluginId: "provider-openrouter",
     defaultEnabled: true,

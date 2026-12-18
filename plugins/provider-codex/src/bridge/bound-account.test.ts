@@ -90,19 +90,23 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-it("requires installed external auth proof and accepts backend-blocked false as identity evidence", async () => {
-  const owner = await captured();
-  await expect(owner.verify(new FakeConnection(), "0.174.0")).rejects.toThrow(
-    "identity_unavailable",
-  );
-  expect(() => owner.identity).toThrow("identity_unavailable");
-  await owner.install(new FakeConnection(), "0.174.0");
-  expect(owner.identity.account).toEqual({
-    id: "workspace-a",
-    userId: "user-a",
-  });
-  owner.close();
-});
+it.each(["0.174.0", "0.178.0", "0.179.0", "0.180.1", "1.0.0"])(
+  "verifies the bound owner across CLI upgrades to %s, including when usage is blocked",
+  async (version) => {
+    const owner = await captured();
+    await expect(owner.verify(new FakeConnection(), "0.174.0")).rejects.toThrow(
+      "identity_unavailable",
+    );
+    expect(() => owner.identity).toThrow("identity_unavailable");
+    await owner.install(new FakeConnection(), "0.174.0");
+    await owner.verify(new FakeConnection(), version);
+    expect(owner.identity.account).toEqual({
+      id: "workspace-a",
+      userId: "user-a",
+    });
+    owner.close();
+  },
+);
 
 it("aborts an unfinished replacement proof before the native ten-second refresh deadline", async () => {
   const owner = await captured();

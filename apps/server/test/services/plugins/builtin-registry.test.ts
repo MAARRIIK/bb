@@ -52,6 +52,7 @@ const UNPREFIXED_BUNDLED_PLUGIN_IDS = [
   "plugin-api-docs",
   "plugin-api-tester",
   "provider-acp",
+  "provider-chatgpt",
   "provider-claude-code",
   "provider-codex",
   "provider-deepseek-web",

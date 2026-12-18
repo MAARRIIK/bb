@@ -29,6 +29,7 @@ const coreOwnedPluginDirectoryNames: ReadonlySet<string> = new Set(
  * `bb-plugin-linear` becomes `linear`; scoped names first drop the scope.
  */
 export function derivePluginId(packageName: string): string {
+  if (packageName === "plugin-provider-chatgpt") return "provider-chatgpt";
   const base = packageName.includes("/")
     ? (packageName.split("/").at(-1) ?? packageName)
     : packageName;

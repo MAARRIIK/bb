@@ -1,3 +1,4 @@
+import { supportsAccountVersion } from "./account-version.js";
 import { randomUUID } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
@@ -71,7 +72,7 @@ const effectiveConfig = z.object({
 const requirements = z.object({
   requirements: z
     .object({
-      allowedLoginMethods: z.array(z.enum(["chatgpt", "api"])).nullable(),
+      allowedLoginMethods: z.array(z.string().min(1)).nullable(),
       cliAuthCredentialsStore: z
         .enum(["file", "keyring", "auto", "ephemeral"])
         .nullable(),
@@ -440,11 +441,10 @@ export class CodexProfileSignInManager {
         },
         z.object({ userAgent: z.string() }),
       );
-      if (
-        !/^(?:codex|bb-profile-sign-in)\/0\.(?:174|178)\.0(?: |$)/u.test(
-          initialized.userAgent,
-        )
-      )
+      const version = /^(?:codex|bb-profile-sign-in)\/([0-9.]+)(?: |$)/u.exec(
+        initialized.userAgent,
+      )?.[1];
+      if (!supportsAccountVersion(version))
         throw new CodexProfileSignInError("unsupported");
       await this.guard(run);
       run.child.notify("initialized");
