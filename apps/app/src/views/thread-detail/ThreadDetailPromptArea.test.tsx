@@ -698,6 +698,48 @@ describe("ThreadDetailPromptArea", () => {
     );
   });
 
+  it("keeps the next ChatGPT choice when Codex finishes before Enter and clears it on enqueue", async () => {
+    mocks.promptDraft.text = "Continue the work";
+    const source = makeThread({
+      providerId: "codex",
+      environmentId: "env_1",
+      runtime: { displayStatus: "active" },
+      status: "active",
+    });
+    const view = renderPromptArea({ thread: source });
+    fireEvent.click(screen.getByRole("button", { name: "Next via ChatGPT" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText(/ChatGPT · gpt-test/)).toBeTruthy();
+    expect(mocks.enqueueChosenModel).not.toHaveBeenCalled();
+    view.rerender(
+      buildPromptAreaElement({
+        thread: makeThread({
+          providerId: "codex",
+          environmentId: "env_1",
+          runtime: { displayStatus: "idle" },
+          status: "idle",
+        }),
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Capture plugin host" }),
+    );
+    await act(async () => {
+      await mocks.composerSubmit?.();
+    });
+    expect(mocks.sendMessageMutateAsync).not.toHaveBeenCalled();
+    expect(mocks.enqueueChosenModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "thr_1",
+        providerId: "chatgpt",
+        providerSwitchPolicy: "recent-messages",
+        model: "gpt-test",
+        input: [{ type: "text", text: "Continue the work", mentions: [] }],
+      }),
+    );
+    expect(screen.queryByText(/ChatGPT · gpt-test/)).toBeNull();
+  });
+
   it("lets the server decide whether an Enter submitted while the thread looks busy queues", async () => {
     mocks.promptDraft.text = "Try again";
     renderPromptArea({

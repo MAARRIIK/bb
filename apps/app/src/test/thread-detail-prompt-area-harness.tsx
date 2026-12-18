@@ -62,6 +62,7 @@ export const promptAreaMocks = {
   queuedMessages: [] as ThreadQueuedMessage[] | undefined,
   reorderQueuedMessageMutateAsync: vi.fn(),
   sendMessageMutateAsync: vi.fn(),
+  enqueueChosenModel: vi.fn(),
   sendQueuedMessageMutateAsync: vi.fn(),
   setQueuedMessageGroupBoundaryMutateAsync: vi.fn(),
   stopThreadMutate: vi.fn(),
@@ -195,6 +196,7 @@ vi.mock("@/components/promptbox/FollowUpPromptBox", async () => {
         };
         providerSwitch?: {
           disabled: boolean;
+          queueProviderId?: string;
           onSelect: (selection: {
             providerId: string;
             model: string;
@@ -430,6 +432,20 @@ vi.mock("@/components/promptbox/FollowUpPromptBox", async () => {
             </button>
           </>
         ) : null}
+        {execution.providerSwitch?.queueProviderId === "chatgpt" && (
+          <button
+            type="button"
+            onClick={() =>
+              execution.providerSwitch?.onSelect({
+                providerId: "chatgpt",
+                model: "gpt-test",
+                reasoningLevel: "medium",
+              })
+            }
+          >
+            Next via ChatGPT
+          </button>
+        )}
         {execution.providerSwitch ? (
           <button
             type="button"
@@ -737,7 +753,7 @@ vi.mock("@/hooks/mutations/thread-runtime-mutations", () => ({
   }),
   useCreateThreadQueuedMessage: () => ({
     isPending: false,
-    mutateAsync: vi.fn(),
+    mutateAsync: promptAreaMocks.enqueueChosenModel,
   }),
   useDeleteThreadQueuedMessage: () => ({
     isPending: false,

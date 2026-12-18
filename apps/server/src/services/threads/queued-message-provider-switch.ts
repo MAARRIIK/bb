@@ -91,11 +91,14 @@ export async function switchQueuedMessageProvider(
   if (thread.providerId === lead.providerId && !assignment?.needsSwitch)
     return thread;
   const preview = await previewProviderSwitch(deps, {
-    ...(assignment ? { queueId: lead.id } : {}),
+    ...(assignment || lead.providerId === "chatgpt"
+      ? { queueId: lead.id }
+      : {}),
     threadId: thread.id,
     request: {
       providerId: lead.providerId,
-      ...(assignment
+      ...(assignment &&
+      (lead.providerId === "codex" || assignment.from !== null)
         ? {
             codexAccount: {
               from: assignment.from,

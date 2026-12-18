@@ -792,53 +792,123 @@ it("never displays a different owner's limits on the pinned profile", async () =
   });
 });
 
+async function boundChatGPTFixture(h: TestAppHarness) {
+  const { thread, host, binding, session, sdk, models } = accountFixture(h);
+  const snapshot = getProviderAccountBindingSnapshot(h.db, binding.id, {
+    hostId: host.id,
+    providerId: "codex",
+  });
+  models();
+  const first = sdk.threads.experimental_providerSwitch;
+  const selected = await first.preview({
+    ...REQUEST,
+    threadId: thread.id,
+    providerId: "codex",
+    codexAccount: { from: null, to: binding.id, revision: binding.revision },
+  });
+  const bound = first.commit({
+    threadId: thread.id,
+    operationId: randomUUID(),
+    preview: selected,
+  });
+  await Promise.all([
+    confirmSwitch(h),
+    expect(bound).resolves.toMatchObject({ phase: "completed" }),
+  ]);
+  const base = requireRegistration(h, "claude-code");
+  if (!h.deps.providerRegistry.get("chatgpt"))
+    h.deps.providerRegistry.register({
+      ...base,
+      info: { ...base.info, id: "chatgpt", displayName: "ChatGPT" },
+    });
+  registerProviderHostRpcResponder(h, {
+    hostId: host.id,
+    sessionId: session.id,
+    restoreCommandCaptureAfterResponse: true,
+    modelsByProviderId: {
+      chatgpt: {
+        models: [
+          availableModelFixture({
+            model: REQUEST.model,
+            reasoningLevels: ["medium"],
+            isDefault: true,
+          }),
+        ],
+        selectedOnlyModels: [],
+      },
+    },
+  });
+  return { thread, host, binding, sdk, snapshot };
+}
+it.each(["run.succeeded", "run.failed"] as const)(
+  "queues ChatGPT without changing the running Codex profile and switches after %s",
+  async (move) => {
+    await withTestHarness(async (h) => {
+      const { thread, sdk, snapshot } = await boundChatGPTFixture(h);
+      const threadId = thread.id;
+      expect(
+        moveThreadStatus(h.deps, { threadId, move: "run.started" }).applied,
+      ).toBe(true);
+      const source = getThread(h.db, threadId)!;
+      const input = {
+        threadId,
+        providerId: "chatgpt",
+        model: REQUEST.model,
+        permissionMode: "accept-edits" as const,
+        providerSwitchPolicy: "recent-messages" as const,
+        input: [
+          { type: "text" as const, text: "continue via ChatGPT", mentions: [] },
+        ],
+        clientMessageId: randomUUID(),
+        clientMutationId: randomUUID(),
+      };
+      const msg = await sdk.threads.queuedMessages.create(input);
+      expect((await sdk.threads.queuedMessages.create(input)).id).toBe(msg.id);
+      expect(getThread(h.db, threadId)).toMatchObject({
+        providerId: "codex",
+        status: "active",
+        providerSessionId: source.providerSessionId,
+      });
+      expect(getThreadProviderAccountBinding(h.db, threadId)).toEqual(snapshot);
+      expect(getQueuedThreadMessage(h.db, msg.id)).toMatchObject({
+        providerId: "chatgpt",
+        providerSwitchPolicy: "recent-messages",
+      });
+      expect(queueAccount(h.db, msg.id)).toMatchObject({
+        to: null,
+        revision: null,
+      });
+      expect(moveThreadStatus(h.deps, { threadId, move }).applied).toBe(true);
+      const sending = sendNextQueuedMessageIfPresent(h.deps, { threadId });
+      await Promise.all([
+        expect(sending).resolves.toBe(true),
+        confirmSwitch(h),
+      ]);
+      expect(getThread(h.db, threadId)?.providerId).toBe("chatgpt");
+      expect(getThreadProviderAccountBinding(h.db, threadId)).toBeNull();
+      expect(getQueuedThreadMessage(h.db, msg.id)).toBeNull();
+      const submit = await waitForQueuedCommand(
+        h,
+        ({ command }) => command.type === "turn.submit",
+      );
+      expect(submit.command).toMatchObject({
+        accountBinding: null,
+        options: { model: REQUEST.model, permissionMode: "accept-edits" },
+        input: expect.arrayContaining([
+          expect.objectContaining({
+            visibility: "agent-only",
+            text: expect.stringContaining("Задача пользователя"),
+          }),
+          expect.objectContaining({ text: "continue via ChatGPT" }),
+        ]),
+      });
+    });
+  },
+);
 it("transfers a bound Codex conversation to ChatGPT only after confirmation and preserves the profile", async () => {
   await withTestHarness(async (h) => {
-    const { thread, host, binding, session, sdk, models } = accountFixture(h);
-    const snapshot = getProviderAccountBindingSnapshot(h.db, binding.id, {
-      hostId: host.id,
-      providerId: "codex",
-    });
-    models();
-    const first = sdk.threads.experimental_providerSwitch;
-    const selected = await first.preview({
-      ...REQUEST,
-      threadId: thread.id,
-      providerId: "codex",
-      codexAccount: { from: null, to: binding.id, revision: binding.revision },
-    });
-    const bound = first.commit({
-      threadId: thread.id,
-      operationId: randomUUID(),
-      preview: selected,
-    });
-    await Promise.all([
-      confirmSwitch(h),
-      expect(bound).resolves.toMatchObject({ phase: "completed" }),
-    ]);
-    const base = requireRegistration(h, "claude-code");
-    if (!h.deps.providerRegistry.get("chatgpt"))
-      h.deps.providerRegistry.register({
-        ...base,
-        info: { ...base.info, id: "chatgpt", displayName: "ChatGPT" },
-      });
-    registerProviderHostRpcResponder(h, {
-      hostId: host.id,
-      sessionId: session.id,
-      restoreCommandCaptureAfterResponse: true,
-      modelsByProviderId: {
-        chatgpt: {
-          models: [
-            availableModelFixture({
-              model: REQUEST.model,
-              reasoningLevels: ["medium"],
-              isDefault: true,
-            }),
-          ],
-          selectedOnlyModels: [],
-        },
-      },
-    });
+    const { thread, host, binding, sdk, snapshot } =
+      await boundChatGPTFixture(h);
     const api = sdk.threads.experimental_providerSwitch,
       threadId = thread.id;
     const preview = await api.preview({

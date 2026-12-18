@@ -148,7 +148,11 @@ export function createAutomaticQueuedMessageGroupEligibility(
         case "team-capacity":
           return member.recheckAt !== null && member.recheckAt <= args.now;
         case "thread-busy":
-          if (member.providerId === "codex" && queueAccount(deps.db, member.id))
+          if (
+            (member.providerId === "codex" ||
+              member.providerId === "chatgpt") &&
+            queueAccount(deps.db, member.id)
+          )
             return ["idle", "error"].includes(args.thread.status);
           return (
             args.thread.status === "idle" ||
@@ -191,6 +195,7 @@ export function createAutomaticQueuedMessageGroupEligibility(
 }
 
 export interface CreateQueuedMessageForThreadArgs {
+  queueChatGPT?: boolean;
   payload: CreateQueuedMessageRequest;
   thread: Thread;
 }
@@ -365,7 +370,22 @@ async function createQueuedMessageForCurrentProvider(
           systemNotice: null,
           deliveryMode: "queue",
         });
-        if (payload.codexQueue)
+        if (args.queueChatGPT) {
+          const environmentId = currentThread.environmentId;
+          const env = environmentId && getEnvironment(tx, environmentId);
+          if (!env || !environmentId || queuedMessage.providerId !== "chatgpt")
+            throw new ApiError(
+              409,
+              "invalid_request",
+              "Для перехода в ChatGPT нужна рабочая папка.",
+            );
+          pinQueueAccount(tx, currentThread, queuedMessage, {
+            hostId: env.hostId,
+            environmentId,
+            to: null,
+            revision: null,
+          });
+        } else if (payload.codexQueue)
           pinQueueAccount(tx, currentThread, queuedMessage, payload.codexQueue);
         if (mutationClaim !== undefined)
           commitProviderThreadMessageMutationInTransaction(tx, {
@@ -389,7 +409,8 @@ async function createQueuedMessageForCurrentProvider(
     });
   }
   if (
-    (payload.codexQueue && ["idle", "error"].includes(currentThread.status)) ||
+    ((payload.codexQueue || args.queueChatGPT) &&
+      ["idle", "error"].includes(currentThread.status)) ||
     (currentThread.status === "idle" && hasProviderSession) ||
     isActiveTurnMainRunIdle(deps, currentThread)
   ) {
@@ -440,17 +461,19 @@ export async function resolveQueuedMessageExecutionChange(
     return null;
   }
   const pinnedAccount =
-    row.providerId === "codex" ? queueAccount(deps.db, row.id) : null;
+    row.providerId === "codex" || row.providerId === "chatgpt"
+      ? queueAccount(deps.db, row.id)
+      : null;
   if (
     pinnedAccount &&
-    ((request.providerId ?? row.providerId) !== "codex" ||
+    ((request.providerId ?? row.providerId) !== row.providerId ||
       (request.providerSwitchPolicy ?? row.providerSwitchPolicy) !==
         "recent-messages")
   )
     throw new ApiError(
       409,
       "invalid_request",
-      "У этого сообщения уже выбран аккаунт Codex.",
+      "Для этого сообщения уже выбрано подключение.",
     );
   if (
     row.autoStrategy &&

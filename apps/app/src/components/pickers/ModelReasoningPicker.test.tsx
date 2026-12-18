@@ -1139,7 +1139,11 @@ describe("ModelReasoningPicker", () => {
         pickerProviderOptions: [
           { value: id, label },
           { value: work, label: `${label} · work` },
-          { value: "claude-code", label: "Claude Code", brandPrefix: "Claude " },
+          {
+            value: "claude-code",
+            label: "Claude Code",
+            brandPrefix: "Claude ",
+          },
         ],
         modelOptions: [{ value: "source", label: "Source model" }],
         providerSwitch: { disabled: false, onSelect: requestReview },
@@ -1170,9 +1174,7 @@ describe("ModelReasoningPicker", () => {
       expect(
         screen.getByRole("button", { name: "Account" }).textContent,
       ).toContain("work");
-      expect(
-        screen.getByRole("option", { name: "Source model" }),
-      ).toBeTruthy();
+      expect(screen.getByRole("option", { name: "Source model" })).toBeTruthy();
       expect(requestReview).not.toHaveBeenCalled();
       expect(onSelectedProviderChange).not.toHaveBeenCalled();
       expect(onModelChange).not.toHaveBeenCalled();
@@ -1221,6 +1223,38 @@ describe("ModelReasoningPicker", () => {
       expect(onModelChange).not.toHaveBeenCalled();
     },
   );
+
+  it("allows a verified ChatGPT choice for the next turn while immediate switching is locked", async () => {
+    const onSelect = vi.fn();
+    const { onModelChange, onSelectedProviderChange } = renderPicker({
+      pickerProviderOptions: [
+        { value: "codex", label: "Codex" },
+        { value: "chatgpt", label: "ChatGPT" },
+      ],
+      alternateProviderId: "chatgpt",
+      alternateProviderModels: [
+        availableModel({
+          value: "gpt-test",
+          label: "Test GPT",
+          isDefault: true,
+        }),
+      ],
+      providerSwitch: { disabled: true, queueProviderId: "chatgpt", onSelect },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Provider, model and reasoning" }),
+    );
+    fireEvent.click(await screen.findByTitle("ChatGPT"));
+    expect(screen.getByRole("status").textContent).toContain("next message");
+    fireEvent.click(await screen.findByText("Test GPT"));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith({
+      providerId: "chatgpt",
+      model: "gpt-test",
+      reasoningLevel: "medium",
+    });
+    expect(onModelChange).not.toHaveBeenCalled();
+    expect(onSelectedProviderChange).not.toHaveBeenCalled();
+  });
 
   it("keeps a missing Claude thread profile visible and locked", () => {
     const { onAgentOptionChange } = renderPicker({

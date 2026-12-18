@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { sdk } from "@/lib/sdk";
 import { useThread } from "@/hooks/queries/thread-queries";
@@ -24,16 +24,24 @@ import {
 import { z } from "zod";
 import { storeOperationId } from "./ThreadProviderSwitch";
 
-const stagedAccount = z.object({
-  name: z.string(),
-  selectionId: z.string().uuid(),
-  submitted: z.boolean().optional(),
-  pin: codexQueueTargetSchema,
-  model: z.string().min(1),
-  permissionMode: permissionModeSchema,
-  serviceTier: serviceTierSchema,
-  reasoningLevel: reasoningLevelSchema.nullable(),
-});
+const stagedAccount = z.union([
+  z.object({
+    providerId: z.literal("chatgpt"),
+    model: z.string().min(1),
+    selectionId: z.string().uuid(),
+  }),
+  z.object({
+    providerId: z.literal("codex").optional(),
+    name: z.string(),
+    selectionId: z.string().uuid(),
+    submitted: z.boolean().optional(),
+    pin: codexQueueTargetSchema,
+    model: z.string().min(1),
+    permissionMode: permissionModeSchema,
+    serviceTier: serviceTierSchema,
+    reasoningLevel: reasoningLevelSchema.nullable(),
+  }),
+]);
 type Staged = z.infer<typeof stagedAccount>;
 type Choice = { ref: string | null; revision: number | null; name: string };
 const switching = new Set<string>();
@@ -51,6 +59,29 @@ function stage(id: string, value: Staged | null) {
   else window.sessionStorage.removeItem(key(id));
   window.dispatchEvent(new Event("bb-codex-account"));
 }
+export function stageChatGPT(id: string, model: string | null) {
+  if (model)
+    stage(id, {
+      providerId: "chatgpt",
+      model,
+      selectionId: crypto.randomUUID(),
+    });
+  else if (nextAccount(id)?.providerId === "chatgpt") stage(id, null);
+}
+function subscribeNext(listener: () => void) {
+  window.addEventListener("bb-codex-account", listener);
+  return () => window.removeEventListener("bb-codex-account", listener);
+}
+export function useNextChatGPT(id: string) {
+  return useSyncExternalStore(
+    subscribeNext,
+    () => {
+      const target = nextAccount(id);
+      return target?.providerId === "chatgpt" ? target.model : null;
+    },
+    () => null,
+  );
+}
 export async function submitFollowUp(
   request: SendThreadMessageMutationRequest,
   identify: ReturnType<typeof useDraftSubmission>["identifyRequest"],
@@ -61,6 +92,30 @@ export async function submitFollowUp(
   if (switching.has(threadId)) throw Error("Дождитесь подтверждения аккаунта.");
   const target = nextAccount(threadId);
   if (!target) return send.mutateAsync(await identify(request));
+  if (target.providerId === "chatgpt") {
+    if (
+      request.pluginSubmission ||
+      request.sendAt !== undefined ||
+      request.input.some((item) => item.type !== "text")
+    )
+      throw Error(
+        "Для перехода в ChatGPT отправьте текст без вложений и расписания.",
+      );
+    const payload = await identify({
+      id: threadId,
+      providerId: "chatgpt",
+      providerSwitchPolicy: "recent-messages" as const,
+      input: request.input,
+      model: target.model,
+      reasoningLevel: "medium" as const,
+      serviceTier: "default",
+      permissionMode: "accept-edits" as const,
+    });
+    const result = await queue(payload);
+    if (nextAccount(threadId)?.selectionId === target.selectionId)
+      stage(threadId, null);
+    return result;
+  }
   if (
     request.pluginSubmission ||
     request.sendAt !== undefined ||
@@ -278,6 +333,8 @@ export function CodexChatAccount({
         setInfo(result);
         const pin = nextAccount(threadId);
         if (
+          pin?.providerId !== "chatgpt" &&
+          pending?.providerId !== "chatgpt" &&
           pin?.submitted &&
           pending?.submitted &&
           pending.selectionId === pin.selectionId &&
@@ -290,10 +347,20 @@ export function CodexChatAccount({
       });
     return () => c.abort();
   }, [threadId, thread?.status, thread?.queuedMessageCount, version, ru]);
-  const selected = staged ? staged.pin.to : info?.active.ref;
-  const label = staged
-    ? (ru ? "Далее · " : "Next · ") + staged.name
-    : (info?.active.name ?? (ru ? "Аккаунт" : "Account"));
+  const selected =
+    staged?.providerId === "chatgpt"
+      ? undefined
+      : staged
+        ? staged.pin.to
+        : info?.active.ref;
+  const label =
+    staged?.providerId === "chatgpt"
+      ? ru
+        ? "Далее · ChatGPT"
+        : "Next · ChatGPT"
+      : staged
+        ? (ru ? "Далее · " : "Next · ") + staged.name
+        : (info?.active.name ?? (ru ? "Аккаунт" : "Account"));
   const later = info?.busy || execution.providerSwitch?.disabled;
   async function apply() {
     if (!choice || !info || busy || switching.has(threadId)) return;

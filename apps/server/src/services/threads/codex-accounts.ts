@@ -93,7 +93,12 @@ export function pinQueueAccount(
   targetBinding(tx, thread, target);
   if (
     row.threadId !== thread.id ||
-    row.providerId !== "codex" ||
+    (row.providerId !== "codex" &&
+      !(
+        row.providerId === "chatgpt" &&
+        target.to === null &&
+        target.revision === null
+      )) ||
     row.providerSwitchPolicy !== "recent-messages" ||
     row.targetKind !== "provider" ||
     row.payloadKind !== "inline"
@@ -111,7 +116,9 @@ export function queueAssignment(
   rows: readonly QueuedThreadMessageRow[],
 ) {
   const pinned = rows.find(
-    (row) => row.providerId === "codex" && queueAccount(db, row.id),
+    (row) =>
+      (row.providerId === "codex" || row.providerId === "chatgpt") &&
+      queueAccount(db, row.id),
   );
   if (!pinned) return null;
   if (
@@ -121,8 +128,21 @@ export function queueAssignment(
   )
     conflict("Сообщения для разных аккаунтов отправляются по отдельности.");
   const pin = queueAccount(db, pinned.id)!;
-  const binding = targetBinding(db, thread, pin);
   const active = getThreadProviderAccountBinding(db, thread.id);
+  if (pinned.providerId === "chatgpt") {
+    if (pin.to !== null || pin.revision !== null)
+      conflict("Неверная привязка ChatGPT.");
+    if (thread.providerId === "chatgpt") {
+      if (
+        active ||
+        thread.environmentId !== pin.environmentId ||
+        getEnvironment(db, pin.environmentId)?.hostId !== pin.hostId
+      )
+        conflict("Окружение ChatGPT изменилось.");
+      return null;
+    }
+  }
+  const binding = targetBinding(db, thread, pin);
   return {
     pin,
     needsSwitch: !isDeepStrictEqual(binding, active),
@@ -141,7 +161,6 @@ export function planAccountTransfer(
   const thread = getThread(db, threadId);
   const leaveForChatGPT =
     request.providerId === "chatgpt" &&
-    !queueId &&
     a.from !== null &&
     a.to === null &&
     a.revision === null;
@@ -169,7 +188,8 @@ export function planAccountTransfer(
     if (
       row?.state !== "claimed" ||
       row.threadId !== threadId ||
-      row.providerId !== "codex" ||
+      row.providerId !== request.providerId ||
+      !allowsQueuedMessageProviderSwitch([row]) ||
       !isDeepStrictEqual(queueAccount(db, queueId), target)
     )
       throw createQueuedMessageClaimLostError();

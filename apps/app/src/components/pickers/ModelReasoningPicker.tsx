@@ -132,6 +132,7 @@ export interface ModelReasoningPickerHandoff {
 
 export interface ModelReasoningPickerProviderSwitch {
   disabled: boolean;
+  queueProviderId?: string;
   onSelect: (selection: ModelReasoningPickerSelection) => void;
 }
 
@@ -453,12 +454,15 @@ function ModelReasoningPickerInner({
     !previewQuery.isPlaceholderData &&
     !previewQuery.isError &&
     previewQuery.data.modelLoadError === null;
+  const queuePreview =
+    isProviderSwitchPreview &&
+    providerSwitch.queueProviderId === previewProviderId;
   const previewSelectionBlocked =
     isPreviewing &&
     (previewProvider === undefined ||
       ((requireVerifiedProviderPreview || isProviderSwitchPreview) &&
         !previewCatalogIsVerified) ||
-      (isProviderSwitchPreview && providerSwitch.disabled));
+      (isProviderSwitchPreview && providerSwitch.disabled && !queuePreview));
 
   const previewSelection = useMemo(
     () =>
@@ -1377,11 +1381,15 @@ function ModelReasoningPickerInner({
 
         {isProviderSwitchPreview ? (
           <p className="px-3 py-2 text-sm text-muted-foreground" role="status">
-            {t(
-              providerSwitch.disabled
-                ? "A ready workspace and idle conversation are required to switch providers."
-                : "Select a model to review switching in this conversation.",
-            )}
+            {queuePreview
+              ? language === "ru"
+                ? "Выберите модель для следующего сообщения. После текущего ответа ChatGPT получит последние сообщения диалога."
+                : "Choose a model for your next message. ChatGPT will receive recent messages after this turn finishes."
+              : t(
+                  providerSwitch.disabled
+                    ? "A ready workspace and idle conversation are required to switch providers."
+                    : "Select a model to review switching in this conversation.",
+                )}
           </p>
         ) : null}
 

@@ -300,11 +300,17 @@ export function registerThreadActionRoutes(
 
   post(routes.createQueuedMessage, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
-    if (payload.codexQueue) {
+    const queueChatGPT =
+      thread.providerId === "codex" &&
+      payload.providerId === "chatgpt" &&
+      payload.providerSwitchPolicy === "recent-messages";
+    if (payload.codexQueue || queueChatGPT) {
       await requireAccountOwner(context);
       assertProviderThreadExecution(deps.db, thread.id);
       if (
-        payload.providerId !== "codex" ||
+        (queueChatGPT
+          ? payload.codexQueue !== undefined
+          : payload.providerId !== "codex") ||
         payload.providerSwitchPolicy !== "recent-messages" ||
         payload.senderThreadId !== undefined ||
         payload.executionInputSources !== undefined ||
@@ -313,10 +319,17 @@ export function registerThreadActionRoutes(
         throw new ApiError(
           409,
           "invalid_request",
-          "Аккаунт можно выбрать только для обычного сообщения Codex.",
+          "Сменить подключение можно только для обычного сообщения в личном диалоге.",
         );
     }
+    if (queueChatGPT && payload.input.some((item) => item.type !== "text"))
+      throw new ApiError(
+        400,
+        "invalid_request",
+        "ChatGPT поддерживает только текст.",
+      );
     const queuedMessage = await createQueuedMessageForThread(deps, {
+      ...(queueChatGPT ? { queueChatGPT: true } : {}),
       payload: {
         ...payload,
         clientLanguage: requestClientLanguage(

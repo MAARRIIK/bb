@@ -3,7 +3,11 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
-import { CodexChatAccount, submitFollowUp } from "./CodexChatAccount";
+import {
+  CodexChatAccount,
+  submitFollowUp,
+  stageChatGPT,
+} from "./CodexChatAccount";
 import { sdk } from "@/lib/sdk";
 
 vi.mock("@/lib/sdk", () => ({
@@ -51,6 +55,56 @@ vi.mock("./ThreadProviderSwitch", () => ({ storeOperationId: vi.fn() }));
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
+});
+
+it("uses the chosen ChatGPT model once, retaining the choice on failure and keeping Codex settings separate", async () => {
+  const send = { isPending: false, mutateAsync: vi.fn() },
+    queue = vi
+      .fn()
+      .mockRejectedValueOnce(Error("offline"))
+      .mockResolvedValue({});
+  const submit = (id: string) =>
+    submitFollowUp(
+      {
+        id,
+        input: [{ type: "text", text: "continue", mentions: [] }],
+        mode: "queue-if-active",
+        model: "codex-model",
+        reasoningLevel: "high",
+        permissionMode: "full",
+        serviceTier: "priority",
+      },
+      async (request) => ({
+        ...request,
+        clientMessageId: "m",
+        clientMutationId: "mu",
+      }),
+      send,
+      queue,
+    );
+  stageChatGPT("t", "chat-model");
+  await submit("other");
+  await expect(submit("t")).rejects.toThrow("offline");
+  await submit("t");
+  expect(queue).toHaveBeenCalledTimes(2);
+  expect(queue).toHaveBeenLastCalledWith({
+    id: "t",
+    input: [{ type: "text", text: "continue", mentions: [] }],
+    providerId: "chatgpt",
+    providerSwitchPolicy: "recent-messages",
+    model: "chat-model",
+    permissionMode: "accept-edits",
+    serviceTier: "default",
+    reasoningLevel: "medium",
+    clientMessageId: "m",
+    clientMutationId: "mu",
+  });
+  await submit("t");
+  expect(send.mutateAsync).toHaveBeenCalledTimes(2);
+  stageChatGPT("t", "chat-model");
+  stageChatGPT("t", null);
+  await submit("t");
+  expect(send.mutateAsync).toHaveBeenCalledTimes(3);
 });
 
 it("confirms inline and pins a queued follow-up to the chosen account only in this chat", async () => {

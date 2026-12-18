@@ -1,4 +1,8 @@
-import { submitFollowUp } from "./CodexChatAccount";
+import {
+  submitFollowUp,
+  stageChatGPT,
+  useNextChatGPT,
+} from "./CodexChatAccount";
 import { useCreateThreadQueuedMessage } from "@/hooks/mutations/thread-runtime-mutations";
 import type { AutoDecision } from "@bb/domain";
 import {
@@ -875,14 +879,20 @@ export function ThreadDetailPromptArea({
   const effectiveSelectedModel = isFallbackModelActive
     ? modelFallback.fallbackModel
     : (activeModel?.model ?? selectedModel);
+  const nextChatGPT = useNextChatGPT(thread.id);
+  useEffect(() => {
+    if (thread.providerId !== "codex" || teamMode)
+      stageChatGPT(thread.id, null);
+  }, [thread.id, thread.providerId, teamMode]);
   const handleModelChange = useCallback(
     (model: string) => {
+      stageChatGPT(thread.id, null);
       if (fallbackIdentity !== null) {
         setOverriddenFallbackIdentity(fallbackIdentity);
       }
       setSelectedModel(model);
     },
-    [fallbackIdentity, setSelectedModel],
+    [fallbackIdentity, setSelectedModel, thread.id],
   );
   const sourceThreadDisplayTitle = getThreadDisplayTitle({
     id: thread.id,
@@ -994,12 +1004,27 @@ export function ThreadDetailPromptArea({
     selection: ModelReasoningPickerSelection;
   } | null>(null);
   const [isProviderSwitchOpen, setProviderSwitchOpen] = useState(false);
+  const canQueueChatGPT =
+    thread.providerId === "codex" &&
+    !teamMode &&
+    !destinationBlocked &&
+    thread.environmentId !== null &&
+    thread.archivedAt === null &&
+    (thread.status === "active" ||
+      thread.status === "starting" ||
+      queuedMessageCount > 0 ||
+      !!nextChatGPT);
   const requestProviderSwitch = useCallback(
     (selection: ModelReasoningPickerSelection) => {
+      if (canQueueChatGPT && selection.providerId === "chatgpt") {
+        stageChatGPT(thread.id, selection.model);
+        setOneShot(null);
+        return;
+      }
       setProviderSwitchRequest({ threadId: thread.id, selection });
       setProviderSwitchOpen(true);
     },
-    [thread.id],
+    [thread.id, canQueueChatGPT],
   );
   const {
     getCurrent: getCurrentPromptDraft,
@@ -1932,6 +1957,7 @@ export function ThreadDetailPromptArea({
         onSelect: handleHandoffSelect,
       },
       providerSwitch: {
+        ...(canQueueChatGPT ? { queueProviderId: "chatgpt" } : {}),
         disabled:
           thread.environmentId === null ||
           thread.archivedAt !== null ||
@@ -1959,6 +1985,7 @@ export function ThreadDetailPromptArea({
       hasMultipleProviders,
       handleHandoffSelect,
       requestProviderSwitch,
+      canQueueChatGPT,
       beginHandoff,
       isHandoffSelection,
       exitHandoff,
@@ -2529,7 +2556,28 @@ export function ThreadDetailPromptArea({
           isExpanded={isChildThreadsExpanded}
           onExpandedChange={setIsChildThreadsExpanded}
         />
-        {once && (
+        {nextChatGPT && !isHandoffSelection && !teamMode && (
+          <div
+            className="flex items-center justify-between gap-2 p-2 text-xs"
+            role="status"
+          >
+            <span>
+              {autoLanguage === "ru" ? "Следующее сообщение" : "Next message"} ·
+              ChatGPT · {nextChatGPT} ·{" "}
+              {autoLanguage === "ru"
+                ? "Команды с подтверждением"
+                : "Ask before commands"}
+            </span>
+            <button
+              type="button"
+              className="rounded-full border border-border px-2 py-1"
+              onClick={() => stageChatGPT(thread.id, null)}
+            >
+              {autoLanguage === "ru" ? "Отменить" : "Cancel"}
+            </button>
+          </div>
+        )}
+        {once && !nextChatGPT && (
           <div
             className="flex items-center justify-between gap-2 p-2 text-xs"
             role="status"
@@ -2626,6 +2674,9 @@ export function ThreadDetailPromptArea({
       setQueueExpanded,
       childThreadsBannerKey,
       once,
+      nextChatGPT,
+      teamMode,
+      isHandoffSelection,
       autoLanguage,
       contextBannerKey,
       isChildThreadsExpanded,
